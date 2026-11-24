@@ -3,6 +3,13 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.291] - 2026-11-24 - The cerebellum is a private module
+
+### Changed
+- The cerebellum of Jarvis agents (the fast voice at their devices) is no longer in this repo. AI Maestro loads it from a private module on hosts that have one: `~/.aimaestro/modules/jarvisbot/aimaestro/index.mjs`, or the file `AIMAESTRO_JARVIS_MODULE` names (`lib/jarvis-module.mjs`, apiVersion 1). Without it, a Jarvis agent answers at its devices through its main session, as a Lola agent does, and the server log says why. `update-aimaestro.sh` keeps a module checkout current, fast-forward only.
+- The host capability for the cerebellum needs Claude Code and the module.
+- Its design notes and specs moved with it.
+
 ## [0.106.290] - 2026-11-24 - Agent types: Lola and Jarvis
 
 ### Added

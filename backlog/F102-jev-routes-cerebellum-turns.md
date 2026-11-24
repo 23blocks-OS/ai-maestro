@@ -23,6 +23,6 @@ Faster answers on real work at a device, and a routing decision that can be tune
 
 - First measure Jev's time per call from mini-lola: it runs on every turn, so it must cost less than it saves (the cerebellum's first sentence is 0.9 to 1.4 s).
 - Labels: light (talk, the device, the time, what is in the briefing) and heavy (anything about the agent's work, mail, systems, memory). Train or prompt from real turns in `speaking/log.jsonl`.
-- In `lib/cerebellum/speaking-side.mjs`: classify the person's words before the model turn. Heavy above the threshold: say "let me check", hand off directly, and let the cerebellum only speak the answer. Otherwise as today.
+- In jarvisbot `aimaestro/speaking-side.mjs` (private): classify the person's words before the model turn. Heavy above the threshold: say "let me check", hand off directly, and let the cerebellum only speak the answer. Otherwise as today.
 - Log each decision and how the turn went, to tune the threshold.
 - Related: F100, F018 (cheap models for tool work). Effort: S to M.

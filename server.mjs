@@ -2704,16 +2704,21 @@ async function startServer(handleRequest) {
           await deliverDeviceEvent(event, (address) => globalThis._deviceHost.agentIdOf(address))
         },
       })
-      // The speaking side of agents that use the F100 experiment: created now, started on the first tap or words
+      // The cerebellum of Jarvis agents, from the private Jarvis module when this host has it (lib/jarvis-module.mjs):
+      // created now, started on the first tap or words. Without it, Jarvis agents answer through their main session
       try {
-        const [{ createSpeakingSides }, { query, tool, createSdkMcpServer }, { buildEnv, loadAgentCredential, credentialReady }, { appendSpeakingLog }] = await Promise.all([
-          import('./lib/cerebellum/speaking-side.mjs'), import('@anthropic-ai/claude-agent-sdk'), import('./lib/streaming-runtime.mjs'), import('./lib/speaking-log.mjs'),
+        const [{ loadJarvisModule }, { query, tool, createSdkMcpServer }, { buildEnv, loadAgentCredential, credentialReady }, { appendSpeakingLog }, { relayNote }] = await Promise.all([
+          import('./lib/jarvis-module.mjs'), import('@anthropic-ai/claude-agent-sdk'), import('./lib/streaming-runtime.mjs'), import('./lib/speaking-log.mjs'), import('./lib/device-relay.mjs'),
         ])
+        const jarvis = await loadJarvisModule()
+        if (!jarvis.module) throw Object.assign(new Error(`${jarvis.why}: Jarvis agents answer through their main session`), { quiet: true })
+        const { createSpeakingSides } = jarvis.module
         const { toChatEntry } = await import('./lib/speaking-log.mjs')
         const { z } = await import('zod')
         const devices = () => import('./services/agent-devices-service.ts')
         const value = (r) => { if (r.status !== 200 || r.data?.ok === false) throw new Error(r.data?.error || r.data?.message || 'refused'); return r.data.value }
         globalThis._speakingSides = createSpeakingSides({
+          cerebellumOf, relayNote,
           query, buildEnv, loadCredential: (id, c) => loadAgentCredential(id, c), credentialReady,
           // A phone call's reply is over: after its last clip
           turnDone: (agentId, key) => {
@@ -2781,7 +2786,7 @@ async function startServer(handleRequest) {
         setTimeout(keepWarm, 15_000).unref?.()
         setInterval(keepWarm, 60_000).unref?.()
       } catch (err) {
-        console.error('[Speaking] Not available:', err.message)
+        ;(err.quiet ? console.log : console.error)('[Speaking] Not available:', err.message)
       }
       // Not awaited: a dead device takes 15 s to time out, and the startup tasks below must not wait for it
       globalThis._deviceHost.restore(loadAgents().filter((a) => !a.deletedAt && (!a.hostId || isSelf(a.hostId)))).catch((err) => console.error('[Devices] Restore failed:', err.message))

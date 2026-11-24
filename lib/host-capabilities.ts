@@ -5,6 +5,7 @@
  * them in ~/.aimaestro/host-capabilities.json: { "meetings": false } or { "meetings": { "can": false, "why": "..." } }.
  * Shared over /mesh as the page feed `capabilities` (services/mesh-feeds-service.ts).
  */
+import { jarvisModulePresent } from '@/lib/jarvis-module.mjs'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -24,7 +25,7 @@ export const CAPABILITY_LABELS: Record<string, string> = {
   lipSyncFace: "An agent's lip-synced face in meetings",
   agentVoice: 'Agent voice (speech and hearing)',
   localVoice: 'Local voice models (no cloud)',
-  speakingSide: "Agents' speaking side (Claude Code installed)",
+  speakingSide: "Jarvis agents' cerebellum (Claude Code and the Jarvis module installed)",
   heavyWork: 'Heavy work (indexing, many agents)',
 }
 
@@ -32,6 +33,7 @@ export interface ProbeDeps {
   hasSecret: (name: string) => Promise<boolean>
   localVoiceReady: () => boolean
   claudeInstalled: () => boolean
+  jarvisModule: () => boolean   // the private Jarvis module (lib/jarvis-module.mjs)
   diskFreeGB: () => number | null
   overrides: () => Record<string, boolean | { can: boolean; why?: string }>
   home?: string
@@ -66,7 +68,7 @@ export async function probeCapabilities(deps: ProbeDeps): Promise<HostCapabiliti
     lipSyncFace: !have.ANAM_API_KEY ? { can: false, why: 'no ANAM_API_KEY in the vault' } : !faces ? { can: false, why: 'no agent face on record here (meetings/avatars.json)' } : { can: true, why: 'Anam key and an agent face on record' },
     agentVoice: have.ELEVENLABS_API_KEY ? { can: true, why: 'ElevenLabs key is set' } : localVoice ? { can: true, why: 'local voice models' } : { can: false, why: 'no ELEVENLABS_API_KEY and no local voice models' },
     localVoice: localVoice ? { can: true, why: 'voice models installed' } : { can: false, why: 'voice models not installed' },
-    speakingSide: claude ? { can: true, why: 'Claude Code is installed' } : { can: false, why: 'Claude Code not found' },
+    speakingSide: !claude ? { can: false, why: 'Claude Code not found' } : !deps.jarvisModule() ? { can: false, why: 'the Jarvis module is not installed (~/.aimaestro/modules/jarvisbot)' } : { can: true, why: 'Claude Code and the Jarvis module are installed' },
     heavyWork: facts.memoryGB < 8
       ? { can: false, why: `${facts.memoryGB} GB of memory (8 GB or more needed)` }
       : facts.diskFreeGB !== null && facts.diskFreeGB < 10
@@ -96,6 +98,7 @@ function defaultDeps(): ProbeDeps {
     // Anywhere on the server's PATH (mini-lola has it in /usr/bin and ~/.npm-global/bin), plus the usual install places
     claudeInstalled: () => [...(process.env.PATH || '').split(path.delimiter).filter(Boolean), path.join(home, '.local', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']
       .some(dir => fs.existsSync(path.join(dir, 'claude'))),
+    jarvisModule: () => jarvisModulePresent(),
     diskFreeGB: () => { try { const st = fs.statfsSync(home); return gb(st.bavail * st.bsize) } catch { return null } },
     overrides: () => { try { return JSON.parse(fs.readFileSync(path.join(home, '.aimaestro', 'host-capabilities.json'), 'utf8')) } catch { return {} } },
     home,

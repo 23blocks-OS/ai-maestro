@@ -217,7 +217,7 @@ export interface AgentSession {
  * the paid service. Never a key: keys belong to the host.
  */
 export const AGENT_VOICE_ENGINES = ['local', 'elevenlabs'] as const
-/** lola: one session. jarvis: a composite agent, the main session plus brain parts (lib/agent-brain.mjs, docs/AGENT-BRAIN.md) */
+/** lola: one session. jarvis: a composite agent, the main session plus brain parts (lib/agent-brain.mjs; the parts come from the private Jarvis module, lib/jarvis-module.mjs) */
 export type AgentType = 'lola' | 'jarvis'
 export interface AgentBrain {
   cerebellum?: 'when-used' | 'always' // the fast part that talks at the agent's devices; 'always' keeps it warm

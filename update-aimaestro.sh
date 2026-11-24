@@ -284,6 +284,18 @@ else
 fi
 echo ""
 
+# The private Jarvis module (lib/jarvis-module.mjs), when this host has one: keep it on its main branch.
+# Fast-forward only; a host without it, or without access to it, runs Jarvis agents through their main session.
+JARVIS_MODULE_DIR="$HOME/.aimaestro/modules/jarvisbot"
+if [ -d "$JARVIS_MODULE_DIR/.git" ]; then
+    if git -C "$JARVIS_MODULE_DIR" pull -q --ff-only origin main >/dev/null 2>&1; then
+        print_success "Jarvis module at $(git -C "$JARVIS_MODULE_DIR" rev-parse --short HEAD)"
+    else
+        print_warning "Jarvis module did not update (local changes, or no access): $JARVIS_MODULE_DIR"
+    fi
+    echo ""
+fi
+
 # ── v0.21.26 fix: delegate to component installers ──────────────────────
 # Previously this section iterated separate script directories.
 # Scripts now live in plugin/plugins/ai-maestro/scripts/ (submodule).

@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.287] - 2026-11-24 - A voice match, in plain words
+
+### Changed
+- The note an agent gets with a device's clip no longer carries the match score. The agent read "66% match" as "two thirds sure", while 0.66 is a clear match (0.5 is the line). It now says one of three things: the voice also matches the voiceprint of the person the device is marked as; it matches someone else's, so the speaker is not verified; or, on a device marked as nobody's, it matches a person's voiceprint, which alone is not proof. The score stays in the server log.
+
 ## [0.106.286] - 2026-11-24 - Enrollment marks the device as the person's
 
 ### Added

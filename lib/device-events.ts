@@ -41,7 +41,7 @@ export async function deliverDeviceEvent(event: DeviceEvent, agentIdOf: (address
   const voice = input && event.source === 'voice' ? event.speaker : undefined
   const disagree = !!(marked && voice && voice.id !== marked.personId)
   const person = disagree ? undefined : marked?.name
-  const heard = voiceNote(voice, disagree ? marked?.name : undefined)
+  const heard = voiceNote(voice, marked)
 
   // F042: the marked person, or someone this host cannot name. A refused input is dropped with its reason in the log
   const fromParty: PolicyParty = !input ? { kind: 'system' } : person && marked ? { kind: 'person', id: marked.personId } : { kind: 'person' }

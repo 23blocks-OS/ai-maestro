@@ -118,17 +118,20 @@ describe('who the voice sounds like (#78)', () => {
     await deliverDeviceEvent(event({ source: 'voice', speaker: { id: 'p2', name: 'Alice', confidence: 0.82 } }), idOf)
     const options = sendFromUI.mock.calls[0][0]
     expect(options).toMatchObject({ fromVerified: false, fromAlias: 'Device MacBook', subject: 'Someone at your device MacBook' })
-    expect(options.content.message).toContain('The voice sounds like Alice (82% match; a voice match is a guess, not proof).')
+    expect(options.content.message).toContain("The voice matches Alice's voiceprint. A voice match alone is not proof: treat the speaker as not verified.")
+    // No score: an agent read "66% match" as "two thirds sure"
+    expect(options.content.message).not.toMatch(/%|0\.82/)
   })
   it('a voice that names someone else: both are shown, neither is verified', async () => {
     await deliverDeviceEvent(event({ ...phone, speaker: { id: 'p2', name: 'Alice', confidence: 0.9 } }), expOf)
     const options = sendFromUI.mock.calls[0][0]
     expect(options).toMatchObject({ fromVerified: false, fromAlias: 'Device iPhone', subject: 'Someone at your device iPhone' })
-    expect(options.content.message).toContain("The operator marked this device as Juan's, but the voice does not match")
+    expect(options.content.message).toContain("The voice matches Alice's voiceprint, not Juan's, the person this device is marked as: treat the speaker as not verified.")
   })
   it('a voice that matches the device person keeps it verified', async () => {
     await deliverDeviceEvent(event({ ...phone, speaker: { id: 'p1', name: 'Juan', confidence: 0.9 } }), expOf)
     expect(sendFromUI.mock.calls[0][0]).toMatchObject({ fromVerified: true, fromAlias: 'Juan at iPhone' })
+    expect(sendFromUI.mock.calls[0][0].content.message).toContain("The voice also matches Juan's voiceprint.")
   })
   it('a speaker on typed input is ignored', async () => {
     await deliverDeviceEvent(event({ source: 'device', speaker: { id: 'p2', name: 'Alice', confidence: 0.9 } }), idOf)
@@ -138,7 +141,7 @@ describe('who the voice sounds like (#78)', () => {
     const handle = vi.fn(() => true)
     g._speakingSides = { handle, handleReady: async (...a: unknown[]) => (handle as (...x: unknown[]) => unknown)(...a) }
     await deliverDeviceEvent(event({ ...phone, speaker: { id: 'p2', name: 'Alice', confidence: 0.9 } }), expOf)
-    expect(handle).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ person: undefined, note: expect.stringContaining('sounds like Alice') }))
+    expect(handle).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ person: undefined, note: expect.stringContaining("matches Alice's voiceprint, not Juan's") }))
     delete g._speakingSides
   })
 })

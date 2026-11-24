@@ -199,9 +199,9 @@ describe('the speaking side', () => {
 
   it('a voice match note follows the words, and the speaker stays not verified (#78)', async () => {
     const { sides, agent, fake } = setup([[result]])
-    sides.handle(agent, { deviceKey: 'k', deviceName: 'Kiosk', text: 'Hi', source: 'voice', note: 'The voice sounds like Alice (82% match; a voice match is a guess, not proof).' })
+    sides.handle(agent, { deviceKey: 'k', deviceName: 'Kiosk', text: 'Hi', source: 'voice', note: "The voice matches Alice's voiceprint. A voice match alone is not proof: treat the speaker as not verified." })
     await wait()
-    expect(fake.seen.prompts[0]).toContain('someone not verified said (transcribed, may contain errors): "Hi" The voice sounds like Alice')
+    expect(fake.seen.prompts[0]).toContain(`someone not verified said (transcribed, may contain errors): "Hi" The voice matches Alice's voiceprint`)
     sides.stopAll()
   })
 

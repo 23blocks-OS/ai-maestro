@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.285] - 2026-11-24 - Why a voice matched nobody
+
+### Added
+- When a device's clip names nobody, the server log says why in one line: too short, how many seconds of speech, or the best score against the 0.5 match line (and the next person's). A match logs its score. No audio and no names are written.
+
 ## [0.106.284] - 2026-11-24 - A registered name cannot be taken over
 
 ### Security

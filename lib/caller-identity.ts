@@ -2,8 +2,9 @@
  * Caller identity: the server works out who is calling, and never takes it from the request text.
  *
  * A request is one of:
- *   - operator   the server itself calling its own API (via 'host'). There is no operator token: an opt-in
- *                token for people belongs to F058 (Juan, 2026-11-23, F132).
+ *   - operator   the server itself calling its own API (via 'host'). There is no operator token: agents on one
+ *                OS user can reach any file a person's tools use, so only a container or computer per agent
+ *                separates them (F132, 2026-11-24).
  *   - agent      by session: a request from this machine whose client process descends from an agent's
  *                tmux pane is that agent. Kernel facts only (socket -> pid -> parent chain -> pane pid ->
  *                tmux session -> registry agent), never the environment or the arguments.

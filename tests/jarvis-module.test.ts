@@ -22,7 +22,10 @@ describe('the private Jarvis module', () => {
     expect(ok.module.createSpeakingSides()).toBe('sides')
   })
 
-  it('is not in this repo: the cerebellum stays private', () => {
-    expect(fs.existsSync(path.join(__dirname, '..', 'lib', 'cerebellum', 'speaking-side.mjs'))).toBe(false)
+  it('is not in this repo: the brain parts and their design stay private', () => {
+    const root = path.join(__dirname, '..')
+    for (const p of ['lib/cerebellum', 'docs/CEREBELLUM.md', 'docs/AGENT-BRAIN.md', 'docs/SPEC-SPEECH-AGENT.md', 'docs/SPEC-MEMORY-PART.md']) {
+      expect(fs.existsSync(path.join(root, p)), p).toBe(false)
+    }
   })
 })

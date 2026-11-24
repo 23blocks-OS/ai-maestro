@@ -50,7 +50,6 @@ Where to look:
 - docs/OPERATIONS-GUIDE.md: day-to-day operations
 - docs/TROUBLESHOOTING.md: common issues and fixes
 - docs/AGENT-INTELLIGENCE.md: memory, code graph, docs
-- docs/CEREBELLUM.md: the Cerebellum subsystem
 - docs/WINDOWS-INSTALLATION.md: Windows/WSL2 setup
 - lib/tutorialData.ts: interactive tutorial content
 - lib/glossaryData.ts: glossary of terms

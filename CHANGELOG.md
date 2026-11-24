@@ -3,6 +3,13 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.292] - 2026-11-24 - The brain parts leave the public code
+
+### Removed
+- The cerebellum's subsystem framework (`lib/cerebellum/`). An agent now starts and stops its subconscious directly; memory (indexing, consolidation, cards, recall, memory search) works as before for every agent.
+- The brain inbox: `GET /api/agents/<id>/brain-inbox`, and the memory push that wrote `brain/cortex-inbox.jsonl` after indexing. Nothing ever read it (2,908 unread signals on one agent), and it repeated one snippet; the memory review recommended removing it. The planned memory part replaces it, in the private Jarvis module.
+- `docs/CEREBELLUM.md` moved to the private Jarvis module with the other brain design notes.
+
 ## [0.106.291] - 2026-11-24 - The cerebellum is a private module
 
 ### Changed

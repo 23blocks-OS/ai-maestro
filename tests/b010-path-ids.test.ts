@@ -1,5 +1,5 @@
 /**
- * B010 items 4 and 5: schedule and brain-inbox took any agent id and turned it
+ * B010 items 4 and 5: schedule and brain-inbox (now in the private Jarvis module) took any agent id and turned it
  * into a path. An unknown id created a folder; `..%2F..%2Fx` left the agents
  * directory. Every test runs against a temporary HOME.
  */
@@ -20,10 +20,8 @@ vi.mock('@/lib/agent-registry', async (importOriginal) => {
 })
 
 import { readSchedule, writeSchedule, defaultSchedule } from '@/lib/agent-schedule'
-import { writeBrainSignal, readAndClearBrainInbox } from '@/lib/cerebellum/brain-inbox'
 import { isSafeAgentId } from '@/lib/safe-ids'
 import * as scheduleRoute from '@/app/api/agents/[id]/schedule/route'
-import * as brainRoute from '@/app/api/agents/[id]/brain-inbox/route'
 
 const HOSTILE = ['..', '../../x', '..\\..\\x', 'a/b', '/etc/x', 'a\u0000b', '%2e%2e', 'x'.repeat(200), '', '.hidden']
 
@@ -61,22 +59,9 @@ describe('lib writers refuse unsafe ids', () => {
     expect(fs.readFileSync(path.join(home, 'x', 'schedule.json'), 'utf8')).toContain('planted')
   })
 
-  it('brain inbox neither writes nor truncates outside the agents directory', () => {
-    const planted = path.join(home, 'x', 'brain', 'cortex-inbox.jsonl')
-    fs.mkdirSync(path.dirname(planted), { recursive: true })
-    fs.writeFileSync(planted, '{"keep":1}\n')
-    expect(readAndClearBrainInbox('../../x')).toEqual([])
-    expect(fs.readFileSync(planted, 'utf8')).toBe('{"keep":1}\n')
-    for (const id of HOSTILE) writeBrainSignal(id, { from: 'cerebellum', type: 'notification', priority: 'low', message: 'm', timestamp: 1 })
-    expect(fs.readFileSync(planted, 'utf8')).toBe('{"keep":1}\n')
-    expect(walk(agentsDir())).toEqual([])
-  })
-
   it('a safe id still works', () => {
     expect(writeSchedule(defaultSchedule('agent-1'))).toBe(true)
     expect(fs.existsSync(path.join(agentsDir(), 'agent-1', 'schedule.json'))).toBe(true)
-    writeBrainSignal('agent-1', { from: 'cerebellum', type: 'notification', priority: 'low', message: 'm', timestamp: 1 })
-    expect(readAndClearBrainInbox('agent-1')).toHaveLength(1)
     expect(isSafeAgentId('agent-1')).toBe(true)
   })
 })
@@ -92,15 +77,10 @@ describe('routes answer 404 for an unknown or hostile id and leave nothing behin
     expect(walk(agentsDir())).toEqual([])
     expect(walk(home).filter(p => !p.startsWith(agentsDir()) && !p.endsWith('.aimaestro'))).toEqual([])
   })
-  it('brain-inbox GET', async () => {
-    for (const id of ids) expect((await brainRoute.GET(req(), ctx(id))).status).toBe(404)
-    expect(walk(agentsDir())).toEqual([])
-  })
   it('a registered agent still works', async () => {
     registered.set('known-1', { id: 'known-1' })
     expect((await scheduleRoute.GET(req(), ctx('known-1'))).status).toBe(200)
     expect((await scheduleRoute.POST(req({ tasks: [] }), ctx('known-1'))).status).toBe(200)
-    expect((await brainRoute.GET(req(), ctx('known-1'))).status).toBe(200)
   })
 })
 
@@ -140,7 +120,6 @@ describe('every module that builds ~/.aimaestro/agents/<id> from an id has a gua
 
   it('finds the known builders (the scan itself works)', () => {
     expect(found).toContain('lib/agent-schedule.ts')
-    expect(found).toContain('lib/cerebellum/brain-inbox.ts')
   })
   for (const f of found) {
     it(`${f}`, () => {

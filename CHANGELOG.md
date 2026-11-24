@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.288] - 2026-11-24 - Meetings hear in the agent's language
+
+### Changed
+- Meetings now hear in the agent's hearing language (agent voice settings), like devices, kiosks, boards and phone calls. Before, meeting transcription was not steered to any language. Each agent in a room hears everyone in its own language. With no language set, it is English. Regional codes go to AssemblyAI as the base language (pt-BR is sent as pt).
+
 ## [0.106.287] - 2026-11-24 - A voice match, in plain words
 
 ### Changed

@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.286] - 2026-11-24 - Enrollment marks the device as the person's
+
+### Added
+- Voice enrollment at a device ends by asking whether the device is the person's own. **Yes** marks it (the agent's Speaks as setting), so what is said there counts as that person and their voiceprint flags a different voice; **No** leaves it as before. A device already marked as theirs is not asked again. Before, this setting lived only on the agent's device list, and nothing on People led to it.
+
+### Changed
+- The agent's device card explains Speaks as in plain words, and Health, Picture, Check again and Forget say what they do when pointed at.
+
 ## [0.106.285] - 2026-11-24 - Why a voice matched nobody
 
 ### Added

@@ -2,7 +2,7 @@
  * Cerebellum - Thin orchestrator for agent subsystems
  *
  * Manages lifecycle, event routing, and state propagation for
- * registered subsystems (memory, voice, etc.)
+ * registered subsystems (today: memory)
  */
 
 import type {
@@ -74,16 +74,6 @@ export class Cerebellum {
         subsystem.onActivityStateChange?.(state)
       } catch (err) {
         console.error(`[Cerebellum:${this.agentId.substring(0, 8)}] Error in ${subsystem.name}.onActivityStateChange:`, err)
-      }
-    }
-  }
-
-  setCompanionConnected(connected: boolean): void {
-    for (const subsystem of this.subsystems.values()) {
-      try {
-        subsystem.onCompanionConnectionChange?.(connected)
-      } catch (err) {
-        console.error(`[Cerebellum:${this.agentId.substring(0, 8)}] Error in ${subsystem.name}.onCompanionConnectionChange:`, err)
       }
     }
   }

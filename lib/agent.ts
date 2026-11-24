@@ -25,7 +25,6 @@ import { computeHash } from './hash-utils'
 import { isSafeAgentId as isSafeAgentIdShared } from './safe-ids'
 import { Cerebellum } from './cerebellum/cerebellum'
 import { MemorySubsystem } from './cerebellum/memory-subsystem'
-import { VoiceSubsystem } from './cerebellum/voice-subsystem'
 
 import * as fs from 'fs'
 import * as path from 'path'
@@ -788,7 +787,7 @@ export class AgentSubconscious {
         // Session just went idle - good time to index
         console.log(`[Agent ${this.agentId.substring(0, 8)}] Host hint: idle_transition`)
         this.setActivityState('idle')
-        // Propagate idle to cerebellum so voice subsystem can trigger
+        // Propagate idle to the cerebellum's subsystems
         this.agent.getCerebellum()?.setActivityState('idle')
         break
 
@@ -934,9 +933,6 @@ export class Agent {
     )
     this.cerebellum.registerSubsystem(memorySubsystem)
 
-    // Register voice subsystem (LLM-powered speech summarization)
-    this.cerebellum.registerSubsystem(new VoiceSubsystem())
-
     // Start all subsystems
     this.cerebellum.start()
 
@@ -953,7 +949,7 @@ export class Agent {
   async shutdown(): Promise<void> {
     console.log(`[Agent ${this.agentId.substring(0, 8)}] Shutting down...`)
 
-    // Stop cerebellum (stops all subsystems including memory/voice)
+    // Stop cerebellum (stops all subsystems)
     if (this.cerebellum) {
       this.cerebellum.stop()
       this.cerebellum = null

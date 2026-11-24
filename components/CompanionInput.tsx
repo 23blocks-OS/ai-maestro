@@ -3,7 +3,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Send } from 'lucide-react'
-import { matchVoiceCommand, type VoiceCommandMatch } from '@/lib/voice-commands'
 
 /**
  * CompanionInput - Text input for voice-to-text (WhisperFlow) capture & send
@@ -13,13 +12,9 @@ import { matchVoiceCommand, type VoiceCommandMatch } from '@/lib/voice-commands'
 export default function CompanionInput({
   agentId,
   disabled,
-  onMessageSent,
-  onCommandMatched,
 }: {
   agentId: string | null
   disabled: boolean
-  onMessageSent?: (text: string) => void
-  onCommandMatched?: (match: VoiceCommandMatch) => void
 }) {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
@@ -38,19 +33,6 @@ export default function CompanionInput({
     const trimmed = text.trim()
     if (!trimmed || !agentId || disabled || sending) return
 
-    // Intercept voice commands before sending to agent
-    const match = matchVoiceCommand(trimmed)
-    if (match) {
-      onCommandMatched?.(match)
-      setText('')
-      // Show feedback toast
-      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current)
-      setFeedback(match.command.feedbackMessage)
-      feedbackTimerRef.current = setTimeout(() => setFeedback(null), 1500)
-      textareaRef.current?.focus()
-      return
-    }
-
     setSending(true)
     try {
       const res = await fetch(`/api/agents/${agentId}/chat`, {
@@ -66,8 +48,6 @@ export default function CompanionInput({
           setFeedback('Held for approval')
           feedbackTimerRef.current = setTimeout(() => setFeedback(null), 4000)
         }
-        // Notify voice subsystem of the user's message
-        onMessageSent?.(trimmed)
         // Re-focus for next WhisperFlow input
         textareaRef.current?.focus()
       } else {

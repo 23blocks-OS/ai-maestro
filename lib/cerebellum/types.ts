@@ -1,7 +1,7 @@
 /**
  * Cerebellum - Agent Subsystem Coordinator Types
  *
- * The Cerebellum orchestrates autonomous subsystems (memory, voice, etc.)
+ * The Cerebellum orchestrates autonomous subsystems (today: memory)
  * Each subsystem implements the Subsystem interface and receives lifecycle events.
  */
 
@@ -24,14 +24,10 @@ export interface Subsystem {
   stop(): void
   getStatus(): SubsystemStatus
   onActivityStateChange?(state: ActivityState): void
-  onCompanionConnectionChange?(connected: boolean): void
-  addUserMessage?(text: string): void
-  repeatLast?(): void
-  cancelCurrentSpeech?(): void
 }
 
 export interface CerebellumEvent {
-  type: string          // e.g. 'voice:speak', 'voice:status'
+  type: string
   agentId: string
   payload: unknown
 }

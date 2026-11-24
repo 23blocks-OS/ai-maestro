@@ -9,7 +9,6 @@ import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
-import { getOrCreateBuffer, removeBuffer } from './lib/cerebellum/session-bridge.mjs'
 import { parsePermissionMenu } from './lib/pane-permission.mjs'
 import { resolveBindHost } from './lib/bind-host.mjs'
 import { compressJson } from './lib/json-compression.mjs'
@@ -47,7 +46,6 @@ import {
   sessionActivity,
   terminalSessions,
   statusSubscribers,
-  companionClients,
   broadcastStatusUpdate,
   broadcastChatEvent,
   observedExpired,
@@ -129,7 +127,7 @@ const MAESTRO_MODE = process.env.MAESTRO_MODE || 'full'
 const globalLoggingEnabled = process.env.ENABLE_LOGGING === 'true'
 
 // Session state management
-// sessionActivity, terminalSessions, statusSubscribers, companionClients, broadcastStatusUpdate
+// sessionActivity, terminalSessions, statusSubscribers, broadcastStatusUpdate
 // are imported from shared-state-bridge.mjs (backed by globalThis._sharedState)
 const idleTimers = new Map() // sessionName -> { timer, wasActive }
 
@@ -741,10 +739,6 @@ function cleanupSession(sessionName, sessionState, reason = 'unknown', ptyAlread
     clearInterval(sessionState.jsonlRotationTimer)
     sessionState.jsonlRotationTimer = null
   }
-
-  // Release the cerebellum ring buffer for this session (was a map-key leak:
-  // entries were only ever removed for __call voice sessions)
-  try { removeBuffer(sessionName) } catch { /* ignore */ }
 
   // Stop hook state file watcher
   if (sessionState._hookStateWatcher && sessionState._hookStateFile) {
@@ -1652,210 +1646,28 @@ async function startServer(handleRequest) {
   globalThis.__meetingChatBroadcast = broadcastMeetingChatMessage
   globalThis.__meetingLoopGuardBroadcast = broadcastMeetingLoopGuard
 
-  // WebSocket server for companion speech events (/companion-ws)
+  // /companion-ws: kept only for phone app builds before 1.0.1 (2026-10-30), whose calls send the person's words
+  // here as voice:transcript. They go to the agent itself, like /chat typed messages. Nothing is spoken back on
+  // this socket: agent voice goes through lib/speech.mjs and the speaking side (calls use call:said on /term).
   const companionWss = new WebSocketServer({ noServer: true })
-
-  // companionClients imported from shared-state-bridge.mjs
-
-  companionWss.on('connection', async (ws, query) => {
+  companionWss.on('connection', (ws, query) => {
     const agentId = query.agent
     if (!agentId || typeof agentId !== 'string') {
       ws.close(1008, 'agent parameter required')
       return
     }
-
-    console.log(`[COMPANION-WS] Client connected for agent ${agentId.substring(0, 8)}`)
-
-    // Add to subscribers for this agent
-    let clients = companionClients.get(agentId)
-    if (!clients) {
-      clients = new Set()
-      companionClients.set(agentId, clients)
-    }
-    clients.add(ws)
-
-    // Voice and typed text go to the agent itself. There used to be a "call session fork" here: every
-    // connection started `claude --permission-mode bypassPermissions` in the agent's folder and sent the
-    // person's words to that copy, with none of the agent's context or permission checks (2026-10-30).
-
-    // Notify cerebellum that companion connected
-    try {
-      const { agentRegistry } = await import('./lib/agent.ts')
-      const agent = agentRegistry.getExistingAgent(agentId)
-      if (agent) {
-        const cerebellum = agent.getCerebellum()
-        if (cerebellum) {
-          cerebellum.setCompanionConnected(true)
-
-          // Subscribe to voice:speak events for this agent
-          const listener = (event) => {
-            if (event.type === 'voice:speak' && event.agentId === agentId) {
-              const message = JSON.stringify({
-                type: 'speech',
-                text: event.payload?.text || '',
-                timestamp: Date.now(),
-              })
-              // Send to all companion clients for this agent
-              const agentClients = companionClients.get(agentId)
-              if (agentClients) {
-                for (const client of agentClients) {
-                  if (client.readyState === 1) { // WebSocket.OPEN
-                    try { client.send(message) } catch { /* ignore */ }
-                  }
-                }
-              }
-            } else if (event.type === 'voice:interrupt' && event.agentId === agentId) {
-              const message = JSON.stringify({
-                type: 'interrupt',
-                timestamp: Date.now(),
-              })
-              const agentClients = companionClients.get(agentId)
-              if (agentClients) {
-                for (const client of agentClients) {
-                  if (client.readyState === 1) {
-                    try { client.send(message) } catch { /* ignore */ }
-                  }
-                }
-              }
-            }
-          }
-          cerebellum.on('voice:speak', listener)
-          cerebellum.on('voice:interrupt', listener)
-
-          // Attach voice subsystem to terminal buffer.
-          // Prefer call session buffer (YOLO fork) over primary session buffer.
-          // Uses getOrCreateBuffer to eliminate timing race — the call session
-          // PTY observer may not have written yet, but the buffer must exist.
-          const voiceSub = cerebellum.getSubsystem('voice')
-          if (voiceSub && voiceSub.attachBuffer) {
-            const { getAgent: getRegistryAgent } = await import('./lib/agent-registry.ts')
-            const registryAgent = getRegistryAgent(agentId)
-            const voiceSessionName = registryAgent?.name || registryAgent?.alias
-            if (voiceSessionName) {
-              const buffer = getOrCreateBuffer(voiceSessionName)
-              voiceSub.attachBuffer(buffer)
-              console.log(`[COMPANION-WS] Attached voice buffer for session ${voiceSessionName}`)
-            }
-          }
-
-          // Store cleanup info on the ws
-          ws._companionCleanup = { listener, agentId }
-        }
-      }
-    } catch (err) {
-      console.error('[COMPANION-WS] Error setting up cerebellum connection:', err)
-    }
-
-    // Deliver the person's words to the agent, through the same pipeline as /chat typed messages
-    function deliverToAgent(text, what) {
-      import('./services/agents-chat-service.ts').then(({ sendChatMessage }) => {
-        sendChatMessage(agentId, text).then((result) => {
-          if (result.error) console.error(`[COMPANION-WS] ${what} delivery failed:`, result.error)
-        })
-      }).catch((err) => {
-        console.error(`[COMPANION-WS] ${what} error:`, err)
-      })
-    }
-
-    // Handle user messages forwarded from the companion UI
     ws.on('message', (raw) => {
-      try {
-        const data = JSON.parse(raw.toString())
-        if (data.type === 'user_message' && typeof data.text === 'string') {
-          const text = data.text.trim()
-          if (!text) return
-
-          deliverToAgent(text, 'user_message')
-
-          // Also feed the voice subsystem's user message buffer for context
-          import('./lib/agent.ts').then(({ agentRegistry }) => {
-            const agent = agentRegistry.getExistingAgent(agentId)
-            const cerebellum = agent?.getCerebellum()
-            if (cerebellum) {
-              const voiceSub = cerebellum.getSubsystem('voice')
-              if (voiceSub?.addUserMessage) {
-                voiceSub.addUserMessage(text)
-              }
-            }
-          }).catch(() => { /* ignore */ })
-        } else if (data.type === 'voice:transcript' && typeof data.text === 'string') {
-          const text = data.text.trim()
-          if (!text) return // Drop empty transcripts
-
-          console.log(`[COMPANION-WS] voice:transcript from ${agentId.substring(0, 8)}: "${text.substring(0, 60)}"`)
-
-          deliverToAgent(text, 'voice:transcript')
-
-          // Also feed the voice subsystem's user message buffer for context
-          import('./lib/agent.ts').then(({ agentRegistry }) => {
-            const agent = agentRegistry.getExistingAgent(agentId)
-            const cerebellum = agent?.getCerebellum()
-            if (cerebellum) {
-              const voiceSub = cerebellum.getSubsystem('voice')
-              if (voiceSub?.addUserMessage) {
-                voiceSub.addUserMessage(text)
-              }
-            }
-          }).catch(() => { /* ignore */ })
-        } else if (data.type === 'voice:interrupt') {
-          console.log(`[COMPANION-WS] voice:interrupt from ${agentId.substring(0, 8)}`)
-
-          import('./lib/agent.ts').then(({ agentRegistry }) => {
-            const agent = agentRegistry.getExistingAgent(agentId)
-            const cerebellum = agent?.getCerebellum()
-            if (cerebellum) {
-              const voiceSub = cerebellum.getSubsystem('voice')
-              if (voiceSub?.cancelCurrentSpeech) {
-                voiceSub.cancelCurrentSpeech()
-              }
-            }
-          }).catch(() => { /* ignore */ })
-        } else if (data.type === 'repeat') {
-          // Repeat the last spoken message
-          import('./lib/agent.ts').then(({ agentRegistry }) => {
-            const agent = agentRegistry.getExistingAgent(agentId)
-            const cerebellum = agent?.getCerebellum()
-            if (cerebellum) {
-              const voiceSub = cerebellum.getSubsystem('voice')
-              if (voiceSub?.repeatLast) {
-                voiceSub.repeatLast()
-              }
-            }
-          }).catch(() => { /* ignore */ })
-        }
-      } catch {
-        // Ignore non-JSON messages
-      }
+      let data
+      try { data = JSON.parse(raw.toString()) } catch { return }
+      if (data?.type !== 'voice:transcript' || typeof data.text !== 'string') return
+      const text = data.text.trim()
+      if (!text) return
+      import('./services/agents-chat-service.ts')
+        .then(({ sendChatMessage }) => sendChatMessage(agentId, text))
+        .then((result) => { if (result.error) console.error('[COMPANION-WS] voice:transcript delivery failed:', result.error) })
+        .catch((err) => console.error('[COMPANION-WS] voice:transcript error:', err))
     })
-
-    ws.on('close', () => {
-      console.log(`[COMPANION-WS] Client disconnected from agent ${agentId.substring(0, 8)}`)
-      const agentClients = companionClients.get(agentId)
-      if (agentClients) {
-        agentClients.delete(ws)
-        if (agentClients.size === 0) {
-          companionClients.delete(agentId)
-
-          // Notify cerebellum no companion connected
-          import('./lib/agent.ts').then(({ agentRegistry }) => {
-            const agent = agentRegistry.getExistingAgent(agentId)
-            const cerebellum = agent?.getCerebellum()
-            if (cerebellum) {
-              cerebellum.setCompanionConnected(false)
-              // Clean up listeners
-              if (ws._companionCleanup?.listener) {
-                cerebellum.off('voice:speak', ws._companionCleanup.listener)
-                cerebellum.off('voice:interrupt', ws._companionCleanup.listener)
-              }
-            }
-          }).catch(() => { /* ignore */ })
-        }
-      }
-    })
-
-    ws.on('error', (err) => {
-      console.error('[COMPANION-WS] Error:', err.message)
-    })
+    ws.on('error', (err) => console.error('[COMPANION-WS] Error:', err.message))
   })
 
   // ── Streaming chat (Agent SDK runtime) ───────────────────────────────
@@ -2137,7 +1949,6 @@ async function startServer(handleRequest) {
           logStream: null,
           loggingEnabled: false,
           cleanupTimer: null,
-          terminalBuffer: null,
           jsonlWatcher: null,
           jsonlFileSize: 0,
           jsonlFilePath: null,
@@ -2410,7 +2221,6 @@ async function startServer(handleRequest) {
         // chatOnly stub exists — attach PTY and set up streaming/exit handlers
         sessionState.ptyProcess = ptyProcess
         sessionState.loggingEnabled = true
-        sessionState.terminalBuffer = getOrCreateBuffer(sessionName)
         if (globalLoggingEnabled && !sessionState.logStream) {
           const logFilePath = path.join(logsDir, `${sessionName}.txt`)
           sessionState.logStream = fs.createWriteStream(logFilePath, { flags: 'a' })
@@ -2433,7 +2243,6 @@ async function startServer(handleRequest) {
             const hasSubstantialContent = data.length >= 3 &&
               !(data.startsWith('\x1b') && !/[\x20-\x7E]/.test(data))
             if (hasSubstantialContent) trackSessionActivity(sessionName)
-            if (sessionState.terminalBuffer && hasSubstantialContent) sessionState.terminalBuffer.write(data)
             sessionState.clients.forEach((client) => {
               if (client.readyState === 1) {
                 try { client.send(data) } catch {}
@@ -2468,7 +2277,6 @@ async function startServer(handleRequest) {
         logStream,
         loggingEnabled: true, // Default to enabled (but only works if globalLoggingEnabled is true)
         cleanupTimer: null, // Timer for cleaning up PTY when no clients connected
-        terminalBuffer: getOrCreateBuffer(sessionName), // Cerebellum terminal buffer for voice subsystem
         jsonlWatcher: null, // fs.watchFile cleanup handle for JSONL file watching
         jsonlFileSize: 0,   // Track file size for incremental reads
         jsonlFilePath: null, // Path to the watched JSONL file
@@ -2529,11 +2337,6 @@ async function startServer(handleRequest) {
                 })
               }
             }
-          }
-
-          // Feed data to cerebellum terminal buffer (for voice subsystem)
-          if (sessionState.terminalBuffer && hasSubstantialContent) {
-            sessionState.terminalBuffer.write(data)
           }
 
           // Send data to all connected clients synchronously

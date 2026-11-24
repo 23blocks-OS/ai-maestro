@@ -65,15 +65,6 @@ export interface PeerCopy<T = any> {
 }
 export type PeerActivityCopy = PeerCopy<{ status: string; hookStatus?: string; notificationType?: string; lastActivity?: string }>
 
-export interface CallSessionState {
-  agentId: string
-  agentName: string
-  callSessionName: string
-  workingDirectory: string
-  createdAt: number
-  ptyObserver?: any  // node-pty read-only PTY feeding voice buffer
-}
-
 // ---------------------------------------------------------------------------
 // Shared globalThis initialization
 // ---------------------------------------------------------------------------
@@ -85,8 +76,6 @@ declare global {
     agentActivity: Map<string, number>
     terminalSessions: Map<string, PTYSessionState>
     statusSubscribers: Set<WebSocket>
-    companionClients: Map<string, Set<WebSocket>>
-    callSessions: Map<string, CallSessionState>
     hookStatus: Map<string, HookStatusState>
     observedExpired: Map<string, { at: number; status: 'active' | 'idle' }>
     peerActivity: Map<string, PeerActivityCopy>
@@ -107,8 +96,6 @@ if (!globalThis._sharedState) {
     agentActivity: new Map<string, number>(),
     terminalSessions: new Map<string, PTYSessionState>(),
     statusSubscribers: new Set<WebSocket>(),
-    companionClients: new Map<string, Set<WebSocket>>(),
-    callSessions: new Map<string, CallSessionState>(),
     hookStatus: new Map<string, HookStatusState>(),
     observedExpired: new Map<string, { at: number; status: 'active' | 'idle' }>(),
     peerActivity: new Map<string, PeerActivityCopy>(),
@@ -123,9 +110,6 @@ if (!globalThis._sharedState) {
 // Ensure late-added maps exist for hot-reload, and for whichever module graph
 // initialised _sharedState first (server.mjs via the bridge, or Next via this
 // file). A missing map here is an undefined deref at call time, not a warning.
-if (!globalThis._sharedState.callSessions) {
-  globalThis._sharedState.callSessions = new Map()
-}
 if (!globalThis._sharedState.hookStatus) {
   globalThis._sharedState.hookStatus = new Map()
 }
@@ -171,12 +155,6 @@ export const terminalSessions: Map<string, PTYSessionState> = state.terminalSess
 
 /** Connected /status WebSocket clients. */
 export const statusSubscribers: Set<WebSocket> = state.statusSubscribers
-
-/** agentId -> connected /companion-ws clients. */
-export const companionClients: Map<string, Set<WebSocket>> = state.companionClients
-
-/** agentId -> active call session state. Populated by companion-ws handler in server.mjs. */
-export const callSessions: Map<string, CallSessionState> = state.callSessions
 
 /** sessionName -> last state reported by the Claude Code hook. See HookStatusState. */
 export const hookStatus: Map<string, HookStatusState> = state.hookStatus

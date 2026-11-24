@@ -3,6 +3,16 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.289] - 2026-11-24 - The companion's old voice is gone
+
+### Removed
+- The dashboard companion no longer narrates the terminal. That was a fifth voice path: Haiku summarised terminal output and the browser spoke it with its own voices and keys. Agent voice now has one pipeline (the speech engine and the speaking side). The companion page keeps the avatar, the chat and the terminal; its mute, repeat and voice settings buttons and its spoken commands are gone.
+- The call button on the mobile dashboard. Its call only played that narration.
+- `/companion-ws` keeps one job: phone app builds before 1.0.1 send the person's words there (`voice:transcript`), and they still reach the agent.
+
+### Fixed
+- A message typed in the companion page reached the agent twice (once through the chat API, once through the companion socket).
+
 ## [0.106.288] - 2026-11-24 - Meetings hear in the agent's language
 
 ### Changed

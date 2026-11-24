@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const sendFromUI = vi.fn(async (_options: any) => ({}))
 vi.mock('@/lib/message-send', () => ({ sendFromUI: (o: any) => sendFromUI(o) }))
-vi.mock('@/lib/agent-registry', () => ({ getAgent: (id: string) => (id === 'lola-id' ? { id, name: 'pas-lola' } : id === 'exp-id' ? { id, name: 'pas-exp', experiments: { speakingSide: true }, devicePeople: { PHONEKEY0123456789ab: { personId: 'p1', name: 'Juan' } } } : null) }))
+vi.mock('@/lib/agent-registry', () => ({ getAgent: (id: string) => (id === 'lola-id' ? { id, name: 'pas-lola' } : id === 'exp-id' ? { id, name: 'pas-exp', type: 'jarvis', brain: { cerebellum: 'when-used' }, devicePeople: { PHONEKEY0123456789ab: { personId: 'p1', name: 'Juan' } } } : null) }))
 
 const { deliverDeviceEvent } = await import('@/lib/device-events')
 const idOf = (address: string) => (address === 'lola@x' ? 'lola-id' : undefined)

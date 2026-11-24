@@ -217,8 +217,10 @@ export interface AgentSession {
  * the paid service. Never a key: keys belong to the host.
  */
 export const AGENT_VOICE_ENGINES = ['local', 'elevenlabs'] as const
-export interface AgentExperiments {
-  speakingSide?: boolean | 'always'
+/** lola: one session. jarvis: a composite agent, the main session plus brain parts (lib/agent-brain.mjs, docs/AGENT-BRAIN.md) */
+export type AgentType = 'lola' | 'jarvis'
+export interface AgentBrain {
+  cerebellum?: 'when-used' | 'always' // the fast part that talks at the agent's devices; 'always' keeps it warm
 }
 
 export interface AgentVoice {
@@ -252,8 +254,8 @@ export interface Agent {
   title?: string                // What the agent is, as people say it ("AI Maestro product owner"); shown after the label
   avatar?: string               // Avatar URL or emoji (e.g., "🤖", "https://...")
   voice?: AgentVoice
-  /** Experiments, off unless set. speakingSide: a fast speaking side answers at its devices (F100); 'always' keeps it warm */
-  experiments?: AgentExperiments
+  type?: AgentType               // Missing means 'lola'
+  brain?: AgentBrain            // A Jarvis agent's parts; a Lola agent has none
   /** Which account or key the agent calls its model with (#65). Unset = the host's own login. */
   credential?: AgentCredential
   credentialSwitch?: CredentialSwitch // F128: the last automatic move to a fallback credential
@@ -615,6 +617,8 @@ export interface CreateAgentRequest {
   launchOptions?: Record<string, string | boolean>  // The tool's declared launch choices (lib/launch-options)
   permissionMode?: AgentPermissionMode  // Trust level (default: 'supervised')
   credential?: AgentCredential  // Which account or key it uses (#65); vault names only
+  type?: AgentType              // 'jarvis' starts with the cerebellum on, when a device is used
+  brain?: AgentBrain
   tags?: string[]
   workingDirectory?: string
   runtime?: 'tmux' | 'docker' | 'api' | 'direct'
@@ -651,7 +655,8 @@ export interface DevicePerson {
 
 export interface UpdateAgentRequest {
   voice?: AgentVoice | null     // null clears it
-  experiments?: AgentExperiments | null // null clears them
+  type?: AgentType
+  brain?: AgentBrain | null     // null clears it
   credential?: AgentCredential | null // null = the host's own login
   devicePeople?: Record<string, DevicePerson> | null // the whole map; null clears it
   deviceNetworks?: DeviceNetwork[] | null // set only by services/agent-devices-service.ts; PATCH drops it

@@ -15,6 +15,7 @@ import { MODE_SUMMARY } from '@/lib/freedom'
 import { useHosts } from '@/hooks/useHosts'
 import type { Host } from '@/types/host'
 import { getRandomAlias } from '@/lib/agent-utils'
+import { useExperiment } from '@/hooks/useExperiment'
 
 // --- Types ---
 
@@ -223,6 +224,8 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
   const [nameInput, setNameInput] = useState('')
   const [nameError, setNameError] = useState('')
   const [skillPlugins, setSkillPlugins] = useState<string[]>([])
+  const [agentType, setAgentType] = useState<'lola' | 'jarvis'>('lola')
+  const { enabled: jarvisSupport } = useExperiment('jarvis-agents')
   const agentName = nameInput.trim()
 
   // The form starts filled in: this computer, run directly, its own folder. Typing a name and pressing Create is the fast path.
@@ -350,6 +353,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
             permissionMode: launch.modes.length > 0 ? launch.permissionMode : undefined,
             launchOptions: launch.decls.length > 0 ? launch.clean : undefined,
             credential: launch.selected.kind === 'claude' && credential ? credential : undefined,
+            agentType: jarvisSupport && agentType === 'jarvis' ? 'jarvis' : undefined,
           }),
         })
         const data = await response.json().catch(() => ({}))
@@ -572,6 +576,8 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
                 onDeploymentSelect={handleDeploymentSelect}
                 skillPlugins={skillPlugins}
                 onSkillPluginsChange={setSkillPlugins}
+                agentType={jarvisSupport ? agentType : null}
+                onAgentTypeChange={setAgentType}
                 state={{
                   agentName, workingDirectory, hostId, runtime, selectedDeployment,
                   showAdvanced, setShowAdvanced,
@@ -758,7 +764,7 @@ function FormSection({ title, children }: { title: string; children: React.React
  */
 function CreateForm({
   nameInput, nameError, onNameChange, onCreate, workingDirectory, onDirectoryChange,
-  hosts, hostId, deploymentOptions, selectedDeployment, onDeploymentSelect, skillPlugins, onSkillPluginsChange, state,
+  hosts, hostId, deploymentOptions, selectedDeployment, onDeploymentSelect, skillPlugins, onSkillPluginsChange, agentType, onAgentTypeChange, state,
 }: {
   nameInput: string
   nameError: string
@@ -773,6 +779,8 @@ function CreateForm({
   onDeploymentSelect: (opt: DeploymentOption) => void
   skillPlugins: string[]
   onSkillPluginsChange: (refs: string[]) => void
+  agentType: 'lola' | 'jarvis' | null // null: Jarvis agent support is off in this browser
+  onAgentTypeChange: (t: 'lola' | 'jarvis') => void
   state: BubbleState
 }) {
   const [showFolder, setShowFolder] = useState(false)
@@ -801,6 +809,25 @@ function CreateForm({
           ? <p className="text-xs text-red-400 mt-1">{nameError}</p>
           : <p className="text-xs text-gray-500 mt-1">Letters, numbers, dashes, and underscores only</p>}
       </FormSection>
+
+      {agentType && !isCloud && state.runtime === 'tmux' && (
+        <FormSection title="Type">
+          <div className="grid grid-cols-2 gap-2" data-testid="create-type">
+            {([['lola', 'Lola', 'One session: the agent you know'], ['jarvis', 'Jarvis', 'The session plus a cerebellum, a fast voice at its devices']] as const).map(([id, label, hint]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onAgentTypeChange(id)}
+                aria-pressed={agentType === id}
+                className={`text-left px-3 py-2 rounded-lg border text-sm ${agentType === id ? 'border-blue-500 bg-blue-500/10 text-gray-100' : 'border-gray-700 bg-gray-800 text-gray-300 hover:border-gray-500'}`}
+              >
+                <span className="block font-medium">{label}</span>
+                <span className="block text-xs text-gray-500">{hint}</span>
+              </button>
+            ))}
+          </div>
+        </FormSection>
+      )}
 
       {!isCloud && (
         <FormSection title="Where it works">

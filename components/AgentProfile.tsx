@@ -27,6 +27,7 @@ import AvatarPicker from './AvatarPicker'
 import EmailAddressesSection from './EmailAddressesSection'
 import { ManagerSection } from './ReportsTo'
 import { useReportsTo } from '@/hooks/useReportsTo'
+import { useExperiment } from '@/hooks/useExperiment'
 
 interface AgentProfileProps {
   isOpen: boolean
@@ -43,6 +44,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
   // Base URL for API calls - empty for local, full URL for remote hosts
   const baseUrl = hostUrl || ''
   const [agent, setAgent] = useState<Agent | null>(null)
+  const { enabled: jarvisSupport } = useExperiment('jarvis-agents')
   // Who the agent reports to: saved on its own, like the World view, not with the Save button below
   const reportsTo = useReportsTo(agent, baseUrl, patch => setAgent(prev => (prev ? { ...prev, ...patch } : prev)))
   const [loading, setLoading] = useState(true)
@@ -207,7 +209,8 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
           title: agent.title ?? null,
           avatar: agent.avatar,
           voice: agent.voice ?? null,
-          experiments: agent.experiments ?? null,
+          type: agent.type,
+          brain: agent.brain ?? null,
           owner: agent.owner,
           team: agent.team,
           model: agent.model,
@@ -507,6 +510,41 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         placeholder="Team name"
                       />
                     </div>
+                    {/* The agent's type: what it is made of. Lola, one session; Jarvis, the session plus brain parts (lib/agent-brain.mjs) */}
+                    {(jarvisSupport || agent.type === 'jarvis') && (<>
+                    <div className="grid grid-cols-2 gap-4" data-testid="agent-type">
+                      <label className="block text-xs text-gray-400">
+                        Type
+                        <select
+                          value={agent.type === 'jarvis' ? 'jarvis' : 'lola'}
+                          onChange={(e) => {
+                            const jarvis = e.target.value === 'jarvis'
+                            setAgent({ ...agent, type: jarvis ? 'jarvis' : 'lola', brain: jarvis ? (agent.brain ?? { cerebellum: 'when-used' }) : undefined })
+                            setHasChanges(true)
+                          }}
+                          className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
+                        >
+                          <option value="lola">Lola: one session</option>
+                          <option value="jarvis">Jarvis: the session plus brain parts</option>
+                        </select>
+                      </label>
+                      {agent.type === 'jarvis' && (
+                        <label className="block text-xs text-gray-400">
+                          Cerebellum (fast voice at its devices)
+                          <select
+                            value={agent.brain?.cerebellum ?? ''}
+                            onChange={(e) => updateField('brain', e.target.value ? { ...agent.brain, cerebellum: e.target.value as 'when-used' | 'always' } : null)}
+                            className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
+                          >
+                            <option value="">Off</option>
+                            <option value="when-used">On, starts when a device is used</option>
+                            <option value="always">On, always warm</option>
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                    <p className="-mt-2 text-xs text-gray-500">A Jarvis agent is still one agent: its parts load its card, speak as it and have no identity of their own. The cerebellum talks, looks and listens at the agent&apos;s devices and hands real work to the main session. Needs Claude Code 2.1.224 or later.</p>
+                    </>)}
                     {reportsTo.view && (
                       <div className="rounded-lg border border-gray-800 bg-gray-900/40 p-3">
                         {/* The profile cannot open another agent, so names are labels here */}
@@ -598,18 +636,6 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                       </label>
                     )}
                     <p className="text-xs text-gray-500">Saved with the agent and moves with it. Devices use the local voice when the host has it (run scripts/install-voice.sh there) and the device allows agent audio; otherwise the device speaks in its own voice. ElevenLabs and calls are not built yet.</p>
-                    <label className="flex items-start gap-2 text-xs text-gray-300 pt-1" data-testid="speaking-side-experiment">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5"
-                        checked={!!agent.experiments?.speakingSide}
-                        onChange={(e) => updateField('experiments', e.target.checked ? { ...agent.experiments, speakingSide: true } : undefined)}
-                      />
-                      <span>
-                        Experiment: the cerebellum (fast voice) answers at this agent&apos;s devices
-                        <span className="block text-gray-500">A fast part of the agent itself, with its own card: it talks, looks and listens at the device. Real work still goes to the agent, behind the scenes. Needs Claude Code 2.1.224 or later.</span>
-                      </span>
-                    </label>
                   </div>
                 )}
               </section>

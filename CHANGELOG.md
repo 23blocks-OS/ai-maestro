@@ -3,6 +3,15 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.290] - 2026-11-24 - Agent types: Lola and Jarvis
+
+### Added
+- An agent now has a type, saved with it and moving with it. A **Lola** agent is one session, the agents AI Maestro has always run. A **Jarvis** agent is the session plus brain parts beside it, on their own models. Today the part is the cerebellum, the fast voice that talks, looks and listens at the agent's devices: `brain.cerebellum` is `when-used` or `always` (warm all the time). `PATCH /api/agents/<id>` takes `type` and `brain`; `type: "lola"` clears the parts.
+- Settings → Experiments → "Jarvis agent support" shows the Type in the agent profile and in the New agent form, where a Jarvis agent starts with its cerebellum on. An agent that is already a Jarvis agent shows its Type and keeps working with the switch off.
+
+### Changed
+- The per-agent switch `experiments.speakingSide` is gone. The registry turns it into the type on load: on becomes a Jarvis agent with the cerebellum `when-used`, `always` stays `always`. `GET /api/agents` still returns a read-only `experiments.speakingSide` for phone app builds up to 1.0.6.
+
 ## [0.106.289] - 2026-11-24 - The companion's old voice is gone
 
 ### Removed

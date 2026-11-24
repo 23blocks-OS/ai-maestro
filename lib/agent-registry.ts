@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
+import { migrateExperiments } from './agent-brain.mjs'
 import { v4 as uuidv4 } from 'uuid'
 import type { Agent, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential } from '@/types/agent'
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
@@ -220,9 +221,10 @@ export function loadAgents(): Agent[] {
         needsMigration = true
       }
     }
+    for (const agent of agents) if (migrateExperiments(agent)) needsMigration = true
     if (needsMigration) {
       saveAgents(agents)
-      console.log('[Agent Registry] Migrated claudeArgs → programArgs')
+      console.log('[Agent Registry] Migrated old fields (claudeArgs → programArgs, experiments → type and brain)')
     }
 
     // Backfill runtime for agents that predate the runtime field
@@ -674,6 +676,7 @@ export function createAgent(request: CreateAgentRequest): Agent {
     ...(request.launchOptions && Object.keys(request.launchOptions).length > 0 ? { launchOptions: request.launchOptions } : {}),
     permissionMode: request.permissionMode || 'supervised',
     ...(request.credential ? { credential: request.credential } : {}),
+    ...(request.type === 'jarvis' ? { type: 'jarvis' as const, brain: request.brain ?? { cerebellum: 'when-used' as const } } : {}),
     runtime: request.runtime || 'tmux',
     launchCount: 0,
     tags: normalizeTags(request.tags),
@@ -786,7 +789,7 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
   if (updates.humanManager === null) updateData.humanManager = undefined
   if (updates.title === null || updates.title === '') updateData.title = undefined
   if (updates.voice === null) updateData.voice = undefined
-  if (updates.experiments === null) updateData.experiments = undefined
+  if (updates.brain === null || updateData.type === 'lola') updateData.brain = undefined
   if (updates.credential === null) updateData.credential = undefined
   if (updates.devicePeople === null) updateData.devicePeople = undefined
   if (updates.deviceNetworks === null) updateData.deviceNetworks = undefined

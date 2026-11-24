@@ -27,6 +27,7 @@
 
 import { noteStartup } from '@/lib/startup-watch'
 import { checkCopilotFields } from '@/lib/transcript-copilot.mjs'
+import { AGENT_TYPES, CEREBELLUM_WARMTH, cerebellumOf } from '@/lib/agent-brain.mjs'
 import fs from 'fs'
 import { parseManagerPatch, wouldLoop } from '@/lib/agent-manager'
 import path from 'path'
@@ -1043,7 +1044,8 @@ export async function listAgents(): Promise<ServiceResult<{
 
     return {
       data: {
-        agents: resultAgents.map(a => ({ ...a, kind: memberKind(a), platform: memberPlatform(a) })),
+        // shortcut: experiments.speakingSide is a read-only copy for phone app builds up to 1.0.6; drop once the app reads brain.cerebellum
+        agents: resultAgents.map(a => ({ ...a, kind: memberKind(a), platform: memberPlatform(a), ...(cerebellumOf(a) ? { experiments: { speakingSide: cerebellumOf(a) === 'always' ? 'always' : true } } : {}) })),
         stats: { ...agentStats(resultAgents), newlyRegistered: newOrphanAgents.length },
         hostInfo: {
           id: hostId,
@@ -1088,6 +1090,8 @@ export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): 
       if ('error' in parsed) return invalidRequest(parsed.error)
       body = { ...body, credential: parsed.credential ?? undefined }
     }
+    if (body.type !== undefined && !(AGENT_TYPES as unknown[]).includes(body.type)) return invalidRequest("type must be 'lola' or 'jarvis'")
+    if (body.brain !== undefined && (body.type !== 'jarvis' || typeof body.brain !== 'object' || !(CEREBELLUM_WARMTH as unknown[]).includes(body.brain?.cerebellum))) return invalidRequest("brain needs type 'jarvis' and brain.cerebellum 'when-used' or 'always'")
     const party = agentParty({ name: body.name, hostId: body.hostId })
     const refused = governanceCheck('agent.create', party, caller)
       || (grantedNames(null, body.credential).length ? governanceCheck('secret.grant', party, caller) : null)
@@ -1182,11 +1186,13 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
     const idleHours = (body.preferences as { hibernateAfterIdleHours?: unknown } | undefined)?.hibernateAfterIdleHours
     if (!(idleHours === undefined || idleHours === null || idleHours === 0 || (Number.isInteger(idleHours) && (idleHours as number) >= 1 && (idleHours as number) <= 168))) return invalidRequest('preferences.hibernateAfterIdleHours must be a whole number of hours from 1 to 168, or 0 for never')
 
-    if (body.experiments !== undefined && body.experiments !== null) {
-      const { speakingSide, ...other } = body.experiments as { speakingSide?: unknown }
-      if (typeof body.experiments !== 'object' || Array.isArray(body.experiments)) return invalidRequest('experiments must be an object')
-      if (speakingSide !== undefined && speakingSide !== true && speakingSide !== false && speakingSide !== 'always') return invalidRequest("experiments.speakingSide must be true, false or 'always'")
-      if (Object.keys(other).length) return invalidRequest('experiments has only speakingSide')
+    if (body.type !== undefined && !(AGENT_TYPES as unknown[]).includes(body.type)) return invalidRequest("type must be 'lola' or 'jarvis'")
+    if (body.brain !== undefined && body.brain !== null) {
+      const { cerebellum, ...other } = body.brain as { cerebellum?: unknown }
+      if (typeof body.brain !== 'object' || Array.isArray(body.brain)) return invalidRequest('brain must be an object')
+      if (cerebellum !== undefined && !(CEREBELLUM_WARMTH as unknown[]).includes(cerebellum)) return invalidRequest("brain.cerebellum must be 'when-used' or 'always'")
+      if (Object.keys(other).length) return invalidRequest('brain has only cerebellum')
+      if ((body.type ?? existing?.type) !== 'jarvis') return invalidRequest("brain parts need type 'jarvis'")
     }
 
     if (body.devicePeople !== undefined && body.devicePeople !== null) {

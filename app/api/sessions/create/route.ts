@@ -18,6 +18,7 @@ export async function POST(request: Request) {
       permissionMode: body.permissionMode,
       launchOptions: body.launchOptions,
       credential: body.credential,
+      agentType: body.agentType,
     })
 
     return toResponse(result)

@@ -5,6 +5,7 @@
 import { sendFromUI } from '@/lib/message-send'
 import { getAgent } from '@/lib/agent-registry'
 import { relayNote, voiceNote } from '@/lib/device-relay.mjs'
+import { cerebellumOf } from '@/lib/agent-brain.mjs'
 import { agentParty, askNotPossible, checkPolicy } from '@/lib/policy-check'
 import type { PolicyParty } from '@/lib/policy'
 
@@ -75,7 +76,7 @@ export async function deliverDeviceEvent(event: DeviceEvent, agentIdOf: (address
   // said or handed on anything, they go the usual way: nothing a person says is lost
   const speaking = (globalThis as { _speakingSides?: { handleReady(a: unknown, e: unknown): Promise<boolean> } })._speakingSides
   const fallback = () => usual().catch((err: Error) => console.error(`[Devices] Input at ${device} not delivered after the speaking side failed: ${err.message}`))
-  if (input && agent.experiments?.speakingSide && await speaking?.handleReady(agent, { deviceKey: event.deviceKey, deviceName: device, text: event.text, source: event.source, via: event.via, person, fallback, ...(heard ? { note: heard } : {}) })) {
+  if (input && cerebellumOf(agent) && await speaking?.handleReady(agent, { deviceKey: event.deviceKey, deviceName: device, text: event.text, source: event.source, via: event.via, person, fallback, ...(heard ? { note: heard } : {}) })) {
     seen.add(event.id)
     return
   }

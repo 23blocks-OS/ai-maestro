@@ -31,7 +31,7 @@ person ──speech──► device ──clip──► host: Scribe ──text�
 
 ## 3. The flag
 
-- Per agent, off by default: `experiments.speakingSide` in the registry, a switch in the profile under Voice: "Experiment: a fast speaking side answers at your devices".
+- Per agent, off by default: a Jarvis agent with `brain.cerebellum` in the registry, set under Type in the profile (docs/AGENT-BRAIN.md "Agent types"). Before 0.106.290 it was `experiments.speakingSide`.
 - **Off means today's path, unchanged.** The flag is read in one place: where device input is delivered (`lib/device-events.ts`).
 - **On** routes device input to the speaking side. If it cannot start or fails, the input goes to the main session the normal way, and the reason is logged.
 - First scope: **devices only.** Companion mode (the phone app) and calls come after the numbers in section 9 are met.
@@ -71,7 +71,7 @@ Always on costs memory: about 290 MB per warm session, measured on mini-lola (4 
 2. **The host starts the speaking side on that signal,** if it is not already running. The person talks for 3 to 10 seconds; starting takes about 3. By the time the words arrive, it is warm. **The person never waits for it.**
 3. **It stays warm** while the device keeps being used, and stops after 10 minutes with no input from any of the agent's devices. The next tap starts it again.
 
-On a host with memory to spare (the planned new Mac mini), the setting can keep it warm all the time: `experiments.speakingSide: 'always'`.
+On a host with memory to spare (the planned new Mac mini), the setting can keep it warm all the time: `brain.cerebellum: 'always'`.
 
 ## 6. The hand-off: how it works inside
 

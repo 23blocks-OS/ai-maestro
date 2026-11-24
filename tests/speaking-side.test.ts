@@ -108,7 +108,7 @@ function setup(turns: object[][], extra = {}) {
     say: async (_id: string, _key: string, text: string) => { said.push(text); return { played: true } },
     log: (_id: string, e: object) => logs.push(e), ...extra,
   })
-  const agent = { id: 'lola-id', name: 'pas-lola', workingDirectory: folder, experiments: { speakingSide: true } }
+  const agent = { id: 'lola-id', name: 'pas-lola', workingDirectory: folder, type: 'jarvis', brain: { cerebellum: 'when-used' } }
   return { sides, agent, fake, said, logs }
 }
 const wait = () => new Promise((r) => setTimeout(r, 30))
@@ -160,8 +160,8 @@ describe('the speaking side', () => {
   it('keepWarm starts an always agent, leaves an on-tap one stopped, and restarts on a new credential', async () => {
     const loadCredential = vi.fn(async () => true)
     const { sides, agent } = setup([[result], [result]], { loadCredential, credentialReady: () => true })
-    const tap = { ...agent, id: 'tap-id', experiments: { speakingSide: true }, credential: { kind: 'oauth-token', secret: 'T' } }
-    const always = { ...agent, experiments: { speakingSide: 'always' }, credential: { kind: 'oauth-token', secret: 'A' } }
+    const tap = { ...agent, id: 'tap-id', type: 'jarvis', brain: { cerebellum: 'when-used' }, credential: { kind: 'oauth-token', secret: 'T' } }
+    const always = { ...agent, type: 'jarvis', brain: { cerebellum: 'always' }, credential: { kind: 'oauth-token', secret: 'A' } }
     await sides.keepWarm([tap, always])
     expect(sides.get('tap-id')).toBeUndefined()
     const first = sides.get('lola-id')
@@ -297,7 +297,7 @@ describe('the speaking side', () => {
     expect(sides.get('lola-id')).toBeTruthy()
     await vi.advanceTimersByTimeAsync(1001)
     expect(sides.get('lola-id')).toBeUndefined()
-    sides.ensure({ ...agent, experiments: { speakingSide: 'always' } })
+    sides.ensure({ ...agent, type: 'jarvis', brain: { cerebellum: 'always' } })
     await vi.advanceTimersByTimeAsync(5000)
     expect(sides.get('lola-id')).toBeTruthy()
     sides.stopAll()

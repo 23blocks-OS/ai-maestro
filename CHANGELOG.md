@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.293] - 2026-11-24 - Three agent types: Simple, Lola and Jarvis
+
+### Changed
+- An agent's type is now `simple` (one session, the default), `lola` (one session that runs the lolabot framework) or `jarvis` (the session plus brain parts from the private Jarvis module). An agent with no type is simple, so existing agents need no change. Only Jarvis agents have brain parts: choosing another type clears them.
+- The agent profile and the create wizard (behind Settings, Experiments, "Jarvis agent support") offer the three types. `POST /api/agents`, `PATCH /api/agents/<id>` and `POST /api/sessions/create` (`agentType`) accept `simple`, `lola` and `jarvis`.
+
 ## [0.106.292] - 2026-11-24 - The brain parts leave the public code
 
 ### Removed

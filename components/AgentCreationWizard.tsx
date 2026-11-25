@@ -224,7 +224,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
   const [nameInput, setNameInput] = useState('')
   const [nameError, setNameError] = useState('')
   const [skillPlugins, setSkillPlugins] = useState<string[]>([])
-  const [agentType, setAgentType] = useState<'lola' | 'jarvis'>('lola')
+  const [agentType, setAgentType] = useState<'simple' | 'lola' | 'jarvis'>('simple')
   const { enabled: jarvisSupport } = useExperiment('jarvis-agents')
   const agentName = nameInput.trim()
 
@@ -353,7 +353,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
             permissionMode: launch.modes.length > 0 ? launch.permissionMode : undefined,
             launchOptions: launch.decls.length > 0 ? launch.clean : undefined,
             credential: launch.selected.kind === 'claude' && credential ? credential : undefined,
-            agentType: jarvisSupport && agentType === 'jarvis' ? 'jarvis' : undefined,
+            agentType: jarvisSupport && agentType !== 'simple' ? agentType : undefined,
           }),
         })
         const data = await response.json().catch(() => ({}))
@@ -779,8 +779,8 @@ function CreateForm({
   onDeploymentSelect: (opt: DeploymentOption) => void
   skillPlugins: string[]
   onSkillPluginsChange: (refs: string[]) => void
-  agentType: 'lola' | 'jarvis' | null // null: Jarvis agent support is off in this browser
-  onAgentTypeChange: (t: 'lola' | 'jarvis') => void
+  agentType: 'simple' | 'lola' | 'jarvis' | null // null: Jarvis agent support is off in this browser
+  onAgentTypeChange: (t: 'simple' | 'lola' | 'jarvis') => void
   state: BubbleState
 }) {
   const [showFolder, setShowFolder] = useState(false)
@@ -812,8 +812,8 @@ function CreateForm({
 
       {agentType && !isCloud && state.runtime === 'tmux' && (
         <FormSection title="Type">
-          <div className="grid grid-cols-2 gap-2" data-testid="create-type">
-            {([['lola', 'Lola', 'One session: the agent you know'], ['jarvis', 'Jarvis', 'The session plus a cerebellum, a fast voice at its devices']] as const).map(([id, label, hint]) => (
+          <div className="grid grid-cols-3 gap-2" data-testid="create-type">
+            {([['simple', 'Simple', 'One session: the agent you know'], ['lola', 'Lola', 'One session on the lolabot framework'], ['jarvis', 'Jarvis', 'The session plus a cerebellum, a fast voice at its devices']] as const).map(([id, label, hint]) => (
               <button
                 key={id}
                 type="button"

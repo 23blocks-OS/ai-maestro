@@ -34,7 +34,8 @@ const FEATURE_FLAGS: FeatureFlag[] = [
     id: 'jarvis-agents',
     name: 'Jarvis agent support',
     description:
-      'Adds a Type to the agent profile. A Lola agent is one session, the agents you know. A Jarvis agent is the session ' +
+      'Adds a Type to the agent profile. A simple agent is one session, the agents you know. A Lola agent is one session that ' +
+      'runs the lolabot framework. A Jarvis agent is the session ' +
       'plus brain parts beside it, on their own models: today the cerebellum, a fast voice that talks, looks and listens at ' +
       "the agent's devices and hands real work to the agent. The type is saved with the agent and moves with it; agents " +
       'that are already Jarvis agents keep working with this switch off.',

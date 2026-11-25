@@ -510,21 +510,22 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         placeholder="Team name"
                       />
                     </div>
-                    {/* The agent's type: what it is made of. Lola, one session; Jarvis, the session plus brain parts (lib/agent-brain.mjs) */}
-                    {(jarvisSupport || agent.type === 'jarvis') && (<>
+                    {/* The agent's type: what it is made of. simple or Lola, one session; Jarvis, the session plus brain parts (lib/agent-brain.mjs) */}
+                    {(jarvisSupport || (agent.type && agent.type !== 'simple')) && (<>
                     <div className="grid grid-cols-2 gap-4" data-testid="agent-type">
                       <label className="block text-xs text-gray-400">
                         Type
                         <select
-                          value={agent.type === 'jarvis' ? 'jarvis' : 'lola'}
+                          value={agent.type || 'simple'}
                           onChange={(e) => {
-                            const jarvis = e.target.value === 'jarvis'
-                            setAgent({ ...agent, type: jarvis ? 'jarvis' : 'lola', brain: jarvis ? (agent.brain ?? { cerebellum: 'when-used' }) : undefined })
+                            const type = e.target.value as 'simple' | 'lola' | 'jarvis'
+                            setAgent({ ...agent, type, brain: type === 'jarvis' ? (agent.brain ?? { cerebellum: 'when-used' }) : undefined })
                             setHasChanges(true)
                           }}
                           className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
                         >
-                          <option value="lola">Lola: one session</option>
+                          <option value="simple">Simple: one session</option>
+                          <option value="lola">Lola: one session on the lolabot framework</option>
                           <option value="jarvis">Jarvis: the session plus brain parts</option>
                         </select>
                       </label>

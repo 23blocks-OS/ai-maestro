@@ -217,8 +217,8 @@ export interface AgentSession {
  * the paid service. Never a key: keys belong to the host.
  */
 export const AGENT_VOICE_ENGINES = ['local', 'elevenlabs'] as const
-/** lola: one session. jarvis: a composite agent, the main session plus brain parts (lib/agent-brain.mjs; the parts come from the private Jarvis module, lib/jarvis-module.mjs) */
-export type AgentType = 'lola' | 'jarvis'
+/** simple: one session. lola: one session on the lolabot framework. jarvis: a composite agent, the main session plus brain parts (lib/agent-brain.mjs; the parts come from the private Jarvis module, lib/jarvis-module.mjs) */
+export type AgentType = 'simple' | 'lola' | 'jarvis'
 export interface AgentBrain {
   cerebellum?: 'when-used' | 'always' // the fast part that talks at the agent's devices; 'always' keeps it warm
 }
@@ -254,8 +254,8 @@ export interface Agent {
   title?: string                // What the agent is, as people say it ("AI Maestro product owner"); shown after the label
   avatar?: string               // Avatar URL or emoji (e.g., "🤖", "https://...")
   voice?: AgentVoice
-  type?: AgentType               // Missing means 'lola'
-  brain?: AgentBrain            // A Jarvis agent's parts; a Lola agent has none
+  type?: AgentType               // Missing means 'simple'
+  brain?: AgentBrain            // A Jarvis agent's parts; other types have none
   /** Which account or key the agent calls its model with (#65). Unset = the host's own login. */
   credential?: AgentCredential
   credentialSwitch?: CredentialSwitch // F128: the last automatic move to a fallback credential

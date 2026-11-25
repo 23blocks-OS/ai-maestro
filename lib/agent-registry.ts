@@ -676,7 +676,7 @@ export function createAgent(request: CreateAgentRequest): Agent {
     ...(request.launchOptions && Object.keys(request.launchOptions).length > 0 ? { launchOptions: request.launchOptions } : {}),
     permissionMode: request.permissionMode || 'supervised',
     ...(request.credential ? { credential: request.credential } : {}),
-    ...(request.type === 'jarvis' ? { type: 'jarvis' as const, brain: request.brain ?? { cerebellum: 'when-used' as const } } : {}),
+    ...(request.type === 'jarvis' ? { type: 'jarvis' as const, brain: request.brain ?? { cerebellum: 'when-used' as const } } : request.type === 'lola' ? { type: 'lola' as const } : {}),
     runtime: request.runtime || 'tmux',
     launchCount: 0,
     tags: normalizeTags(request.tags),
@@ -789,7 +789,7 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
   if (updates.humanManager === null) updateData.humanManager = undefined
   if (updates.title === null || updates.title === '') updateData.title = undefined
   if (updates.voice === null) updateData.voice = undefined
-  if (updates.brain === null || updateData.type === 'lola') updateData.brain = undefined
+  if (updates.brain === null || (updateData.type && updateData.type !== 'jarvis')) updateData.brain = undefined
   if (updates.credential === null) updateData.credential = undefined
   if (updates.devicePeople === null) updateData.devicePeople = undefined
   if (updates.deviceNetworks === null) updateData.deviceNetworks = undefined

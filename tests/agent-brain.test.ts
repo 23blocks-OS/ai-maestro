@@ -2,8 +2,11 @@ import { describe, it, expect } from 'vitest'
 import { agentType, cerebellumOf, migrateExperiments } from '@/lib/agent-brain.mjs'
 
 describe('agent type and brain parts', () => {
-  it('reads lola by default and parts only on jarvis', () => {
-    expect(agentType({})).toBe('lola')
+  it('reads simple by default and parts only on jarvis', () => {
+    expect(agentType({})).toBe('simple')
+    expect(agentType({ type: 'bogus' })).toBe('simple')
+    expect(agentType({ type: 'lola' })).toBe('lola')
+    expect(cerebellumOf({ type: 'lola', brain: { cerebellum: 'always' } })).toBe(false)
     expect(cerebellumOf({ brain: { cerebellum: 'always' } })).toBe(false)
     expect(cerebellumOf({ type: 'jarvis' })).toBe(false)
     expect(cerebellumOf({ type: 'jarvis', brain: { cerebellum: 'when-used' } })).toBe('when-used')

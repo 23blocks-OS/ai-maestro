@@ -87,6 +87,7 @@ import { type ServiceResult, missingField, notFound, alreadyExists, invalidField
 import { runtimeOf } from '@/lib/agent-runtime-kind.mjs'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { recordCredentialSeen, parseCredential } from '@/lib/agent-credential'
+import { AGENT_TYPES } from '@/lib/agent-brain.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -118,7 +119,7 @@ export interface CreateSessionParams {
   launchOptions?: Record<string, string | boolean>
   /** Which account or key the agent uses (#65): vault names only. Claude Code only; saved on the agent. */
   credential?: unknown
-  /** 'lola' (default) or 'jarvis': a Jarvis agent starts with its cerebellum on (lib/agent-brain.mjs) */
+  /** 'simple' (default), 'lola' or 'jarvis': a Jarvis agent starts with its cerebellum on (lib/agent-brain.mjs) */
   agentType?: unknown
 }
 
@@ -1087,7 +1088,7 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
   const allowedModes = permissionModesFor(chosenKind)
   const chosenMode = allowedModes.includes(params.permissionMode as AgentPermissionMode) ? (params.permissionMode as AgentPermissionMode) : undefined
   const chosenOptions = sanitizeLaunchOptions(chosenKind, params.launchOptions)
-  if (params.agentType !== undefined && params.agentType !== 'lola' && params.agentType !== 'jarvis') return invalidField('agentType', "agentType must be 'lola' or 'jarvis'")
+  if (params.agentType !== undefined && !(AGENT_TYPES as unknown[]).includes(params.agentType)) return invalidField('agentType', "agentType must be 'simple', 'lola' or 'jarvis'")
   const parsedCredential = params.credential == null ? { credential: null } : parseCredential(params.credential)
   if ('error' in parsedCredential) return invalidField('credential', parsedCredential.error)
   // Only Claude Code is launched through the credential launcher; for another tool it would look chosen and do nothing
@@ -1196,7 +1197,7 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
         ...(chosenMode ? { permissionMode: chosenMode } : {}),
         ...(Object.keys(chosenOptions).length > 0 ? { launchOptions: chosenOptions } : {}),
         ...(chosenCredential ? { credential: chosenCredential } : {}),
-        ...(params.agentType === 'jarvis' ? { type: 'jarvis' as const } : {}),
+        ...(params.agentType === 'lola' || params.agentType === 'jarvis' ? { type: params.agentType } : {}),
       })
       console.log(`[Sessions] Registered new agent: ${agentName} (${registeredAgent.id})`)
     } catch (createError) {

@@ -21,8 +21,15 @@ export const glossary: GlossaryEntry[] = [
   {
     id: 'agent',
     term: 'Agent',
-    definition: 'An AI coding assistant that runs in its own tmux session. Each agent has its own memory, working directory, and can communicate with other agents. Agents persist their state even when hibernated.',
-    relatedTerms: ['session', 'tmux', 'hibernation'],
+    definition: 'An identity plus a type. The identity is the agent itself: its name, working directory, memory and inbox, and it can communicate with other agents. The type says what the agent is made of. A session, where the agent\'s program runs (Claude Code, Codex, Grok Build or another program), is optional. Agents keep their state when hibernated.',
+    relatedTerms: ['agent-type', 'session', 'tmux', 'hibernation'],
+    category: 'core'
+  },
+  {
+    id: 'agent-type',
+    term: 'Agent type',
+    definition: 'What an agent is made of: skills plus composition. Skills shape how the agent\'s one session works. Composition adds parts that run beside the session, on their own models. Simple: one session running any program, the default. Lola: skills only, one session on the open lolabot framework (a brain folder, memory and working habits). Jarvis: skills plus composition, the session plus a cerebellum, a fast voice part that talks, looks and listens at the agent\'s devices and hands real work to the main session. Set it in the agent profile or the create wizard, after you turn on Settings, Experiments, "Jarvis agent support". The type moves with the agent between hosts.',
+    relatedTerms: ['agent', 'session', 'skills'],
     category: 'core'
   },
   {

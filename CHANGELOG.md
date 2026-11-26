@@ -3,6 +3,15 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.295] - 2026-11-26 - The docs present agent types
+
+### Changed
+- README, docs/CONCEPTS.md and docs/ARCHITECTURE.md say what an agent is: an identity plus a type, with an optional session. They describe AI Maestro as the container and framework that agents run on, and the three types: Simple (one session running any program), Lola (skills only, one session on the lolabot framework) and Jarvis (the session plus a cerebellum at the agent's devices). Planned types from a git repo (F133) are marked as planned.
+- docs/ARCHITECTURE.md has an "Agent types" section: where the type is stored and read (`types/agent.ts`, `lib/agent-brain.mjs`), the API fields, and the Jarvis module contract (`lib/jarvis-module.mjs`, `apiVersion`, `createSpeakingSides`) with the fallback when a host has no module.
+- The README presents Lola as the Lola type that runs on AI Maestro, not as a separate framework.
+- In-app help: the glossary has an "Agent type" entry and a new "Agent" definition, the "Create Your First Agent" tutorial has a step for the type, and the help assistant knows the types.
+- The docs site (index, AI guide, agent management) has a short agent types section.
+
 ## [0.106.294] - 2026-11-26 - Docs no longer describe the cerebellum's insides
 
 ### Changed

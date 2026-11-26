@@ -44,7 +44,7 @@
           "priceCurrency": "USD"
         },
         "description": "Dashboard and orchestrator for fleets of AI coding agents (Claude Code, Codex, Grok Build and other terminal agents) running in tmux, on one machine or across hosts. Agent messaging, persistent memory, code graph, secrets vault and a plugin with 14 skills.",
-        "softwareVersion": "0.106.294",
+        "softwareVersion": "0.106.295",
         "releaseNotes": "https://github.com/23blocks-OS/ai-maestro/releases",
         "url": "https://getaimaestro.com/",
         "downloadUrl": "https://github.com/23blocks-OS/ai-maestro",
@@ -135,6 +135,19 @@
                 <li><strong>Any other terminal-based AI agent</strong> - runs in the terminal tab and is woken by messages typed into its pane; chat history, status and approval cards need a reader for that program's files, which only the three above have</li>
                 <li><strong>Standalone agents</strong> - Non-tmux agents (plain terminal, API-only) supported via heartbeat API</li>
             </ul>
+        </section>
+
+        <section>
+            <h2>Agent Types</h2>
+            <p>AI Maestro is the container and orchestrator for agents. With the open protocols (AMP messaging, AID identity, ADP devices, AFP files, Agent Actions pages) it is the common framework that agents run on. The protocols are open, so another container can implement them too. Simple and Lola agents need only the protocols; a Jarvis agent's parts run inside AI Maestro today.</p>
+            <p>Every agent has a type. A type is skills plus composition. Skills shape how the agent's one session works. Composition adds parts that run beside the session, on their own models, coordinated with it.</p>
+            <ul>
+                <li><strong>Simple</strong> - One session running any program (Claude Code, Codex, Grok Build, ...). The default. An agent with no type is simple.</li>
+                <li><strong>Lola</strong> - Skills only. One session on the open lolabot framework (https://github.com/23blocks-OS/lolabot): a brain folder, memory and working habits.</li>
+                <li><strong>Jarvis</strong> - Skills plus composition. The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. Its parts come from a private module. A host without the module runs Jarvis agents through their main session.</li>
+            </ul>
+            <p><strong>Where to set it:</strong> the agent profile and the create wizard, after you turn on Settings, Experiments, "Jarvis agent support". API: <code>type</code> on <code>POST /api/agents</code> and <code>PATCH /api/agents/&lt;id&gt;</code>, <code>agentType</code> on <code>POST /api/sessions/create</code>, and <code>brain.cerebellum: 'when-used' | 'always'</code> for Jarvis. The type moves with the agent between hosts.</p>
+            <p><strong>Planned:</strong> your own types, defined in a git repo that follows a few rules. A type can build on another type (for example an "Orb" type that builds on Jarvis with its own prompts).</p>
         </section>
 
         <section>

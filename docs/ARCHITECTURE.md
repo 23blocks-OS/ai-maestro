@@ -4,13 +4,14 @@ Detail for working on specific subsystems. `CLAUDE.md` holds the rules every
 session needs; this file holds how things work. Read the section you need.
 
 Other deep dives: `docs/CHAT-ARCHITECTURE.md` (chat send paths and question
-renderers), `lib/agent-brain.mjs` and `lib/jarvis-module.mjs` (agent types; a Jarvis agent's brain parts come from a private module), `docs/LONG-TERM-MEMORY.md`
+renderers), [Agent types](#agent-types) below (`lib/agent-brain.mjs`, `lib/jarvis-module.mjs`; a Jarvis agent's parts come from a private module), `docs/LONG-TERM-MEMORY.md`
 (memory), `docs/SKILLS-QUALITY.md` (skills and evals),
 `docs/COST-OPTIMIZATION.md` (where an agent's money goes).
 
 ## Contents
 
 - [Architecture: Critical Design Patterns](#architecture-critical-design-patterns)
+- [Agent types](#agent-types)
 - [Agent Messaging Protocol (AMP)](#agent-messaging-protocol-amp)
 - [Critical Implementation Details](#critical-implementation-details)
 - [Common Gotchas](#common-gotchas)
@@ -325,6 +326,47 @@ types/websocket.ts  - Message protocol, connection states
 ```
 
 All WebSocket messages are JSON. Raw terminal output (ANSI codes) is wrapped in `{ type: 'output', data: ... }`.
+
+## Agent types
+
+### Framework and types
+
+AI Maestro is the container and orchestrator for agents. With the open protocols (AMP messaging, AID identity, ADP devices, AFP files, Agent Actions pages) it is the common framework that agents run on. The protocols are open, so another container can implement them too. Simple and Lola agents need only the protocols; a Jarvis agent's parts run inside AI Maestro today.
+
+Every agent has a type. A type is skills plus composition. Skills shape how the agent's one session works. Composition adds parts that run beside the session, on their own models, coordinated with it.
+
+| Type | Made of | In AI Maestro |
+|------|---------|---------------|
+| `simple` | One session | One session running any program (Claude Code, Codex, Grok Build, ...). The default. |
+| `lola` | Skills only | One session on the open lolabot framework (a brain folder, memory and working habits). AI Maestro runs it like `simple`. The skills come from lolabot in the agent's folder; AI Maestro does not install them. |
+| `jarvis` | Skills plus composition | The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. |
+
+A Jarvis agent is still one agent. Its parts have no identity of their own.
+
+Planned (backlog F133): your own types, defined in a git repo that follows a few rules, and types that build on another type (for example an "Orb" type that builds on Jarvis with its own prompts).
+
+### Where the type is stored and read
+
+- **Stored** on the agent's registry record (`~/.aimaestro/agents/registry.json`). `types/agent.ts`: `type?: AgentType` (`'simple' | 'lola' | 'jarvis'`, missing means simple) and `brain?: AgentBrain` (`{ cerebellum?: 'when-used' | 'always' }`, Jarvis only).
+- **Read** only through `lib/agent-brain.mjs` (plain JS, so `server.mjs` can import it): `agentType(agent)` returns the type, `simple` for anything unknown. `cerebellumOf(agent)` returns `false`, `'when-used'` or `'always'`, and is `false` for every type except Jarvis.
+- **Written** by `POST /api/agents` (`type`, `brain`), `PATCH /api/agents/<id>` (`type`, `brain`; `brain: null` clears it) and `POST /api/sessions/create` (`agentType`). Validation is in `services/agents-core-service.ts` and `services/sessions-service.ts`. A new Jarvis agent gets `brain.cerebellum: 'when-used'`. A change to another type clears `brain`.
+- **Migrated**: `migrateExperiments()` turns the old `experiments.speakingSide` switch (before 0.106.290) into `type: 'jarvis'` and its `brain`. `lib/agent-registry.ts` runs it when it loads the registry.
+- **Moves with the agent**: export and import (`services/agents-transfer-service.ts`) copy the whole registry record, so the type and brain go to the new host.
+- **UI**: the agent profile (`components/AgentProfile.tsx`) and the create wizard (`components/AgentCreationWizard.tsx`) show the type behind the browser experiment `jarvis-agents` (Settings, Experiments, "Jarvis agent support"). The profile also shows it when the agent already has a type other than simple. The wizard offers it for local tmux agents only.
+
+### The Jarvis module
+
+The Jarvis parts are not in this repo. They come from a private module that a host may have. `lib/jarvis-module.mjs` finds and checks it:
+
+- Path: `~/.aimaestro/modules/jarvisbot/aimaestro/index.mjs`, or the file that `AIMAESTRO_JARVIS_MODULE` names.
+- Contract: the module exports `apiVersion`, equal to `JARVIS_API` (now `1`), and a function `createSpeakingSides(deps)`.
+- `loadJarvisModule()` returns `{ module, why }`. `module` is `null` when the file is missing, the `apiVersion` is wrong, `createSpeakingSides` is missing, or the import fails. `why` says which.
+
+`server.mjs` loads the module at startup, next to the device host, and calls `createSpeakingSides` with the host services the parts need. The result is `globalThis._speakingSides`. Device events and the device host check `cerebellumOf(agent)` before they hand an event to it.
+
+**Without the module** (or with a module that does not load), the server logs the reason and Jarvis agents work through their main session, as a Lola agent does. Nothing else changes: the type and brain stay on the agent, and the parts start on a host that has the module.
+
+How the parts work inside is not described here. That lives in the private module.
 
 ## Agent Messaging Protocol (AMP)
 

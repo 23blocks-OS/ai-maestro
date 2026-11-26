@@ -42,6 +42,10 @@ export const tutorials: Tutorial[] = [
         description: 'Enter the project path where this agent will work. For example: ~/projects/my-app. Leave empty to set later.',
       },
       {
+        title: 'Pick a type (optional)',
+        description: 'Simple is the default: one session running your program. Lola is one session on the lolabot framework. Jarvis adds a cerebellum, a fast voice part at the agent\'s devices. The type choice shows when Settings, Experiments, "Jarvis agent support" is on. You can change it later in the agent profile.',
+      },
+      {
         title: 'Click Create Agent',
         description: 'Click the "Create Agent" button. AI Maestro will create a tmux session and start your AI coding tool automatically.',
       },

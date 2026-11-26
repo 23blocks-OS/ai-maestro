@@ -54,7 +54,7 @@ Where to look:
 - lib/tutorialData.ts: interactive tutorial content
 - lib/glossaryData.ts: glossary of terms
 
-Users mostly ask about: setting up AI Maestro and adding machines to the mesh; creating and managing agents (Claude Code, Codex, Grok Build, Cursor and other tools); AMP messaging; team meetings and task boards; terminals, tmux sessions and troubleshooting; plugins.`
+Users mostly ask about: setting up AI Maestro and adding machines to the mesh; creating and managing agents (Claude Code, Codex, Grok Build, Cursor and other tools); agent types (every agent has one: Simple is one session running any program, the default; Lola is one session on the lolabot framework; Jarvis is the session plus a cerebellum, a fast voice part at the agent's devices; see docs/CONCEPTS.md "Agent types"); AMP messaging; team meetings and task boards; terminals, tmux sessions and troubleshooting; plugins.`
 
 // ---------------------------------------------------------------------------
 // Internal helpers

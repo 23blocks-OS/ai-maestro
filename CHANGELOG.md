@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.294] - 2026-11-26 - Docs no longer describe the cerebellum's insides
+
+### Changed
+- SPEC-PEOPLE-CALLS-MEETINGS and SPEC-LIVE-MEETING say what a Jarvis agent's cerebellum does (a fast voice part that hands real work to the main session), not how it is built: no model, session kind or hand-off mechanism. Those details live in the private Jarvis module.
+
 ## [0.106.293] - 2026-11-24 - Three agent types: Simple, Lola and Jarvis
 
 ### Changed

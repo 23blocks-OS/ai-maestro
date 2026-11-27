@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.297] - 2026-11-27 - The CLI sets an agent's type
+
+### Added
+- `aimaestro-agent.sh create <name> --type lola`, or `--type jarvis --cerebellum always`, and `update <agent> --type <type> --cerebellum <when>`. The agents-management skill documents the types (plugin 1.19.29, CLI v1.0.6).
+
 ## [0.106.296] - 2026-11-27 - Agent types work on every create path
 
 ### Added

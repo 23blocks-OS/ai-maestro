@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.298] - 2026-11-27 - The CLI says why the server refused
+
+### Fixed
+- `aimaestro-agent.sh` printed only the server's error code (`Error: invalid_request`). It now prints the reason, for example "type must be one of: simple, lola, jarvis" (plugin 1.19.30, CLI v1.0.7).
+
 ## [0.106.297] - 2026-11-27 - The CLI sets an agent's type
 
 ### Added

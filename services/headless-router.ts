@@ -8,7 +8,7 @@
  * No external routing library needed. All service imports are from services/.
  */
 
-import { listAgentTypes } from '@/services/agent-types-service'
+import { addAgentType, changeAgentType, checkAgentTypeUpdate, deleteAgentType, listAgentTypes } from '@/services/agent-types-service'
 import fs from 'fs'
 import type { IncomingMessage, ServerResponse } from 'http'
 import { parse } from 'url'
@@ -563,6 +563,18 @@ const routes: Route[] = [
   }},
   { method: 'GET', pattern: /^\/api\/agent-types$/, paramNames: [], handler: async (_req, res) => {
     sendServiceResult(res, listAgentTypes())
+  }},
+  { method: 'POST', pattern: /^\/api\/agent-types$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, await addAgentType(await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'GET', pattern: /^\/api\/agent-types\/([^/]+)\/update$/, paramNames: ['name'], handler: async (_req, res, params) => {
+    sendServiceResult(res, await checkAgentTypeUpdate(params.name))
+  }},
+  { method: 'PATCH', pattern: /^\/api\/agent-types\/([^/]+)$/, paramNames: ['name'], handler: async (req, res, params) => {
+    sendServiceResult(res, await changeAgentType(params.name, await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'DELETE', pattern: /^\/api\/agent-types\/([^/]+)$/, paramNames: ['name'], handler: async (_req, res, params) => {
+    sendServiceResult(res, deleteAgentType(params.name))
   }},
   { method: 'GET', pattern: /^\/api\/config$/, paramNames: [], handler: async (_req, res) => {
     sendServiceResult(res, getSystemConfig())

@@ -97,3 +97,61 @@ describe('custom agent types', () => {
     expect(containerTypeProblem('notes', installed)).toBeNull()
   })
 })
+
+describe('adding a type from a repo', () => {
+  const sh = (cmd: string, cwd: string) => require('child_process').execFileSync('sh', ['-c', cmd], { cwd, stdio: 'pipe' }).toString().trim()
+  function repo(manifest: object, files: Record<string, string> = {}) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-type-repo-'))
+    fs.writeFileSync(path.join(dir, 'agent-type.json'), JSON.stringify(manifest))
+    for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t) }
+    sh('git init -q -b main && git add -A && git -c user.email=t@example.com -c user.name=t commit -qm one', dir)
+    return dir
+  }
+  const commitAll = (dir: string, msg: string) => sh(`git add -A && git -c user.email=t@example.com -c user.name=t commit -qm "${msg}" && git rev-parse HEAD`, dir)
+
+  it('clones, checks, pins, updates on request, and removes', async () => {
+    const { addTypeFromRepo, checkTypeUpdate, updateTypeTo, setTypeAllowSafety, removeType } = await import('@/lib/agent-types.mjs')
+    const src = repo(acmeVoice(), { 'prompts/talk.md': 'v1' })
+    const url = `file://${src}`
+    const entry = await addTypeFromRepo({ repo: url }, home, { allowFileUrl: true })
+    expect(entry).toMatchObject({ name: 'acme-voice', repo: url, dir: path.join(home, '.aimaestro', 'agent-types', 'acme-voice') })
+    expect(entry.commit).toMatch(/^[0-9a-f]{40}$/)
+    expect(installedTypes(home, warn)['acme-voice']).toMatchObject({ base: 'jarvis', commit: entry.commit })
+    await expect(addTypeFromRepo({ repo: url }, home, { allowFileUrl: true })).rejects.toThrow(/already on this host/)
+
+    expect(await checkTypeUpdate('acme-voice', home)).toMatchObject({ updateAvailable: false, changes: [] })
+    fs.writeFileSync(path.join(src, 'prompts/talk.md'), 'v2')
+    const v2 = commitAll(src, 'Calmer talk')
+    const check = await checkTypeUpdate('acme-voice', home)
+    expect(check).toMatchObject({ updateAvailable: true, latest: v2 })
+    expect(check.changes[0]).toMatch(/Calmer talk/)
+    // Nothing changes until the operator applies it
+    expect(typeConfigFor({ type: 'jarvis', customType: 'acme-voice' }, installedTypes(home, warn))!.parts.talk).toBe('v1')
+    await updateTypeTo('acme-voice', v2, home)
+    expect(typeConfigFor({ type: 'jarvis', customType: 'acme-voice' }, installedTypes(home, warn))!.parts.talk).toBe('v2')
+
+    // A commit whose manifest breaks is not applied
+    fs.writeFileSync(path.join(src, 'agent-type.json'), JSON.stringify(acmeVoice({ name: 'renamed' })))
+    const bad = commitAll(src, 'rename')
+    await checkTypeUpdate('acme-voice', home)
+    await expect(updateTypeTo('acme-voice', bad, home)).rejects.toThrow(/renames the type/)
+    expect(installedTypes(home, warn)['acme-voice'].commit).toBe(v2)
+
+    expect(setTypeAllowSafety('acme-voice', true, home)).toEqual({ name: 'acme-voice', allowSafety: true })
+    expect(removeType('acme-voice', home)).toEqual({ name: 'acme-voice', removed: true })
+    expect(installedTypes(home, warn)).toEqual({})
+    expect(fs.existsSync(entry.dir)).toBe(false)
+  })
+
+  it('refuses bad input and a repo without a good manifest, leaving nothing behind', async () => {
+    const { addTypeFromRepo, removeType, typesDir } = await import('@/lib/agent-types.mjs')
+    for (const repo of ['-oProxyCommand=x', 'file:///etc', '/tmp/x', '', 'https://x y']) {
+      await expect(addTypeFromRepo({ repo }, home)).rejects.toThrow(/https/)
+    }
+    await expect(addTypeFromRepo({ repo: 'https://example.com/x.git', ref: '--upload-pack=x' }, home)).rejects.toThrow(/ref/)
+    const broken = repo({ agentType: 1, name: 'simple', extends: 'jarvis' })
+    await expect(addTypeFromRepo({ repo: `file://${broken}` }, home, { allowFileUrl: true })).rejects.toThrow(/built-in/)
+    expect(fs.readdirSync(typesDir(home))).toEqual([])
+    expect(() => removeType('nope', home)).toThrow(/No agent type named nope/)
+  })
+})

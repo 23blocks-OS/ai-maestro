@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.1] - 2026-11-27 - Add agent types from a repo
+
+### Added
+- Settings, Agent types: the built-in types and this host's custom types. "Add type" takes a repo address (https, ssh or git@) and an optional branch, tag or commit, clones it, checks its `agent-type.json` and keeps it at that commit. A private repo works when the host's git can read it.
+- "Check for update" shows the newer commit and what changed; the type changes only when the operator applies it, and a commit whose manifest fails is not applied.
+- A type that asks to change the safety rules (`overridesSafety`) shows a switch with a warning; it stays off until the operator turns it on. "Remove" takes a type off the host and says how many agents will run as its base.
+- API: `POST /api/agent-types`, `GET /api/agent-types/<name>/update`, `PATCH /api/agent-types/<name>` (`commit`, `allowSafety`), `DELETE /api/agent-types/<name>`; `GET /api/agent-types` also returns `problems` (listed types that failed their checks) and how many agents use each type.
+
 ## [0.107.0] - 2026-11-27 - Custom agent types
 
 ### Added

@@ -155,3 +155,49 @@ describe('adding a type from a repo', () => {
     expect(() => removeType('nope', home)).toThrow(/No agent type named nope/)
   })
 })
+
+describe('skills a type ships', () => {
+  it('copies them into the agent folder with a marker, never over the agent\'s own, and takes them away with the type', async () => {
+    const { applyTypeSkills, SKILL_MARKER } = await import('@/lib/agent-types.mjs')
+    const outside = path.join(home, 'secret.txt'); fs.writeFileSync(outside, 'x')
+    const dir = typeDir('acme-voice', acmeVoice({ skills: ['skills/greet', 'skills/notes'] }), {
+      'prompts/talk.md': 't', 'skills/greet/SKILL.md': '---\nname: greet\n---\nGreet.', 'skills/greet/ref.md': 'r', 'skills/notes/SKILL.md': '---\nname: notes\n---\nNotes.',
+    })
+    fs.symlinkSync(outside, path.join(dir, 'skills/greet/leak.txt'))
+    list([{ name: 'acme-voice', dir, commit: 'abc1234' }])
+    const types = installedTypes(home, warn)
+    const wd = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-agent-'))
+    // The agent's own skill with the same name as one of the type's
+    fs.mkdirSync(path.join(wd, '.claude/skills/notes'), { recursive: true })
+    fs.writeFileSync(path.join(wd, '.claude/skills/notes/SKILL.md'), 'mine')
+
+    const agent = { name: 'a', workingDirectory: wd, type: 'jarvis', customType: 'acme-voice' }
+    expect(applyTypeSkills(agent, types)).toEqual({ installed: ['greet'], removed: [], skipped: ['notes'] })
+    expect(fs.readFileSync(path.join(wd, '.claude/skills/greet/ref.md'), 'utf8')).toBe('r')
+    expect(fs.existsSync(path.join(wd, '.claude/skills/greet/leak.txt'))).toBe(false)
+    expect(JSON.parse(fs.readFileSync(path.join(wd, '.claude/skills/greet', SKILL_MARKER), 'utf8'))).toEqual({ type: 'acme-voice', commit: 'abc1234' })
+    expect(fs.readFileSync(path.join(wd, '.claude/skills/notes/SKILL.md'), 'utf8')).toBe('mine')
+
+    // Applying again replaces the type's copy with the current one
+    fs.writeFileSync(path.join(dir, 'skills/greet/ref.md'), 'r2')
+    applyTypeSkills(agent, installedTypes(home, warn))
+    expect(fs.readFileSync(path.join(wd, '.claude/skills/greet/ref.md'), 'utf8')).toBe('r2')
+
+    // Back to plain Jarvis: the type's skills go, the agent's own stay
+    expect(applyTypeSkills({ ...agent, customType: undefined }, types)).toEqual({ installed: [], removed: ['greet'], skipped: [] })
+    expect(fs.existsSync(path.join(wd, '.claude/skills/notes/SKILL.md'))).toBe(true)
+    // No folder: nothing to do
+    expect(applyTypeSkills({ ...agent, workingDirectory: path.join(home, 'gone') }, types)).toEqual({ installed: [], removed: [], skipped: [] })
+  })
+
+  it('refuses skill entries that are not skill folders inside the type', () => {
+    const dir = typeDir('bad-skills', acmeVoice({ name: 'bad-skills', skills: ['skills/none', '../..', 'skills/Bad_Name', 'skills/ok', 'other/ok'] }), {
+      'prompts/talk.md': 't', 'skills/Bad_Name/SKILL.md': 's', 'skills/ok/SKILL.md': 's', 'other/ok/SKILL.md': 's',
+    })
+    const problems = manifestProblems(JSON.parse(fs.readFileSync(path.join(dir, 'agent-type.json'), 'utf8')), dir)
+    expect(problems).toHaveLength(4)
+    expect(problems.join(' ')).toMatch(/skills\/none must be a folder/)
+    expect(problems.join(' ')).toMatch(/Bad_Name must be lowercase/)
+    expect(problems.join(' ')).toMatch(/ok is listed twice/)
+  })
+})

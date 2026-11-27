@@ -1,5 +1,5 @@
 /** The agent types this host offers: the built-ins and the custom types it has installed (lib/agent-types.mjs) */
-import { AgentTypeError, addTypeFromRepo, checkTypeUpdate, installedTypes, removeType, setTypeAllowSafety, typeList, updateTypeTo } from '@/lib/agent-types.mjs'
+import { AgentTypeError, addTypeFromRepo, applyTypeSkills, checkTypeUpdate, installedTypes, removeType, setTypeAllowSafety, typeList, updateTypeTo } from '@/lib/agent-types.mjs'
 import { loadAgents } from '@/lib/agent-registry'
 import { serviceError, type ServiceResult } from '@/services/service-errors'
 
@@ -46,7 +46,13 @@ export async function changeAgentType(name: string, body: { commit?: unknown; al
   try {
     let out: object = { name }
     if (body?.allowSafety !== undefined) out = { ...out, ...setTypeAllowSafety(name, body.allowSafety) }
-    if (body?.commit !== undefined) out = { ...out, ...(await updateTypeTo(name, body.commit)) }
+    if (body?.commit !== undefined) {
+      out = { ...out, ...(await updateTypeTo(name, body.commit)) }
+      // Its agents here get the new version of its skills (a type built on it counts too)
+      const types = installedTypes() as Record<string, { chain: string[] }>
+      const using = loadAgents().filter(a => !a.deletedAt && a.customType && types[a.customType]?.chain.includes(name))
+      out = { ...out, agentsUpdated: using.map(a => ({ name: a.name, ...applyTypeSkills(a, types) })) }
+    }
     return { data: out, status: 200 }
   } catch (err) { return fail(err) }
 }

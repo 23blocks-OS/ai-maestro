@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.3] - 2026-11-27 - Agent types ship skills
+
+### Added
+- An agent type can list skill folders (`"skills": ["skills/<name>"]`, each with a `SKILL.md`). When an agent gets the type, on create or by changing its type, they are copied to its `.claude/skills/` with a marker file; updating the type refreshes them on every agent that uses it, and an agent that leaves the type loses them. A skill the agent already has with the same name is never touched, and links inside a skill are not copied.
+
 ## [0.107.2] - 2026-11-27 - The Jarvis module gets general services only
 
 ### Changed

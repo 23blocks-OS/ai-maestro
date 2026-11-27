@@ -165,7 +165,7 @@ export default function AgentTypesSection() {
             <Plus className="w-4 h-4" /> {busy === 'add' ? 'Adding…' : 'Add type'}
           </button>
         </div>
-        <p className="text-xs text-gray-500">The repo is cloned on this host and kept at that commit until you update it. A private repo works when this host&apos;s git can already read it. Nothing in the repo runs.</p>
+        <p className="text-xs text-gray-500">The repo is cloned on this host and kept at that commit until you update it. A private repo works when this host&apos;s git can already read it. Nothing in the repo runs on this host; skills it lists are copied into the folders of its agents.</p>
       </section>
     </div>
   )

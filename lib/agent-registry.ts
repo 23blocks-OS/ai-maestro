@@ -2,7 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { migrateExperiments, typeFields } from './agent-brain.mjs'
-import { installedBases } from './agent-types.mjs'
+import { applyTypeSkills, installedBases } from './agent-types.mjs'
 import { v4 as uuidv4 } from 'uuid'
 import type { Agent, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential, AgentType } from '@/types/agent'
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
@@ -732,8 +732,19 @@ export function createAgent(request: CreateAgentRequest): Agent {
   // Let detached sessions in this dir self-identify (statusline + AMP).
   writeAgentDirHint(agent.name, agent.workingDirectory)
   trustProjectDirectory(agent.workingDirectory, agent.credential)
+  installTypeSkills(agent)
 
   return agent
+}
+
+/** The skills of the agent's custom type into its folder (lib/agent-types.mjs); a failure never blocks the agent */
+function installTypeSkills(agent: Agent): void {
+  try {
+    const r = applyTypeSkills(agent)
+    if (r.installed.length || r.removed.length || r.skipped.length) console.log(`[Registry] ${agent.name}: type skills installed [${r.installed}] removed [${r.removed}] kept the agent's own [${r.skipped}]`)
+  } catch (err) {
+    console.warn(`[Registry] ${agent.name}: could not install its type's skills:`, (err as Error).message)
+  }
 }
 
 /**
@@ -846,6 +857,8 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
 
   saveAgents(agents)
   invalidateAgentCache()
+  // A new type brings its skills and takes the old type's away
+  if (updates.type !== undefined) installTypeSkills(agents[index])
   return agents[index]
 }
 

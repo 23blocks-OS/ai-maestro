@@ -22,6 +22,7 @@ import { createAgent, getAgent, deleteAgent } from '@/lib/agent-registry'
 import { bootstrapAmpIdentity } from '@/services/agents-docker-service'
 import { type ServiceResult, missingField, operationFailed, invalidRequest, invalidField, notFound } from '@/services/service-errors'
 import type { Agent } from '@/types/agent'
+import { containerTypeProblem, typeFields } from '@/lib/agent-brain.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -36,6 +37,8 @@ export type CloudProviderType = 'ec2' | 'ecs'
 
 export interface CloudCreateRequest {
   name: string
+  /** simple (default) or lola; see containerTypeProblem */
+  agentType?: unknown
   provider: CloudProviderType
   ecrImageUrl?: string // ECS only. Auto-built if omitted. Ignored for EC2.
   // AWS config
@@ -338,6 +341,8 @@ export async function createCloudAgent(body: CloudCreateRequest): Promise<Servic
   // Validate required fields
   if (!body.name?.trim()) return missingField('name')
   if (!body.provider || !['ec2', 'ecs'].includes(body.provider)) return invalidRequest('provider must be "ec2" or "ecs"')
+  const typeError = containerTypeProblem(body.agentType)
+  if (typeError) return invalidField('agentType', typeError)
 
   const name = body.name.trim()
   const refused = governanceCheck('agent.create', agentParty({ name }))
@@ -518,6 +523,7 @@ export async function createCloudAgent(body: CloudCreateRequest): Promise<Servic
       } as Agent['deployment'],
       runtime: 'docker',
       tags: body.tags,
+      ...typeFields(body.agentType),
     }
 
     createAgent(agentRecord as Agent)

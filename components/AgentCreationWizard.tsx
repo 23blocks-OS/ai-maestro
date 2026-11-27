@@ -16,6 +16,11 @@ import { useHosts } from '@/hooks/useHosts'
 import type { Host } from '@/types/host'
 import { getRandomAlias } from '@/lib/agent-utils'
 import { useExperiment } from '@/hooks/useExperiment'
+import { AGENT_TYPES, AGENT_TYPE_INFO } from '@/lib/agent-brain.mjs'
+import type { AgentType } from '@/types/agent'
+
+/** The types offered for a runtime: a Jarvis agent's parts expect a terminal session on a host */
+const typesFor = (runtime: string) => (AGENT_TYPES as AgentType[]).filter(t => t !== 'jarvis' || runtime === 'tmux')
 
 // --- Types ---
 
@@ -224,7 +229,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
   const [nameInput, setNameInput] = useState('')
   const [nameError, setNameError] = useState('')
   const [skillPlugins, setSkillPlugins] = useState<string[]>([])
-  const [agentType, setAgentType] = useState<'simple' | 'lola' | 'jarvis'>('simple')
+  const [agentType, setAgentType] = useState<AgentType>('simple')
   const { enabled: jarvisSupport } = useExperiment('jarvis-agents')
   const agentName = nameInput.trim()
 
@@ -262,6 +267,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
     const avatarUrl = getPreviewAvatarUrl(agentName)
     // The tool chosen in the summary. A container runs it by its command (claude, codex, gemini); a local agent is stored under its program name.
     const program = runtime === 'tmux' ? programForCreate(launch.selected) : launch.selected.command
+    const chosenType = jarvisSupport && typesFor(runtime).includes(agentType) && agentType !== 'simple' ? agentType : undefined
 
     try {
       if (runtime === 'ec2' || runtime === 'ecs') {
@@ -271,6 +277,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
           label: personaName,
           avatar: avatarUrl,
           program,
+          agentType: chosenType,
         }
         if (runtime === 'ecs' && cloudEcrImageOverride) cloudPayload.ecrImageUrl = cloudEcrImageOverride
         if (cloudAwsRegion !== 'us-east-1') cloudPayload.awsRegion = cloudAwsRegion
@@ -299,6 +306,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
       } else if (runtime === 'docker') {
         const dockerPayload: Record<string, unknown> = {
           name: agentName,
+          agentType: chosenType,
           workingDirectory: workingDirectory || undefined,
           hostId: hostId || undefined,
           program,
@@ -353,7 +361,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
             permissionMode: launch.modes.length > 0 ? launch.permissionMode : undefined,
             launchOptions: launch.decls.length > 0 ? launch.clean : undefined,
             credential: launch.selected.kind === 'claude' && credential ? credential : undefined,
-            agentType: jarvisSupport && agentType !== 'simple' ? agentType : undefined,
+            agentType: chosenType,
           }),
         })
         const data = await response.json().catch(() => ({}))
@@ -779,8 +787,8 @@ function CreateForm({
   onDeploymentSelect: (opt: DeploymentOption) => void
   skillPlugins: string[]
   onSkillPluginsChange: (refs: string[]) => void
-  agentType: 'simple' | 'lola' | 'jarvis' | null // null: Jarvis agent support is off in this browser
-  onAgentTypeChange: (t: 'simple' | 'lola' | 'jarvis') => void
+  agentType: AgentType | null // null: Jarvis agent support is off in this browser
+  onAgentTypeChange: (t: AgentType) => void
   state: BubbleState
 }) {
   const [showFolder, setShowFolder] = useState(false)
@@ -810,19 +818,19 @@ function CreateForm({
           : <p className="text-xs text-gray-500 mt-1">Letters, numbers, dashes, and underscores only</p>}
       </FormSection>
 
-      {agentType && !isCloud && state.runtime === 'tmux' && (
+      {agentType && (
         <FormSection title="Type">
           <div className="grid grid-cols-3 gap-2" data-testid="create-type">
-            {([['simple', 'Simple', 'One session: the agent you know'], ['lola', 'Lola', 'One session on the lolabot framework'], ['jarvis', 'Jarvis', 'The session plus a cerebellum, a fast voice at its devices']] as const).map(([id, label, hint]) => (
+            {typesFor(state.runtime).map(id => (
               <button
                 key={id}
                 type="button"
                 onClick={() => onAgentTypeChange(id)}
-                aria-pressed={agentType === id}
-                className={`text-left px-3 py-2 rounded-lg border text-sm ${agentType === id ? 'border-blue-500 bg-blue-500/10 text-gray-100' : 'border-gray-700 bg-gray-800 text-gray-300 hover:border-gray-500'}`}
+                aria-pressed={(typesFor(state.runtime).includes(agentType) ? agentType : 'simple') === id}
+                className={`text-left px-3 py-2 rounded-lg border text-sm ${(typesFor(state.runtime).includes(agentType) ? agentType : 'simple') === id ? 'border-blue-500 bg-blue-500/10 text-gray-100' : 'border-gray-700 bg-gray-800 text-gray-300 hover:border-gray-500'}`}
               >
-                <span className="block font-medium">{label}</span>
-                <span className="block text-xs text-gray-500">{hint}</span>
+                <span className="block font-medium">{AGENT_TYPE_INFO[id].label}</span>
+                <span className="block text-xs text-gray-500">{AGENT_TYPE_INFO[id].hint}</span>
               </button>
             ))}
           </div>

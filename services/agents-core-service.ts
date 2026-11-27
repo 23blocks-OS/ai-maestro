@@ -27,7 +27,7 @@
 
 import { noteStartup } from '@/lib/startup-watch'
 import { checkCopilotFields } from '@/lib/transcript-copilot.mjs'
-import { AGENT_TYPES, CEREBELLUM_WARMTH, cerebellumOf } from '@/lib/agent-brain.mjs'
+import { CEREBELLUM_WARMTH, cerebellumOf, typeProblem } from '@/lib/agent-brain.mjs'
 import fs from 'fs'
 import { parseManagerPatch, wouldLoop } from '@/lib/agent-manager'
 import path from 'path'
@@ -1090,8 +1090,8 @@ export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): 
       if ('error' in parsed) return invalidRequest(parsed.error)
       body = { ...body, credential: parsed.credential ?? undefined }
     }
-    if (body.type !== undefined && !(AGENT_TYPES as unknown[]).includes(body.type)) return invalidRequest("type must be 'simple', 'lola' or 'jarvis'")
-    if (body.brain !== undefined && (body.type !== 'jarvis' || typeof body.brain !== 'object' || !(CEREBELLUM_WARMTH as unknown[]).includes(body.brain?.cerebellum))) return invalidRequest("brain needs type 'jarvis' and brain.cerebellum 'when-used' or 'always'")
+    const badType = typeProblem(body.type, body.brain)
+    if (badType) return invalidRequest(badType)
     const party = agentParty({ name: body.name, hostId: body.hostId })
     const refused = governanceCheck('agent.create', party, caller)
       || (grantedNames(null, body.credential).length ? governanceCheck('secret.grant', party, caller) : null)
@@ -1186,7 +1186,8 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
     const idleHours = (body.preferences as { hibernateAfterIdleHours?: unknown } | undefined)?.hibernateAfterIdleHours
     if (!(idleHours === undefined || idleHours === null || idleHours === 0 || (Number.isInteger(idleHours) && (idleHours as number) >= 1 && (idleHours as number) <= 168))) return invalidRequest('preferences.hibernateAfterIdleHours must be a whole number of hours from 1 to 168, or 0 for never')
 
-    if (body.type !== undefined && !(AGENT_TYPES as unknown[]).includes(body.type)) return invalidRequest("type must be 'simple', 'lola' or 'jarvis'")
+    const badType = typeProblem(body.type, undefined)
+    if (badType) return invalidRequest(badType)
     if (body.brain !== undefined && body.brain !== null) {
       const { cerebellum, ...other } = body.brain as { cerebellum?: unknown }
       if (typeof body.brain !== 'object' || Array.isArray(body.brain)) return invalidRequest('brain must be an object')

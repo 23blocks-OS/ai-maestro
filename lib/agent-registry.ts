@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
-import { migrateExperiments } from './agent-brain.mjs'
+import { migrateExperiments, typeFields } from './agent-brain.mjs'
 import { v4 as uuidv4 } from 'uuid'
 import type { Agent, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential } from '@/types/agent'
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
@@ -676,7 +676,7 @@ export function createAgent(request: CreateAgentRequest): Agent {
     ...(request.launchOptions && Object.keys(request.launchOptions).length > 0 ? { launchOptions: request.launchOptions } : {}),
     permissionMode: request.permissionMode || 'supervised',
     ...(request.credential ? { credential: request.credential } : {}),
-    ...(request.type === 'jarvis' ? { type: 'jarvis' as const, brain: request.brain ?? { cerebellum: 'when-used' as const } } : request.type === 'lola' ? { type: 'lola' as const } : {}),
+    ...typeFields(request.type, request.brain),
     runtime: request.runtime || 'tmux',
     launchCount: 0,
     tags: normalizeTags(request.tags),

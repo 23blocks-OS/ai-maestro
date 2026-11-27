@@ -3,6 +3,18 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.106.296] - 2026-11-27 - Agent types work on every create path
+
+### Added
+- Docker and cloud agents can be Simple or Lola, in the create wizard and through `agentType` on `/api/agents/docker/create` and `/api/agents/cloud/create`. Jarvis stays for agents in a terminal session on a host, because its parts expect one.
+- `POST /api/sessions/create` accepts `brain` (`{ cerebellum: 'when-used' | 'always' }`) and forwards it, with the type, when it creates the agent on another host.
+
+### Changed
+- The list of types and their names live in one place, `lib/agent-brain.mjs`: the wizard, the profile, the error messages and every create path read it. Adding a type there adds it everywhere.
+
+### Fixed
+- Importing an agent with a type this host does not know stores it as simple, and keeps a Jarvis agent's cerebellum setting only when it is valid.
+
 ## [0.106.295] - 2026-11-26 - The docs present agent types
 
 ### Changed

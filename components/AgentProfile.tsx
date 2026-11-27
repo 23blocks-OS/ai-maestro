@@ -15,7 +15,8 @@ import {
   GitBranch, FolderGit2, RefreshCw, ExternalLink, AlertTriangle, AudioLines, Brain, MonitorSmartphone,
   FolderTree, Terminal
 } from 'lucide-react'
-import type { Agent, AgentDocumentation, AgentSessionStatus, Repository } from '@/types/agent'
+import type { Agent, AgentDocumentation, AgentSessionStatus, AgentType, Repository } from '@/types/agent'
+import { AGENT_TYPES, AGENT_TYPE_INFO } from '@/lib/agent-brain.mjs'
 import TransferAgentDialog from './TransferAgentDialog'
 import ExportAgentDialog from './ExportAgentDialog'
 import DeleteAgentDialog from './DeleteAgentDialog'
@@ -518,15 +519,13 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         <select
                           value={agent.type || 'simple'}
                           onChange={(e) => {
-                            const type = e.target.value as 'simple' | 'lola' | 'jarvis'
+                            const type = e.target.value as AgentType
                             setAgent({ ...agent, type, brain: type === 'jarvis' ? (agent.brain ?? { cerebellum: 'when-used' }) : undefined })
                             setHasChanges(true)
                           }}
                           className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
                         >
-                          <option value="simple">Simple: one session</option>
-                          <option value="lola">Lola: one session on the lolabot framework</option>
-                          <option value="jarvis">Jarvis: the session plus brain parts</option>
+                          {(AGENT_TYPES as AgentType[]).map(t => <option key={t} value={t}>{AGENT_TYPE_INFO[t].label}: {AGENT_TYPE_INFO[t].hint}</option>)}
                         </select>
                       </label>
                       {agent.type === 'jarvis' && (

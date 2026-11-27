@@ -15,11 +15,11 @@ describe('the private Jarvis module', () => {
 
   it('loads a module with the right apiVersion, and says why when it cannot', async () => {
     expect((await loadJarvisModule(path.join(dir, 'missing.mjs'))).why).toMatch(/no Jarvis module/)
-    expect((await loadJarvisModule(write('old.mjs', 'export const apiVersion = 0; export function createSpeakingSides() {}'))).why).toMatch(/apiVersion 0/)
-    expect((await loadJarvisModule(write('empty.mjs', `export const apiVersion = ${JARVIS_API}`))).why).toMatch(/no createSpeakingSides/)
+    expect((await loadJarvisModule(write('old.mjs', 'export const apiVersion = 0; export async function createParts() {}'))).why).toMatch(/apiVersion 0/)
+    expect((await loadJarvisModule(write('empty.mjs', `export const apiVersion = ${JARVIS_API}`))).why).toMatch(/no createParts/)
     expect((await loadJarvisModule(write('broken.mjs', 'export const = ;'))).why).toMatch(/failed to load/)
-    const ok = await loadJarvisModule(write('ok.mjs', `export const apiVersion = ${JARVIS_API}; export function createSpeakingSides() { return 'sides' }`))
-    expect(ok.module.createSpeakingSides()).toBe('sides')
+    const ok = await loadJarvisModule(write('ok.mjs', `export const apiVersion = ${JARVIS_API}; export async function createParts() { return 'sides' }`))
+    expect(await ok.module.createParts()).toBe('sides')
   })
 
   it('is not in this repo: the brain parts and their design stay private', () => {

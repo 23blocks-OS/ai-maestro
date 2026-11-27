@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.2] - 2026-11-27 - The Jarvis module gets general services only
+
+### Changed
+- The Jarvis module contract is `apiVersion` 2: the module exports `async createParts(deps)`, and AI Maestro passes general services only (a package by name, the environment to run a model as an agent, the agent type's config, voice, devices and meetings). `server.mjs` no longer names the packages the module uses or passes their functions. A host with an apiVersion 1 module logs why and its Jarvis agents answer through their main session until the module is updated (jarvisbot `feat/module-api-2`, merged with this release).
+
 ## [0.107.1] - 2026-11-27 - Add agent types from a repo
 
 ### Added

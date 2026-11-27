@@ -359,10 +359,10 @@ Custom types (backlog F133, in progress) build on these: a folder or git repo wi
 The Jarvis parts are not in this repo. They come from a private module that a host may have. `lib/jarvis-module.mjs` finds and checks it:
 
 - Path: `~/.aimaestro/modules/jarvisbot/aimaestro/index.mjs`, or the file that `AIMAESTRO_JARVIS_MODULE` names.
-- Contract: the module exports `apiVersion`, equal to `JARVIS_API` (now `1`), and a function `createSpeakingSides(deps)`.
-- `loadJarvisModule()` returns `{ module, why }`. `module` is `null` when the file is missing, the `apiVersion` is wrong, `createSpeakingSides` is missing, or the import fails. `why` says which.
+- Contract: the module exports `apiVersion`, equal to `JARVIS_API` (now `2`), and `async createParts(deps)`. `deps` holds AI Maestro's general services only: `importPackage(name)` (a package from this installation), `agentEnv` (`ready`, `prepare`, `env`: the environment to run a model process as the agent, on its own account when it has one), `configFor(agent)` (custom types), and the voice, device and meeting functions. Which packages the parts use, and how, stays in the module.
+- `loadJarvisModule()` returns `{ module, why }`. `module` is `null` when the file is missing, the `apiVersion` is wrong, `createParts` is missing, or the import fails. `why` says which.
 
-`server.mjs` loads the module at startup, next to the device host, and calls `createSpeakingSides` with the host services the parts need. The result is `globalThis._speakingSides`. Device events and the device host check `cerebellumOf(agent)` before they hand an event to it.
+`server.mjs` loads the module at startup, next to the device host, and awaits `createParts` with the host services the parts need. The result is `globalThis._speakingSides`. Device events and the device host check `cerebellumOf(agent)` before they hand an event to it.
 
 **Without the module** (or with a module that does not load), the server logs the reason and Jarvis agents work through their main session, as a Lola agent does. Nothing else changes: the type and brain stay on the agent, and the parts start on a host that has the module.
 

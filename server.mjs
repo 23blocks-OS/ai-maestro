@@ -2707,22 +2707,27 @@ async function startServer(handleRequest) {
       // The cerebellum of Jarvis agents, from the private Jarvis module when this host has it (lib/jarvis-module.mjs):
       // created now, started on the first tap or words. Without it, Jarvis agents answer through their main session
       try {
-        const [{ loadJarvisModule }, { query, tool, createSdkMcpServer }, { buildEnv, loadAgentCredential, credentialReady }, { appendSpeakingLog }, { relayNote }] = await Promise.all([
-          import('./lib/jarvis-module.mjs'), import('@anthropic-ai/claude-agent-sdk'), import('./lib/streaming-runtime.mjs'), import('./lib/speaking-log.mjs'), import('./lib/device-relay.mjs'),
+        const [{ loadJarvisModule }, { buildEnv, loadAgentCredential, credentialReady }, { appendSpeakingLog }, { relayNote }] = await Promise.all([
+          import('./lib/jarvis-module.mjs'), import('./lib/streaming-runtime.mjs'), import('./lib/speaking-log.mjs'), import('./lib/device-relay.mjs'),
         ])
         const jarvis = await loadJarvisModule()
         if (!jarvis.module) throw Object.assign(new Error(`${jarvis.why}: Jarvis agents answer through their main session`), { quiet: true })
-        const { createSpeakingSides } = jarvis.module
         const { toChatEntry } = await import('./lib/speaking-log.mjs')
-        const { z } = await import('zod')
         const devices = () => import('./services/agent-devices-service.ts')
         const value = (r) => { if (r.status !== 200 || r.data?.ok === false) throw new Error(r.data?.error || r.data?.message || 'refused'); return r.data.value }
         const { typeConfigFor } = await import('./lib/agent-types.mjs')
-        globalThis._speakingSides = createSpeakingSides({
+        globalThis._speakingSides = await jarvis.module.createParts({
           cerebellumOf, relayNote,
+          // A package from this installation, by name: the module decides which it needs
+          importPackage: (name) => import(name),
+          // The environment to run a model process as the agent: its own account when it has one (#65)
+          agentEnv: {
+            ready: ({ id, credential }) => credentialReady(id, credential),
+            prepare: ({ id, credential }) => loadAgentCredential(id, credential),
+            env: ({ id, name, credential }) => buildEnv(id, name, credential),
+          },
           // A custom type built on Jarvis replaces prompt parts, start phrases and the model; the module decides what it may
           configFor: (agent) => typeConfigFor(agent),
-          query, buildEnv, loadCredential: (id, c) => loadAgentCredential(id, c), credentialReady,
           // A phone call's reply is over: after its last clip
           turnDone: (agentId, key) => {
             if (!key?.startsWith('call:')) return
@@ -2754,7 +2759,6 @@ async function startServer(handleRequest) {
           },
           transcriptPath: (agent) => resolveJsonlPath(agent)?.path,
           // The device it is at: quick things it does itself (F100). The device's own switches still decide
-          sdkTools: { tool, createSdkMcpServer, z },
           device: {
             look: async (agentId, key) => {
               const v = value(await (await devices()).invokeAgentDevice(agentId, key, { capability: 'camera.snapshot', args: {} }))

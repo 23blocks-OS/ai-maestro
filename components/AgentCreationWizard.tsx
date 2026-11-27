@@ -16,11 +16,11 @@ import { useHosts } from '@/hooks/useHosts'
 import type { Host } from '@/types/host'
 import { getRandomAlias } from '@/lib/agent-utils'
 import { useExperiment } from '@/hooks/useExperiment'
-import { AGENT_TYPES, AGENT_TYPE_INFO } from '@/lib/agent-brain.mjs'
-import type { AgentType } from '@/types/agent'
+import { useAgentTypes } from '@/hooks/useAgentTypes'
+import type { AgentTypeInfo } from '@/services/agent-types-service'
 
-/** The types offered for a runtime: a Jarvis agent's parts expect a terminal session on a host */
-const typesFor = (runtime: string) => (AGENT_TYPES as AgentType[]).filter(t => t !== 'jarvis' || runtime === 'tmux')
+/** The types offered for a runtime: a Jarvis-based agent's parts expect a terminal session on a host */
+const typesFor = (runtime: string, types: AgentTypeInfo[]) => types.filter(t => t.base !== 'jarvis' || runtime === 'tmux')
 
 // --- Types ---
 
@@ -174,6 +174,9 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
   const [workingDirectory, setWorkingDirectory] = useState('')
   const [selectedDeployment, setSelectedDeployment] = useState<DeploymentOption | null>(null)
   const [hostId, setHostId] = useState('')
+  // The type list of the host the agent is made on: custom types are installed per host
+  const typeHost = hosts.find(h => h.id === hostId)
+  const agentTypes = useAgentTypes(typeHost && !typeHost.isSelf ? typeHost.url : '')
   const [runtime, setRuntime] = useState<Runtime>('tmux')
 
   // Docker advanced options
@@ -229,7 +232,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
   const [nameInput, setNameInput] = useState('')
   const [nameError, setNameError] = useState('')
   const [skillPlugins, setSkillPlugins] = useState<string[]>([])
-  const [agentType, setAgentType] = useState<AgentType>('simple')
+  const [agentType, setAgentType] = useState<string>('simple')
   const { enabled: jarvisSupport } = useExperiment('jarvis-agents')
   const agentName = nameInput.trim()
 
@@ -267,7 +270,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
     const avatarUrl = getPreviewAvatarUrl(agentName)
     // The tool chosen in the summary. A container runs it by its command (claude, codex, gemini); a local agent is stored under its program name.
     const program = runtime === 'tmux' ? programForCreate(launch.selected) : launch.selected.command
-    const chosenType = jarvisSupport && typesFor(runtime).includes(agentType) && agentType !== 'simple' ? agentType : undefined
+    const chosenType = jarvisSupport && typesFor(runtime, agentTypes).some(t => t.name === agentType) && agentType !== 'simple' ? agentType : undefined
 
     try {
       if (runtime === 'ec2' || runtime === 'ecs') {
@@ -585,6 +588,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
                 skillPlugins={skillPlugins}
                 onSkillPluginsChange={setSkillPlugins}
                 agentType={jarvisSupport ? agentType : null}
+                agentTypes={agentTypes}
                 onAgentTypeChange={setAgentType}
                 state={{
                   agentName, workingDirectory, hostId, runtime, selectedDeployment,
@@ -772,7 +776,7 @@ function FormSection({ title, children }: { title: string; children: React.React
  */
 function CreateForm({
   nameInput, nameError, onNameChange, onCreate, workingDirectory, onDirectoryChange,
-  hosts, hostId, deploymentOptions, selectedDeployment, onDeploymentSelect, skillPlugins, onSkillPluginsChange, agentType, onAgentTypeChange, state,
+  hosts, hostId, deploymentOptions, selectedDeployment, onDeploymentSelect, skillPlugins, onSkillPluginsChange, agentType, agentTypes, onAgentTypeChange, state,
 }: {
   nameInput: string
   nameError: string
@@ -787,8 +791,9 @@ function CreateForm({
   onDeploymentSelect: (opt: DeploymentOption) => void
   skillPlugins: string[]
   onSkillPluginsChange: (refs: string[]) => void
-  agentType: AgentType | null // null: Jarvis agent support is off in this browser
-  onAgentTypeChange: (t: AgentType) => void
+  agentType: string | null // null: Jarvis agent support is off in this browser
+  agentTypes: AgentTypeInfo[] // the target host's types (GET /api/agent-types)
+  onAgentTypeChange: (t: string) => void
   state: BubbleState
 }) {
   const [showFolder, setShowFolder] = useState(false)
@@ -821,16 +826,16 @@ function CreateForm({
       {agentType && (
         <FormSection title="Type">
           <div className="grid grid-cols-3 gap-2" data-testid="create-type">
-            {typesFor(state.runtime).map(id => (
+            {typesFor(state.runtime, agentTypes).map(({ name: id, label, description }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => onAgentTypeChange(id)}
-                aria-pressed={(typesFor(state.runtime).includes(agentType) ? agentType : 'simple') === id}
-                className={`text-left px-3 py-2 rounded-lg border text-sm ${(typesFor(state.runtime).includes(agentType) ? agentType : 'simple') === id ? 'border-blue-500 bg-blue-500/10 text-gray-100' : 'border-gray-700 bg-gray-800 text-gray-300 hover:border-gray-500'}`}
+                aria-pressed={(typesFor(state.runtime, agentTypes).some(t => t.name === agentType) ? agentType : 'simple') === id}
+                className={`text-left px-3 py-2 rounded-lg border text-sm ${(typesFor(state.runtime, agentTypes).some(t => t.name === agentType) ? agentType : 'simple') === id ? 'border-blue-500 bg-blue-500/10 text-gray-100' : 'border-gray-700 bg-gray-800 text-gray-300 hover:border-gray-500'}`}
               >
-                <span className="block font-medium">{AGENT_TYPE_INFO[id].label}</span>
-                <span className="block text-xs text-gray-500">{AGENT_TYPE_INFO[id].hint}</span>
+                <span className="block font-medium">{label}</span>
+                <span className="block text-xs text-gray-500">{description}</span>
               </button>
             ))}
           </div>

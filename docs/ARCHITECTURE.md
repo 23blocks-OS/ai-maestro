@@ -343,7 +343,7 @@ Every agent has a type. A type is skills plus composition. Skills shape how the 
 
 A Jarvis agent is still one agent. Its parts have no identity of their own.
 
-Planned (backlog F133): your own types, defined in a git repo that follows a few rules, and types that build on another type (for example an "Orb" type that builds on Jarvis with its own prompts).
+Custom types (backlog F133, in progress) build on these: a folder or git repo with an `agent-type.json`, for example an "Acme Voice" type that builds on Jarvis with its own way of talking. See "Custom types" below.
 
 ### Where the type is stored and read
 
@@ -367,6 +367,21 @@ The Jarvis parts are not in this repo. They come from a private module that a ho
 **Without the module** (or with a module that does not load), the server logs the reason and Jarvis agents work through their main session, as a Lola agent does. Nothing else changes: the type and brain stay on the agent, and the parts start on a host that has the module.
 
 How the parts work inside is not described here. That lives in the private module.
+
+### Custom types
+
+A custom type is a folder, usually a git repo checkout, with `agent-type.json` at its root. `lib/agent-types.mjs` reads it.
+
+```json
+{ "agentType": 1, "name": "acme-voice", "label": "Acme Voice", "description": "A calm voice", "extends": "jarvis",
+  "prompts": { "talk": "prompts/talk.md" }, "startPhrases": { "look": "Taking a look." }, "overridesSafety": false }
+```
+
+- `extends` names a built-in type or another custom type; the chain must end at a built-in (its **base**). `name` is 2 to 32 lowercase letters, digits and dashes, and cannot be a built-in name. Every `prompts` file must be inside the folder (links are followed and checked).
+- **The host's list** is `~/.aimaestro/agent-types.json`: `[{ name, dir, repo?, commit?, allowSafety? }]`. A type that fails a check is left out with a warning in the server log. `GET /api/agent-types` returns the built-ins and the installed types; the profile and the wizard read it from the agent's host.
+- **Stored on the agent** as its base plus the custom name: `type: 'jarvis', customType: 'acme-voice'`. Everything that checks the type sees the base, and a host without that type runs the agent as a Jarvis agent. Requests may name a custom type (`type: 'acme-voice'`, `agentType: 'acme-voice'`); `lib/agent-brain.mjs` (`typeProblem`, `typeFields`) resolves it with the host's installed bases. Import keeps `customType` even when the host does not have the type.
+- **Jarvis-based types** reach the Jarvis module through `deps.configFor(agent)` (`typeConfigFor`): the prompt parts, start phrases and model the type sets, the type closest to the agent winning. The module decides what a type may replace. Its prompt parts are **voice** parts (a type may replace them), **safety** parts (only when the type's manifest says `overridesSafety: true` and the host's operator set `allowSafety: true` for it in the list) and **protocol** parts (never: the hand-off to the main session and the quiet answer in a meeting).
+- Not yet: adding a type from a repo URL in Settings, pinned updates, and skills a type installs.
 
 ## Agent Messaging Protocol (AMP)
 

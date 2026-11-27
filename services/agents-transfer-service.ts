@@ -694,11 +694,13 @@ export async function importAgent(
     if (workingDirectory !== importedAgent.workingDirectory) {
       warnings.push(`Working folder ${importedAgent.workingDirectory} is not on this host; using ${workingDirectory}`)
     }
-    // An export from another host or version may carry a type this host does not know: it becomes simple
-    const { type: _importedType, brain: _importedBrain, ...importedRest } = importedAgent
+    // An export from another host or version may carry a type this host does not know: it becomes simple. A custom type
+    // stays named even when this host does not have it: the agent runs as its base until the type is installed
+    const { type: _importedType, brain: _importedBrain, customType: importedCustom, ...importedRest } = importedAgent
     const agentToImport: Agent = {
       ...importedRest,
       ...typeFields(importedAgent.type, importedAgent.brain),
+      ...(typeof importedCustom === 'string' && /^[a-z][a-z0-9-]{1,31}$/.test(importedCustom) ? { customType: importedCustom } : {}),
       id: newAgentId,
       name: newAgentName,
       alias: newAgentName,

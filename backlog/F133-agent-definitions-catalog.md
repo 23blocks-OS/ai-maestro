@@ -1,6 +1,6 @@
 # F133 — Agent definitions: list them, add one from a repo URL
 
-**Status:** Todo
+**Status:** In Progress
 **Type:** Feature
 **Created:** 2026-11-24
 

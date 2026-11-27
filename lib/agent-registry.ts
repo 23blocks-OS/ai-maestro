@@ -2,8 +2,9 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { migrateExperiments, typeFields } from './agent-brain.mjs'
+import { installedBases } from './agent-types.mjs'
 import { v4 as uuidv4 } from 'uuid'
-import type { Agent, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential } from '@/types/agent'
+import type { Agent, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential, AgentType } from '@/types/agent'
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
 import { getSelfHost, getSelfHostId, isSelf } from '@/lib/hosts-config'
 import { renameInIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
@@ -676,7 +677,7 @@ export function createAgent(request: CreateAgentRequest): Agent {
     ...(request.launchOptions && Object.keys(request.launchOptions).length > 0 ? { launchOptions: request.launchOptions } : {}),
     permissionMode: request.permissionMode || 'supervised',
     ...(request.credential ? { credential: request.credential } : {}),
-    ...typeFields(request.type, request.brain),
+    ...typeFields(request.type, request.brain, installedBases()),
     runtime: request.runtime || 'tmux',
     launchCount: 0,
     tags: normalizeTags(request.tags),
@@ -789,7 +790,13 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
   if (updates.humanManager === null) updateData.humanManager = undefined
   if (updates.title === null || updates.title === '') updateData.title = undefined
   if (updates.voice === null) updateData.voice = undefined
-  if (updates.brain === null || (updateData.type && updateData.type !== 'jarvis')) updateData.brain = undefined
+  // A custom type is stored as its built-in base plus customType (lib/agent-types.mjs); simple is stored as no type
+  if (updates.type !== undefined) {
+    const fields: { type?: AgentType; customType?: string } = typeFields(updates.type, undefined, installedBases())
+    updateData.type = fields.type
+    updateData.customType = fields.customType
+  }
+  if (updates.brain === null || (updates.type !== undefined && updateData.type !== 'jarvis')) updateData.brain = undefined
   if (updates.credential === null) updateData.credential = undefined
   if (updates.devicePeople === null) updateData.devicePeople = undefined
   if (updates.deviceNetworks === null) updateData.deviceNetworks = undefined

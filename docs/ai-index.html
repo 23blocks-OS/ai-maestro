@@ -44,7 +44,7 @@
           "priceCurrency": "USD"
         },
         "description": "Dashboard and orchestrator for fleets of AI coding agents (Claude Code, Codex, Grok Build and other terminal agents) running in tmux, on one machine or across hosts. Agent messaging, persistent memory, code graph, secrets vault and a plugin with 14 skills.",
-        "softwareVersion": "0.106.298",
+        "softwareVersion": "0.107.0",
         "releaseNotes": "https://github.com/23blocks-OS/ai-maestro/releases",
         "url": "https://getaimaestro.com/",
         "downloadUrl": "https://github.com/23blocks-OS/ai-maestro",
@@ -147,7 +147,7 @@
                 <li><strong>Jarvis</strong> - Skills plus composition. The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. Its parts come from a private module. A host without the module runs Jarvis agents through their main session.</li>
             </ul>
             <p><strong>Where to set it:</strong> the agent profile and the create wizard, after you turn on Settings, Experiments, "Jarvis agent support". API: <code>type</code> on <code>POST /api/agents</code> and <code>PATCH /api/agents/&lt;id&gt;</code>, <code>agentType</code> on <code>POST /api/sessions/create</code>, and <code>brain.cerebellum: 'when-used' | 'always'</code> for Jarvis. The type moves with the agent between hosts.</p>
-            <p><strong>Planned:</strong> your own types, defined in a git repo that follows a few rules. A type can build on another type (for example an "Orb" type that builds on Jarvis with its own prompts).</p>
+            <p><strong>Planned:</strong> your own types, defined in a git repo that follows a few rules. A type can build on another type (for example an "Acme Voice" type that builds on Jarvis with its own prompts).</p>
         </section>
 
         <section>

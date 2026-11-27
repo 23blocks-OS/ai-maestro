@@ -79,7 +79,7 @@ import { resolveProgramCommand, isNoProgram } from '@/lib/program-command'
 import { buildLaunchCommand } from '@/lib/launch-command'
 import { sanitizeLaunchOptions } from '@/lib/launch-options'
 import { permissionModesFor } from '@/lib/program-choices'
-import type { AgentPermissionMode, AgentType, AgentBrain } from '@/types/agent'
+import type { AgentPermissionMode, RequestedAgentType, AgentBrain } from '@/types/agent'
 import { paneSubmitted, paneStaged, clearInputPlan } from '@/lib/notification-service'
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
 import crypto from 'crypto'
@@ -88,6 +88,7 @@ import { runtimeOf } from '@/lib/agent-runtime-kind.mjs'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { recordCredentialSeen, parseCredential } from '@/lib/agent-credential'
 import { typeProblem } from '@/lib/agent-brain.mjs'
+import { installedBases } from '@/lib/agent-types.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -1090,7 +1091,7 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
   const allowedModes = permissionModesFor(chosenKind)
   const chosenMode = allowedModes.includes(params.permissionMode as AgentPermissionMode) ? (params.permissionMode as AgentPermissionMode) : undefined
   const chosenOptions = sanitizeLaunchOptions(chosenKind, params.launchOptions)
-  const badType = typeProblem(params.agentType, params.brain)
+  const badType = typeProblem(params.agentType, params.brain, installedBases())
   if (badType) return invalidField(params.brain !== undefined ? 'brain' : 'agentType', badType)
   const parsedCredential = params.credential == null ? { credential: null } : parseCredential(params.credential)
   if ('error' in parsedCredential) return invalidField('credential', parsedCredential.error)
@@ -1200,7 +1201,7 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
         ...(chosenMode ? { permissionMode: chosenMode } : {}),
         ...(Object.keys(chosenOptions).length > 0 ? { launchOptions: chosenOptions } : {}),
         ...(chosenCredential ? { credential: chosenCredential } : {}),
-        type: params.agentType as AgentType | undefined,
+        type: params.agentType as RequestedAgentType | undefined,
         brain: params.brain as AgentBrain | undefined,
       })
       console.log(`[Sessions] Registered new agent: ${agentName} (${registeredAgent.id})`)

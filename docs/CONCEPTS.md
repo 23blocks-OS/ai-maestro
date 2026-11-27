@@ -224,7 +224,7 @@ A Jarvis agent is still one agent. Its parts have no identity of their own.
 
 **Where to set it:** the agent profile and the create wizard. Turn on Settings, Experiments, "Jarvis agent support" first. The type is saved with the agent and moves with it between hosts.
 
-**Planned (F133):** your own types, defined in a git repo that follows a few rules. A type can build on another type. Example: an "Orb" type that builds on Jarvis with its own prompts.
+**Planned (F133):** your own types, defined in a git repo that follows a few rules. A type can build on another type. Example: an "Acme Voice" type that builds on Jarvis with its own prompts.
 
 ### Hierarchical Organization
 

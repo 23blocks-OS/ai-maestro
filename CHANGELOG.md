@@ -3,6 +3,17 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.0] - 2026-11-27 - Custom agent types
+
+### Added
+- Custom agent types (F133, first part): a folder or git repo with an `agent-type.json` that builds on Simple, Lola, Jarvis or another custom type. The host lists its types in `~/.aimaestro/agent-types.json`; `lib/agent-types.mjs` checks each manifest (name, what it builds on, prompt files inside its folder) and leaves out broken ones with a warning.
+- `GET /api/agent-types`: the built-in and installed types. The create wizard and the agent profile offer them, read from the agent's host.
+- A Jarvis-based custom type can replace how the agent talks at its devices: prompt parts, start phrases and model, passed to the Jarvis module as `configFor`. Safety parts change only when the type asks (`overridesSafety`) and the host's operator allows it (`allowSafety`); the hand-off and the meeting quiet answer never change.
+
+### Changed
+- An agent of a custom type is stored as its built-in base plus `customType` (`type: 'jarvis', customType: 'acme-voice'`). A host without that type runs the agent as its base. Requests can name a custom type wherever they name a type. Import keeps `customType`.
+- The profile sends the type only when it changed, so saving an agent never drops its custom type.
+
 ## [0.106.298] - 2026-11-27 - The CLI says why the server refused
 
 ### Fixed

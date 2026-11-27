@@ -16,7 +16,7 @@ import {
   FolderTree, Terminal
 } from 'lucide-react'
 import type { Agent, AgentDocumentation, AgentSessionStatus, AgentType, Repository } from '@/types/agent'
-import { AGENT_TYPES, AGENT_TYPE_INFO } from '@/lib/agent-brain.mjs'
+import { useAgentTypes } from '@/hooks/useAgentTypes'
 import TransferAgentDialog from './TransferAgentDialog'
 import ExportAgentDialog from './ExportAgentDialog'
 import DeleteAgentDialog from './DeleteAgentDialog'
@@ -51,6 +51,8 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [hasChanges, setHasChanges] = useState(false)
+  const [typeChanged, setTypeChanged] = useState(false)
+  const agentTypes = useAgentTypes(baseUrl)
   const [editingField, setEditingField] = useState<string | null>(null)
   const [showTagDialog, setShowTagDialog] = useState(false)
   const [newTagValue, setNewTagValue] = useState('')
@@ -210,7 +212,8 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
           title: agent.title ?? null,
           avatar: agent.avatar,
           voice: agent.voice ?? null,
-          type: agent.type,
+          // Only when changed: a custom type this host lacks would be refused, and the agent keeps it
+          ...(typeChanged ? { type: agent.customType || agent.type || 'simple' } : {}),
           brain: agent.brain ?? null,
           owner: agent.owner,
           team: agent.team,
@@ -227,6 +230,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
 
       if (response.ok) {
         setHasChanges(false)
+        setTypeChanged(false)
         setTimeout(() => setSaving(false), 500)
       }
     } catch (error) {
@@ -517,15 +521,18 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                       <label className="block text-xs text-gray-400">
                         Type
                         <select
-                          value={agent.type || 'simple'}
+                          value={agent.customType || agent.type || 'simple'}
                           onChange={(e) => {
-                            const type = e.target.value as AgentType
-                            setAgent({ ...agent, type, brain: type === 'jarvis' ? (agent.brain ?? { cerebellum: 'when-used' }) : undefined })
+                            const picked = agentTypes.find(t => t.name === e.target.value)
+                            if (!picked) return
+                            setAgent({ ...agent, type: picked.base as AgentType, customType: picked.builtIn ? undefined : picked.name, brain: picked.base === 'jarvis' ? (agent.brain ?? { cerebellum: 'when-used' }) : undefined })
+                            setTypeChanged(true)
                             setHasChanges(true)
                           }}
                           className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
                         >
-                          {(AGENT_TYPES as AgentType[]).map(t => <option key={t} value={t}>{AGENT_TYPE_INFO[t].label}: {AGENT_TYPE_INFO[t].hint}</option>)}
+                          {agentTypes.map(t => <option key={t.name} value={t.name}>{t.label}: {t.description}</option>)}
+                          {agent.customType && !agentTypes.some(t => t.name === agent.customType) && <option value={agent.customType}>{agent.customType} (not installed on this host: runs as {agent.type})</option>}
                         </select>
                       </label>
                       {agent.type === 'jarvis' && (

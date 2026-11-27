@@ -2717,8 +2717,11 @@ async function startServer(handleRequest) {
         const { z } = await import('zod')
         const devices = () => import('./services/agent-devices-service.ts')
         const value = (r) => { if (r.status !== 200 || r.data?.ok === false) throw new Error(r.data?.error || r.data?.message || 'refused'); return r.data.value }
+        const { typeConfigFor } = await import('./lib/agent-types.mjs')
         globalThis._speakingSides = createSpeakingSides({
           cerebellumOf, relayNote,
+          // A custom type built on Jarvis replaces prompt parts, start phrases and the model; the module decides what it may
+          configFor: (agent) => typeConfigFor(agent),
           query, buildEnv, loadCredential: (id, c) => loadAgentCredential(id, c), credentialReady,
           // A phone call's reply is over: after its last clip
           turnDone: (agentId, key) => {

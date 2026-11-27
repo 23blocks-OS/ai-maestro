@@ -1,0 +1,99 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { installedTypes, installedBases, manifestProblems, typeConfigFor, typeList, typesFile } from '@/lib/agent-types.mjs'
+import { containerTypeProblem, typeFields, typeProblem } from '@/lib/agent-brain.mjs'
+
+let home: string
+const warnings: string[] = []
+const warn = (m: string) => warnings.push(m)
+
+/** A type folder with its manifest and files */
+function typeDir(name: string, manifest: object, files: Record<string, string> = {}) {
+  const dir = path.join(home, 'types', name)
+  for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text) }
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'agent-type.json'), JSON.stringify(manifest))
+  return dir
+}
+function list(entries: object[]) {
+  fs.mkdirSync(path.dirname(typesFile(home)), { recursive: true })
+  fs.writeFileSync(typesFile(home), JSON.stringify(entries))
+}
+const acmeVoice = (extra = {}) => ({ agentType: 1, name: 'acme-voice', label: 'Acme Voice', description: 'A calm voice', extends: 'jarvis', prompts: { talk: 'prompts/talk.md' }, startPhrases: { look: 'Peeking.' }, ...extra })
+
+beforeEach(() => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-types-'))
+  warnings.length = 0
+})
+
+describe('custom agent types', () => {
+  it('has none when the host lists none', () => {
+    expect(installedTypes(home, warn)).toEqual({})
+    expect(typeList({}).map((t: any) => t.name)).toEqual(['simple', 'lola', 'jarvis'])
+  })
+
+  it('reads an installed type, its base and its config', () => {
+    const dir = typeDir('acme-voice', acmeVoice({ model: 'claude-haiku-5-5' }), { 'prompts/talk.md': 'How to talk:\n- Hum.\n' })
+    list([{ name: 'acme-voice', dir }])
+    const types = installedTypes(home, warn)
+    expect(types['acme-voice']).toMatchObject({ name: 'acme-voice', label: 'Acme Voice', base: 'jarvis', chain: ['acme-voice'], allowSafety: false })
+    expect(installedBases(types)).toEqual({ 'acme-voice': 'jarvis' })
+    expect(typeList(types).at(-1)).toMatchObject({ name: 'acme-voice', base: 'jarvis', builtIn: false })
+    expect(typeConfigFor({ type: 'jarvis', customType: 'acme-voice' }, types)).toEqual({ parts: { talk: 'How to talk:\n- Hum.\n' }, startPhrases: { look: 'Peeking.' }, model: 'claude-haiku-5-5', allowSafety: false })
+    // A built-in agent, or one whose stored base no longer matches, gets no custom config
+    expect(typeConfigFor({ type: 'jarvis' }, types)).toBeUndefined()
+    expect(typeConfigFor({ type: 'lola', customType: 'acme-voice' }, types)).toBeUndefined()
+    expect(typeConfigFor({ type: 'jarvis', customType: 'missing' }, types)).toBeUndefined()
+  })
+
+  it('builds on another custom type, the closer type winning', () => {
+    const voiceDir = typeDir('acme-voice', acmeVoice({ prompts: { talk: 'prompts/talk.md', whose: 'prompts/whose.md' } }), { 'prompts/talk.md': 'voice talk', 'prompts/whose.md': 'voice whose' })
+    const miniDir = typeDir('mini-voice', { agentType: 1, name: 'mini-voice', extends: 'acme-voice', prompts: { talk: 'talk.md' }, startPhrases: { listen: 'Ears on.' } }, { 'talk.md': 'mini talk' })
+    list([{ name: 'acme-voice', dir: voiceDir }, { name: 'mini-voice', dir: miniDir }])
+    const types = installedTypes(home, warn)
+    expect(types['mini-voice']).toMatchObject({ base: 'jarvis', chain: ['mini-voice', 'acme-voice'] })
+    expect(typeConfigFor({ type: 'jarvis', customType: 'mini-voice' }, types)).toMatchObject({ parts: { talk: 'mini talk', whose: 'voice whose' }, startPhrases: { look: 'Peeking.', listen: 'Ears on.' } })
+  })
+
+  it('leaves out broken types: bad manifest, files outside the folder, loops, a name mismatch', () => {
+    const outside = path.join(home, 'secret.txt'); fs.writeFileSync(outside, 'x')
+    const escape = typeDir('escape', acmeVoice({ name: 'escape', prompts: { talk: '../../secret.txt' } }))
+    const link = typeDir('link', acmeVoice({ name: 'link', prompts: { talk: 'p.md' } }))
+    fs.symlinkSync(outside, path.join(link, 'p.md'))
+    const a = typeDir('loop-a', { agentType: 1, name: 'loop-a', extends: 'loop-b' })
+    const b = typeDir('loop-b', { agentType: 1, name: 'loop-b', extends: 'loop-a' })
+    const builtin = typeDir('jarvis2', { agentType: 1, name: 'jarvis', extends: 'simple' })
+    const renamed = typeDir('renamed', acmeVoice())
+    list([{ name: 'escape', dir: escape }, { name: 'link', dir: link }, { name: 'loop-a', dir: a }, { name: 'loop-b', dir: b }, { name: 'jarvis', dir: builtin }, { name: 'other', dir: renamed }, { name: 'gone', dir: path.join(home, 'nope') }])
+    expect(installedTypes(home, warn)).toEqual({})
+    expect(warnings.length).toBe(7)
+    expect(manifestProblems({ agentType: 2, name: 'X', extends: '' }, home)).toHaveLength(3)
+  })
+
+  it('allows safety parts only when the type asks and the operator agreed', () => {
+    const dir = typeDir('kiosk', acmeVoice({ name: 'kiosk', overridesSafety: true }), { 'prompts/talk.md': 't' })
+    list([{ name: 'kiosk', dir }])
+    expect(installedTypes(home, warn).kiosk.allowSafety).toBe(false)
+    list([{ name: 'kiosk', dir, allowSafety: true }])
+    expect(installedTypes(home, warn).kiosk.allowSafety).toBe(true)
+    const plain = typeDir('plain', acmeVoice({ name: 'plain' }), { 'prompts/talk.md': 't' })
+    list([{ name: 'plain', dir: plain, allowSafety: true }])
+    expect(installedTypes(home, warn).plain.allowSafety).toBe(false)
+  })
+
+  it('stores a custom type as its base plus customType, and checks it like a built-in', () => {
+    const installed = { 'acme-voice': 'jarvis', notes: 'lola' }
+    expect(typeFields('acme-voice', undefined, installed)).toEqual({ type: 'jarvis', customType: 'acme-voice', brain: { cerebellum: 'when-used' } })
+    expect(typeFields('acme-voice', { cerebellum: 'always' }, installed)).toEqual({ type: 'jarvis', customType: 'acme-voice', brain: { cerebellum: 'always' } })
+    expect(typeFields('notes', undefined, installed)).toEqual({ type: 'lola', customType: 'notes' })
+    expect(typeFields('acme-voice', undefined, {})).toEqual({})
+    expect(typeProblem('acme-voice', { cerebellum: 'always' }, installed)).toBeNull()
+    expect(typeProblem('notes', { cerebellum: 'always' }, installed)).toMatch(/Jarvis type/)
+    expect(typeProblem('acme-voice', undefined, {})).toMatch(/simple, lola, jarvis$/)
+    expect(typeProblem('nope', undefined, installed)).toMatch(/simple, lola, jarvis, acme-voice, notes/)
+    expect(containerTypeProblem('acme-voice', installed)).toMatch(/terminal session/)
+    expect(containerTypeProblem('notes', installed)).toBeNull()
+  })
+})

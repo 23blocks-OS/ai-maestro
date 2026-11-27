@@ -22,7 +22,8 @@ import { createAgent, getAgent, deleteAgent } from '@/lib/agent-registry'
 import { bootstrapAmpIdentity } from '@/services/agents-docker-service'
 import { type ServiceResult, missingField, operationFailed, invalidRequest, invalidField, notFound } from '@/services/service-errors'
 import type { Agent } from '@/types/agent'
-import { containerTypeProblem, typeFields } from '@/lib/agent-brain.mjs'
+import { containerTypeProblem } from '@/lib/agent-brain.mjs'
+import { installedBases } from '@/lib/agent-types.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -341,7 +342,7 @@ export async function createCloudAgent(body: CloudCreateRequest): Promise<Servic
   // Validate required fields
   if (!body.name?.trim()) return missingField('name')
   if (!body.provider || !['ec2', 'ecs'].includes(body.provider)) return invalidRequest('provider must be "ec2" or "ecs"')
-  const typeError = containerTypeProblem(body.agentType)
+  const typeError = containerTypeProblem(body.agentType, installedBases())
   if (typeError) return invalidField('agentType', typeError)
 
   const name = body.name.trim()
@@ -523,7 +524,7 @@ export async function createCloudAgent(body: CloudCreateRequest): Promise<Servic
       } as Agent['deployment'],
       runtime: 'docker',
       tags: body.tags,
-      ...typeFields(body.agentType),
+      type: body.agentType as Agent['type'], // createAgent resolves a custom type to its base
     }
 
     createAgent(agentRecord as Agent)

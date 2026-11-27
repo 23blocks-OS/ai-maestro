@@ -18,8 +18,9 @@ import { getHosts, isSelfHost, getOrganization } from '@/lib/hosts-config'
 import { generateKeyPair, saveKeyPair } from '@/lib/amp-keys'
 import { registerAgent } from '@/services/amp-service'
 import { type ServiceResult, missingField, operationFailed, invalidRequest, invalidField, invalidState, notFound, gone, serviceError } from '@/services/service-errors'
-import type { Agent, AgentType, SandboxMount } from '@/types/agent'
+import type { Agent, RequestedAgentType, SandboxMount } from '@/types/agent'
 import { containerTypeProblem } from '@/lib/agent-brain.mjs'
+import { installedBases } from '@/lib/agent-types.mjs'
 import { PERMISSION_MODE_TO_CLI } from '@/types/agent'
 import type { AgentPermissionMode } from '@/types/agent'
 import { CONTAINER_CWD_GEMINI_PROJECT } from '@/lib/container-utils'
@@ -1197,7 +1198,7 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
     return invalidRequest(envError)
   }
 
-  const typeError = containerTypeProblem(body.agentType)
+  const typeError = containerTypeProblem(body.agentType, installedBases())
   if (typeError) return invalidField('agentType', typeError)
 
   const name = body.name.trim().toLowerCase()
@@ -1428,7 +1429,7 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
       createSession: true,
       deploymentType: 'cloud',
       hostId: body.hostId,
-      type: body.agentType as AgentType | undefined,
+      type: body.agentType as RequestedAgentType | undefined,
     })
 
     const agents = loadAgents()

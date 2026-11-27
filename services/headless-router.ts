@@ -8,6 +8,7 @@
  * No external routing library needed. All service imports are from services/.
  */
 
+import { listAgentTypes } from '@/services/agent-types-service'
 import fs from 'fs'
 import type { IncomingMessage, ServerResponse } from 'http'
 import { parse } from 'url'
@@ -559,6 +560,9 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/telemetry\/v1\/metrics$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req).catch(() => ({}))
     sendServiceResult(res, receiveClaudeMetrics(body))
+  }},
+  { method: 'GET', pattern: /^\/api\/agent-types$/, paramNames: [], handler: async (_req, res) => {
+    sendServiceResult(res, listAgentTypes())
   }},
   { method: 'GET', pattern: /^\/api\/config$/, paramNames: [], handler: async (_req, res) => {
     sendServiceResult(res, getSystemConfig())

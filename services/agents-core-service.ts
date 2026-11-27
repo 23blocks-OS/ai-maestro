@@ -28,6 +28,7 @@
 import { noteStartup } from '@/lib/startup-watch'
 import { checkCopilotFields } from '@/lib/transcript-copilot.mjs'
 import { CEREBELLUM_WARMTH, cerebellumOf, typeProblem } from '@/lib/agent-brain.mjs'
+import { installedBases } from '@/lib/agent-types.mjs'
 import fs from 'fs'
 import { parseManagerPatch, wouldLoop } from '@/lib/agent-manager'
 import path from 'path'
@@ -1090,7 +1091,7 @@ export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): 
       if ('error' in parsed) return invalidRequest(parsed.error)
       body = { ...body, credential: parsed.credential ?? undefined }
     }
-    const badType = typeProblem(body.type, body.brain)
+    const badType = typeProblem(body.type, body.brain, installedBases())
     if (badType) return invalidRequest(badType)
     const party = agentParty({ name: body.name, hostId: body.hostId })
     const refused = governanceCheck('agent.create', party, caller)
@@ -1186,14 +1187,15 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
     const idleHours = (body.preferences as { hibernateAfterIdleHours?: unknown } | undefined)?.hibernateAfterIdleHours
     if (!(idleHours === undefined || idleHours === null || idleHours === 0 || (Number.isInteger(idleHours) && (idleHours as number) >= 1 && (idleHours as number) <= 168))) return invalidRequest('preferences.hibernateAfterIdleHours must be a whole number of hours from 1 to 168, or 0 for never')
 
-    const badType = typeProblem(body.type, undefined)
+    const installed = installedBases()
+    const badType = typeProblem(body.type, undefined, installed)
     if (badType) return invalidRequest(badType)
     if (body.brain !== undefined && body.brain !== null) {
       const { cerebellum, ...other } = body.brain as { cerebellum?: unknown }
       if (typeof body.brain !== 'object' || Array.isArray(body.brain)) return invalidRequest('brain must be an object')
       if (cerebellum !== undefined && !(CEREBELLUM_WARMTH as unknown[]).includes(cerebellum)) return invalidRequest("brain.cerebellum must be 'when-used' or 'always'")
       if (Object.keys(other).length) return invalidRequest('brain has only cerebellum')
-      if ((body.type ?? existing?.type) !== 'jarvis') return invalidRequest("brain parts need type 'jarvis'")
+      if ((body.type !== undefined ? (installed[body.type as string] ?? body.type) : existing?.type) !== 'jarvis') return invalidRequest('brain parts need a Jarvis type')
     }
 
     if (body.devicePeople !== undefined && body.devicePeople !== null) {

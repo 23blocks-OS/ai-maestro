@@ -141,7 +141,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 ### Security
 
 - **F132** — [An agent acts only as itself (GHSA-mmf3-jr8g-c546)](./backlog/F132-agents-act-only-as-themselves.md) — `In Progress`
-- **F133** — [Agent definitions: list them, add one from a repo URL](./backlog/F133-agent-definitions-catalog.md) — `Todo`
+- **F133** — [Agent definitions: list them, add one from a repo URL](./backlog/F133-agent-definitions-catalog.md) — `In Progress`
 
 ## Bugs
 

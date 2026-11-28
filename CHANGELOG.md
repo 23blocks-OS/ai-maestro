@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.5] - 2026-11-27 - Wake survives a shell startup question
+
+### Fixed
+- Waking an agent while its new shell asked a one-key question (oh-my-zsh's "update? [Y/n]") lost the first letter of the launch line: `export` became `xport`, and the agent started without `AIM_AGENT_ID`, so its device and secret commands could not tell which agent it was. The launch line now starts with a space, which such a question takes as "no".
+- `aimaestro-agent.sh delete --help` says what delete does: the project folder and the agent's data stay on disk (plugin 1.19.32, CLI v1.0.9).
+
 ## [0.107.4] - 2026-11-27 - The agents CLI starts the session it creates
 
 ### Fixed

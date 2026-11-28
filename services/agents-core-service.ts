@@ -117,6 +117,10 @@ const CIRCUIT_BREAKER_THRESHOLD = parseInt(process.env.CIRCUIT_BREAKER_THRESHOLD
 const INITIAL_BACKOFF_MS = 30_000   // 30 seconds
 const MAX_BACKOFF_MS = 300_000      // 5 minutes
 
+// A shell startup question that reads one key (oh-my-zsh's "update? [Y/n]") eats the
+// first character of the launch line; a leading space is a key it can eat harmlessly.
+const LAUNCH_LINE_LEAD = ' '
+
 export function isCircuitOpen(hostId: string): boolean {
   const state = circuitStates.get(hostId)
   if (!state || state.openUntil === 0) return false
@@ -2175,7 +2179,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
       if (isNoProgram(program)) {
         // Export env vars for terminal-only mode
         try {
-          await runtime.sendKeys(sessionName, `"export AMP_DIR='${ampDir}' AIM_AGENT_NAME='${agentName}' AIM_AGENT_ID='${agentId}'; unset CLAUDECODE"`, { enter: true })
+          await runtime.sendKeys(sessionName, `"${LAUNCH_LINE_LEAD}export AMP_DIR='${ampDir}' AIM_AGENT_NAME='${agentName}' AIM_AGENT_ID='${agentId}'; unset CLAUDECODE"`, { enter: true })
         } catch { /* non-fatal */ }
         console.log(`[Wake] Terminal only mode - no AI program started`)
       } else {
@@ -2250,7 +2254,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
           const ampInit = ampDir && !fs.existsSync(path.join(ampDir, 'keys', 'private.pem'))
             ? 'command -v amp-init.sh >/dev/null 2>&1 && amp-init.sh --auto >/dev/null 2>&1; '
             : ''
-          await runtime.sendKeys(sessionName, `"${envExport}${ampInit}unset CLAUDECODE; ${fullCommand}"`, { enter: true })
+          await runtime.sendKeys(sessionName, `"${LAUNCH_LINE_LEAD}${envExport}${ampInit}unset CLAUDECODE; ${fullCommand}"`, { enter: true })
         } catch (error) {
           console.error(`[Wake] Failed to start program:`, error)
         }

@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.6] - 2026-11-27 - A call turn says where it went
+
+### Added
+- The server logs one line per phone call turn (`call:said`): whether it went to the agent's speaking side or to its terminal, and why (no cerebellum, the Jarvis module not loaded, declined, or an error). Without it, a call that ended up in the chat could not be told apart from a phone that sent chat.
+
 ## [0.107.5] - 2026-11-27 - Wake survives a shell startup question
 
 ### Fixed

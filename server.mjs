@@ -2532,6 +2532,7 @@ async function startServer(handleRequest) {
               for (const delay of [500, 1500, 3000, 5000, 8000]) setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
             }
             let taken = false
+            let why = 'no agent for this session'
             try {
               const [{ getAgent, getAgentBySession }, { listDevices }] = await Promise.all([import('./lib/agent-registry.ts'), import('./services/person-devices-service.ts')])
               const agent = (parsed.agentId && getAgent(parsed.agentId)) || getAgentBySession(sessionName)
@@ -2545,10 +2546,16 @@ async function startServer(handleRequest) {
                 // One reply per turn: its sentences are numbered, and call:done closes it
                 ws._callReply = { id: globalThis.crypto.randomUUID(), seq: 0 }
                 taken = await sides.handleReady(agent, { deviceKey: key, deviceName: 'phone call', text, source: 'voice', person, fallback: viaPane })
+                why = taken ? 'cerebellum on' : 'the speaking side declined it'
+              } else if (agent) {
+                why = !cerebellumOf(agent) ? 'no cerebellum' : 'the Jarvis module is not loaded'
               }
             } catch (err) {
+              why = `error: ${err.message}`
               console.error(`[Call] Could not give the call to the speaking side: ${err.message}`)
             }
+            // One line per turn, so a call that ended up in the chat says why (asked by the phone app team)
+            console.log(`[Call] ${sessionName}: call:said -> ${taken ? 'speaking-side' : 'pane'} (${why})`)
             if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'call:heard', via: taken ? 'speaking-side' : 'pane' }))
             if (!taken) await viaPane()
             return

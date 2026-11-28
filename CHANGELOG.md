@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.4] - 2026-11-27 - The agents CLI starts the session it creates
+
+### Fixed
+- `aimaestro-agent.sh create` printed `Session: <name> (tmux)` but never started it. It now wakes the new agent unless `--no-session` is given (plugin 1.19.31, CLI v1.0.8).
+
 ## [0.107.3] - 2026-11-27 - Agent types ship skills
 
 ### Added

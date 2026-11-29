@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.9] - 2026-11-29
+
+### Fixed
+- Messaging (AMP) and identity (AID) scripts work in Git Bash on native Windows: accents and emoji in messages survive. Plugin 1.19.34.
+
 ## [0.107.8] - 2026-11-28 - AI Maestro on Windows without WSL
 
 ### Added

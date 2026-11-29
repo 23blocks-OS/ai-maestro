@@ -3,14 +3,158 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [0.107.8] - 2026-11-28 - AI Maestro on Windows without WSL
 
 ### Added
 - AI Maestro runs on Windows without WSL (F041): agents in psmux, the native Windows tmux, with Windows PowerShell panes; the agent tools run in Git Bash. One line installs it: `irm https://raw.githubusercontent.com/23blocks-OS/ai-maestro/main/install.ps1 | iex` (no administrator rights; installs Git, Node.js 24, Yarn, psmux and jq when missing, checked by SHA-256). It adds the `ai-maestro` command (open, start, stop, restart, status, logs, update), a Start menu entry and a login task. Secrets use Windows DPAPI. WSL2 installs are unchanged. Guide: docs/WINDOWS-NATIVE.md. Ported from lolad's native Windows support.
 - `node scripts/tmux-selfcheck.mjs` (F045) runs AI Maestro's tmux calls against any tmux binary (`--bin psmux`) in a private server and names each operation that fails.
 
 ### Fixed
+- Text sent to a pane that ends in `;` arrives whole (tmux read a trailing `;` as a command separator): only those characters go as hex. Long multi-line text still goes as typed text, so it stays under tmux's command length limit.
 - Agent scripts send request bodies to curl on stdin, so accents and emoji survive Git for Windows' curl; `list-agents`, `export-agent` and `import-agent` use jq instead of python3. Plugin: 23blocks-OS/ai-maestro-plugins (companion PR).
+
+## [0.107.7] - 2026-11-28 - Device commands take --agent anywhere
+
+### Fixed
+- `adp-device.sh` (plugin 1.19.33) reads `--agent <id>` after the command too. `adp-device.sh list --agent <id>` ignored it and acted as the agent in `AIM_AGENT_ID`, or failed with "Unknown option".
+
+## [0.107.6] - 2026-11-27 - A call turn says where it went
+
+### Added
+- The server logs one line per phone call turn (`call:said`): whether it went to the agent's speaking side or to its terminal, and why (no cerebellum, the Jarvis module not loaded, declined, or an error). Without it, a call that ended up in the chat could not be told apart from a phone that sent chat.
+
+## [0.107.5] - 2026-11-27 - Wake survives a shell startup question
+
+### Fixed
+- Waking an agent while its new shell asked a one-key question (oh-my-zsh's "update? [Y/n]") lost the first letter of the launch line: `export` became `xport`, and the agent started without `AIM_AGENT_ID`, so its device and secret commands could not tell which agent it was. The launch line now starts with a space, which such a question takes as "no".
+- `aimaestro-agent.sh delete --help` says what delete does: the project folder and the agent's data stay on disk (plugin 1.19.32, CLI v1.0.9).
+
+## [0.107.4] - 2026-11-27 - The agents CLI starts the session it creates
+
+### Fixed
+- `aimaestro-agent.sh create` printed `Session: <name> (tmux)` but never started it. It now wakes the new agent unless `--no-session` is given (plugin 1.19.31, CLI v1.0.8).
+
+## [0.107.3] - 2026-11-27 - Agent types ship skills
+
+### Added
+- An agent type can list skill folders (`"skills": ["skills/<name>"]`, each with a `SKILL.md`). When an agent gets the type, on create or by changing its type, they are copied to its `.claude/skills/` with a marker file; updating the type refreshes them on every agent that uses it, and an agent that leaves the type loses them. A skill the agent already has with the same name is never touched, and links inside a skill are not copied.
+
+## [0.107.2] - 2026-11-27 - The Jarvis module gets general services only
+
+### Changed
+- The Jarvis module contract is `apiVersion` 2: the module exports `async createParts(deps)`, and AI Maestro passes general services only (a package by name, the environment to run a model as an agent, the agent type's config, voice and devices). `server.mjs` no longer names the packages the module uses or passes their functions. A host with an apiVersion 1 module logs why and its Jarvis agents answer through their main session until the module is updated (jarvisbot `feat/module-api-2`, merged with this release).
+
+## [0.107.1] - 2026-11-27 - Add agent types from a repo
+
+### Added
+- Settings, Agent types: the built-in types and this host's custom types. "Add type" takes a repo address (https, ssh or git@) and an optional branch, tag or commit, clones it, checks its `agent-type.json` and keeps it at that commit. A private repo works when the host's git can read it.
+- "Check for update" shows the newer commit and what changed; the type changes only when the operator applies it, and a commit whose manifest fails is not applied.
+- A type that asks to change the safety rules (`overridesSafety`) shows a switch with a warning; it stays off until the operator turns it on. "Remove" takes a type off the host and says how many agents will run as its base.
+- API: `POST /api/agent-types`, `GET /api/agent-types/<name>/update`, `PATCH /api/agent-types/<name>` (`commit`, `allowSafety`), `DELETE /api/agent-types/<name>`; `GET /api/agent-types` also returns `problems` (listed types that failed their checks) and how many agents use each type.
+
+## [0.107.0] - 2026-11-27 - Custom agent types
+
+### Added
+- Custom agent types (F133, first part): a folder or git repo with an `agent-type.json` that builds on Simple, Lola, Jarvis or another custom type. The host lists its types in `~/.aimaestro/agent-types.json`; `lib/agent-types.mjs` checks each manifest (name, what it builds on, prompt files inside its folder) and leaves out broken ones with a warning.
+- `GET /api/agent-types`: the built-in and installed types. The create wizard and the agent profile offer them, read from the agent's host.
+- A Jarvis-based custom type can replace how the agent talks at its devices: prompt parts, start phrases and model, passed to the Jarvis module as `configFor`. Safety parts change only when the type asks (`overridesSafety`) and the host's operator allows it (`allowSafety`); the hand-off and the meeting quiet answer never change.
+
+### Changed
+- An agent of a custom type is stored as its built-in base plus `customType` (`type: 'jarvis', customType: 'acme-voice'`). A host without that type runs the agent as its base. Requests can name a custom type wherever they name a type. Import keeps `customType`.
+- The profile sends the type only when it changed, so saving an agent never drops its custom type.
+
+## [0.106.298] - 2026-11-27 - The CLI says why the server refused
+
+### Fixed
+- `aimaestro-agent.sh` printed only the server's error code (`Error: invalid_request`). It now prints the reason, for example "type must be one of: simple, lola, jarvis" (plugin 1.19.30, CLI v1.0.7).
+
+## [0.106.297] - 2026-11-27 - The CLI sets an agent's type
+
+### Added
+- `aimaestro-agent.sh create <name> --type lola`, or `--type jarvis --cerebellum always`, and `update <agent> --type <type> --cerebellum <when>`. The agents-management skill documents the types (plugin 1.19.29, CLI v1.0.6).
+
+## [0.106.296] - 2026-11-27 - Agent types work on every create path
+
+### Added
+- Docker and cloud agents can be Simple or Lola, in the create wizard and through `agentType` on `/api/agents/docker/create` and `/api/agents/cloud/create`. Jarvis stays for agents in a terminal session on a host, because its parts expect one.
+- `POST /api/sessions/create` accepts `brain` (`{ cerebellum: 'when-used' | 'always' }`) and forwards it, with the type, when it creates the agent on another host.
+
+### Changed
+- The list of types and their names live in one place, `lib/agent-brain.mjs`: the wizard, the profile, the error messages and every create path read it. Adding a type there adds it everywhere.
+
+### Fixed
+- Importing an agent with a type this host does not know stores it as simple, and keeps a Jarvis agent's cerebellum setting only when it is valid.
+
+## [0.106.295] - 2026-11-26 - The docs present agent types
+
+### Changed
+- README, docs/CONCEPTS.md and docs/ARCHITECTURE.md say what an agent is: an identity plus a type, with an optional session. They describe AI Maestro as the container and framework that agents run on, and the three types: Simple (one session running any program), Lola (skills only, one session on the lolabot framework) and Jarvis (the session plus a cerebellum at the agent's devices). Planned types from a git repo (F133) are marked as planned.
+- docs/ARCHITECTURE.md has an "Agent types" section: where the type is stored and read (`types/agent.ts`, `lib/agent-brain.mjs`), the API fields, and the Jarvis module contract (`lib/jarvis-module.mjs`, `apiVersion`, `createSpeakingSides`) with the fallback when a host has no module.
+- The README presents Lola as the Lola type that runs on AI Maestro, not as a separate framework.
+- In-app help: the glossary has an "Agent type" entry and a new "Agent" definition, the "Create Your First Agent" tutorial has a step for the type, and the help assistant knows the types.
+- The docs site (index, AI guide, agent management) has a short agent types section.
+
+## [0.106.294] - 2026-11-26 - Docs no longer describe the cerebellum's insides
+
+### Changed
+- SPEC-PEOPLE-CALLS-MEETINGS says what a Jarvis agent's cerebellum does (a fast voice part that hands real work to the main session), not how it is built: no model, session kind or hand-off mechanism. Those details live in the private Jarvis module.
+
+## [0.106.293] - 2026-11-24 - Three agent types: Simple, Lola and Jarvis
+
+### Changed
+- An agent's type is now `simple` (one session, the default), `lola` (one session that runs the lolabot framework) or `jarvis` (the session plus brain parts from the private Jarvis module). An agent with no type is simple, so existing agents need no change. Only Jarvis agents have brain parts: choosing another type clears them.
+- The agent profile and the create wizard (behind Settings, Experiments, "Jarvis agent support") offer the three types. `POST /api/agents`, `PATCH /api/agents/<id>` and `POST /api/sessions/create` (`agentType`) accept `simple`, `lola` and `jarvis`.
+
+## [0.106.292] - 2026-11-24 - The brain parts leave the public code
+
+### Removed
+- The cerebellum's subsystem framework (`lib/cerebellum/`). An agent now starts and stops its subconscious directly; memory (indexing, consolidation, cards, recall, memory search) works as before for every agent.
+- The brain inbox: `GET /api/agents/<id>/brain-inbox`, and the memory push that wrote `brain/cortex-inbox.jsonl` after indexing. Nothing ever read it (2,908 unread signals on one agent), and it repeated one snippet; the memory review recommended removing it. The planned memory part replaces it, in the private Jarvis module.
+- `docs/CEREBELLUM.md` moved to the private Jarvis module with the other brain design notes.
+
+## [0.106.291] - 2026-11-24 - The cerebellum is a private module
+
+### Changed
+- The cerebellum of Jarvis agents (the fast voice at their devices) is no longer in this repo. AI Maestro loads it from a private module on hosts that have one: `~/.aimaestro/modules/jarvisbot/aimaestro/index.mjs`, or the file `AIMAESTRO_JARVIS_MODULE` names (`lib/jarvis-module.mjs`, apiVersion 1). Without it, a Jarvis agent answers at its devices through its main session, as a Lola agent does, and the server log says why. `update-aimaestro.sh` keeps a module checkout current, fast-forward only.
+- The host capability for the cerebellum needs Claude Code and the module.
+- Its design notes and specs moved with it.
+
+## [0.106.290] - 2026-11-24 - Agent types: Lola and Jarvis
+
+### Added
+- An agent now has a type, saved with it and moving with it. A **Lola** agent is one session, the agents AI Maestro has always run. A **Jarvis** agent is the session plus brain parts beside it, on their own models. Today the part is the cerebellum, the fast voice that talks, looks and listens at the agent's devices: `brain.cerebellum` is `when-used` or `always` (warm all the time). `PATCH /api/agents/<id>` takes `type` and `brain`; `type: "lola"` clears the parts.
+- Settings → Experiments → "Jarvis agent support" shows the Type in the agent profile and in the New agent form, where a Jarvis agent starts with its cerebellum on. An agent that is already a Jarvis agent shows its Type and keeps working with the switch off.
+
+### Changed
+- The per-agent switch `experiments.speakingSide` is gone. The registry turns it into the type on load: on becomes a Jarvis agent with the cerebellum `when-used`, `always` stays `always`. `GET /api/agents` still returns a read-only `experiments.speakingSide` for phone app builds up to 1.0.6.
+
+## [0.106.289] - 2026-11-24 - The companion's old voice is gone
+
+### Removed
+- The dashboard companion no longer narrates the terminal. That was a fifth voice path: Haiku summarised terminal output and the browser spoke it with its own voices and keys. Agent voice now has one pipeline (the speech engine and the speaking side). The companion page keeps the avatar, the chat and the terminal; its mute, repeat and voice settings buttons and its spoken commands are gone.
+- The call button on the mobile dashboard. Its call only played that narration.
+- `/companion-ws` keeps one job: phone app builds before 1.0.1 send the person's words there (`voice:transcript`), and they still reach the agent.
+
+### Fixed
+- A message typed in the companion page reached the agent twice (once through the chat API, once through the companion socket).
+
+## [0.106.287] - 2026-11-24 - A voice match, in plain words
+
+### Changed
+- The note an agent gets with a device's clip no longer carries the match score. The agent read "66% match" as "two thirds sure", while 0.66 is a clear match (0.5 is the line). It now says one of three things: the voice also matches the voiceprint of the person the device is marked as; it matches someone else's, so the speaker is not verified; or, on a device marked as nobody's, it matches a person's voiceprint, which alone is not proof. The score stays in the server log.
+
+## [0.106.286] - 2026-11-24 - Enrollment marks the device as the person's
+
+### Added
+- Voice enrollment at a device ends by asking whether the device is the person's own. **Yes** marks it (the agent's Speaks as setting), so what is said there counts as that person and their voiceprint flags a different voice; **No** leaves it as before. A device already marked as theirs is not asked again. Before, this setting lived only on the agent's device list, and nothing on People led to it.
+
+### Changed
+- The agent's device card explains Speaks as in plain words, and Health, Picture, Check again and Forget say what they do when pointed at.
+
+## [0.106.285] - 2026-11-24 - Why a voice matched nobody
+
+### Added
+- When a device's clip names nobody, the server log says why in one line: too short, how many seconds of speech, or the best score against the 0.5 match line (and the next person's). A match logs its score. No audio and no names are written.
 
 ## [0.106.284] - 2026-11-24 - A registered name cannot be taken over
 

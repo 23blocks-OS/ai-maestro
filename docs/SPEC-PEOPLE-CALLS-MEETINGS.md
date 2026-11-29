@@ -1,15 +1,21 @@
 # Spec: People, calls and meetings
 
-**Status:** Draft for review (2026-10-29). Nothing here is built. Backlog: F050 (umbrella) and the five stages F059-F063 (V1 call, V2 face, V3 conference, V4 video meetings, V5 Zoom/Meet/Teams); F057 directory. The voice pipeline and providers are in F050.
+**Status:** Draft for review (2026-10-29), with progress notes. The directory (F057), call signalling and ringing exist; no call carries live audio yet. Since 2026-11-07 the voice pieces a call needs exist for devices (section 1). Backlog: F050 (umbrella) and the five stages F059-F063 (V1 call, V2 face, V3 conference, V4 video meetings, V5 Zoom/Meet/Teams); F057 directory. The voice pipeline and providers are in F050.
 **Goal:** several humans and several agents working together, with a real call experience (like FaceTime) and a real meeting experience (like Zoom).
 
 ## 1. Where we are
 
-- The "call" in Companion is a simulation: `components/MobileCallOverlay.tsx` switches to "connected" after a fixed 2.5 seconds (B019). Companion has no audio connection.
+- The "call" in Companion is a simulation: `components/MobileCallOverlay.tsx` switches to "connected" after a fixed 2.5 seconds (B019). Companion has no audio connection. (0.106.289 removed the overlay and the companion's narration.)
 - What works is a voice loop: the phone turns speech into text (`voice:transcript` over `/companion-ws`), the agent answers in text, the phone speaks it. Useful, but not a call: no ringing, no interruption, several seconds of delay.
 - The Zoom View is a grid of agent cards and terminals, not an audio room.
 - People were free text: agents have `owner` and `humanManager` strings (`types/agent.ts`). Since 0.106.28 `humanManager` holds a person id from the directory (chosen in the agent profile's Reports to, or linked from old text with `/api/agents/manager-links`); older text still works and is shown as is.
 - Other work in flight: seven draft PRs and four issues (#697-#700, #701-#710) and six AMP protocol drafts (agentmessaging/protocol #22-#24, #26-#31). Reviewed in F050-F056. None runs a call.
+
+### Since 2026-11-07: the voice pieces exist, for devices
+
+- An agent at its devices answers in about 2.5 s from the person's last word: ElevenLabs Scribe hears, a Jarvis agent's cerebellum (its fast voice part, from the private Jarvis module) answers and hands real work to the agent's main session, and the agent's own ElevenLabs voice speaks.
+- The phone app's companion mode uses the same path when the switch is on (TestFlight 1.0.4), and the phone a person paired can speak as them (F103).
+- Still missing for a real call: live audio both ways. A device sends one clip per turn. What V1 can reuse, and the choice between this cascade and a speech-to-speech model, is in F059.
 
 ## 2. Principles
 
@@ -98,7 +104,7 @@ Devices are stored per host, not on the person record, because the person's reco
 2. The AI Maestro app with native incoming-call screen (iPhone PushKit and CallKit; Android equivalent) in the app repo (`ai-maestro-app`). Check first whether a plain high-priority push gives most of the value without Apple's VoIP-push policy risk.
 3. Phone numbers later (section 7).
 
-**The voice layer (the hard part).** An agent running in a terminal answers in seconds. A natural call needs a small fast model that talks with the person and hands real work to the working agent, then reports back. The Cerebellum voice subsystem is the starting point. Also decouple voice from Claude Code's files (issue #237) so any agent can have a voice. Speech to text and text to speech providers and cost per minute are undecided.
+**The voice layer (the hard part).** An agent running in a terminal answers in seconds. A natural call needs a fast part that talks with the person while the working agent does the real work. A Jarvis agent has one, its cerebellum (private Jarvis module); other agents answer through their main session. Also decouple voice from Claude Code's files (issue #237) so any agent can have a voice. Speech to text and text to speech providers and cost per minute are undecided.
 
 **Fallbacks:** if audio is unavailable the text chat keeps working; a call never replaces it.
 

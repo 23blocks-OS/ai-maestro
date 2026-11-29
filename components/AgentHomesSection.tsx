@@ -245,7 +245,7 @@ export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: 
                   {home.speaksAs && !people.some((p) => p.id === home.speaksAs!.personId) && <option value={home.speaksAs.personId}>{home.speaksAs.name}</option>}
                   {people.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
                 </select>
-                <span className="text-gray-500">Only for a device one person carries, like their phone: anyone holding it speaks as them.</span>
+                <span className="text-gray-500">Choose a person only if they are the one who uses this device: what is said here then counts as theirs.</span>
               </label>
             )}
             {picture[home.key] && (
@@ -254,15 +254,15 @@ export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: 
             )}
             <div className="mt-2 flex flex-wrap gap-2">
               {!home.active && <button type="button" disabled={!home.verified} className={button} onClick={() => act(home, async () => { await post(`${device(home)}/jump`) })}>Make active</button>}
-              <button type="button" className={button} onClick={() => act(home, async () => {
+              <button type="button" className={button} title="Ask the device how it is doing" onClick={() => act(home, async () => {
                 const { value } = await post(`${device(home)}/invoke`, { capability: 'device.health' })
                 return `Health: ${value.status}`
               })}>Health</button>
-              <button type="button" disabled={!home.active} title={home.active ? undefined : 'Only the active device can use the camera'} className={button} onClick={() => act(home, async () => {
+              <button type="button" disabled={!home.active} title={home.active ? 'Take a picture with its camera' : 'Only the active device can use the camera'} className={button} onClick={() => act(home, async () => {
                 await post(`${device(home)}/invoke`, { capability: 'camera.snapshot' })
                 setPicture((p) => ({ ...p, [home.key]: Date.now() }))
               })}>Picture</button>
-              <button type="button" className={button} onClick={() => act(home, async () => { await post(`${device(home)}/refresh`) })}>Check again</button>
+              <button type="button" title="Read again what the device can do and whether it is online" className={button} onClick={() => act(home, async () => { await post(`${device(home)}/refresh`) })}>Check again</button>
               {forgetting === home.key ? (
                 <>
                   <span className="text-xs text-amber-300">This removes it here only. The device stays assigned.</span>
@@ -273,7 +273,7 @@ export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: 
                   <button type="button" className={button} onClick={() => setForgetting(null)}>Keep</button>
                 </>
               ) : (
-                <button type="button" className={button} onClick={() => setForgetting(home.key)}>Forget</button>
+                <button type="button" title="Remove it from this agent on this server" className={button} onClick={() => setForgetting(home.key)}>Forget</button>
               )}
             </div>
             {status[home.key] && <p role="status" className="mt-2 text-xs text-gray-400 break-words">{status[home.key]}</p>}

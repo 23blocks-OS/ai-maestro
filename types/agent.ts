@@ -217,8 +217,12 @@ export interface AgentSession {
  * the paid service. Never a key: keys belong to the host.
  */
 export const AGENT_VOICE_ENGINES = ['local', 'elevenlabs'] as const
-export interface AgentExperiments {
-  speakingSide?: boolean | 'always'
+/** simple: one session. lola: one session on the lolabot framework. jarvis: a composite agent, the main session plus brain parts (lib/agent-brain.mjs; the parts come from the private Jarvis module, lib/jarvis-module.mjs) */
+export type AgentType = 'simple' | 'lola' | 'jarvis'
+/** A built-in type, or the name of a custom type installed on the host (lib/agent-types.mjs) */
+export type RequestedAgentType = AgentType | (string & {})
+export interface AgentBrain {
+  cerebellum?: 'when-used' | 'always' // the fast part that talks at the agent's devices; 'always' keeps it warm
 }
 
 export interface AgentVoice {
@@ -252,8 +256,9 @@ export interface Agent {
   title?: string                // What the agent is, as people say it ("AI Maestro product owner"); shown after the label
   avatar?: string               // Avatar URL or emoji (e.g., "🤖", "https://...")
   voice?: AgentVoice
-  /** Experiments, off unless set. speakingSide: a fast speaking side answers at its devices (F100); 'always' keeps it warm */
-  experiments?: AgentExperiments
+  type?: AgentType               // Missing means 'simple'
+  customType?: string            // A custom type built on `type` (lib/agent-types.mjs); a host without it runs the agent as `type`
+  brain?: AgentBrain            // A Jarvis agent's parts; other types have none
   /** Which account or key the agent calls its model with (#65). Unset = the host's own login. */
   credential?: AgentCredential
   credentialSwitch?: CredentialSwitch // F128: the last automatic move to a fallback credential
@@ -615,6 +620,8 @@ export interface CreateAgentRequest {
   launchOptions?: Record<string, string | boolean>  // The tool's declared launch choices (lib/launch-options)
   permissionMode?: AgentPermissionMode  // Trust level (default: 'supervised')
   credential?: AgentCredential  // Which account or key it uses (#65); vault names only
+  type?: RequestedAgentType     // a built-in or installed custom type; 'jarvis' starts with the cerebellum on, when a device is used
+  brain?: AgentBrain
   tags?: string[]
   workingDirectory?: string
   runtime?: 'tmux' | 'docker' | 'api' | 'direct'
@@ -651,7 +658,8 @@ export interface DevicePerson {
 
 export interface UpdateAgentRequest {
   voice?: AgentVoice | null     // null clears it
-  experiments?: AgentExperiments | null // null clears them
+  type?: RequestedAgentType
+  brain?: AgentBrain | null     // null clears it
   credential?: AgentCredential | null // null = the host's own login
   devicePeople?: Record<string, DevicePerson> | null // the whole map; null clears it
   deviceNetworks?: DeviceNetwork[] | null // set only by services/agent-devices-service.ts; PATCH drops it

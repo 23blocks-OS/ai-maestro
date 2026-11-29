@@ -2,8 +2,7 @@
  * Shared State Bridge (ESM) - Thin wrapper for server.mjs to import
  *
  * Uses globalThis to share the same Maps/Sets with the TypeScript version
- * (services/shared-state.ts). This mirrors the pattern used by
- * lib/cerebellum/session-bridge.mjs.
+ * (services/shared-state.ts).
  *
  * server.mjs imports THIS file. API routes (via Next.js) import shared-state.ts.
  * Both reference the same globalThis objects, so state is truly shared.
@@ -16,8 +15,6 @@ if (!globalThis._sharedState) {
     agentActivity: new Map(),        // agentId -> lastHeartbeatTimestamp (ms) for standalone agents
     terminalSessions: new Map(),     // sessionName -> { clients, ptyProcess, logStream, ... }
     statusSubscribers: new Set(),    // Set<WebSocket> for /status subscribers
-    companionClients: new Map(),     // agentId -> Set<WebSocket> for /companion-ws
-    callSessions: new Map(),         // agentId -> CallSessionState for companion call forks
     hookStatus: new Map(),           // sessionName -> { status, notificationType, at } from the Claude Code hook
     observedExpired: new Map(),      // sessionName -> { at, status } an observed permission request the pane showed to be over
     peerActivity: new Map(),         // hostId -> { items, seq, okAt, connected } per /mesh feed (lib/mesh-sync.mjs): status
@@ -31,9 +28,6 @@ if (!globalThis._sharedState) {
 }
 // Ensure late-added maps exist for hot-reload / late initialization, and for
 // whichever module graph initialised _sharedState first.
-if (!globalThis._sharedState.callSessions) {
-  globalThis._sharedState.callSessions = new Map()
-}
 if (!globalThis._sharedState.hookStatus) {
   globalThis._sharedState.hookStatus = new Map()
 }
@@ -50,8 +44,6 @@ export const sessionActivity = state.sessionActivity
 export const agentActivity = state.agentActivity
 export const terminalSessions = state.terminalSessions
 export const statusSubscribers = state.statusSubscribers
-export const companionClients = state.companionClients
-export const callSessions = state.callSessions
 export const hookStatus = state.hookStatus
 export const observedExpired = state.observedExpired
 export const peerActivity = state.peerActivity

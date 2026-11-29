@@ -55,7 +55,6 @@ export function createSharedStateMock() {
     broadcastStatusUpdate: vi.fn(),
     statusSubscribers: new Set(),
     terminalSessions: new Map(),
-    companionClients: new Map(),
   }
 }
 

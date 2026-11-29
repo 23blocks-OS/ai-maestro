@@ -361,4 +361,4 @@ An agent's voice is one agent property on every medium (phone call, meeting, kio
 - `{ "type": "call:done", "replyId" }` after the last clip of the reply.
 - A new `call:said` starts a new reply (a new `replyId`). When the person starts talking, stop playing and send it.
 - The person: the phone's paired person on this host (`/api/people-devices`), passed to the speaking side as a verified person, like a device the operator marked. Nothing else about the caller is trusted.
-- Hearing language: `agent.voice.hearingLanguage` (BCP 47, such as `en`, `es`, `pt-BR`; English when unset). Every medium hears in it; the phone should use it for its recogniser and any fallback voice.
+- Hearing language: `agent.voice.hearingLanguage` (BCP 47, such as `en`, `es`, `pt-BR`; English when unset). Every medium hears in it; the phone should use it for its recogniser and any fallback voice. Meetings stream each person to AssemblyAI live, which the shared engine (whole utterances) cannot take, so they pass it as `language_codes` (base code: `pt-BR` steers to `pt`); each agent in a room has its own streams and hears in its own language.

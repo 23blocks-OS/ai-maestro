@@ -13,8 +13,7 @@ Agent secrets go to the vault (`lib/secret-vault.mjs`): the macOS keychain, libs
 | Memory classifier API key (Settings > Memory) | `~/.aimaestro/memory-settings.json`, `classifier.apiKey`, plain JSON (0600) | `lib/memory/settings.ts` |
 | Claude login token for streaming agents | `~/.aimaestro/claude-oauth-token`, plain (0600) | `lib/streaming-runtime.mjs` |
 | Attachment URL signing key | `~/.aimaestro/attachment-token.key`, plain (0600) | `lib/amp-attachments.ts` |
-| Anthropic key for voice narration and the memory fallback | `ANTHROPIC_API_KEY` in the server's environment (pm2) | `lib/cerebellum/voice-subsystem.ts`, `lib/memory/claude-provider.ts` |
-| TTS keys in the web dashboard (OpenAI, ElevenLabs) | the browser's local storage, not on the host | the Companion TTS providers |
+| Anthropic key for the memory fallback | `ANTHROPIC_API_KEY` in the server's environment (pm2) | `lib/memory/claude-provider.ts` |
 
 Not a problem: `amp-api-keys.json` stores only SHA-256 hashes.
 

@@ -7,7 +7,7 @@ import { probeCapabilities } from '@/lib/host-capabilities'
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'caps-'))
 const deps = (keys: string[], o: any = {}) => ({
   hasSecret: async (n: string) => keys.includes(n),
-  localVoiceReady: () => false, claudeInstalled: () => true, diskFreeGB: () => 120,
+  localVoiceReady: () => false, claudeInstalled: () => true, jarvisModule: () => true, diskFreeGB: () => 120,
   overrides: () => ({}), home, ...o,
 })
 
@@ -31,6 +31,7 @@ describe('what a host can run (F109)', () => {
     expect(c1.capabilities.agentVoice.can).toBe(false)
     expect((await probeCapabilities(deps([], { localVoiceReady: () => true }))).capabilities.agentVoice.why).toBe('local voice models')
     expect((await probeCapabilities(deps([], { claudeInstalled: () => false }))).capabilities.speakingSide.can).toBe(false)
+    expect((await probeCapabilities(deps([], { jarvisModule: () => false }))).capabilities.speakingSide.can).toBe(false)
   })
 
   it('heavy work needs memory and disk; the operator decides last', async () => {

@@ -159,17 +159,41 @@ describe('async operations keep the argv of the execFile calls they replaced', (
     expect(lastAsyncArgs()).toEqual(['kill-session', '-t', `=${S}`])
   })
 
-  it('send-keys -l text ending in ";" goes as hex, because tmux eats a trailing ";" (F045 self-check)', async () => {
+  it('send-keys -l: only a trailing ";" goes as hex, because tmux eats it (F045 self-check)', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'linux' })
+    try {
     await rt.sendLiteralAsync(S, 'ls;')
-    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-H', '6c', '73', '3b'])
+    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', 'ls', ';', 'send-keys', '-t', S, '-H', '3b'])
     rt.sendLiteralSync(S, 'é;;')
-    expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-H', 'c3', 'a9', '3b', '3b'])
-    // psmux types a newline given to -l as "\\n"
+    expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-l', 'é', ';', 'send-keys', '-t', S, '-H', '3b', '3b'])
+    rt.sendLiteralSync(S, ';')
+    expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-H', '3b'])
+    // tmux types a newline given to -l; long multi-line text stays under tmux's command limit
     await rt.sendLiteralAsync(S, 'a\nb')
-    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-H', '61', '0a', '62'])
+    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', 'a\nb'])
+    const long = 'x'.repeat(79).concat('\n').repeat(100)
+    await rt.sendLiteralAsync(S, long)
+    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', long])
     // a ";" anywhere else is safe as a literal and keeps the readable form
     await rt.sendLiteralAsync(S, 'a; b')
     expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', 'a; b'])
+    } finally {
+      Object.defineProperty(process, 'platform', platform)
+    }
+  })
+
+  it('on Windows, psmux gets a line break or a trailing ";" as hex (it types a newline given to -l as "\\n")', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    try {
+      await rt.sendLiteralAsync(S, 'a\nb')
+      expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-H', '61', '0a', '62'])
+      await rt.sendLiteralAsync(S, 'ls;')
+      expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-H', '6c', '73', '3b'])
+    } finally {
+      Object.defineProperty(process, 'platform', platform)
+    }
   })
 
   it('a bad target rejects before tmux runs', async () => {

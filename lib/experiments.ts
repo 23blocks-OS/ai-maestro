@@ -9,6 +9,7 @@ export const EXPERIMENT_EVENT = 'aimaestro:experiments-changed'
 /** The experiment ids and the localStorage key each one lives under */
 export const EXPERIMENT_KEYS = {
   'world-view': 'aim-experiment-world-view',
+  'jarvis-agents': 'aim-experiment-jarvis-agents',
 } as const
 
 export type ExperimentId = keyof typeof EXPERIMENT_KEYS

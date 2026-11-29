@@ -27,6 +27,8 @@
 
 import { noteStartup } from '@/lib/startup-watch'
 import { checkCopilotFields } from '@/lib/transcript-copilot.mjs'
+import { CEREBELLUM_WARMTH, cerebellumOf, typeProblem } from '@/lib/agent-brain.mjs'
+import { installedBases } from '@/lib/agent-types.mjs'
 import fs from 'fs'
 import { parseManagerPatch, wouldLoop } from '@/lib/agent-manager'
 import path from 'path'
@@ -116,6 +118,10 @@ const circuitStates = new Map<string, CircuitBreakerState>()
 const CIRCUIT_BREAKER_THRESHOLD = parseInt(process.env.CIRCUIT_BREAKER_THRESHOLD || '3', 10)
 const INITIAL_BACKOFF_MS = 30_000   // 30 seconds
 const MAX_BACKOFF_MS = 300_000      // 5 minutes
+
+// A shell startup question that reads one key (oh-my-zsh's "update? [Y/n]") eats the
+// first character of the launch line; a leading space is a key it can eat harmlessly.
+const LAUNCH_LINE_LEAD = ' '
 
 export function isCircuitOpen(hostId: string): boolean {
   const state = circuitStates.get(hostId)
@@ -1045,7 +1051,8 @@ export async function listAgents(): Promise<ServiceResult<{
 
     return {
       data: {
-        agents: resultAgents.map(a => ({ ...a, kind: memberKind(a), platform: memberPlatform(a) })),
+        // shortcut: experiments.speakingSide is a read-only copy for phone app builds up to 1.0.6; drop once the app reads brain.cerebellum
+        agents: resultAgents.map(a => ({ ...a, kind: memberKind(a), platform: memberPlatform(a), ...(cerebellumOf(a) ? { experiments: { speakingSide: cerebellumOf(a) === 'always' ? 'always' : true } } : {}) })),
         stats: { ...agentStats(resultAgents), newlyRegistered: newOrphanAgents.length },
         hostInfo: {
           id: hostId,
@@ -1090,6 +1097,8 @@ export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): 
       if ('error' in parsed) return invalidRequest(parsed.error)
       body = { ...body, credential: parsed.credential ?? undefined }
     }
+    const badType = typeProblem(body.type, body.brain, installedBases())
+    if (badType) return invalidRequest(badType)
     const party = agentParty({ name: body.name, hostId: body.hostId })
     const refused = governanceCheck('agent.create', party, caller)
       || (grantedNames(null, body.credential).length ? governanceCheck('secret.grant', party, caller) : null)
@@ -1184,11 +1193,15 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
     const idleHours = (body.preferences as { hibernateAfterIdleHours?: unknown } | undefined)?.hibernateAfterIdleHours
     if (!(idleHours === undefined || idleHours === null || idleHours === 0 || (Number.isInteger(idleHours) && (idleHours as number) >= 1 && (idleHours as number) <= 168))) return invalidRequest('preferences.hibernateAfterIdleHours must be a whole number of hours from 1 to 168, or 0 for never')
 
-    if (body.experiments !== undefined && body.experiments !== null) {
-      const { speakingSide, ...other } = body.experiments as { speakingSide?: unknown }
-      if (typeof body.experiments !== 'object' || Array.isArray(body.experiments)) return invalidRequest('experiments must be an object')
-      if (speakingSide !== undefined && speakingSide !== true && speakingSide !== false && speakingSide !== 'always') return invalidRequest("experiments.speakingSide must be true, false or 'always'")
-      if (Object.keys(other).length) return invalidRequest('experiments has only speakingSide')
+    const installed = installedBases()
+    const badType = typeProblem(body.type, undefined, installed)
+    if (badType) return invalidRequest(badType)
+    if (body.brain !== undefined && body.brain !== null) {
+      const { cerebellum, ...other } = body.brain as { cerebellum?: unknown }
+      if (typeof body.brain !== 'object' || Array.isArray(body.brain)) return invalidRequest('brain must be an object')
+      if (cerebellum !== undefined && !(CEREBELLUM_WARMTH as unknown[]).includes(cerebellum)) return invalidRequest("brain.cerebellum must be 'when-used' or 'always'")
+      if (Object.keys(other).length) return invalidRequest('brain has only cerebellum')
+      if ((body.type !== undefined ? (installed[body.type as string] ?? body.type) : existing?.type) !== 'jarvis') return invalidRequest('brain parts need a Jarvis type')
     }
 
     if (body.devicePeople !== undefined && body.devicePeople !== null) {
@@ -2168,7 +2181,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
       if (isNoProgram(program)) {
         // Export env vars for terminal-only mode
         try {
-          await runtime.sendKeys(sessionName, `"${agentEnvLine(paneShell(), { AMP_DIR: ampDir, AIM_AGENT_NAME: agentName, AIM_AGENT_ID: agentId })}"`, { enter: true })
+          await runtime.sendKeys(sessionName, `"${LAUNCH_LINE_LEAD}${agentEnvLine(paneShell(), { AMP_DIR: ampDir, AIM_AGENT_NAME: agentName, AIM_AGENT_ID: agentId })}"`, { enter: true })
         } catch { /* non-fatal */ }
         console.log(`[Wake] Terminal only mode - no AI program started`)
       } else {
@@ -2248,7 +2261,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
           const ampInit = needsIdentity && shell === 'posix'
             ? 'command -v amp-init.sh >/dev/null 2>&1 && amp-init.sh --auto >/dev/null 2>&1'
             : ''
-          await runtime.sendKeys(sessionName, `"${sequence(shell, [envExport, ampInit, unsetEnv(shell, 'CLAUDECODE'), fullCommand])}"`, { enter: true })
+          await runtime.sendKeys(sessionName, `"${LAUNCH_LINE_LEAD}${sequence(shell, [envExport, ampInit, unsetEnv(shell, 'CLAUDECODE'), fullCommand])}"`, { enter: true })
         } catch (error) {
           console.error(`[Wake] Failed to start program:`, error)
         }

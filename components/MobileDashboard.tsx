@@ -9,10 +9,9 @@ import MobileMessageCenter from './MobileMessageCenter'
 import MobileWorkTree from './MobileWorkTree'
 import MobileHostsList from './MobileHostsList'
 import MobileConversationDetail from './MobileConversationDetail'
-import MobileCallOverlay from './MobileCallOverlay'
 import MobileWakePanel from './MobileWakePanel'
 import AgentBoardPanel from './AgentBoardPanel'
-import { Terminal, Mail, RefreshCw, Activity, KanbanSquare, Server, MessageSquare, Phone } from 'lucide-react'
+import { Terminal, Mail, RefreshCw, Activity, KanbanSquare, Server, MessageSquare } from 'lucide-react'
 import { agentToSession, getAgentBaseUrl } from '@/lib/agent-utils'
 import { cannotBeStarted, type Agent } from '@/types/agent'
 import { useHosts } from '@/hooks/useHosts'
@@ -45,7 +44,6 @@ export default function MobileDashboard({
     projectPath: string
   } | null>(null)
   const [connectionStatus, setConnectionStatus] = useState<{ [agentId: string]: boolean }>({})
-  const [callActive, setCallActive] = useState(false)
 
   // Filter to only online agents for terminal tabs
   const onlineAgents = useMemo(
@@ -364,21 +362,6 @@ export default function MobileDashboard({
             <span className="text-xs font-medium">Messages</span>
           </button>
 
-          {/* Central Call Button */}
-          <div className="flex flex-col items-center justify-center px-2 flex-1 relative z-30">
-            <button
-              onClick={() => {
-                if (activeAgentId) {
-                  setCallActive(true)
-                }
-              }}
-              disabled={!activeAgentId || !isActiveAgentConnected}
-              className="w-14 h-14 -mt-5 rounded-full bg-green-500 hover:bg-green-400 disabled:bg-gray-700 disabled:opacity-50 text-white flex items-center justify-center shadow-lg shadow-green-500/30 transition-all active:scale-95"
-            >
-              <Phone className="w-6 h-6" />
-            </button>
-          </div>
-
           <button
             onClick={() => setActiveTab('work')}
             className={`flex flex-col items-center justify-center py-2.5 px-3 flex-1 transition-colors ${
@@ -459,14 +442,6 @@ export default function MobileDashboard({
           </p>
         </div>
       </footer>
-
-      {/* Call Overlay */}
-      {callActive && activeAgent && (
-        <MobileCallOverlay
-          agent={activeAgent}
-          onClose={() => setCallActive(false)}
-        />
-      )}
     </div>
   )
 }

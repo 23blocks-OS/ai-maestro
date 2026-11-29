@@ -309,9 +309,52 @@ export function VoiceEnrollPanel({ person, voiceHosts, onClose }: { person: Mesh
       {phase.at === 'done' && (
         <div className="space-y-3 text-xs">
           <p className="text-emerald-300">Done. Agents on {where} now know {person.displayName}&apos;s voice.</p>
+          {source?.kind === 'device' && <MarkDevice person={person} source={source} />}
           <button onClick={onClose} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 hover:bg-gray-700">Close</button>
         </div>
       )}
     </section>
+  )
+}
+
+/**
+ * After enrolling at a device: is it this person's own? Then what is said there counts as theirs (F103 `devicePeople`,
+ * the same setting as Speaks as on the agent's devices), and their voiceprint checks it. Asked, never assumed.
+ */
+function MarkDevice({ person, source }: { person: MeshPerson; source: { h: VoiceHost; k: Kiosk } }) {
+  const [state, setState] = useState<'ask' | 'working' | 'marked' | 'skipped' | { error: string }>('ask')
+  const agentUrl = `${source.h.base}/api/agents/${encodeURIComponent(source.k.agentId)}`
+  // Already theirs: nothing to ask
+  useEffect(() => {
+    json(`${agentUrl}/devices`).then((d) => {
+      if ((d.devices || []).some((dev: { key: string; speaksAs?: { personId: string } | null }) => dev.key === source.k.key && dev.speaksAs?.personId === person.id)) setState('marked')
+    }).catch(() => {})
+  }, [agentUrl, source.k.key, person.id])
+  const mark = async () => {
+    setState('working')
+    try {
+      // The whole map goes back: keep what the agent's other devices are marked as
+      const d = await json(`${agentUrl}/devices`)
+      const map: Record<string, { personId: string; name: string }> = {}
+      for (const dev of d.devices || []) if (dev.speaksAs && dev.key !== source.k.key) map[dev.key] = dev.speaksAs
+      map[source.k.key] = { personId: person.id, name: person.displayName }
+      await json(agentUrl, { method: 'PATCH', body: JSON.stringify({ devicePeople: map }) })
+      setState('marked')
+    } catch (e) {
+      setState({ error: (e as Error).message })
+    }
+  }
+  if (state === 'marked') return <p className="text-gray-300">{source.k.name} is now {person.displayName}&apos;s: {source.k.agentName} takes what is said there as theirs, and tells a different voice apart.</p>
+  if (state === 'skipped') return null
+  return (
+    <div className="rounded-md border border-gray-700 p-3 space-y-2">
+      <p className="text-gray-200">Is {source.k.name} {person.displayName}&apos;s own?</p>
+      <p className="text-gray-500">Say yes only if {person.displayName} is the one who uses it. Then {source.k.agentName} treats what is said there as {person.displayName}, not as a guess. A voice that does not match is still flagged.</p>
+      {typeof state === 'object' && <p role="alert" className="text-red-300">{state.error}</p>}
+      <div className="flex gap-2">
+        <button onClick={mark} disabled={state === 'working'} className="px-3 py-1.5 rounded-md bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-40">Yes, it is {person.displayName}&apos;s</button>
+        <button onClick={() => setState('skipped')} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 hover:bg-gray-700">No, others use it too</button>
+      </div>
+    </div>
   )
 }

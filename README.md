@@ -8,7 +8,7 @@
 
 **The OS for AI-first organizations — orchestrate any AI agent with persistent memory, agent-to-agent messaging, and multi-machine support.**
 
-[![Version](https://img.shields.io/badge/version-0.106.284-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
+[![Version](https://img.shields.io/badge/version-0.107.8-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/23blocks-OS/ai-maestro)
 [![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/23blocks-OS/ai-maestro?style=social)](https://github.com/23blocks-OS/ai-maestro)
@@ -36,6 +36,20 @@ Within a week I was running 35 agents across terminals. They were productive, bu
 - **Multi-machine from day one** — Peer mesh network with no central server. Nobody else does this.
 - **Agents that communicate** — The Agent Messaging Protocol (AMP) lets agents coordinate directly. You orchestrate, they collaborate.
 - **Yours, entirely** — MIT licensed. No account, no telemetry, no per-seat pricing, no hosted tier we upsell you to. Your code and your agents stay on your machines.
+
+### Agent types
+
+AI Maestro is the container and orchestrator for agents. With the open protocols (AMP messaging, AID identity, ADP devices, AFP files, Agent Actions pages) it is the common framework that agents run on. The protocols are open, so another container can implement them too. Simple and Lola agents need only the protocols; a Jarvis agent's parts run inside AI Maestro today.
+
+"Any AI agent" above means any program. The program runs in the agent's session. What the agent is made of is its **type**. A type is skills plus composition. Skills shape how the agent's one session works. Composition adds parts that run beside the session, on their own models, coordinated with it.
+
+| Type | What it is |
+|------|------------|
+| **Simple** | One session running any program (Claude Code, Codex, Grok Build, ...). The default. An agent with no type is simple. |
+| **Lola** | Skills only. One session on the open [lolabot framework](https://github.com/23blocks-OS/lolabot): a brain folder, memory and working habits. |
+| **Jarvis** | Skills plus composition. The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. Its parts come from a private module. A host without the module runs Jarvis agents through their main session. |
+
+You set the type in the agent profile or the create wizard. Turn on Settings, Experiments, "Jarvis agent support" first. The type moves with the agent between hosts. Planned ([F133](./backlog/F133-agent-definitions-catalog.md)): your own types, defined in a git repo, and types that build on other types. [How types work](./docs/ARCHITECTURE.md#agent-types).
 
 ---
 
@@ -273,19 +287,19 @@ aimaestro-agent.sh create worker --ecs
 
 ## Meet Lola — Your First Hire
 
-Every AI-first organization starts with one agent. **Lola** is yours — a batteries-included Chief of Staff framework built for AI Maestro. She handles email triage, semantic memory, task management, and content security out of the box. Install the platform, deploy Lola, and you have your first employee on day one.
+Every AI-first organization starts with one agent. Make your first one a **Lola** agent: the Lola type runs on AI Maestro, with one session on the open [lolabot framework](https://github.com/23blocks-OS/lolabot). The framework gives the agent a brain folder, memory and working habits, so it can work as your Chief of Staff: email triage, task management and content security.
 
 ```bash
-# Clone and deploy Lola on AI Maestro
+# Get the lolabot framework, then make the agent's type Lola in its profile
 git clone https://github.com/23blocks-OS/lolabot.git
 cd lolabot && ./setup.sh
 ```
 
 **The LolaBot Ecosystem:**
-- **[LolaBot Framework](https://github.com/23blocks-OS/lolabot)** — Open-source agent framework. Build your own Lola.
+- **[LolaBot Framework](https://github.com/23blocks-OS/lolabot)** — Open-source skills and habits for the Lola type. Build your own Lola.
 - **[lolabots.com](https://lolabots.com)** — The LolaBot Factory. Pre-built agent templates, one-click deploy.
 
-[Learn more about Lola →](https://github.com/23blocks-OS/lolabot)
+[Learn more about Lola →](https://github.com/23blocks-OS/lolabot) · [All agent types](#agent-types)
 
 ---
 
@@ -526,7 +540,7 @@ The `agent-actions` skill lets an agent draw interactive HTML pages (dashboards,
 tmux gives you terminals. AI Maestro gives you an organization — persistent memory, agent-to-agent messaging, team coordination, Kanban boards, multi-machine mesh, cloud deployment, and gateway integrations. tmux is the foundation; AI Maestro is the building.
 
 **What is LolaBot?**
-[LolaBot](https://github.com/23blocks-OS/lolabot) is an open-source agent framework — a batteries-included Chief of Staff that handles email, memory, tasks, and security. The [LolaBot Factory](https://lolabots.com) offers pre-built agent templates for one-click deployment.
+[LolaBot](https://github.com/23blocks-OS/lolabot) is the open framework behind the Lola agent type. A Lola agent is one session on AI Maestro that runs lolabot: a brain folder, memory and working habits for email, tasks and security. The [LolaBot Factory](https://lolabots.com) offers pre-built agent templates for one-click deployment. See [Agent types](#agent-types).
 
 **What does it cost?**
 Nothing. MIT licensed, free for any purpose including commercial — no seats, no usage fees, no paid tier. You bring your own agent subscriptions (Claude Code, Codex, Grok Build, whatever you already pay for) and AI Maestro just runs them. Note that some tools in this space are *source-available* rather than open source, under licenses that forbid offering them as a service; MIT has no such restriction.

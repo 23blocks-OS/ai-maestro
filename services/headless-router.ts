@@ -8,6 +8,7 @@
  * No external routing library needed. All service imports are from services/.
  */
 
+import { addAgentType, changeAgentType, checkAgentTypeUpdate, deleteAgentType, listAgentTypes } from '@/services/agent-types-service'
 import fs from 'fs'
 import type { IncomingMessage, ServerResponse } from 'http'
 import { parse } from 'url'
@@ -559,6 +560,21 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/telemetry\/v1\/metrics$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req).catch(() => ({}))
     sendServiceResult(res, receiveClaudeMetrics(body))
+  }},
+  { method: 'GET', pattern: /^\/api\/agent-types$/, paramNames: [], handler: async (_req, res) => {
+    sendServiceResult(res, listAgentTypes())
+  }},
+  { method: 'POST', pattern: /^\/api\/agent-types$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, await addAgentType(await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'GET', pattern: /^\/api\/agent-types\/([^/]+)\/update$/, paramNames: ['name'], handler: async (_req, res, params) => {
+    sendServiceResult(res, await checkAgentTypeUpdate(params.name))
+  }},
+  { method: 'PATCH', pattern: /^\/api\/agent-types\/([^/]+)$/, paramNames: ['name'], handler: async (req, res, params) => {
+    sendServiceResult(res, await changeAgentType(params.name, await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'DELETE', pattern: /^\/api\/agent-types\/([^/]+)$/, paramNames: ['name'], handler: async (_req, res, params) => {
+    sendServiceResult(res, deleteAgentType(params.name))
   }},
   { method: 'GET', pattern: /^\/api\/config$/, paramNames: [], handler: async (_req, res) => {
     sendServiceResult(res, getSystemConfig())
@@ -1381,17 +1397,6 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/subconscious$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req)
     sendServiceResult(res, await triggerSubconsciousAction(params.id, body.action))
-  }},
-
-  // Brain Inbox
-  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/brain-inbox$/, paramNames: ['id'], handler: async (_req, res, params) => {
-    // B010: same unknown-agent 404 as the Next route
-    const unknown = unknownAgentResult(params.id)
-    if (unknown) { sendServiceResult(res, unknown); return }
-    const { readAndClearBrainInbox } = await import('@/lib/cerebellum/brain-inbox')
-    const signals = readAndClearBrainInbox(params.id)
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ signals }))
   }},
 
   // Repos

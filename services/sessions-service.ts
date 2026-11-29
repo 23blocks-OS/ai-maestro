@@ -79,7 +79,7 @@ import { resolveProgramCommand, isNoProgram } from '@/lib/program-command'
 import { buildLaunchCommand } from '@/lib/launch-command'
 import { sanitizeLaunchOptions } from '@/lib/launch-options'
 import { permissionModesFor } from '@/lib/program-choices'
-import type { AgentPermissionMode } from '@/types/agent'
+import type { AgentPermissionMode, RequestedAgentType, AgentBrain } from '@/types/agent'
 import { paneSubmitted, paneStaged, clearInputPlan } from '@/lib/notification-service'
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
 import crypto from 'crypto'
@@ -88,6 +88,8 @@ import { runtimeOf } from '@/lib/agent-runtime-kind.mjs'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { recordCredentialSeen, parseCredential, credentialLauncherPath } from '@/lib/agent-credential'
 import { agentEnvLine, paneShell } from '@/lib/pane-shell'
+import { typeProblem } from '@/lib/agent-brain.mjs'
+import { installedBases } from '@/lib/agent-types.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -119,6 +121,10 @@ export interface CreateSessionParams {
   launchOptions?: Record<string, string | boolean>
   /** Which account or key the agent uses (#65): vault names only. Claude Code only; saved on the agent. */
   credential?: unknown
+  /** One of AGENT_TYPES (lib/agent-brain.mjs); missing means simple */
+  agentType?: unknown
+  /** Jarvis only: { cerebellum: 'when-used' | 'always' }; missing means 'when-used' */
+  brain?: unknown
 }
 
 export interface RestoreResult {
@@ -1086,6 +1092,8 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
   const allowedModes = permissionModesFor(chosenKind)
   const chosenMode = allowedModes.includes(params.permissionMode as AgentPermissionMode) ? (params.permissionMode as AgentPermissionMode) : undefined
   const chosenOptions = sanitizeLaunchOptions(chosenKind, params.launchOptions)
+  const badType = typeProblem(params.agentType, params.brain, installedBases())
+  if (badType) return invalidField(params.brain !== undefined ? 'brain' : 'agentType', badType)
   const parsedCredential = params.credential == null ? { credential: null } : parseCredential(params.credential)
   if ('error' in parsedCredential) return invalidField('credential', parsedCredential.error)
   // Only Claude Code is launched through the credential launcher; for another tool it would look chosen and do nothing
@@ -1109,7 +1117,7 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
     try {
       const remoteUrl = `${targetHost.url}/api/sessions/create`
       console.log(`[Sessions] Creating session "${name}" on remote host ${targetHost.name} at ${remoteUrl}`)
-      const data = await httpPost(remoteUrl, { name, workingDirectory, agentId, label, avatar, programArgs, program, permissionMode: params.permissionMode, launchOptions: params.launchOptions, credential: params.credential })
+      const data = await httpPost(remoteUrl, { name, workingDirectory, agentId, label, avatar, programArgs, program, permissionMode: params.permissionMode, launchOptions: params.launchOptions, credential: params.credential, agentType: params.agentType, brain: params.brain })
       console.log(`[Sessions] Successfully created session "${name}" on ${targetHost.name}`)
       return { data, status: 200 }
     } catch (error) {
@@ -1194,6 +1202,8 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
         ...(chosenMode ? { permissionMode: chosenMode } : {}),
         ...(Object.keys(chosenOptions).length > 0 ? { launchOptions: chosenOptions } : {}),
         ...(chosenCredential ? { credential: chosenCredential } : {}),
+        type: params.agentType as RequestedAgentType | undefined,
+        brain: params.brain as AgentBrain | undefined,
       })
       console.log(`[Sessions] Registered new agent: ${agentName} (${registeredAgent.id})`)
     } catch (createError) {

@@ -1,8 +1,10 @@
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
+import { migrateExperiments, typeFields } from './agent-brain.mjs'
+import { applyTypeSkills, installedBases } from './agent-types.mjs'
 import { v4 as uuidv4 } from 'uuid'
-import type { Agent, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential } from '@/types/agent'
+import type { Agent, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential, AgentType } from '@/types/agent'
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
 import { getSelfHost, getSelfHostId, isSelf } from '@/lib/hosts-config'
 import { renameInIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
@@ -220,9 +222,10 @@ export function loadAgents(): Agent[] {
         needsMigration = true
       }
     }
+    for (const agent of agents) if (migrateExperiments(agent)) needsMigration = true
     if (needsMigration) {
       saveAgents(agents)
-      console.log('[Agent Registry] Migrated claudeArgs → programArgs')
+      console.log('[Agent Registry] Migrated old fields (claudeArgs → programArgs, experiments → type and brain)')
     }
 
     // Backfill runtime for agents that predate the runtime field
@@ -684,6 +687,7 @@ export function createAgent(request: CreateAgentRequest): Agent {
     ...(request.launchOptions && Object.keys(request.launchOptions).length > 0 ? { launchOptions: request.launchOptions } : {}),
     permissionMode: request.permissionMode || 'supervised',
     ...(request.credential ? { credential: request.credential } : {}),
+    ...typeFields(request.type, request.brain, installedBases()),
     runtime: request.runtime || 'tmux',
     launchCount: 0,
     tags: normalizeTags(request.tags),
@@ -738,8 +742,19 @@ export function createAgent(request: CreateAgentRequest): Agent {
   // Let detached sessions in this dir self-identify (statusline + AMP).
   writeAgentDirHint(agent.name, agent.workingDirectory)
   trustProjectDirectory(agent.workingDirectory, agent.credential)
+  installTypeSkills(agent)
 
   return agent
+}
+
+/** The skills of the agent's custom type into its folder (lib/agent-types.mjs); a failure never blocks the agent */
+function installTypeSkills(agent: Agent): void {
+  try {
+    const r = applyTypeSkills(agent)
+    if (r.installed.length || r.removed.length || r.skipped.length) console.log(`[Registry] ${agent.name}: type skills installed [${r.installed}] removed [${r.removed}] kept the agent's own [${r.skipped}]`)
+  } catch (err) {
+    console.warn(`[Registry] ${agent.name}: could not install its type's skills:`, (err as Error).message)
+  }
 }
 
 /**
@@ -796,7 +811,13 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
   if (updates.humanManager === null) updateData.humanManager = undefined
   if (updates.title === null || updates.title === '') updateData.title = undefined
   if (updates.voice === null) updateData.voice = undefined
-  if (updates.experiments === null) updateData.experiments = undefined
+  // A custom type is stored as its built-in base plus customType (lib/agent-types.mjs); simple is stored as no type
+  if (updates.type !== undefined) {
+    const fields: { type?: AgentType; customType?: string } = typeFields(updates.type, undefined, installedBases())
+    updateData.type = fields.type
+    updateData.customType = fields.customType
+  }
+  if (updates.brain === null || (updates.type !== undefined && updateData.type !== 'jarvis')) updateData.brain = undefined
   if (updates.credential === null) updateData.credential = undefined
   if (updates.devicePeople === null) updateData.devicePeople = undefined
   if (updates.deviceNetworks === null) updateData.deviceNetworks = undefined
@@ -846,6 +867,8 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
 
   saveAgents(agents)
   invalidateAgentCache()
+  // A new type brings its skills and takes the old type's away
+  if (updates.type !== undefined) installTypeSkills(agents[index])
   return agents[index]
 }
 

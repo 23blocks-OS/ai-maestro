@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.7] - 2026-11-28 - Device commands take --agent anywhere
+
+### Fixed
+- `adp-device.sh` (plugin 1.19.33) reads `--agent <id>` after the command too. `adp-device.sh list --agent <id>` ignored it and acted as the agent in `AIM_AGENT_ID`, or failed with "Unknown option".
+
 ## [0.107.6] - 2026-11-27 - A call turn says where it went
 
 ### Added

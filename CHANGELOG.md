@@ -32,7 +32,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [0.107.2] - 2026-11-27 - The Jarvis module gets general services only
 
 ### Changed
-- The Jarvis module contract is `apiVersion` 2: the module exports `async createParts(deps)`, and AI Maestro passes general services only (a package by name, the environment to run a model as an agent, the agent type's config, voice, devices and meetings). `server.mjs` no longer names the packages the module uses or passes their functions. A host with an apiVersion 1 module logs why and its Jarvis agents answer through their main session until the module is updated (jarvisbot `feat/module-api-2`, merged with this release).
+- The Jarvis module contract is `apiVersion` 2: the module exports `async createParts(deps)`, and AI Maestro passes general services only (a package by name, the environment to run a model as an agent, the agent type's config, voice and devices). `server.mjs` no longer names the packages the module uses or passes their functions. A host with an apiVersion 1 module logs why and its Jarvis agents answer through their main session until the module is updated (jarvisbot `feat/module-api-2`, merged with this release).
 
 ## [0.107.1] - 2026-11-27 - Add agent types from a repo
 
@@ -87,7 +87,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [0.106.294] - 2026-11-26 - Docs no longer describe the cerebellum's insides
 
 ### Changed
-- SPEC-PEOPLE-CALLS-MEETINGS and SPEC-LIVE-MEETING say what a Jarvis agent's cerebellum does (a fast voice part that hands real work to the main session), not how it is built: no model, session kind or hand-off mechanism. Those details live in the private Jarvis module.
+- SPEC-PEOPLE-CALLS-MEETINGS says what a Jarvis agent's cerebellum does (a fast voice part that hands real work to the main session), not how it is built: no model, session kind or hand-off mechanism. Those details live in the private Jarvis module.
 
 ## [0.106.293] - 2026-11-24 - Three agent types: Simple, Lola and Jarvis
 
@@ -127,11 +127,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 - A message typed in the companion page reached the agent twice (once through the chat API, once through the companion socket).
-
-## [0.106.288] - 2026-11-24 - Meetings hear in the agent's language
-
-### Changed
-- Meetings now hear in the agent's hearing language (agent voice settings), like devices, kiosks, boards and phone calls. Before, meeting transcription was not steered to any language. Each agent in a room hears everyone in its own language. With no language set, it is English. Regional codes go to AssemblyAI as the base language (pt-BR is sent as pt).
 
 ## [0.106.287] - 2026-11-24 - A voice match, in plain words
 

@@ -160,6 +160,9 @@ describe('async operations keep the argv of the execFile calls they replaced', (
   })
 
   it('send-keys -l: only a trailing ";" goes as hex, because tmux eats it (F045 self-check)', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'linux' })
+    try {
     await rt.sendLiteralAsync(S, 'ls;')
     expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', 'ls', ';', 'send-keys', '-t', S, '-H', '3b'])
     rt.sendLiteralSync(S, 'é;;')
@@ -175,6 +178,9 @@ describe('async operations keep the argv of the execFile calls they replaced', (
     // a ";" anywhere else is safe as a literal and keeps the readable form
     await rt.sendLiteralAsync(S, 'a; b')
     expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', 'a; b'])
+    } finally {
+      Object.defineProperty(process, 'platform', platform)
+    }
   })
 
   it('on Windows, psmux gets a line break or a trailing ";" as hex (it types a newline given to -l as "\\n")', async () => {

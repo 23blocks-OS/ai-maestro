@@ -42,6 +42,7 @@ import {
   Star,
 } from 'lucide-react'
 import CredentialAlarm from './CredentialAlarm'
+import SharedFolderAlarm from './SharedFolderAlarm'
 import UsageLimitBadge from './UsageLimitBadge'
 import Link from 'next/link'
 import AgentCreationWizard from './AgentCreationWizard'
@@ -1358,6 +1359,7 @@ export default function AgentList({
                                                 )}
 
                                                 <CredentialAlarm check={agent.credentialCheck} />
+                                                <SharedFolderAlarm shared={agent.sharedFolder} />
                                                 <UsageLimitBadge snapshot={snapshotOf(agent)} />
 
                                                 {/* Status indicator */}

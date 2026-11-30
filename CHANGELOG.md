@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.14] - 2026-11-30
+
+### Added
+- A warning when more than one Claude program runs in an agent's folder. Each one acts as the agent and reads its mail, but only one remembers what it read (a `claude` left open in a terminal read an agent's messages while the agent in tmux held them). The agent card shows an amber icon with each program's process id and where it runs, the doctor has a `shared-folder` check, and the server log says it once. AI Maestro's own SDK parts are not counted.
+
 ## [0.107.13] - 2026-11-30
 
 ### Fixed

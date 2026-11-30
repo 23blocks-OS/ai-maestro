@@ -20,6 +20,7 @@
  *   - Doctor checks per agent and per install (services/doctor-checks.ts, docs/SPEC-DOCTOR.md)
  */
 
+import { liveClaudeSessions } from '@/lib/agent-runtime-kind.mjs'
 import { startupBlockedReason } from '@/lib/startup-watch'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
@@ -39,7 +40,7 @@ import { quarantineHealth } from '@/lib/policy-approvals'
 import {
   type DiagnosticStatus, type DiagnosticCheck, type DiagnosticCategory,
   checkAgentFolders, checkNameHints, checkAmpMailboxes, checkGhostAgents, checkOutsideAgents,
-  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, readAppVersion, runningAppVersion,
+  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, readAppVersion, runningAppVersion,
   liveTmuxNames, ghostSavers, listDeletedAgentBackups, dirBytes, formatBytes,
 } from '@/services/doctor-checks'
 
@@ -477,6 +478,7 @@ async function buildReport(): Promise<ServiceResult<DiagnosticReport>> {
     ['claude-hook', () => checkClaudeHook(home, repoDir, agents)],
     ['crashed-agents', () => checkCrashedAgents(agents)],
     ['startup-blocked', () => checkStartupBlocked(agents, startupBlockedReason)],
+    ['shared-folder', () => checkSharedFolder(agents, liveClaudeSessions())],
     ['amp-scripts', () => checkAmpScripts(home, repoDir)],
     ['agent-programs', () => checkAgentPrograms(agents, home)],
     ['amp-refusals', () => checkAmpRefusals()],

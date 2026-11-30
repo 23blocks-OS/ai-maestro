@@ -954,6 +954,49 @@ async function chatPolicyRefusal(sessionName, message, approved) {
   }
 }
 
+// One voice per agent on every medium: a phone call's words go to the agent's speaking side, like a meeting,
+// a kiosk or a board. Its answers come back on the caller's socket as call:say (text and a WAV per clip). An agent
+// without a speaking side gets them in its pane, as chat:send does. The phone calls on its chat-only socket; the
+// terminal socket takes it too.
+async function handleCallSaid(ws, sessionName, sessionState, parsed) {
+  const text = typeof parsed.text === 'string' ? parsed.text.trim().slice(0, 4000) : ''
+  if (!text) return
+  const phone = typeof parsed.deviceId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(parsed.deviceId) ? parsed.deviceId : 'phone'
+  const key = `call:${phone}`
+  const viaPane = async () => {
+    const result = await sendChatMessage(sessionName, text)
+    if (ws.readyState === 1) ws.send(JSON.stringify(result.ok ? { type: 'chat:sent', message: text } : { type: 'chat:sendFailed', message: text, error: result.error }))
+    for (const delay of [500, 1500, 3000, 5000, 8000]) setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
+  }
+  let taken = false
+  let why = 'no agent for this session'
+  try {
+    const [{ getAgent, getAgentBySession }, { listDevices }] = await Promise.all([import('./lib/agent-registry.ts'), import('./services/person-devices-service.ts')])
+    const agent = (parsed.agentId && getAgent(parsed.agentId)) || getAgentBySession(sessionName)
+    // Who the phone belongs to, as paired on this host: the same "verified" the operator gives a device
+    const person = listDevices().data?.devices?.find((d) => d.deviceId === phone)?.personName
+    const sides = globalThis._speakingSides
+    if (agent?.experiments?.speakingSide && sides) {
+      ;(globalThis._callSockets ??= new Map()).set(key, ws)
+      if (!ws._callKey) ws.on('close', () => { if (globalThis._callSockets?.get(ws._callKey) === ws) globalThis._callSockets.delete(ws._callKey) })
+      ws._callKey = key
+      // One reply per turn: its sentences are numbered, and call:done closes it
+      ws._callReply = { id: globalThis.crypto.randomUUID(), seq: 0 }
+      taken = await sides.handleReady(agent, { deviceKey: key, deviceName: 'phone call', text, source: 'voice', person, fallback: viaPane })
+      why = taken ? 'cerebellum on' : 'the speaking side declined it'
+    } else if (agent) {
+      why = !cerebellumOf(agent) ? 'no cerebellum' : 'the Jarvis module is not loaded'
+    }
+  } catch (err) {
+    why = `error: ${err.message}`
+    console.error(`[Call] Could not give the call to the speaking side: ${err.message}`)
+  }
+  // One line per turn, so a call that ended up in the chat says why (asked by the phone app team)
+  console.log(`[Call] ${sessionName}: call:said -> ${taken ? 'speaking-side' : 'pane'} (${why})`)
+  if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'call:heard', via: taken ? 'speaking-side' : 'pane' }))
+  if (!taken) await viaPane()
+}
+
 async function sendChatMessage(sessionName, message, approved) {
   const refused = await chatPolicyRefusal(sessionName, message, approved)
   // A held one is not a failure: the chat shows it as waiting (chat:held), with no Retry
@@ -2015,6 +2058,8 @@ async function startServer(handleRequest) {
             } catch (err) {
               if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:error', error: 'Failed to change mode: ' + err.message }))
             }
+          } else if (parsed.type === 'call:said') {
+            await handleCallSaid(ws, sessionName, sessionState, parsed)
           } else if (parsed.type === 'chat:send') {
             if (parsed.message) {
               const result = await sendChatMessage(sessionName, parsed.message)
@@ -2038,6 +2083,8 @@ async function startServer(handleRequest) {
                 }
               }
             }
+          } else if (typeof parsed.type === 'string') {
+            console.warn(`[Chat] Dropping unknown frame '${parsed.type}' on the chat socket for ${sessionName}`)
           }
         } catch { /* not JSON, ignore */ }
       })
@@ -2518,46 +2565,8 @@ async function startServer(handleRequest) {
             return
           }
 
-          // One voice per agent on every medium: a phone call's words go to the agent's speaking side, like a meeting,
-          // a kiosk or a board. Its answers come back on this socket as call:say (text and a WAV per clip). An agent
-          // without a speaking side gets them in its pane, as chat:send does.
           if (parsed.type === 'call:said') {
-            const text = typeof parsed.text === 'string' ? parsed.text.trim().slice(0, 4000) : ''
-            if (!text) return
-            const phone = typeof parsed.deviceId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(parsed.deviceId) ? parsed.deviceId : 'phone'
-            const key = `call:${phone}`
-            const viaPane = async () => {
-              const result = await sendChatMessage(sessionName, text)
-              if (ws.readyState === 1) ws.send(JSON.stringify(result.ok ? { type: 'chat:sent', message: text } : { type: 'chat:sendFailed', message: text, error: result.error }))
-              for (const delay of [500, 1500, 3000, 5000, 8000]) setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
-            }
-            let taken = false
-            let why = 'no agent for this session'
-            try {
-              const [{ getAgent, getAgentBySession }, { listDevices }] = await Promise.all([import('./lib/agent-registry.ts'), import('./services/person-devices-service.ts')])
-              const agent = (parsed.agentId && getAgent(parsed.agentId)) || getAgentBySession(sessionName)
-              // Who the phone belongs to, as paired on this host: the same "verified" the operator gives a device
-              const person = listDevices().data?.devices?.find((d) => d.deviceId === phone)?.personName
-              const sides = globalThis._speakingSides
-              if (agent?.experiments?.speakingSide && sides) {
-                ;(globalThis._callSockets ??= new Map()).set(key, ws)
-                if (!ws._callKey) ws.on('close', () => { if (globalThis._callSockets?.get(ws._callKey) === ws) globalThis._callSockets.delete(ws._callKey) })
-                ws._callKey = key
-                // One reply per turn: its sentences are numbered, and call:done closes it
-                ws._callReply = { id: globalThis.crypto.randomUUID(), seq: 0 }
-                taken = await sides.handleReady(agent, { deviceKey: key, deviceName: 'phone call', text, source: 'voice', person, fallback: viaPane })
-                why = taken ? 'cerebellum on' : 'the speaking side declined it'
-              } else if (agent) {
-                why = !cerebellumOf(agent) ? 'no cerebellum' : 'the Jarvis module is not loaded'
-              }
-            } catch (err) {
-              why = `error: ${err.message}`
-              console.error(`[Call] Could not give the call to the speaking side: ${err.message}`)
-            }
-            // One line per turn, so a call that ended up in the chat says why (asked by the phone app team)
-            console.log(`[Call] ${sessionName}: call:said -> ${taken ? 'speaking-side' : 'pane'} (${why})`)
-            if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'call:heard', via: taken ? 'speaking-side' : 'pane' }))
-            if (!taken) await viaPane()
+            await handleCallSaid(ws, sessionName, sessionState, parsed)
             return
           }
 

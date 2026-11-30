@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.12] - 2026-11-30
+
+### Fixed
+- `aimaestro-agent.sh plugin install` finishes on macOS when the plugin has no skill folder (it aborted under bash 3.2 before restarting the agent). Plugin 1.19.35, fix by chronosox.
+
 ## [0.107.11] - 2026-11-30
 
 ### Fixed

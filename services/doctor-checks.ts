@@ -17,7 +17,7 @@ import { loadTeams } from '@/lib/team-registry'
 import { listSchedulesByAgent } from '@/lib/schedule-registry'
 import { defaultSchedule } from '@/lib/agent-schedule'
 import { parseBackupName } from '@/lib/agent-backup-retention'
-import { runtimeOf, runningOutsideTmux } from '@/lib/agent-runtime-kind.mjs'
+import { runtimeOf, runningOutsideTmux, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
 import { matchProgramName } from '@/lib/program-names'
 import { ampRefusalsFile, readAmpRefusals } from '@/lib/amp-refusals'
 import { allOnPath, realDeps, type ReadinessDeps } from '@/services/tool-readiness-service'
@@ -658,4 +658,23 @@ export function checkStartupBlocked(agents: Agent[], reasonOf: (sessionName: str
     if (reason) items.push({ key: `agent:${a.name}`, status: 'warn', message: `${a.name}: ${reason}` })
   }
   return check('startup-blocked', 'agents', items, 'No agent is stuck at startup', `${items.length} agent(s) stuck at startup`, "Open the agent's terminal and answer what it shows (a login, the folder-trust question, a picker).")
+}
+
+// ---------------------------------------------------------------------------
+// shared-folder: two Claude programs in one agent's folder both act as that agent
+// ---------------------------------------------------------------------------
+
+export function checkSharedFolder(agents: Agent[], sessions: { pid: number; cwd: string; tmux: string | null }[]): DiagnosticCheck {
+  const items: DiagnosticItem[] = []
+  for (const a of agents) {
+    if (!hasHostFolder(a)) continue
+    const here = claudesInFolder(a, sessions)
+    if (here.length < 2) continue
+    items.push({
+      key: a.id, status: 'warn', agentId: a.id, agentName: a.name, path: folderOf(a),
+      message: `${here.length} Claude programs run in ${a.name}'s folder and share its mailbox: ${here.map((s: { pid: number; tmux: string | null }) => `pid ${s.pid} (${whereClaudeRuns(s)})`).join(', ')}`,
+    })
+  }
+  return check('shared-folder', 'agents', items, 'Every agent folder has at most one Claude program', `${items.length} agent folder(s) have more than one Claude program`,
+    "Close the Claude that is not the agent's (usually the one outside AI Maestro); each reads the agent's mail, and only one remembers it.")
 }

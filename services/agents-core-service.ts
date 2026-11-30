@@ -75,7 +75,7 @@ import { persistSession, unpersistSession } from '@/lib/session-persistence'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
 import { initializeAllAgents, getStartupStatus } from '@/lib/agent-startup'
 import { sessionActivity, agentActivity, peerAgents, peerActivity } from '@/services/shared-state'
-import { runtimeOf, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId } from '@/lib/agent-runtime-kind.mjs'
+import { runtimeOf, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId, liveClaudeSessions, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
 import { stopStreamSessions } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
 import { resolveProgramCommand, isNoProgram, type ResolvedProgram } from '@/lib/program-command'
@@ -858,6 +858,7 @@ export async function listAgents(): Promise<ServiceResult<{
     if (shouldLogChange('core.discovered', discoveredSessions.length)) console.log(`[Agents] Found ${discoveredSessions.length} local tmux session(s)`)
 
     const seenRuntimes = new Map<string, NonNullable<Agent['lastRuntime']>>()
+    const claudeSessions = liveClaudeSessions() // one read per listing
 
     // 3. Group discovered sessions by agent name (NORMALIZED TO LOWERCASE)
     const sessionsByAgentName = new Map<string, DiscoveredSession[]>()
@@ -975,6 +976,14 @@ export async function listAgents(): Promise<ServiceResult<{
       // #65 part 2: what the running session signs in with, against its profile (only while it runs)
       const credCheck = isOnline ? credentialCheck(agent.credential, agent.id) : null
       if (credCheck) updatedAgent.credentialCheck = credCheck
+      // A second Claude in the agent's folder acts as the agent too (same mailbox), and only one remembers what it read
+      const inFolder = (!agent.hostId || isSelf(agent.hostId)) ? claudesInFolder(agent, claudeSessions) : []
+      if (inFolder.length > 1) {
+        const shared: { pid: number; where: string }[] = inFolder.map((s: { pid: number; tmux: string | null }) => ({ pid: s.pid, where: whereClaudeRuns(s) }))
+        updatedAgent.sharedFolder = shared
+        const what = shared.map(s => `pid ${s.pid} (${s.where})`).join(', ')
+        if (shouldLogChange(`shared-folder.${agent.id}`, what)) console.warn(`[Agents] ${agentName}: ${inFolder.length} Claude programs run in its folder and share its mailbox: ${what}`)
+      } else shouldLogChange(`shared-folder.${agent.id}`, '')
       // Which account the host's own login (or the agent's login folder) is, for the header
       if (!agent.credential || agent.credential.kind === 'host-login' || agent.credential.kind === 'config-dir') {
         const login = loginFor(agent.credential?.kind === 'config-dir' ? agent.credential.dir : undefined)

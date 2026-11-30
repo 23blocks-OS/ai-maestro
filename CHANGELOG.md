@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.11] - 2026-11-30
+
+### Fixed
+- An agent's last activity follows its newest hook report when an old terminal entry for the same session is still in memory (#840). The status already did.
+
 ## [0.107.10] - 2026-11-29
 
 ### Changed

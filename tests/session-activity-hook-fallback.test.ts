@@ -383,3 +383,16 @@ describe('the /status socket sends what the fetch gives (docs/AGENT-STATUS.md §
     } finally { statusSubscribers.delete(ws) }
   })
 })
+
+describe('a stale terminal entry (#840)', () => {
+  it('a fresh hook report decides status and last activity for an agent with no working directory', async () => {
+    const stale = Date.now() - 20 * 60 * 1000
+    const fresh = Date.now() - 1000
+    sessionActivity.set('lares', stale) // not in the registry, so no state file can be found
+    hookStatus.set('lares', { status: 'active', at: fresh })
+    const a = (await getActivity())['lares']
+    expect(a?.status).toBe('active')
+    expect(a?.hookStatus).toBe('active')
+    expect(a?.lastActivity).toBe(new Date(fresh).toISOString())
+  })
+})

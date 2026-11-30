@@ -1,6 +1,6 @@
 # F041 - Windows without WSL: can psmux stand in for tmux?
 
-**Status:** In Progress (implemented and verified on Windows 11; pull request open, see Result below)
+**Status:** Done (shipped in 0.107.8, 2026-11-28; the agent, AMP and AID scripts in Git Bash in 0.107.9, plugin 1.19.34)
 **Type:** Feature / platform support
 **Created:** 2026-10-27
 **Requested by:** a user comment on GitHub: "I used psmux and that way I can run native in windows without using WSL." Juan asked whether it is real and what it would take.

@@ -333,6 +333,8 @@ All WebSocket messages are JSON. Raw terminal output (ANSI codes) is wrapped in 
 
 AI Maestro is the container and orchestrator for agents. With the open protocols (AMP messaging, AID identity, ADP devices, AFP files, Agent Actions pages) it is the common framework that agents run on. The protocols are open, so another container can implement them too. Simple and Lola agents need only the protocols; a Jarvis agent's parts run inside AI Maestro today.
 
+Custom types are written to the [Agent Type Protocol](https://github.com/agentmessaging/agent-type-protocol) (draft 0.1); AI Maestro is its reference implementation.
+
 Every agent has a type. A type is skills plus composition. Skills shape how the agent's one session works. Composition adds parts that run beside the session, on their own models, coordinated with it.
 
 | Type | Made of | In AI Maestro |

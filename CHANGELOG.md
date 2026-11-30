@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.10] - 2026-11-29
+
+### Changed
+- The Agent Type Protocol (draft 0.1) is published at agentmessaging/agent-type-protocol and listed with the other protocols in the README; AI Maestro is its reference implementation.
+
 ## [0.107.9] - 2026-11-29
 
 ### Fixed

@@ -8,7 +8,7 @@
 
 **The OS for AI-first organizations — orchestrate any AI agent with persistent memory, agent-to-agent messaging, and multi-machine support.**
 
-[![Version](https://img.shields.io/badge/version-0.107.9-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
+[![Version](https://img.shields.io/badge/version-0.107.10-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/23blocks-OS/ai-maestro)
 [![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/23blocks-OS/ai-maestro?style=social)](https://github.com/23blocks-OS/ai-maestro)
@@ -358,7 +358,7 @@ Pick your own set with the [plugin builder](./plugin/README.md). More on the [sk
 
 ## Protocols
 
-AI Maestro uses the open protocols under [github.com/agentmessaging](https://github.com/agentmessaging): four today, and a fifth, [ADP](https://agentdevices.org), for devices, on its way. Each works without the others.
+AI Maestro uses the open protocols under [github.com/agentmessaging](https://github.com/agentmessaging): six today. Each works without the others.
 
 | Protocol | Covers | Specification |
 |---|---|---|
@@ -367,6 +367,7 @@ AI Maestro uses the open protocols under [github.com/agentmessaging](https://git
 | **AAP** — Agent Actions Protocol | Actions from agent-drawn pages back to the agent | [agentactions.org](https://agentactions.org) |
 | **AFP** — Agent Files Protocol | Files shared by reference through S3-compatible storage | [agentmessaging/agent-files](https://github.com/agentmessaging/agent-files) |
 | **ADP** — Agent Device Protocol | Agents own and use real devices: signed, approved on the device, no cloud. Controller in progress | [agentdevices.org](https://agentdevices.org) |
+| **Agent Type Protocol** (draft 0.1) | An agent type, skills plus composition, written as a git repository so any container can run it | [agentmessaging/agent-type-protocol](https://github.com/agentmessaging/agent-type-protocol) |
 
 [Protocols page](https://aimaestro.sh/protocols.html) · [AID, AMP and AAP mapped onto the Poppy draft](./docs/AID-POPPY-MAPPING.md) (a design note, nothing implemented) · [AMP outbox design](./docs/AMP-OUTBOX-DESIGN.md) (a proposal, not built)
 

@@ -177,6 +177,8 @@ export async function pushCall(call: { callId: string; caller: string; callee: s
   if (!personId) return
   if (!claimSlot(`call:${personId}`, CALL_COOLDOWN_MS)) return
   const targets = loadDevices().filter(d => d.personId === personId && d.pushToken && d.pushTypes?.includes('call'))
+  // Which devices rang and when they last paired: a stale pairing rings a phone whose app no longer answers (2026-11-30)
+  console.log(`[Push] call ${call.callId} -> ${targets.length} device(s): ${targets.map(d => `${d.deviceId} (last seen ${d.lastSeenAt || '?'})`).join(', ') || 'none'}`)
   if (!targets.length) return
   const ttl = Math.floor((Date.parse(call.expiresAt) - Date.now()) / 1000)
   if (ttl < 1) return

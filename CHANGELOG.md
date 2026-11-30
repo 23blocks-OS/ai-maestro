@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.13] - 2026-11-30
+
+### Fixed
+- A phone call reaches a Jarvis agent's speaking side. The phone app sends call turns on its chat socket, which dropped them without a word; after 8 seconds the app fell back to plain chat, so the agent answered as text. Both sockets now take `call:said`, and the chat socket logs any frame it does not know.
+- Each call push logs which devices it rang and when each last paired.
+
 ## [0.107.12] - 2026-11-30
 
 ### Fixed

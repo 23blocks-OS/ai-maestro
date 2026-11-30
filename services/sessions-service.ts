@@ -840,7 +840,8 @@ export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<R
     }
 
     activity[sessionName] = {
-      lastActivity: new Date(timestamp).toISOString(),
+      // A terminal entry can outlive the dashboard view that wrote it (#840): a newer hook report is the last activity
+      lastActivity: new Date(Math.max(timestamp, hookState?.at ?? 0)).toISOString(),
       status,
       hookStatus: hookState?.status,
       notificationType: hookState?.notificationType

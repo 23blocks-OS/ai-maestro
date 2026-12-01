@@ -3,8 +3,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import type { TaskWithDeps, TaskStatus } from '@/types/task'
 import type { Host } from '@/types/host'
-import { isSelfHost } from '@/lib/host-kind'
-import { cardUrl, dedupeCards, fetchSharedCards } from '@/lib/task-client'
+import { cardUrl, dedupeCards } from '@/lib/task-client'
+import { fetchFeedFromHosts } from '@/lib/mesh-fetch'
+import { assignedTo, coOwnedBy, type BoardFeed } from '@/lib/board-feed'
 import type { TaskUpdates, CommentResult } from '@/hooks/useTasks'
 
 /**
@@ -27,24 +28,14 @@ export function useAgentBoard(agentId: string | null, hostUrl: string = '', host
       if (res.status === 404) throw new Error('This host does not know this agent')
       if (!res.ok) throw new Error('Could not load the board')
       const data = await res.json()
-      // Project cards for this agent: a project is stored on its owner's host, which may not be this agent's,
-      // so every host is asked. A host that does not answer simply adds nothing.
-      const targets = hosts.length > 0 ? hosts.filter(h => h.enabled !== false) : [{ id: 'local', name: 'This host', url: '', isSelf: true } as Host]
-      const projectCards = (await Promise.all(targets.map(async host => {
-        const base = isSelfHost(host) ? '' : host.url.replace(/\/$/, '')
-        try {
-          const r = await fetch(`${base}/api/projects?assignee=${encodeURIComponent(agentId)}`, { signal: AbortSignal.timeout(6000) })
-          if (!r.ok) return []
-          const d = await r.json()
-          return ((d.projects || []) as Array<{ cards?: TaskWithDeps[] }>).flatMap(p => (p.cards || []).map(c => ({ ...c, hostBase: base })))
-        } catch {
-          return []
-        }
-      }))).flat()
-      // Cards on OTHER hosts that list this agent as a co-owner: the agent's own host already put its local ones in
-      // `data.cards`, so it is not asked again. A host that does not answer adds nothing. The names let a host
-      // that does not know the agent match an owner given by name.
-      const sharedCards = await fetchSharedCards(agentId, aliases, targets.map(h => (isSelfHost(h) ? '' : h.url.replace(/\/$/, ''))), hostUrl)
+      // Project cards assigned to it and cards listing it as a co-owner, from every host: this page's own host answers
+      // for all of them (the boardCards mesh feed), so no other host is asked from here. The agent's own host already
+      // put its local shared cards in `data.cards`, so its shared cards are not taken again.
+      const own = hostUrl.replace(/\/$/, '')
+      const answers = await fetchFeedFromHosts<BoardFeed>(hosts, 'boardCards', '', 6000, { missingIsEmpty: true })
+      const projectCards = answers.flatMap(a => assignedTo(a.data, agentId).map(c => ({ ...c, hostBase: a.base })))
+      const sharedCards = answers.filter(a => a.base !== own)
+        .flatMap(a => coOwnedBy(a.data, agentId, aliases).map(({ primary: _p, ...c }) => ({ ...c, shared: true as const, hostBase: a.base })))
       // The same card id can come from more than one answer: it is listed once, the board's own copy first
       setTasks(dedupeCards([...(data.cards || []), ...projectCards, ...sharedCards]))
       setError(null)

@@ -5,7 +5,7 @@
  * to eliminate duplication.
  */
 
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 import type { Session } from '@/types/session'
 import { computeHash, getGenderFromHash } from '@/lib/hash-utils'
 

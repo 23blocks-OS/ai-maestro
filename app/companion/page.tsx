@@ -10,7 +10,7 @@ import {
   ArrowLeft, UserCircle, WifiOff, PhoneOff, ExternalLink,
 } from 'lucide-react'
 import Link from 'next/link'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 import AgentFace from '@/components/AgentFace'
 import { getAvatarThumbUrl } from '@/lib/hash-utils'
 import CompanionInput from '@/components/CompanionInput'
@@ -81,7 +81,7 @@ function CompanionContent() {
 
   // Display name helpers
   const displayName = activeAgent
-    ? activeAgent.label || activeAgent.name || activeAgent.alias || 'Agent'
+    ? activeAgent.label || activeAgent.name || 'Agent'
     : 'Agent'
 
   const isAvatarUrl = activeAgent?.avatar &&
@@ -310,7 +310,7 @@ function CompanionContent() {
   }, [activeAgent, displayName])
 
   const getAgentDisplayName = (agent: Agent) => {
-    return agent.label || agent.name || agent.alias || agent.id
+    return agent.label || agent.name || agent.id
   }
 
   // Call duration timer

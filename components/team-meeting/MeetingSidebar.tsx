@@ -1,11 +1,12 @@
 'use client'
 
+import { rememberedLaunchOptions } from '@/lib/launch-options'
 import { getAvatarThumbUrl } from '@/lib/hash-utils'
 import LiveAvatar from '@/components/LiveAvatar'
 import { getAgentBaseUrl } from '@/lib/agent-utils'
 import { useState } from 'react'
 import { LayoutGrid, List, Plus, ListTodo, Mail, Play, Moon, Loader2, X, ExternalLink, Circle } from 'lucide-react'
-import { cannotBeStarted, type Agent } from '@/types/agent'
+import { cannotBeStarted, type AgentView as Agent } from '@/types/agent'
 import type { SidebarMode } from '@/types/team'
 import type { TaskWithDeps } from '@/types/task'
 import WakeAgentDialog from '@/components/WakeAgentDialog'
@@ -83,7 +84,7 @@ export default function MeetingSidebar({
       setWakeDialogAgent(agent)
       return
     }
-    const t = oneClickToast(agent.alias || agent.name, agent)
+    const t = oneClickToast(agent.name, agent)
     addToast({ type: t.handsOff ? 'warning' : 'info', title: t.title, message: t.message, duration: 4000 })
     void performWake(agent, '', oneClickWakeOptions(agent))
   }
@@ -169,7 +170,7 @@ export default function MeetingSidebar({
       }`}>
         {agents.map(agent => {
           const isActive = agent.id === activeAgentId
-          const displayName = agent.label || agent.name || agent.alias || agent.id.slice(0, 8)
+          const displayName = agent.label || agent.name || agent.id.slice(0, 8)
           const isOnline = agent.session?.status === 'online'
           const agentTasks = tasksByAgent[agent.id] || []
           const activeTaskCount = agentTasks.filter(t => t.status !== 'completed').length
@@ -346,7 +347,7 @@ export default function MeetingSidebar({
                   {displayName}
                 </span>
                 <span className="text-[10px] text-gray-500 truncate block">
-                  {agent.name || agent.alias}
+                  {agent.name}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -416,7 +417,7 @@ export default function MeetingSidebar({
         agentAlias={wakeDialogAgent?.label || wakeDialogAgent?.alias}
         defaultPermissionMode={(wakeDialogAgent as any)?.permissionMode}
         defaultProgram={(wakeDialogAgent as any)?.program}
-        defaultLaunchOptions={(wakeDialogAgent as any)?.launchOptions}
+        defaultLaunchOptions={rememberedLaunchOptions(wakeDialogAgent as any)}
         hostUrl={(wakeDialogAgent as any)?.hostUrl}
         agent={wakeDialogAgent}
       />

@@ -19,7 +19,7 @@ export function kindLabel(kind?: TaskKind): string | null {
 export default function TaskOriginBlock({ origin, agents }: { origin?: TaskOrigin; agents: Agent[] }) {
   if (!origin || Object.keys(origin).length === 0) return null
   const agent = origin.agentId ? agents.find(a => a.id === origin.agentId) : undefined
-  const name = agent ? (agent.label || agent.name || agent.alias || agent.id.slice(0, 8)) : origin.agentId ? origin.agentId.slice(0, 8) : null
+  const name = agent ? (agent.label || agent.name || agent.id.slice(0, 8)) : origin.agentId ? origin.agentId.slice(0, 8) : null
   const where = [origin.repo, origin.hostId && !agent ? `host ${origin.hostId}` : null].filter(Boolean).join(' · ')
 
   return (

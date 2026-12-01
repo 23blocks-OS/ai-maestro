@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import type { Agent, AgentsApiResponse, AgentStats, AgentHostInfo } from '@/types/agent'
+import type { AgentView as Agent, AgentsApiResponse, AgentStats, AgentHostInfo } from '@/types/agent'
 import type { Host } from '@/types/host'
 import { useHosts } from './useHosts'
 import { cacheRemoteAgents, getCachedAgents } from '@/lib/agent-cache'
@@ -127,42 +127,48 @@ async function fetchHostAgents(host: Host, query = ''): Promise<HostFetchResult 
     const { peers, oldVersionHosts, ...data } = await response.json() as AgentsApiResponse & { peers?: MeshPeers; oldVersionHosts?: OldVersionHosts }
     return { ...asHostResult(host, data, isSelf), ...(peers && { peers }), ...(oldVersionHosts && { oldVersionHosts }) }
   } catch (error) {
-    console.error(`[useAgents] Failed to fetch from ${host.name} (${host.url}):`, error)
+    return hostFailed(host, error)
+  }
+}
 
-    // Try to use cached data for peer hosts (not self)
-    if (!isSelf) {
-      const cachedAgents = getCachedAgents(host.id)
-      if (cachedAgents && cachedAgents.length > 0) {
-        console.log(`[useAgents] Using cached data for ${host.name}`)
-        return {
-          hostId: host.id,
-          success: true,
-          fromCache: true,
-          response: {
-            agents: cachedAgents.map(a => ({ ...a, hostUnreachable: true })),
-            stats: {
-              total: cachedAgents.length,
-              online: cachedAgents.filter(a => a.session?.status === 'online').length,
-              offline: cachedAgents.filter(a => a.session?.status === 'offline').length,
-              orphans: cachedAgents.filter(a => a.isOrphan).length,
-              newlyRegistered: 0
-            },
-            hostInfo: {
-              id: host.id,
-              name: host.name,
-              url: host.url,
-              isSelf: false,
-            }
+/** A host whose list could not be had: its cached agents (status Unknown), or the error */
+function hostFailed(host: Host, error: unknown): HostFetchResult {
+  const isSelf = host.isSelf || isLocalhostUrl(host.url)
+  console.error(`[useAgents] Failed to fetch from ${host.name} (${host.url}):`, error)
+
+  // Try to use cached data for peer hosts (not self)
+  if (!isSelf) {
+    const cachedAgents = getCachedAgents(host.id)
+    if (cachedAgents && cachedAgents.length > 0) {
+      console.log(`[useAgents] Using cached data for ${host.name}`)
+      return {
+        hostId: host.id,
+        success: true,
+        fromCache: true,
+        response: {
+          agents: cachedAgents.map(a => ({ ...a, hostUnreachable: true })),
+          stats: {
+            total: cachedAgents.length,
+            online: cachedAgents.filter(a => a.session?.status === 'online').length,
+            offline: cachedAgents.filter(a => a.session?.status === 'offline').length,
+            orphans: cachedAgents.filter(a => a.isOrphan).length,
+            newlyRegistered: 0
+          },
+          hostInfo: {
+            id: host.id,
+            name: host.name,
+            url: host.url,
+            isSelf: false,
           }
         }
       }
     }
+  }
 
-    return {
-      hostId: host.id,
-      success: false,
-      error: error instanceof Error ? error : new Error('Unknown error')
-    }
+  return {
+    hostId: host.id,
+    success: false,
+    error: error instanceof Error ? error : new Error('Unknown error')
   }
 }
 
@@ -180,7 +186,8 @@ function aggregateResults(results: HostFetchResult[]): {
 
   for (const result of results) {
     if (result.success && result.response) {
-      allAgents.push(...result.response.agents)
+      // A host older than registry schema 1 can still send a record with only the old alias (B045)
+      allAgents.push(...result.response.agents.map(a => a.name ? a : { ...a, name: (a as { alias?: string }).alias || a.id }))
       if (result.fromCache) {
         cachedCount += result.response.agents.length
       }
@@ -191,7 +198,7 @@ function aggregateResults(results: HostFetchResult[]): {
 
   // Filter out system agents (prefixed with _aim-) from the public list
   const publicAgents = allAgents.filter(a => {
-    const name = a.name || a.alias || ''
+    const name = a.name || ''
     return !name.startsWith('_aim-')
   })
 
@@ -203,8 +210,8 @@ function aggregateResults(results: HostFetchResult[]): {
     if (a.session?.status !== 'online' && b.session?.status === 'online') return 1
 
     // Then alphabetically by name (case-insensitive)
-    const nameA = (a.name || a.alias || '').toLowerCase()
-    const nameB = (b.name || b.alias || '').toLowerCase()
+    const nameA = (a.name || '').toLowerCase()
+    const nameB = (b.name || '').toLowerCase()
     return nameA.localeCompare(nameB)
   })
 
@@ -301,17 +308,20 @@ export function useAgents() {
         setLoading(false)
       }
 
-      // Then the remote hosts: from the mesh copy, or (down, older version) asked directly
+      // Then the remote hosts: from this host's answer (the mesh copy, or what it fetched for a peer off the mesh)
       const remoteResults = keepLastGood(await Promise.all(
         remoteHosts.map(host => {
           const agents = meshPeers.get(host.id)
           const old = oldVersion[host.id]
-          if (!agents) return old ? fetchHostAgents(host).then(r => markOldVersion(r, old)) : fetchHostAgents(host)
-          return asHostResult(host, {
+          // Not in this host's answer: it could not reach that host either (it asks once for every page, with a
+          // backoff). The page never asks another host itself (F107)
+          if (!agents) return hostFailed(host, new Error(`${host.name} is not reachable from this host`))
+          const result = asHostResult(host, {
             agents,
             stats: { total: agents.length, online: 0, offline: 0, orphans: 0, newlyRegistered: 0 },
             hostInfo: { id: host.id, name: host.name, url: host.url, isSelf: false },
           } as AgentsApiResponse, false)
+          return old ? markOldVersion(result, old) : result
         })
       ))
 
@@ -422,8 +432,8 @@ export function useAgents() {
       groups[group] = groups[group].toSorted((a, b) => {
         if (a.session?.status === 'online' && b.session?.status !== 'online') return -1
         if (a.session?.status !== 'online' && b.session?.status === 'online') return 1
-        const nameA = a.name || a.alias || ''
-        const nameB = b.name || b.alias || ''
+        const nameA = a.name || ''
+        const nameB = b.name || ''
         return nameA.localeCompare(nameB)
       })
     }

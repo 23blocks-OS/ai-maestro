@@ -99,7 +99,7 @@ export default function TaskDetailView({ task, agents, allTasks, onUpdate, onDel
 
   const agentName = (id: string) => {
     const a = agents.find(x => x.id === id)
-    return a ? (a.label || a.name || a.alias || id.slice(0, 8)) : undefined
+    return a ? (a.label || a.name || id.slice(0, 8)) : undefined
   }
 
   const sendComment = async (deliver: boolean) => {
@@ -307,7 +307,7 @@ export default function TaskDetailView({ task, agents, allTasks, onUpdate, onDel
             )}
             {agents.map(a => (
               <option key={a.id} value={a.id}>
-                {a.label || a.name || a.alias || a.id.slice(0, 8)}
+                {a.label || a.name || a.id.slice(0, 8)}
               </option>
             ))}
           </select>
@@ -339,7 +339,7 @@ export default function TaskDetailView({ task, agents, allTasks, onUpdate, onDel
               <option value="">+ Add an owner</option>
               {agents
                 .filter(a => a.id !== (task.assigneeAgentId || task.ownerAgentId) && !(task.owners || []).some(o => o.toLowerCase() === a.id.toLowerCase() || o.toLowerCase() === (a.name || '').toLowerCase()))
-                .map(a => <option key={a.id} value={a.id}>{a.label || a.name || a.alias || a.id.slice(0, 8)}</option>)}
+                .map(a => <option key={a.id} value={a.id}>{a.label || a.name || a.id.slice(0, 8)}</option>)}
             </select>
           </div>
           <p className="text-[10px] text-gray-600 mt-1">The card also shows on their board. They are not sent a message.</p>

@@ -338,7 +338,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
   // ── WebSocket connection for chat ─────────────────────────────────
   // Stable session name: computed once per agent identity, not on every agent object refresh
   const chatSessionName = useMemo(() =>
-    (agent as any).session?.tmuxSessionName || agent.name || agent.alias || agent.id,
+    (agent as any).session?.tmuxSessionName || agent.name || agent.id,
     [agent.id, agent.name, agent.alias, (agent as any).session?.tmuxSessionName]
   )
 
@@ -388,7 +388,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
   useEffect(() => {
     if (!isActive || !agent?.id) return
 
-    const sessionName = agent.name || agent.alias || agent.id
+    const sessionName = agent.name || agent.id
 
     const connect = () => {
       if (wsRef.current?.readyState === WebSocket.OPEN) return
@@ -1020,7 +1020,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
       <AgentHeaderBar
         hostId={agent.hostId}
         remote={getAgentBaseUrl(agent) !== ''}
-        name={agent.label || agent.name || agent.alias || 'Agent'}
+        name={agent.label || agent.name || 'Agent'}
         roleLine={agentRoleLine(agent.tags)}
         workingDirectory={agentWorkingDirectory(agent)}
         address={primaryAmpAddress(agent as any)}
@@ -1080,7 +1080,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         {!isLoading && messages.length === 0 && !error && secretRequests.length === 0 && sqlWriteRequests.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-gray-500">
             <MessageSquare className="w-16 h-16 mb-4 opacity-30" />
-            <p className="text-base text-gray-400">Talk to {agent.label || agent.name || agent.alias || 'this agent'}</p>
+            <p className="text-base text-gray-400">Talk to {agent.label || agent.name || 'this agent'}</p>
             <p className="text-xs mt-1">Send instructions, approve permissions, or ask questions</p>
           </div>
         )}
@@ -1569,7 +1569,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
             onPaste={attach.onPaste}
-            placeholder={isOnline ? `Message ${agent.label || agent.name || agent.alias || 'agent'}... (Enter to send)` : "Agent is offline"}
+            placeholder={isOnline ? `Message ${agent.label || agent.name || 'agent'}... (Enter to send)` : "Agent is offline"}
             className="flex-1 bg-gray-900 text-gray-200 text-sm rounded-lg px-4 py-3 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 border border-gray-700 disabled:opacity-50"
             rows={1}
             style={{ maxHeight: '160px' }}

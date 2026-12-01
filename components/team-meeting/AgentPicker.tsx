@@ -5,7 +5,7 @@ import LiveAvatar from '@/components/LiveAvatar'
 import { getAgentBaseUrl } from '@/lib/agent-utils'
 import { useState, useMemo } from 'react'
 import { Search, Check } from 'lucide-react'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 
 interface AgentPickerProps {
   agents: Agent[]
@@ -49,7 +49,7 @@ export default function AgentPicker({ agents, selectedAgentIds, onToggleAgent }:
         {filteredAgents.map(agent => {
           const isOnline = agent.session?.status === 'online'
           const isSelected = selectedAgentIds.includes(agent.id)
-          const displayName = agent.label || agent.name || agent.alias || agent.id.slice(0, 8)
+          const displayName = agent.label || agent.name || agent.id.slice(0, 8)
 
           return (
             <div

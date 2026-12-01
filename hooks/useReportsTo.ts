@@ -44,7 +44,7 @@ export function useReportsTo(agent: Agent | null, baseUrl: string, onSaved: (pat
 
   const nameOf = useCallback((id: string) => {
     const a = agents.find(x => x.id.toLowerCase() === id.toLowerCase())
-    return a ? (a.label || a.name || a.alias || id.slice(0, 8)) : 'an agent on another host'
+    return a ? (a.label || a.name || id.slice(0, 8)) : 'an agent on another host'
   }, [agents])
 
   const view: ManagerView | null = useMemo(() => {

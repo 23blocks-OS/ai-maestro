@@ -82,11 +82,19 @@ export function listProjects(filter: { assignee?: string } = {}): ServiceResult<
   for (const p of loadProjects()) {
     const v = view(p)
     if (!filter.assignee) { out.push(v); continue }
-    const cards = resolveTaskDeps(loadScopeTasks(projectScope(p.id))).filter(t => t.assigneeAgentId === filter.assignee)
-      .map(t => named({ ...t, scope: 'project' as const, projectName: p.name, hostId: v.hostId }))
+    const cards = projectCards(p, v).filter(t => t.assigneeAgentId === filter.assignee)
     if (cards.length > 0) out.push({ ...v, cards })
   }
   return { data: { projects: out }, status: 200 }
+}
+
+function projectCards(p: ReturnType<typeof loadProjects>[number], v: ProjectView): TaskWithDeps[] {
+  return resolveTaskDeps(loadScopeTasks(projectScope(p.id))).map(t => named({ ...t, scope: 'project' as const, projectName: p.name, hostId: v.hostId }))
+}
+
+/** Every project card on this host that has an assignee: the `boardCards` mesh feed (lib/board-feed assignedTo) */
+export function assignedProjectCards(): TaskWithDeps[] {
+  return loadProjects().flatMap(p => projectCards(p, view(p)).filter(t => !!t.assigneeAgentId))
 }
 
 export function createProject(params: ProjectParams): ServiceResult<{ project: ProjectView }> {

@@ -88,7 +88,14 @@ describe('remembering what an agent was woken with (F040)', () => {
     it('saves valid options for the tool, dropping unknown and invalid ones', () => {
       mocks.getAgent.mockReturnValue(agent({ program: 'copilot' }))
       rememberLaunchChoice('a1', { launchOptions: { model: 'gpt-5', continue: true, thinking: 'high', addDir: 'a b' } })
-      expect(mocks.updateAgent).toHaveBeenCalledWith('a1', { launchOptions: { model: 'gpt-5', continue: true } })
+      // The model is stored once, on agent.model (B045)
+      expect(mocks.updateAgent).toHaveBeenCalledWith('a1', { launchOptions: { continue: true }, model: 'gpt-5' })
+    })
+
+    it('an emptied Model option clears the stored model', () => {
+      mocks.getAgent.mockReturnValue(agent({ program: 'copilot', model: 'gpt-5' }))
+      rememberLaunchChoice('a1', { launchOptions: { continue: true } })
+      expect(mocks.updateAgent).toHaveBeenCalledWith('a1', { launchOptions: { continue: true }, model: '' })
     })
 
     it('saves an empty set, so unticking everything clears what was remembered', () => {

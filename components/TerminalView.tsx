@@ -662,7 +662,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
         <AgentHeaderBar
           hostId={session.hostId}
           remote={!!avatar?.hostUrl}
-          name={(agent && (agent.label || agent.name || agent.alias)) || session.name || session.id}
+          name={(agent && (agent.label || agent.name)) || session.name || session.id}
           roleLine={agent ? agentRoleLine(agent.tags) : undefined}
           workingDirectory={session.workingDirectory}
           address={agent ? primaryAmpAddress(agent as any) : undefined}

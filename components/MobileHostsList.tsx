@@ -13,7 +13,7 @@ import {
   Search,
   X
 } from 'lucide-react'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 import InfraIcon from './InfraIcon'
 import { useHosts } from '@/hooks/useHosts'
 import { isSelfHost } from '@/lib/host-kind'
@@ -136,7 +136,7 @@ export default function MobileHostsList({
 
   // Get display name for an agent
   const getAgentDisplayName = (agent: Agent) => {
-    return agent.label || agent.name || agent.alias || agent.id
+    return agent.label || agent.name || agent.id
   }
 
   // Get breadcrumb from tags

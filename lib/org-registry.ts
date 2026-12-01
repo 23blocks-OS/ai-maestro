@@ -72,12 +72,14 @@ export function getOrg(id: string): Organization | null {
   return isOrgId(id) ? read(id) : null
 }
 
-export function createOrg(data: { id: string; name: string; description?: string }): Organization {
+/** `extras`: the fields an optional part adds (lib/org-extras); null ones are left out */
+export function createOrg(data: { id: string; name: string; description?: string; extras?: Record<string, unknown> }): Organization {
   const now = new Date().toISOString()
   const o: Organization = {
     id: data.id,
     name: data.name,
     ...(data.description ? { description: data.description } : {}),
+    ...Object.fromEntries(Object.entries(data.extras || {}).filter(([, v]) => v != null)),
     createdAt: now,
     updatedAt: now,
   }
@@ -85,12 +87,17 @@ export function createOrg(data: { id: string; name: string; description?: string
   return o
 }
 
-export function updateOrg(id: string, updates: Partial<Pick<Organization, 'name' | 'description'>>): Organization | null {
+/** `extras` (lib/org-extras): a null value removes that field; a missing one leaves it as it is */
+export function updateOrg(id: string, updates: Partial<Pick<Organization, 'name' | 'description'>>, extras: Record<string, unknown> = {}): Organization | null {
   const existing = getOrg(id)
   if (!existing) return null
   const clean = Object.fromEntries(Object.entries(updates).filter(([, v]) => v !== undefined))
   const next: Organization = { ...existing, ...clean, id, updatedAt: new Date().toISOString() }
   if (next.description === '') delete next.description
+  for (const [k, v] of Object.entries(extras)) {
+    if (v === null) delete (next as unknown as Record<string, unknown>)[k]
+    else (next as unknown as Record<string, unknown>)[k] = v
+  }
   if (!write(next)) throw new Error('Could not save the organization')
   return next
 }

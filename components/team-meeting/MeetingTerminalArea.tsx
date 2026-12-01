@@ -5,7 +5,7 @@ import TerminalView from '@/components/TerminalView'
 import ChatView from '@/components/ChatView'
 import ChatTerminalSwitch, { useChatOrTerminal } from '@/components/ChatTerminalSwitch'
 import { agentToSession } from '@/lib/agent-utils'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 
 interface MeetingTerminalAreaProps {
   agents: Agent[]
@@ -38,7 +38,7 @@ function MeetingTerminalAreaInner({ agents, activeAgentId }: MeetingTerminalArea
   }
 
   const pane = (shown: boolean) => ({ visibility: shown ? 'visible' as const : 'hidden' as const, pointerEvents: shown ? 'auto' as const : 'none' as const, zIndex: shown ? 10 : 0 })
-  const name = activeAgent.label || activeAgent.name || activeAgent.alias
+  const name = activeAgent.label || activeAgent.name
 
   // Chat first (F111); both stay mounted, the hidden one with visibility (terminal rules), one chat socket at a time
   return (

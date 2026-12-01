@@ -6,7 +6,7 @@ import { useAgents } from '@/hooks/useAgents'
 import { useSessionActivity } from '@/hooks/useSessionActivity'
 import { accountOf } from '@/lib/credential-words'
 import { formatLimits } from '@/lib/status-format'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 
 /**
  * Every agent and the account it draws from, per host (#65 part 2): eleven agents on one person's allowance show

@@ -1952,8 +1952,8 @@ async function startServer(handleRequest) {
           return Object.fromEntries(events.map(e => [e.id, e]))
         },
       },
-      // Page feeds (projects, tasks, orgs, teams, task summary): each is this host's whole answer, as one item
-      ...Object.fromEntries([['projects', 15_000], ['tasks', 15_000], ['orgs', 30_000], ['teams', 60_000], ['taskSummary', 30_000], ['capabilities', 60_000]].map(([name, pollMs]) => [name, {
+      // Page feeds (projects, tasks, orgs, teams, task summary, people, paired apps, board cards): each is this host's whole answer, as one item
+      ...Object.fromEntries([['projects', 15_000], ['tasks', 15_000], ['orgs', 30_000], ['teams', 60_000], ['taskSummary', 30_000], ['capabilities', 60_000], ['peopleList', 15_000], ['personDevices', 15_000], ['boardCards', 10_000]].map(([name, pollMs]) => [name, {
         pollMs, polledOnly: true,
         get: async () => (await import('./services/mesh-feeds-service.ts')).localFeed(name),
       }])),
@@ -1970,7 +1970,7 @@ async function startServer(handleRequest) {
         },
       },
     },
-    copies: { status: peerActivity, agents: peerAgents, sessions: peerSessions, snapshots: peerSnapshots, people: peerPeople, worldEvents: peerWorldEvents, emails: peerFeed('emails'), ...Object.fromEntries(['projects', 'tasks', 'orgs', 'teams', 'taskSummary', 'capabilities'].map(f => [f, peerFeed(f)])) },
+    copies: { status: peerActivity, agents: peerAgents, sessions: peerSessions, snapshots: peerSnapshots, people: peerPeople, worldEvents: peerWorldEvents, emails: peerFeed('emails'), ...Object.fromEntries(['projects', 'tasks', 'orgs', 'teams', 'taskSummary', 'capabilities', 'peopleList', 'personDevices', 'boardCards'].map(f => [f, peerFeed(f)])) },
     getPeers: () => getPeerHosts().filter(h => h.enabled !== false),
     // A remote agent's status change reaches this host's pages in under a second. A dropped
     // host's agents are not announced: the page's next fetch no longer has them.

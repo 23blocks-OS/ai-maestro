@@ -9,7 +9,7 @@ import { TerminalProvider } from '@/contexts/TerminalContext'
 import { ArrowLeft, Loader2, RefreshCw, AlertCircle, X, ExternalLink, Search, Mail } from 'lucide-react'
 import { VersionChecker } from '@/components/VersionChecker'
 import { agentToSession, getAgentBaseUrl } from '@/lib/agent-utils'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 import { isRunning, isHibernated as isHibernatedAgent } from '@/lib/agent-presence'
 import './zoom.css'
 
@@ -150,7 +150,7 @@ export default function ZoomPage() {
   }
 
   const displayName = selectedAgent
-    ? selectedAgent.label || selectedAgent.name || selectedAgent.alias || 'Agent'
+    ? selectedAgent.label || selectedAgent.name || 'Agent'
     : ''
 
   const isAvatarUrl = selectedAgent?.avatar &&

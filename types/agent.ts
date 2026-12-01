@@ -248,6 +248,21 @@ export function cannotBeStarted(a: MemberFields): boolean {
   return memberKind(a) === 'assistant' || a.registrationStatus === 'pending'
 }
 
+/**
+ * An agent as the listing returns it: the stored record plus what the listing computes while it runs. Never stored
+ * (lib/agent-registry storedAgent drops these), so a load-modify-save cannot write a stale verdict back as fact.
+ */
+export interface AgentView extends Agent {
+  credentialCheck?: CredentialCheck // what its session signs in with, against the profile
+  sharedFolder?: { pid: number; where: string }[] // more than one Claude program runs in its folder
+  credentialLogin?: CredentialLogin // for a host-login or config-dir profile: the account that login is
+  inMeeting?: string // while the agent is in a meeting room (F116): the room
+  /** The one verdict every view renders (lib/agent-runtime-kind.mjs lifecycleOf) */
+  lifecycle?: AgentLifecycle
+  session?: AgentSessionStatus   // Live tmux session status
+  isOrphan?: boolean             // True if session exists but agent was auto-registered
+}
+
 export interface Agent {
   // Identity
   id: string                    // Unique identifier (UUID)
@@ -264,12 +279,6 @@ export interface Agent {
   credentialSwitch?: CredentialSwitch // F128: the last automatic move to a fallback credential
   crashRestarts?: string[]           // F044: automatic restarts after a crash in the last 30 minutes (ISO times)
   crashFailedAt?: string             // F044: set after too many crashes; no more automatic restarts until the program runs again
-  credentialCheck?: CredentialCheck // set by the agent list while it runs: what its session signs in with, against the profile
-  sharedFolder?: { pid: number; where: string }[] // set by the agent list: more than one Claude program runs in its folder
-  credentialLogin?: CredentialLogin // set by the agent list for a host-login or config-dir profile: the account that login is
-  inMeeting?: string // set by the agent list while the agent is in a meeting room (F116): the room
-  /** Set by the agent list, the one verdict every view renders (lib/agent-runtime-kind.mjs lifecycleOf). Never stored. */
-  lifecycle?: AgentLifecycle
   /** F103: paired devices that speak for one person, by device key. Set by the operator only; a device can never claim it */
   devicePeople?: Record<string, DevicePerson>
   /** F129: Wi-Fi networks for the agent's boards, in priority order. `secret` names the vault entry holding the password; open networks have none */
@@ -374,8 +383,6 @@ export interface Agent {
   runtime?: 'tmux' | 'docker' | 'api' | 'direct'
 
   // Runtime state (set by API, not persisted)
-  session?: AgentSessionStatus   // Live tmux session status
-  isOrphan?: boolean             // True if session exists but agent was auto-registered
   _cached?: boolean              // True if loaded from cache (remote host unreachable)
   hostOldVersion?: string        // Its host speaks an older mesh protocol (that version): status unknown
 
@@ -746,7 +753,7 @@ export interface AgentSessionStatus {
  * @deprecated Use Agent instead. UnifiedAgent is now just an alias.
  * Agent now includes session, isOrphan, and _cached directly.
  */
-export type UnifiedAgent = Agent
+export type UnifiedAgent = AgentView
 
 /**
  * Statistics about agents from a host

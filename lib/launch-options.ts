@@ -121,6 +121,16 @@ export function sanitizeLaunchOptions(kind: ProgramKind | null | undefined, raw:
   return out
 }
 
+/**
+ * The options to start a wake dialog with: those remembered on the agent, plus its model, which is stored once, on
+ * agent.model (B045), and offered here as the tool's Model option.
+ */
+export function rememberedLaunchOptions(agent: { launchOptions?: LaunchOptions; model?: string } | null | undefined): LaunchOptions | undefined {
+  const { launchOptions, model } = agent || {}
+  if (!model) return launchOptions
+  return { ...launchOptions, model }
+}
+
 /** The model chosen in the options, if any (the server applies it where it applied the agent's model). */
 export function modelFromOptions(kind: ProgramKind | null | undefined, raw: unknown): string | undefined {
   const v = sanitizeLaunchOptions(kind, raw).model

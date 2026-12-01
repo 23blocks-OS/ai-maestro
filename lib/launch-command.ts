@@ -48,7 +48,10 @@ export function buildLaunchCommand(input: LaunchCommandInput): string {
   let full = input.command
 
   const options = sanitizeLaunchOptions(kind, input.launchOptions)
-  const model = typeof options.model === 'string' ? options.model : input.model
+  const chosen = typeof options.model === 'string' ? options.model : input.model
+  // Older agent records hold "Claude" as their model, the product's name and not a model; Claude Code now refuses
+  // `--model Claude` ("There's an issue with the selected model"), so it means "the tool's own default"
+  const model = chosen && chosen.trim().toLowerCase() !== 'claude' ? chosen : undefined
 
   if (input.programArgs) {
     let args = sanitizeProgramArgs(input.programArgs)

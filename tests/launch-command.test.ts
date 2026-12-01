@@ -25,6 +25,15 @@ describe('buildLaunchCommand: Claude Code', () => {
     })).toBe(`${CLAUDE_PREFIX}claude --chrome --model opus --permission-mode acceptEdits --channels plugin:amp@x`)
   })
 
+  it('the old "Claude" model value means the default: Claude Code refuses --model Claude (2026-11-30)', () => {
+    expect(buildLaunchCommand({ ...base, command: 'claude', kind: 'claude', model: 'Claude' })).toBe(`${CLAUDE_PREFIX}claude`)
+    expect(buildLaunchCommand({ ...base, command: 'claude', kind: 'claude', model: 'claude', permissionMode: 'fullAutonomy' }))
+      .toBe(`${CLAUDE_PREFIX}claude --permission-mode bypassPermissions`)
+    // A real model id still passes, and a --model in the extra arguments still applies when no real model is chosen
+    expect(buildLaunchCommand({ ...base, command: 'claude', kind: 'claude', model: 'claude-sonnet-5-5' })).toBe(`${CLAUDE_PREFIX}claude --model claude-sonnet-5-5`)
+    expect(buildLaunchCommand({ ...base, command: 'claude', kind: 'claude', programArgs: '--model sonnet', model: 'Claude' })).toBe(`${CLAUDE_PREFIX}claude --model sonnet`)
+  })
+
   it('one --model only: a --model in the extra arguments gives way to the chosen model (B039)', () => {
     expect(buildLaunchCommand({ ...base, command: 'claude', kind: 'claude', programArgs: '--model claude-fable-5-1 --chrome', model: 'claude-fable-5-1' }))
       .toBe(`${CLAUDE_PREFIX}claude --chrome --model claude-fable-5-1`)

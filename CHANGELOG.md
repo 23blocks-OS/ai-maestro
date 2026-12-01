@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.15] - 2026-11-30
+
+### Fixed
+- Agents whose record holds the old model value "Claude" start again. That value is the product's name, not a model, and Claude Code now refuses `--model Claude` ("There's an issue with the selected model"); it is treated as "the tool's own default". A real model id is passed as before.
+
 ## [0.107.14] - 2026-11-30
 
 ### Added

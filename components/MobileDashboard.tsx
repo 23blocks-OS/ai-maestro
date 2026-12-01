@@ -13,7 +13,7 @@ import MobileWakePanel from './MobileWakePanel'
 import AgentBoardPanel from './AgentBoardPanel'
 import { Terminal, Mail, RefreshCw, Activity, KanbanSquare, Server, MessageSquare } from 'lucide-react'
 import { agentToSession, getAgentBaseUrl } from '@/lib/agent-utils'
-import { cannotBeStarted, type Agent } from '@/types/agent'
+import { cannotBeStarted, type AgentView as Agent } from '@/types/agent'
 import { useHosts } from '@/hooks/useHosts'
 import versionInfo from '@/version.json'
 import { loadLastAgent, saveLastAgent } from '@/lib/last-agent'
@@ -86,7 +86,7 @@ export default function MobileDashboard({
 
   // Get display name for an agent
   const getAgentDisplayName = (agent: Agent) => {
-    return agent.label || agent.name || agent.alias || agent.id
+    return agent.label || agent.name || agent.id
   }
 
   // Format display as agent@host
@@ -274,7 +274,7 @@ export default function MobileDashboard({
                         <MobileChatView
                           agentId={agent.id}
                           agentName={getAgentDisplayName(agent)}
-                          sessionName={(agent as any).session?.tmuxSessionName || agent.name || agent.alias}
+                          sessionName={(agent as any).session?.tmuxSessionName || agent.name}
                           hostId={agent.hostId}
                           baseUrl={getAgentBaseUrl(agent)}
                           workingDirectory={agent.workingDirectory || (agent as any).session?.workingDirectory || null}
@@ -290,8 +290,8 @@ export default function MobileDashboard({
                     agentId={agent.id}
                     allAgents={onlineAgents.map(a => ({
                       id: a.id,
-                      name: a.name || a.alias || a.id,  // Technical name for lookups
-                      alias: a.label || a.name || a.alias || a.id,  // Display name for UI
+                      name: a.name || a.id,  // Technical name for lookups
+                      alias: a.label || a.name || a.id,  // Display name for UI
                       tmuxSessionName: a.session?.tmuxSessionName,
                       hostId: a.hostId
                     }))}

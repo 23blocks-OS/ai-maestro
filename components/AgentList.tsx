@@ -1,5 +1,6 @@
 'use client'
 
+import { rememberedLaunchOptions } from '@/lib/launch-options'
 import { agentRoleLine } from '@/lib/agent-role-line'
 import PresenceLegend from './PresenceLegend'
 import { PRESENCE_STYLE, isRunning, isHibernated as isHibernatedAgent, statusRank, type AgentPresence } from '@/lib/agent-presence'
@@ -500,7 +501,7 @@ export default function AgentList({
       setWakeDialogAgent(agent)
       return
     }
-    const t = oneClickToast(agent.alias || agent.name, agent)
+    const t = oneClickToast(agent.name, agent)
     addToast({ type: t.handsOff ? 'warning' : 'info', title: t.title, message: t.message, duration: 4000 })
     void performWake(agent, '', oneClickWakeOptions(agent))
   }
@@ -1055,7 +1056,7 @@ export default function AgentList({
                                         const aOnline = statusRank(a)
                                         const bOnline = statusRank(b)
                                         if (aOnline !== bOnline) return bOnline - aOnline
-                                        return (a.label || a.name || a.alias || '').toLowerCase().localeCompare((b.label || b.name || b.alias || '').toLowerCase())
+                                        return (a.label || a.name || '').toLowerCase().localeCompare((b.label || b.name || '').toLowerCase())
                                       })
                                       .map((agent) => {
                                         const isOnline = isRunning(agent)
@@ -1221,7 +1222,7 @@ export default function AgentList({
                                     const aOnline = statusRank(a)
                                     const bOnline = statusRank(b)
                                     if (aOnline !== bOnline) return bOnline - aOnline
-                                    return (a.label || a.name || a.alias || '').toLowerCase().localeCompare((b.label || b.name || b.alias || '').toLowerCase())
+                                    return (a.label || a.name || '').toLowerCase().localeCompare((b.label || b.name || '').toLowerCase())
                                   })
                                   .map((agent) => {
                                   const isActive = activeAgentId === agent.id
@@ -1292,7 +1293,7 @@ export default function AgentList({
                                                     color: isActive ? colors.activeText : 'rgb(var(--g-200))',
                                                   }}
                                                 >
-                                                  {agent.label || agent.name || agent.alias}
+                                                  {agent.label || agent.name}
                                                 </span>
 
                                                 <InfraIcon agent={agent} size={12} />
@@ -1585,7 +1586,7 @@ export default function AgentList({
         agentAlias={wakeDialogAgent?.alias}
         defaultPermissionMode={(wakeDialogAgent as any)?.permissionMode}
         defaultProgram={(wakeDialogAgent as any)?.program}
-        defaultLaunchOptions={(wakeDialogAgent as any)?.launchOptions}
+        defaultLaunchOptions={rememberedLaunchOptions(wakeDialogAgent as any)}
         hostUrl={(wakeDialogAgent as any)?.hostUrl}
         agent={wakeDialogAgent}
       />

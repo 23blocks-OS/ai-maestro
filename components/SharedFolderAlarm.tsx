@@ -1,5 +1,5 @@
 import { CopyX } from 'lucide-react'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 
 /** Amber on an agent card when more than one Claude program runs in its folder: each reads the agent's mail. */
 export default function SharedFolderAlarm({ shared }: { shared?: Agent['sharedFolder'] }) {

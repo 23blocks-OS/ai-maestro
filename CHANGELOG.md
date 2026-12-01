@@ -3,6 +3,17 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.23] - 2026-12-01
+
+### Fixed
+- Pages no longer call every host directly. People, paired phones and board cards come through the mesh like everything else; a host that is down or on an older version is asked once by this host, with a backoff, instead of by every open page on every poll.
+- A streaming agent whose session dies is restarted like a terminal agent: the same backoff, give-up rule and notice, resuming its conversation when its view reconnects.
+- The streaming tab reads the server's runtime field instead of a session status.
+
+### Changed
+- Agent records: a one-time, versioned migration (`registry.schema.json`, backup `registry.json.pre-v1`) instead of migrations on every read. The model lives in `agent.model` only (a "Claude" placeholder is dropped), `alias` moves into `name`, and listing-only fields have their own `AgentView` type so they cannot be saved.
+- Organization records take extra fields from one optional file (`lib/org-extras.ts`, `components/org/OrgExtras.tsx`); this installation adds none.
+
 ## [0.107.19] - 2026-12-01
 
 ### Fixed

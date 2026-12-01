@@ -1,3 +1,5 @@
+import type { OrgExtras } from '@/lib/org-extras'
+
 /**
  * An organization record: the name and description behind an `org:<id>` tag.
  *
@@ -5,7 +7,8 @@
  * not by a second list. A record is optional: an organization that only exists as tags is still listed.
  * Records live on the host where they were created; the Org page joins every host's records by id.
  */
-export interface Organization {
+/** Plus the fields an optional part adds (lib/org-extras) */
+export interface Organization extends OrgExtras {
   /** The `org:` tag value: lowercase letters, digits and hyphens */
   id: string
   name: string

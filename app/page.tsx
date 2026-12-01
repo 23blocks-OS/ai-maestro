@@ -28,7 +28,7 @@ import { TerminalProvider } from '@/contexts/TerminalContext'
 import { useToast } from '@/contexts/ToastContext'
 import { Terminal, Mail, User, GitBranch, MessageSquare, Share2, FileText, Moon, Power, Loader2, Brain, Plus, Search, Download, Play, ExternalLink, PanelTop, Zap, KanbanSquare, LayoutGrid } from 'lucide-react'
 import { agentToSession, getAgentBaseUrl } from '@/lib/agent-utils'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 import { isRunning, isHibernated as isHibernatedAgent } from '@/lib/agent-presence'
 import { buildWakeBody, type WakeChoiceOptions } from '@/lib/wake-request'
 import { canWakeInOneClick, oneClickWakeOptions, oneClickToast } from '@/lib/wake-flow'
@@ -403,7 +403,7 @@ export default function DashboardPage() {
   const handleStartSession = async (agent: Agent) => {
     try {
       // Use agent name as session name (new schema)
-      const sessionName = agent.name || agent.alias || `${(agent.tags || []).join('-')}-unnamed`.replace(/^-/, '')
+      const sessionName = agent.name || `${(agent.tags || []).join('-')}-unnamed`.replace(/^-/, '')
       const workingDirectory = agent.workingDirectory || agent.sessions?.[0]?.workingDirectory || agent.preferences?.defaultWorkingDirectory
 
       const response = await fetch('/api/sessions/create', {
@@ -448,7 +448,7 @@ export default function DashboardPage() {
       setWakeDialogAgent(agent)
       return
     }
-    const t = oneClickToast(agent.alias || agent.name, agent)
+    const t = oneClickToast(agent.name, agent)
     addToast({ type: t.handsOff ? 'warning' : 'info', title: t.title, message: t.message, duration: 4000 })
     void performWake(agent, '', oneClickWakeOptions(agent))
   }
@@ -464,7 +464,7 @@ export default function DashboardPage() {
     setSwitchingModeId(agent.id)
     const r = await requestRuntimeMode(agent.id, mode)
     setSwitchingModeId(null)
-    addToast({ type: r.ok ? 'info' : 'error', title: r.ok ? `${agent.label || agent.name || agent.alias}: ${mode} mode` : 'Could not switch mode', message: r.message, duration: r.ok ? 4000 : 10000 })
+    addToast({ type: r.ok ? 'info' : 'error', title: r.ok ? `${agent.label || agent.name}: ${mode} mode` : 'Could not switch mode', message: r.message, duration: r.ok ? 4000 : 10000 })
     refreshAgents()
     if (r.ok) setActiveTab(mode === 'streaming' ? 'streaming' : 'terminal')
     return r.ok
@@ -511,7 +511,7 @@ export default function DashboardPage() {
       if (data?.programStarted === false && data?.programError) {
         addToast({
           type: 'warning',
-          title: `${agent.alias || agent.name} woke, but its program did not start`,
+          title: `${agent.name} woke, but its program did not start`,
           message: data.programError,
           duration: 15000,
         })
@@ -717,7 +717,7 @@ export default function DashboardPage() {
                     <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-violet-900/30 flex items-center justify-center">
                       <Terminal className="w-10 h-10 text-violet-400" />
                     </div>
-                    <p className="text-xl mb-2 text-gray-300">{activeAgent.label || activeAgent.name || activeAgent.alias}</p>
+                    <p className="text-xl mb-2 text-gray-300">{activeAgent.label || activeAgent.name}</p>
                     <p className="text-sm mb-2 text-gray-500">Standalone Agent</p>
                     <p className="text-xs text-gray-600">This agent is running outside tmux. No terminal view available.</p>
                     <button
@@ -734,7 +734,7 @@ export default function DashboardPage() {
                     <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-gray-800 flex items-center justify-center">
                       <User className="w-10 h-10 text-gray-500" />
                     </div>
-                    <p className="text-xl mb-2 text-gray-300">{activeAgent.label || activeAgent.name || activeAgent.alias}</p>
+                    <p className="text-xl mb-2 text-gray-300">{activeAgent.label || activeAgent.name}</p>
                     <p className="text-sm mb-4 text-gray-500">This agent is offline</p>
                     <button
                       onClick={() => handleStartSession(activeAgent)}
@@ -975,7 +975,7 @@ export default function DashboardPage() {
                             <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-amber-900/30 flex items-center justify-center">
                               <Zap className="w-10 h-10 text-amber-400" />
                             </div>
-                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name || agent.alias}</p>
+                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
                             <p className="text-sm mb-2 text-gray-500">Terminal is disabled while this agent runs in streaming mode</p>
                             <p className="text-xs text-gray-600 mb-4">Only one mode runs at a time. Switching stops the streaming session and opens the same conversation in the terminal.</p>
                             <div className="flex gap-2 justify-center">
@@ -1001,7 +1001,7 @@ export default function DashboardPage() {
                             <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-yellow-900/30 flex items-center justify-center">
                               <Moon className="w-10 h-10 text-yellow-500" />
                             </div>
-                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name || agent.alias}</p>
+                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
                             <p className="text-sm mb-4 text-gray-500">This agent is hibernating</p>
                             <button
                               onClick={(e) => handleWakeAgent(agent, e.shiftKey)}
@@ -1038,7 +1038,7 @@ export default function DashboardPage() {
                             <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-violet-900/30 flex items-center justify-center">
                               <Terminal className="w-10 h-10 text-violet-400" />
                             </div>
-                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name || agent.alias}</p>
+                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
                             <p className="text-sm mb-2 text-gray-500">Standalone Agent</p>
                             <p className="text-xs text-gray-600 mb-4">This agent is running outside tmux (plain terminal, API-only, or remote host). No terminal view available.</p>
                             <button
@@ -1065,7 +1065,7 @@ export default function DashboardPage() {
                             <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-yellow-900/30 flex items-center justify-center">
                               <Moon className="w-10 h-10 text-yellow-500" />
                             </div>
-                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name || agent.alias}</p>
+                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
                             <p className="text-sm mb-4 text-gray-500">Wake this agent to use the chat interface</p>
                             <button
                               onClick={(e) => handleWakeAgent(agent, e.shiftKey)}
@@ -1101,11 +1101,11 @@ export default function DashboardPage() {
                           <ChatView agent={agent} isActive={true} />
                         </ErrorBoundary>
                       )
-                    ) : activeTab === 'streaming' && agentMode !== 'streaming' && agent.session?.status === 'online' && !agent.session?.standalone ? (
+                    ) : activeTab === 'streaming' && agentMode !== 'streaming' && agent.session?.runtime === 'terminal' ? (
                       // Its terminal is running: the server refuses a stream beside it, so offer the switch
                       <div className="flex-1 flex items-center justify-center text-gray-400">
                         <div className="text-center max-w-md">
-                          <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name || agent.alias}</p>
+                          <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
                           <p className="text-sm mb-2 text-gray-500">This agent is running in its terminal</p>
                           <p className="text-xs text-gray-600 mb-4">Only one mode runs at a time. Switching stops the terminal and opens the same conversation here.</p>
                           <button
@@ -1130,8 +1130,8 @@ export default function DashboardPage() {
                           agentId={agent.id}
                           allAgents={onlineAgents.map(a => ({
                             id: a.id,
-                            name: a.name || a.alias || a.id,  // Technical name for lookups
-                            alias: a.label || a.name || a.alias || a.id,  // Display name for UI
+                            name: a.name || a.id,  // Technical name for lookups
+                            alias: a.label || a.name || a.id,  // Display name for UI
                             tmuxSessionName: a.session?.tmuxSessionName,
                             hostId: a.hostId
                           }))}
@@ -1191,7 +1191,7 @@ export default function DashboardPage() {
                       <div className="flex-1 overflow-auto p-4">
                         <AgentSearch
                           agentId={agent.id}
-                          agentName={agent.label || agent.name || agent.alias}
+                          agentName={agent.label || agent.name}
                           className="max-w-4xl mx-auto"
                         />
                       </div>
@@ -1200,7 +1200,7 @@ export default function DashboardPage() {
                         <AgentPlayback
                           agentId={agent.id}
                           sessionId={session.id}
-                          agentName={agent.label || agent.name || agent.alias}
+                          agentName={agent.label || agent.name}
                           className="max-w-4xl mx-auto"
                         />
                       </div>
@@ -1208,7 +1208,7 @@ export default function DashboardPage() {
                       <div className="flex-1 overflow-auto p-4">
                         <TranscriptExport
                           agentId={agent.id}
-                          agentName={agent.label || agent.name || agent.alias}
+                          agentName={agent.label || agent.name}
                           className="max-w-4xl mx-auto"
                         />
                       </div>

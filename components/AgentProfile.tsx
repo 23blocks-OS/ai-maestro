@@ -207,7 +207,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: agent.name || agent.alias,
+          name: agent.name,
           label: agent.label,
           title: agent.title ?? null,
           avatar: agent.avatar,
@@ -462,7 +462,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         <div>
                           <EditableField
                             label="Agent Name"
-                            value={agent.name || agent.alias || ''}
+                            value={agent.name || ''}
                             onChange={(value) => updateField('name', value)}
                             icon={<User className="w-4 h-4" />}
                           />
@@ -477,7 +477,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                             value={agent.label || ''}
                             onChange={(value) => updateField('label', value)}
                             icon={<Tag className="w-4 h-4" />}
-                            placeholder={agent.name || agent.alias || 'Same as agent name'}
+                            placeholder={agent.name || 'Same as agent name'}
                           />
                           <p className="text-xs text-gray-500 mt-1">
                             Optional friendly name shown in the sidebar instead of agent name.
@@ -781,7 +781,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                           </div>
                           <div className="flex items-center gap-2 pl-8">
                             <span className="text-green-400">{'>'}</span>
-                            <span className="text-green-300 font-semibold">{agent.label || agent.name || agent.alias}</span>
+                            <span className="text-green-300 font-semibold">{agent.label || agent.name}</span>
                           </div>
                         </div>
                       </div>
@@ -1308,7 +1308,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
       {showTransferDialog && agent && (
         <TransferAgentDialog
           agentId={agent.id}
-          agentAlias={agent.name || agent.alias || ''}
+          agentAlias={agent.name || ''}
           agentDisplayName={agent.label}
           currentHostId={agent.hostId}
           onClose={() => setShowTransferDialog(false)}
@@ -1329,7 +1329,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
           isOpen={showExportDialog}
           onClose={() => setShowExportDialog(false)}
           agentId={agent.id}
-          agentAlias={agent.name || agent.alias || ''}
+          agentAlias={agent.name || ''}
           agentDisplayName={agent.label}
           hostUrl={hostUrl}
         />
@@ -1346,7 +1346,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
             }
           }}
           agentId={agent.id}
-          agentAlias={agent.name || agent.alias || ''}
+          agentAlias={agent.name || ''}
           agentDisplayName={agent.label}
         />
       )}

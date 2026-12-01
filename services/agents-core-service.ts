@@ -37,6 +37,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { AGENT_VOICE_ENGINES, type AgentVoice } from '@/types/agent'
 import type {
   Agent,
+  AgentView,
   AgentSession,
   AgentSessionStatus,
   AgentStats,
@@ -70,13 +71,14 @@ import {
   folderOwner,
 } from '@/lib/agent-registry'
 import { resolveAgentIdentifier } from '@/lib/messageQueue'
-import { getHosts, getSelfHost, getSelfHostId, isSelf, updateHostRaw } from '@/lib/hosts-config'
+import { getHosts, getPeerHosts, getSelfHost, getSelfHostId, isSelf, updateHostRaw } from '@/lib/hosts-config'
+import { askPeer } from '@/lib/peer-fallback'
 import { persistSession, unpersistSession } from '@/lib/session-persistence'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
 import { initializeAllAgents, getStartupStatus } from '@/lib/agent-startup'
 import { sessionActivity, agentActivity, peerAgents, peerActivity } from '@/services/shared-state'
 import { runtimeOf, liveRuntime, lifecycleOf, canStart, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId, liveClaudeSessions, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
-import { stopStreamSessions } from '@/lib/streaming-bridge.mjs'
+import { stopStreamSessions, streamClients } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
 import { resolveProgramCommand, isNoProgram, type ResolvedProgram } from '@/lib/program-command'
 import { buildLaunchCommand } from '@/lib/launch-command'
@@ -685,7 +687,7 @@ function mergeAgentWithSession(
   hostName: string,
   hostUrl: string,
   isOrphan: boolean
-): Agent {
+): AgentView {
   return {
     ...agent,
     hostId,
@@ -740,8 +742,8 @@ export function missingWorkingDirectory(dir: string): string | null {
 /**
  * This host's agents plus every peer's, as each peer published them over /mesh
  * (docs/SPEC-MESH-SYNC.md, step 3). A page asks its own host once instead of every host.
- * Peers not connected over /mesh (down, or an older version) are left out: the page asks
- * those directly, as before.
+ * A peer not connected over /mesh (down, or an older version) is asked by this host, once for every page and with a
+ * backoff (lib/peer-fallback, F107); one that does not answer is listed in `unreachable`, and the page never asks it.
  */
 export async function listAgentsWithPeers(): Promise<ServiceResult<any>> {
   const own = await listAgents()
@@ -750,10 +752,18 @@ export async function listAgentsWithPeers(): Promise<ServiceResult<any>> {
   peerAgents.forEach((copy, hostId) => {
     if (copy.connected) peers.push({ hostId, version: copy.version, okAt: copy.okAt, agents: Object.values(copy.items) as Agent[] })
   })
+  const unreachable: string[] = []
+  const have = new Set(peers.map(p => p.hostId))
+  await Promise.all(getPeerHosts().filter(h => h.enabled !== false && !have.has(h.id)).map(async host => {
+    // Its own list only (no ?mesh=1): a fallback never fans out again
+    const a = await askPeer(host, '/api/agents', { timeoutMs: 8000 })
+    if (a.ok && Array.isArray(a.data?.agents)) peers.push({ hostId: host.id, okAt: Date.now(), agents: a.data.agents })
+    else unreachable.push(host.id)
+  }))
   // Peers on another mesh protocol: the page asks them directly, but gets no status for their agents
   const oldVersionHosts: Record<string, string> = {}
   peerActivity.forEach((copy, hostId) => { if (copy.oldVersion && !copy.connected) oldVersionHosts[hostId] = copy.oldVersion })
-  return { data: { ...own.data, peers, oldVersionHosts }, status: 200 }
+  return { data: { ...own.data, peers, oldVersionHosts, unreachable }, status: 200 }
 }
 
 /** Counts for a host's agent list */
@@ -768,7 +778,7 @@ export function activeAt(sessions: AgentSession[], heartbeatTs: number | undefin
   return Number.isFinite(newest) ? new Date(newest).toISOString() : (fallback || new Date().toISOString())
 }
 
-export function agentStats(agents: Agent[]): AgentStats {
+export function agentStats(agents: AgentView[]): AgentStats {
   return {
     total: agents.length,
     online: agents.filter(a => a.session?.status === 'online').length,
@@ -876,7 +886,7 @@ export async function listAgents(): Promise<ServiceResult<{
     }
 
     // 4. Process agents and update their session status
-    const resultAgents: Agent[] = []
+    const resultAgents: AgentView[] = []
     const newOrphanAgents: Agent[] = []
     const processedAgentNames = new Set<string>()
 
@@ -967,7 +977,7 @@ export async function listAgents(): Promise<ServiceResult<{
             lastRuntime,
           }
 
-      const updatedAgent: Agent = {
+      const updatedAgent: AgentView = {
         ...agent,
         name: agentName,
         sessions: updatedSessions,
@@ -2528,12 +2538,16 @@ export async function restartAgentResuming(agentId: string): Promise<ServiceResu
   const sessionName = computeSessionName(name, 0)
   if (!claimStart(agentId)) return runtimeConflict('This agent is being started right now; try again in a moment')
   try {
-    if (runtimeOf(agent) === 'streaming') {
+    // Also a stream that ended on its own (a crash): it no longer counts as running, but it is still a streaming agent
+    if (runtimeOf(agent) === 'streaming' || (agent.runtimeMode === 'streaming' && !(await runtime.sessionExists(sessionName)))) {
+      const views = streamClients(agent)
       if (!(await stopStreamSessions(agent))) return operationFailed('stop the streaming session', 'it did not end in time')
       for (let i = 0; i < 50 && runningOutsideTmux(agent); i++) await new Promise(r => setTimeout(r, 100))
       if (runningOutsideTmux(agent)) return operationFailed('stop the streaming session', 'its Claude process is still running')
       // The switch time lets the next stream resume the conversation the stopped one wrote
       updateAgent(agentId, { runtimeSwitchedAt: new Date().toISOString() })
+      // An open view reconnects now, which starts the stream again in the same conversation
+      for (const ws of views) if (ws.readyState === 1) { try { ws.send(JSON.stringify({ type: 'stream:restarted' })) } catch { /* gone */ } }
       return { data: { resumed: false, restartsOnConnect: true }, status: 200 }
     }
     if (await runtime.sessionExists(sessionName)) {

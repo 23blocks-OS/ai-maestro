@@ -45,9 +45,10 @@ vi.mock('@/lib/hosts-config', () => ({ isSelf: (h: string) => h === 'self' }))
 
 describe('checkCrashedAgents', () => {
   beforeEach(async () => { agents.length = 0; (await import('@/services/crash-restart-service')).resetCrashState() })
-  const deps = (command: string, report = live) => ({
+  const deps = (command: string, report = live, stream: 'running' | 'crashed' | null = null) => ({
     pane: async () => ({ command, activityMs: NOW - 10 * 60_000 }),
     report: () => report,
+    stream: () => stream,
     restart: vi.fn(async () => ({ status: 200 })),
     notify: vi.fn(),
     now: () => NOW,
@@ -86,6 +87,20 @@ describe('checkCrashedAgents', () => {
     expect(d.restart).not.toHaveBeenCalled()
     expect(await checkCrashedAgents(d)).toEqual([]) // stays down
     await checkCrashedAgents(deps('claude'))
+    expect(agents[0].crashFailedAt).toBeUndefined()
+  })
+
+  it('restarts a streaming agent whose session ended on its own, with the same backoff and give-up rule', async () => {
+    const { checkCrashedAgents } = await import('@/services/crash-restart-service')
+    agents.push({ id: 's', name: 'acme-stream', program: 'Claude Code', hostId: 'self' })
+    expect(await checkCrashedAgents(deps('zsh', live, 'running'))).toEqual([]) // running: nothing to do
+    const d = deps('zsh', live, 'crashed')
+    expect(await checkCrashedAgents(d)).toEqual([{ agent: 'acme-stream', did: 'restarted' }])
+    expect(d.restart).toHaveBeenCalledWith('s')
+    expect(await checkCrashedAgents(d)).toEqual([]) // backs off before the next restart
+    agents[0].crashRestarts = Array.from({ length: MAX_RESTARTS }, (_, i) => ago((i + 1) * 60_000))
+    expect(await checkCrashedAgents(d)).toEqual([{ agent: 'acme-stream', did: 'failed' }])
+    await checkCrashedAgents(deps('zsh', live, 'running'))
     expect(agents[0].crashFailedAt).toBeUndefined()
   })
 })

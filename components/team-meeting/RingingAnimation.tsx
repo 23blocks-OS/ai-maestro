@@ -90,7 +90,7 @@ export default function RingingAnimation({
         <div className="flex flex-wrap items-center justify-center gap-10 max-w-3xl">
           {agents.map((agent, index) => {
             const hasJoined = joinedAgentIds.includes(agent.id)
-            const displayName = agent.label || agent.name || agent.alias || ''
+            const displayName = agent.label || agent.name || ''
 
             return (
               <motion.div

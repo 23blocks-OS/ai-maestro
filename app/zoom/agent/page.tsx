@@ -11,7 +11,7 @@ import { ArrowLeft, Loader2, AlertCircle, X } from 'lucide-react'
 import { agentToSession, getAgentBaseUrl } from '@/lib/agent-utils'
 import { canWakeInOneClick, oneClickWakeOptions } from '@/lib/wake-flow'
 import { buildWakeBody } from '@/lib/wake-request'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 
 // Dynamic import for AgentCardView
 const AgentCardView = dynamic(
@@ -44,7 +44,7 @@ function ZoomAgentContent() {
     : false
 
   const displayName = agent
-    ? agent.label || agent.name || agent.alias || 'Agent'
+    ? agent.label || agent.name || 'Agent'
     : 'Agent'
 
   const isAvatarUrl = agent?.avatar &&

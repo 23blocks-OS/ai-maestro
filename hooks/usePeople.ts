@@ -1,13 +1,15 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { isSelfHost } from '@/lib/host-kind'
-import { collectPeople, collectDevices, onlineHostsByPerson, type MeshPerson, type MeshDevice, type PeopleTarget } from '@/lib/people-fanout'
+import { onlineHostsByPerson, type MeshPerson, type MeshDevice } from '@/lib/people-fanout'
+import { fetchFeedFromHosts } from '@/lib/mesh-fetch'
+import type { PersonRecord } from '@/types/person'
+import type { PersonDeviceRecord } from '@/types/person-device'
 import type { Host } from '@/types/host'
 
 export type { MeshPerson, MeshDevice }
 
-/** The people of every host, one call per host. A host that is down is named, never silently empty. */
+/** The people of every host, from this page's own host (the mesh feeds). A host that is down is named, never silently empty. */
 export function usePeople(hosts: Host[], includeInactive = false) {
   const [people, setPeople] = useState<MeshPerson[]>([])
   const [unreachable, setUnreachable] = useState<string[]>([])
@@ -17,20 +19,21 @@ export function usePeople(hosts: Host[], includeInactive = false) {
   const key = hosts.map(h => `${h.id}|${h.url}|${h.enabled}`).join(',') + `|${includeInactive}`
 
   const load = useCallback(async () => {
-    const list: Host[] = hosts.length > 0
-      ? hosts.filter(h => h.enabled !== false)
-      : [{ id: 'local', name: 'This host', url: '', isSelf: true } as Host]
-    const targets: PeopleTarget[] = list.map(h => ({
-      base: isSelfHost(h) ? '' : h.url.replace(/\/$/, ''),
-      hostId: h.id,
-      hostName: h.name || h.id,
-    }))
-    const get = (url: string) => fetch(url, { signal: AbortSignal.timeout(8000) })
-    const [r, d] = await Promise.all([collectPeople(targets, get, includeInactive), collectDevices(targets, get)])
-    setPeople(r.people)
-    setOnline(onlineHostsByPerson(d.devices))
-    setDevices(d.devices)
-    setUnreachable(r.unreachable)
+    const [p, d] = await Promise.all([
+      // A host with no such feed yet (not updated) simply holds no people
+      fetchFeedFromHosts<{ people?: PersonRecord[] }>(hosts, 'peopleList', '/api/people', 8000, { missingIsEmpty: true }),
+      fetchFeedFromHosts<{ devices?: PersonDeviceRecord[] }>(hosts, 'personDevices', '/api/people-devices', 8000, { missingIsEmpty: true }),
+    ])
+    const name = (h: Host) => h.name || h.id
+    // The same id on two hosts (a person added on both) is shown once per host record, labelled by host
+    setPeople(p.flatMap(a => (a.data?.people || [])
+      .filter(x => includeInactive || x.active)
+      .map(x => ({ ...x, hostBase: a.base, hostName: name(a.host) })))
+      .sort((a, b) => a.displayName.localeCompare(b.displayName)))
+    const devs: MeshDevice[] = d.flatMap(a => (a.data?.devices || []).map(x => ({ ...x, hostName: name(a.host), hostBase: a.base })))
+    setOnline(onlineHostsByPerson(devs))
+    setDevices(devs)
+    setUnreachable(p.filter(a => !a.ok).map(a => name(a.host)))
     setLoading(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])

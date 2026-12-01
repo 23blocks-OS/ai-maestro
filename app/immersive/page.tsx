@@ -244,7 +244,7 @@ export default function ImmersivePage() {
 
   // Get display name for an agent
   const getAgentDisplayName = (agent: UnifiedAgent) => {
-    return agent.label || agent.name || agent.alias || agent.id
+    return agent.label || agent.name || agent.id
   }
 
   return (

@@ -18,7 +18,7 @@ import {
   Star,
 } from 'lucide-react'
 import { computeHash, getAvatarUrl } from '@/lib/hash-utils'
-import { Agent } from '@/types/agent'
+import { AgentView as Agent } from '@/types/agent'
 import InfraIcon from './InfraIcon'
 import CredentialAlarm from './CredentialAlarm'
 import SharedFolderAlarm from './SharedFolderAlarm'

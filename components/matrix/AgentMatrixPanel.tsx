@@ -30,7 +30,7 @@ export default function AgentMatrixPanel({ agent, agents, hostUrl }: { agent: Ag
       )}
       <div className="flex items-center gap-3 px-4 py-2 border-b border-gray-800 flex-shrink-0">
         <h3 className="text-sm font-medium text-white">Matrix</h3>
-        <span className="text-xs text-gray-500">{agent.label || agent.name || agent.alias}</span>
+        <span className="text-xs text-gray-500">{agent.label || agent.name}</span>
         <span className="text-[10px] text-gray-600 bg-gray-800 rounded-full px-2 py-0.5">{open.length} open</span>
       </div>
       {loading && tasks.length === 0 && !error

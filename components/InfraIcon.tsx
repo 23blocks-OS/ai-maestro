@@ -1,7 +1,7 @@
 'use client'
 
 import { Box, Server, Cloud, Wifi, Network } from 'lucide-react'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 
 type InfraType = 'local' | 'remote' | 'docker' | 'ec2' | 'ecs' | 'cloud' | 'standalone'
 

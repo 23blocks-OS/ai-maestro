@@ -7,7 +7,8 @@ import { toResponse } from '@/app/api/_helpers'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(_req: Request, { params }: { params: Promise<{ feed: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ feed: string }> }) {
   const { feed } = await params
-  return toResponse(await meshFeedView(feed))
+  // ?local=1: this host's answer only (what another host's fallback asks for)
+  return toResponse(await meshFeedView(feed, { local: new URL(req.url).searchParams.get('local') === '1' }))
 }

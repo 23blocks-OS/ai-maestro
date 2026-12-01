@@ -25,7 +25,7 @@ export default function WaitingFields({
         {agents.length > 0 && (
           <optgroup label="Waiting on an agent">
             {agents.map(a => (
-              <option key={a.id} value={a.id}>{a.label || a.name || a.alias || a.id.slice(0, 8)}</option>
+              <option key={a.id} value={a.id}>{a.label || a.name || a.id.slice(0, 8)}</option>
             ))}
           </optgroup>
         )}

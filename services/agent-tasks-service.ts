@@ -25,6 +25,7 @@ import {
 } from '@/services/service-errors'
 import { parseKindAndOrigin } from '@/lib/task-origin'
 import { parseDueInput, parseOwnersInput, isCoOwner, parseResult } from '@/lib/task-due'
+import { coOwnedBy, type CoOwnedCard } from '@/lib/board-feed'
 import { quadrantOf, type Quadrant, type Task, type TaskComment, type TaskScope, type TaskStatus, type TaskWithDeps, type WaitingOn } from '@/types/task'
 
 const STATUSES: TaskStatus[] = ['backlog', 'pending', 'in_progress', 'review', 'waiting', 'completed']
@@ -132,32 +133,32 @@ function ownerKeys(agentId: string, extra: string[] = []): string[] {
 }
 
 /**
+ * Every open card on THIS host, in any scope, that has extra owners, with whose card it already is (`primary`).
+ * The `boardCards` mesh feed carries it; sharedCardsFor filters it for one agent (lib/board-feed coOwnedBy).
+ */
+export function coOwnedCards(): CoOwnedCard[] {
+  const out: CoOwnedCard[] = []
+  const take = (tasks: Task[], scope: 'agent' | 'team' | 'project', extra: Partial<CoOwnedCard>, primaryOf: (t: Task) => string | null | undefined) => {
+    if (!tasks.some(t => t.status !== 'completed' && (t.owners?.length ?? 0) > 0)) return
+    for (const t of resolved(tasks)) {
+      if (t.status === 'completed' || !(t.owners?.length)) continue
+      out.push({ ...t, scope, shared: true, hostId: getSelfHostId(), primary: primaryOf(t) ?? null, ...extra })
+    }
+  }
+  for (const a of loadAgents()) take(loadScopeTasks(agentScope(a.id)), 'agent', { ownerAgentId: a.id }, t => t.assigneeAgentId || a.id)
+  for (const team of loadTeams()) take(loadScopeTasks(teamScope(team.id)), 'team', { teamName: team.name }, t => t.assigneeAgentId)
+  for (const project of loadProjects()) take(loadScopeTasks(projectScope(project.id)), 'project', { projectName: project.name }, t => t.assigneeAgentId)
+  return out
+}
+
+/**
  * Open cards on THIS host, in any scope, that list the agent as a co-owner and are not already its own
  * (not on its own board, not assigned to it). Marked `shared`. A card stays on the board it was made on;
  * this is a read: the card is changed through its own board's API.
  */
 export function sharedCardsFor(agentId: string, extraNames: string[] = []): BoardCard[] {
-  const keys = ownerKeys(agentId, extraNames)
-  const out: BoardCard[] = []
-  const take = (tasks: Task[], scope: 'agent' | 'team' | 'project', extra: Partial<BoardCard>, primaryOf: (t: Task) => string | null | undefined) => {
-    if (!tasks.some(t => t.status !== 'completed' && isCoOwner(t.owners || undefined, ...keys))) return
-    for (const t of resolved(tasks)) {
-      if (t.status === 'completed' || !isCoOwner(t.owners || undefined, ...keys)) continue
-      if (primaryOf(t) === agentId) continue
-      out.push({ ...t, scope, shared: true, hostId: getSelfHostId(), ...extra })
-    }
-  }
-  for (const a of loadAgents()) {
-    if (a.id === agentId) continue
-    take(loadScopeTasks(agentScope(a.id)), 'agent', { ownerAgentId: a.id }, t => t.assigneeAgentId || a.id)
-  }
-  for (const team of loadTeams()) {
-    take(loadScopeTasks(teamScope(team.id)), 'team', { teamName: team.name }, t => t.assigneeAgentId)
-  }
-  for (const project of loadProjects()) {
-    take(loadScopeTasks(projectScope(project.id)), 'project', { projectName: project.name }, t => t.assigneeAgentId)
-  }
-  return out
+  const [, ...names] = ownerKeys(agentId, extraNames)
+  return coOwnedBy({ projectCards: [], coOwned: coOwnedCards() }, agentId, names).map(({ primary: _primary, ...c }) => c as BoardCard)
 }
 
 /** The cards on this host that list an agent as a co-owner: what each host answers for the agent's board on other hosts */

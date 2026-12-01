@@ -4,7 +4,7 @@ import os from 'os'
 import { migrateExperiments, typeFields } from './agent-brain.mjs'
 import { applyTypeSkills, installedBases } from './agent-types.mjs'
 import { v4 as uuidv4 } from 'uuid'
-import type { Agent, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential, AgentType } from '@/types/agent'
+import type { Agent, AgentView, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential, AgentType } from '@/types/agent'
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
 import { getSelfHost, getSelfHostId, isSelf } from '@/lib/hosts-config'
 import { renameInIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
@@ -17,6 +17,9 @@ import { writeFileAtomicSync } from '@/lib/atomic-write.mjs'
 const AIMAESTRO_DIR = path.join(os.homedir(), '.aimaestro')
 const AGENTS_DIR = path.join(AIMAESTRO_DIR, 'agents')
 const REGISTRY_FILE = path.join(AGENTS_DIR, 'registry.json')
+// The registry's shape version, kept beside it: registry.json stays a plain list, which the hook and scripts read
+const SCHEMA_FILE = path.join(AGENTS_DIR, 'registry.schema.json')
+export const REGISTRY_SCHEMA = 1
 
 // Real names containing "IA" (feminine) or "AI" (masculine) to match avatar gender
 const FEMALE_NAMES = [
@@ -147,6 +150,79 @@ function backfillRuntime(agents: Agent[]): boolean {
   return changed
 }
 
+const MODEL_ARG = /(^|\s)--model(?:=|\s+)(\S+)/
+
+/**
+ * One record brought to the current shape (B045). Mutates it; true when it changed. Runs over the whole file once
+ * per schema version (migrateRegistry) and on every save (storedAgent), so a record from an older host, an import
+ * or an older client is stored in the current shape too.
+ */
+export function migrateRecord(agent: Agent): boolean {
+  const a = agent as Agent & { claudeArgs?: string }
+  let changed = false
+  // claudeArgs was renamed programArgs
+  if (a.claudeArgs !== undefined) {
+    if (!a.programArgs) a.programArgs = a.claudeArgs
+    delete a.claudeArgs
+    changed = true
+  }
+  // experiments.speakingSide became type and brain
+  if (migrateExperiments(a)) changed = true
+  if (backfillRuntime([a])) changed = true
+  // alias was renamed name
+  if (a.alias !== undefined) {
+    if (!a.name && a.alias) a.name = a.alias
+    delete a.alias
+    changed = true
+  }
+  // The model lives in one place, agent.model: a remembered launch option or a --model in the extra arguments moves there
+  const opts = a.launchOptions as Record<string, string | boolean> | undefined
+  if (opts && 'model' in opts) {
+    if (typeof opts.model === 'string' && opts.model.trim()) a.model = opts.model.trim()
+    const { model: _moved, ...rest } = opts
+    if (Object.keys(rest).length > 0) a.launchOptions = rest
+    else delete a.launchOptions
+    changed = true
+  }
+  const fromArgs = typeof a.programArgs === 'string' ? a.programArgs.match(MODEL_ARG) : null
+  if (fromArgs) {
+    if (!a.model) a.model = fromArgs[2]
+    a.programArgs = a.programArgs!.replace(new RegExp(MODEL_ARG.source, 'g'), ' ').replace(/\s+/g, ' ').trim()
+    changed = true
+  }
+  // "Claude" (the product's name) was stored as a model by older versions; it means the tool's own default
+  if (typeof a.model === 'string' && (!a.model.trim() || a.model.trim().toLowerCase() === 'claude')) {
+    delete a.model
+    changed = true
+  }
+  return changed
+}
+
+function readSchema(): number {
+  try {
+    const v = JSON.parse(fs.readFileSync(SCHEMA_FILE, 'utf-8'))?.version
+    return typeof v === 'number' ? v : 0
+  } catch {
+    return 0
+  }
+}
+
+/** The one-time migration: a copy of the file as it was, every record in the current shape, then the version */
+function migrateRegistry(agents: Agent[]) {
+  const backup = `${REGISTRY_FILE}.pre-v${REGISTRY_SCHEMA}`
+  try {
+    if (!fs.existsSync(backup)) fs.copyFileSync(REGISTRY_FILE, backup)
+  } catch (error) {
+    console.error(`[Agent Registry] Migration skipped: could not keep a copy at ${backup}:`, error)
+    return
+  }
+  const changed = agents.filter(a => migrateRecord(a)).length
+  // A failed save leaves the version behind, so the next load tries again
+  if (!saveAgents(agents)) return
+  writeFileAtomicSync(SCHEMA_FILE, JSON.stringify({ version: REGISTRY_SCHEMA }) + '\n')
+  console.log(`[Agent Registry] Registry at schema ${REGISTRY_SCHEMA}: ${changed} of ${agents.length} record(s) updated; the old file is at ${backup}`)
+}
+
 /**
  * Load all agents from registry
  */
@@ -213,26 +289,8 @@ export function loadAgents(): Agent[] {
     _registryError = null
     _lastGoodAgents = agents
 
-    // Migrate claudeArgs → programArgs (field was renamed)
-    let needsMigration = false
-    for (const agent of agents) {
-      if ((agent as any).claudeArgs && !agent.programArgs) {
-        agent.programArgs = (agent as any).claudeArgs
-        delete (agent as any).claudeArgs
-        needsMigration = true
-      }
-    }
-    for (const agent of agents) if (migrateExperiments(agent)) needsMigration = true
-    if (needsMigration) {
-      saveAgents(agents)
-      console.log('[Agent Registry] Migrated old fields (claudeArgs → programArgs, experiments → type and brain)')
-    }
-
-    // Backfill runtime for agents that predate the runtime field
-    if (backfillRuntime(agents)) {
-      saveAgents(agents)
-      console.log('[Agent Registry] Backfilled runtime field on existing agents')
-    }
+    // Old record shapes are brought forward once per file version, never on every read
+    if (readSchema() < REGISTRY_SCHEMA) migrateRegistry(agents)
 
     _cachedAgents = agents
     _cachedMtimeMs = stat.mtimeMs
@@ -251,9 +309,12 @@ export function loadAgents(): Agent[] {
  * The record as stored: without the fields the agent listing computes while it runs. A load-modify-save of a
  * listed agent wrote them to disk, and a stale "running" or meeting room then read back as fact.
  */
-export function storedAgent(agent: Agent): Agent {
-  const { credentialCheck, sharedFolder, credentialLogin, inMeeting, session, isOrphan, lifecycle, ...stored } = agent
-  return stored
+export function storedAgent(agent: Agent | AgentView): Agent {
+  const { credentialCheck, sharedFolder, credentialLogin, inMeeting, session, isOrphan, lifecycle, ...stored } = agent as AgentView
+  // A copy: the caller's object (often the cached list) is not changed by saving it
+  const record: Agent = { ...stored, ...(stored.launchOptions ? { launchOptions: { ...stored.launchOptions } } : {}) }
+  migrateRecord(record)
+  return record
 }
 
 export function saveAgents(agents: Agent[]): boolean {
@@ -556,7 +617,7 @@ export function getAgentByPartialName(partialName: string): Agent | null {
   // Exclude soft-deleted agents from partial name lookups
   const matches = agents.filter(a => {
     if (a.deletedAt) return false
-    const agentName = a.name || a.alias || ''
+    const agentName = a.name || ''
     const segments = agentName.split(/[-_]/)
     return segments.length > 1 && segments[segments.length - 1].toLowerCase() === lower
   })
@@ -948,7 +1009,7 @@ export function incrementAgentMetric(
  * Extracted from deleteAgent() so it can be reused by both soft-delete and hard-delete paths.
  */
 function killAgentSessions(agent: Agent): void {
-  const agentName = agent.name || agent.alias
+  const agentName = agent.name
   if (!agentName) return
 
   // Kill sessions for all indices in the sessions array
@@ -972,7 +1033,7 @@ function killAgentSessions(agent: Agent): void {
  * Backs up: agent data dir, legacy message dirs, AMP dir, registry entry, AMP index entry.
  */
 function backupAgentData(agent: Agent): string | null {
-  const agentName = agent.name || agent.alias
+  const agentName = agent.name
   const backupBaseDir = path.join(AIMAESTRO_DIR, 'backups', 'agents')
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
   const backupDir = path.join(backupBaseDir, `${agent.id}-${timestamp}`)
@@ -1049,7 +1110,7 @@ export function deleteAgent(id: string, hard: boolean = false, opts: { keepSessi
     return false // Agent not found
   }
 
-  const agentName = agentToDelete.name || agentToDelete.alias
+  const agentName = agentToDelete.name
 
   // Kill all tmux sessions belonging to this agent (both soft and hard delete)
   if (!opts.keepSessions) killAgentSessions(agentToDelete)
@@ -1150,7 +1211,7 @@ export function listAgents(includeDeleted: boolean = false): AgentSummary[] {
   const filtered = includeDeleted ? agents : agents.filter(a => !a.deletedAt)
 
   return filtered.map(a => {
-    const agentName = a.name || a.alias || 'unknown'
+    const agentName = a.name || 'unknown'
     const sessions: AgentSession[] = a.sessions || []
 
     // Find first online session for deprecated currentSession field
@@ -1364,7 +1425,7 @@ export function searchAgents(query: string): Agent[] {
 
   return agents.filter(a => {
     if (a.deletedAt) return false
-    const agentName = a.name || a.alias || ''
+    const agentName = a.name || ''
     const agentLabel = a.label || ''
     return (
       agentName.toLowerCase().includes(lowerQuery) ||
@@ -1618,7 +1679,7 @@ export function getEmailIndex(): EmailIndexResponse {
 
   for (const agent of agents) {
     if (agent.deletedAt) continue
-    const agentName = agent.name || agent.alias || 'unknown'
+    const agentName = agent.name || 'unknown'
     const addresses = agent.tools?.email?.addresses || []
 
     // Handle legacy single-address format
@@ -1922,7 +1983,7 @@ export function getAMPAddressIndex(): Record<string, AMPAddressIndexEntry> {
 
   for (const agent of agents) {
     if (agent.deletedAt) continue
-    const agentName = agent.name || agent.alias || 'unknown'
+    const agentName = agent.name || 'unknown'
     const addresses = agent.tools?.amp?.addresses || []
 
     // Handle legacy single-address in metadata
@@ -2575,7 +2636,7 @@ export function normalizeAllAgentHostIds(): {
       result.updated++
       result.agents.push({
         id: agent.id,
-        name: agent.name || agent.alias || 'unknown',
+        name: agent.name || 'unknown',
         oldHostId,
         newHostId
       })
@@ -2705,7 +2766,7 @@ export async function checkMeshAgentExists(
     result.host = selfHostId
     result.agent = {
       id: localAgent.id,
-      name: localAgent.name || localAgent.alias || '',
+      name: localAgent.name || '',
       label: localAgent.label,
       hostId: localAgent.hostId || selfHostId,
       status: localAgent.status,

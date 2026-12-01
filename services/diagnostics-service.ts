@@ -40,7 +40,7 @@ import { quarantineHealth } from '@/lib/policy-approvals'
 import {
   type DiagnosticStatus, type DiagnosticCheck, type DiagnosticCategory,
   checkAgentFolders, checkNameHints, checkAmpMailboxes, checkGhostAgents, checkOutsideAgents,
-  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, readAppVersion, runningAppVersion,
+  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkLegacyBootEntry, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, readAppVersion, runningAppVersion,
   liveTmuxNames, ghostSavers, listDeletedAgentBackups, dirBytes, formatBytes,
 } from '@/services/doctor-checks'
 
@@ -479,6 +479,7 @@ async function buildReport(): Promise<ServiceResult<DiagnosticReport>> {
     ['crashed-agents', () => checkCrashedAgents(agents)],
     ['startup-blocked', () => checkStartupBlocked(agents, startupBlockedReason)],
     ['shared-folder', () => checkSharedFolder(agents, liveClaudeSessions())],
+    ['legacy-boot-entry', () => checkLegacyBootEntry()],
     ['amp-scripts', () => checkAmpScripts(home, repoDir)],
     ['agent-programs', () => checkAgentPrograms(agents, home)],
     ['amp-refusals', () => checkAmpRefusals()],

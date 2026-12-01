@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.17] - 2026-11-30
+
+### Added
+- macOS: a warning when an old boot entry (`/Library/LaunchDaemons/com.aimaestro.pm2.plist`, from 2025) is still there. It starts AI Maestro before anyone logs in, where it cannot read the Keychain, so after a restart every vault secret looks missing. The doctor (`legacy-boot-entry`) and `update-aimaestro.sh` both show the command that removes it. The installer has used a login item since then.
+
 ## [0.107.16] - 2026-11-30
 
 ### Changed

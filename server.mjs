@@ -1054,6 +1054,20 @@ async function handleCallSaid(ws, sessionName, sessionState, parsed) {
     const person = verified ? device.personName : undefined
     // One socket per agent and phone: a reply of agent A never plays on a call to agent B
     const key = verified && agent ? `call:${agent.id}:${device.deviceId}` : null
+    // A turn that names its call (F033) must belong to it; one without is an older phone build
+    const callId = parsed.callId
+    if (callId !== undefined) {
+      const { callTurnRefusal } = await import('./lib/call-store.ts')
+      const refusedCall = callTurnRefusal(callId, agent, verified ? device.personId : null)
+      if (refusedCall) {
+        console.log(`[Call] ${sessionName}: call:said for call ${String(callId).slice(0, 64)} refused (${refusedCall})`)
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'call:refused', callId, reason: refusedCall }))
+        return
+      }
+    } else if (!ws._legacyCallLogged) {
+      ws._legacyCallLogged = true
+      console.log(`[Call] ${sessionName}: call:said without callId (an older phone build)`)
+    }
     const sides = globalThis._speakingSides
     if (!key) {
       why = agent ? 'the phone is not paired with an approved key on this host' : why
@@ -1064,7 +1078,7 @@ async function handleCallSaid(ws, sessionName, sessionState, parsed) {
       if (!ws._callKey) ws.on('close', () => { if (globalThis._callSockets?.get(ws._callKey) === ws) globalThis._callSockets.delete(ws._callKey) })
       ws._callKey = key
       // One reply per turn: its sentences are numbered, and call:done closes it
-      ws._callReply = { id: globalThis.crypto.randomUUID(), seq: 0 }
+      ws._callReply = { id: globalThis.crypto.randomUUID(), seq: 0, ...(callId !== undefined && { callId }) }
       taken = await sides.handleReady(agent, { deviceKey: key, deviceName: 'phone call', text, source: 'voice', person, fallback: viaPane })
       why = taken ? 'cerebellum on' : 'the speaking side declined it'
     } else if (agent) {
@@ -1076,7 +1090,7 @@ async function handleCallSaid(ws, sessionName, sessionState, parsed) {
   }
   // One line per turn, so a call that ended up in the chat says why (asked by the phone app team)
   console.log(`[Call] ${sessionName}: call:said -> ${taken ? 'speaking-side' : 'pane'} (${why})`)
-  if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'call:heard', via: taken ? 'speaking-side' : 'pane' }))
+  if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'call:heard', via: taken ? 'speaking-side' : 'pane', ...(parsed.callId !== undefined && { callId: parsed.callId }) }))
   if (!taken) await viaPane()
 }
 

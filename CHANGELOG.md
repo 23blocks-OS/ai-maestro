@@ -3,6 +3,20 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.25] - 2026-12-01
+
+### Fixed
+- Stopping a streaming session no longer logs `unhandledRejection: Query closed before response received`: the SDK query's `interrupt()` and `return()` answer with promises, and their rejections are now caught.
+
+## [0.107.24] - 2026-12-01
+
+### Added
+- Real ringing for agent calls. A paired phone can register how it rings: `apns-voip` (the host asks the ring relay, so iOS shows a real incoming call, with no second banner) or `expo-data` (a data-only push; Android posts its own ringing notification). A dead iOS token (410) is dropped until the phone pairs again; any other relay failure falls back to the alert push. `POST /api/calls` takes `video: true`.
+- A person calling a fast-voice agent on its host is answered at once: the host accepts the call for the agent through the call store and returns it `accepted`.
+
+### Changed
+- One "call" for voice turns: `call:said` may name its `callId`; the host takes it only for a live call between that agent and the phone's verified person, and otherwise answers `call:refused`. Replies carry the same `callId`. A turn without one still works for older app builds.
+
 ## [0.107.23] - 2026-12-01
 
 ### Fixed

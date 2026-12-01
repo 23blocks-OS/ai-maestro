@@ -76,10 +76,10 @@ export function listCalls(now = Date.now()): RTCCall[] {
   }
 }
 
-export function createCall(caller: string, callee: string, ttlMs: number, now = Date.now()): RTCCall {
+export function createCall(caller: string, callee: string, ttlMs: number, now = Date.now(), video = false): RTCCall {
   const call: RTCCall = {
     callId: uuidv4(), caller, callee, state: 'inviting',
-    expiresAt: new Date(now + ttlMs).toISOString(), seenEventIds: [],
+    expiresAt: new Date(now + ttlMs).toISOString(), ...(video && { video: true }), seenEventIds: [],
   }
   save(call)
   return call
@@ -96,4 +96,26 @@ export function applyCallEvent(id: string, event: RTCEvent, now = Date.now()): R
   // Already recorded as timed out by an earlier read: to the sender it is still "too late"
   if (!result.ok && result.reason === 'terminal' && call.state === 'timed_out') return { ok: false, reason: 'expired' }
   return result
+}
+
+/** "agent:<name>", "<name>@host.tld" or "agent:<id>": does this call party name the agent? */
+const namesAgent = (party: string, agent: { id: string; name?: string }) => {
+  const ref = (party.startsWith('agent:') ? party.slice(6) : party).split('@')[0]
+  return ref === agent.id || (!!agent.name && ref === agent.name)
+}
+
+/**
+ * Why a voice turn naming `callId` is not part of that call, or null when it is: the call is live (accepted or
+ * connected) and its two parties are this agent and the person whose verified phone sent the words.
+ */
+export function callTurnRefusal(callId: unknown, agent: { id: string; name?: string } | null, personId: string | null, now = Date.now()): string | null {
+  if (!isCallId(callId)) return 'not a call id'
+  const call = getCall(callId, now)
+  if (!call) return 'no such call on this host'
+  if (call.state !== 'accepted' && call.state !== 'connected') return `the call is ${call.state}`
+  if (!agent) return 'no agent for this session'
+  if (!personId) return 'the phone is not paired with an approved key on this host'
+  const person = `person:${personId}`
+  const ok = (call.caller === person && namesAgent(call.callee, agent)) || (call.callee === person && namesAgent(call.caller, agent))
+  return ok ? null : 'the call is not between this agent and this phone\'s person'
 }

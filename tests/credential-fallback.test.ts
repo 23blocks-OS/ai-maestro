@@ -133,6 +133,24 @@ describe('the watcher', () => {
     expect(getAgent(agent.id)?.credential?.secret).toBe('ACME_C')
   })
 
+  it('a streaming agent moves too; it restarts when its tab reconnects, so nothing is typed into a pane', async () => {
+    const { createAgent, getAgent } = await import('@/lib/agent-registry')
+    const own = path.join(home, 'work', 'acme-stream')
+    fs.mkdirSync(own, { recursive: true })
+    const agent = createAgent({ name: 'acme-stream', workingDirectory: own, credential: { kind: 'oauth-token', secret: 'ACME_S1', fallback: ['ACME_S2'] } } as any)
+    const now = Date.now()
+    const d = path.join(home, '.claude', 'projects', own.replace(/[/_.]/g, '-'))
+    fs.mkdirSync(d, { recursive: true })
+    fs.writeFileSync(path.join(d, 'conv-1.jsonl'), sys(resetText(now + 3 * 3_600_000), new Date(now - 60_000).toISOString()) + '\n')
+    const restart = vi.fn(async () => ({ status: 200, data: { resumed: false, restartsOnConnect: true } }))
+    const tell = vi.fn()
+    const { checkCredentialFallbacks } = await import('@/services/credential-fallback-service')
+    await checkCredentialFallbacks({ inVault: () => true, sessionRunning: async () => true, restart, tell, now: () => now })
+    expect(getAgent(agent.id)?.credential?.secret).toBe('ACME_S2')
+    expect(restart).toHaveBeenCalledWith(agent.id)
+    expect(tell).not.toHaveBeenCalled()
+  })
+
   it('giving an agent a new credential or fallback is secret.grant; removing one is not', async () => {
     const { createAgent } = await import('@/lib/agent-registry')
     const agent = createAgent({ name: 'acme-ops', workingDirectory: path.join(home, 'work', 'acme-ops'), credential: { kind: 'oauth-token', secret: 'ACME_A', fallback: ['ACME_B'] } } as any)

@@ -712,7 +712,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
   // See paneCardBelongsToTranscriptQuestion. Mirrors ChatView exactly.
   const showPermission = isPermission && !paneCardBelongsToTranscriptQuestion(messages, hookState)
   // The shared store's status: the same value every other view shows (B038: the dots follow it)
-  const presence = presenceOf({ name: sessionNameProp || agentName, id: agentId }, { online: true })
+  const presence = presenceOf({ name: sessionNameProp || agentName, id: agentId })
 
   return (
     <div className="flex flex-col h-full bg-gray-900">

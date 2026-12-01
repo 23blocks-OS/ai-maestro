@@ -10,7 +10,7 @@ import { policyDeniedResult } from '@/lib/policy'
 import { getAgent } from '@/lib/agent-registry'
 import { getRuntime } from '@/lib/agent-runtime'
 import { isPaneAtBareShell, BARE_SHELL_MESSAGE } from '@/lib/pane-occupant'
-import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock } from '@/lib/chat-verify.mjs'
+import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight } from '@/lib/chat-verify.mjs'
 import {
   enqueueForSession,
   shouldUseAdditionalContext,
@@ -210,12 +210,15 @@ export async function sendChatMessage(
   // Without this guard a pane sitting at a shell prompt accepts the message and
   // bash executes it — reported on a fresh install (#426) as
   // "Steve: command not found".
-  if (await isPaneAtBareShell(sessionName)) {
-    console.warn(`[Chat Service] Refusing to send to ${sessionName}: pane is at a bare shell`)
-    return invalidRequest(BARE_SHELL_MESSAGE)
+  // and Enter on a live permission menu answers it: the same check the dashboard chat makes (lib/chat-verify)
+  const runtime = getRuntime()
+  const paneText = (await Promise.resolve(runtime.capturePane?.(sessionName, 200)).catch(() => '')) || ''
+  const refusal = chatPreflight({ atShell: await isPaneAtBareShell(sessionName), paneText, program: agent.program })
+  if (refusal) {
+    console.warn(`[Chat Service] Refusing to send to ${sessionName}: ${refusal.slice(0, 60)}`)
+    return invalidRequest(refusal)
   }
 
-  const runtime = getRuntime()
   const { submitted } = await withPaneLock(sessionName, async () => {
     await runtime.cancelCopyMode(sessionName)
 
@@ -286,9 +289,11 @@ export async function injectMeetingPrompt(
   if (shouldUseAdditionalContext(program)) {
     // ── Queue path: enqueue + wake-ping ─────────────────────────────
     enqueueForSession(sessionName, injection)
-    await runtime.cancelCopyMode(sessionName)
     // "." wakes Claude Code (bare Enter is a no-op); hook drains on next turn
-    await runtime.sendKeys(sessionName, '.', { literal: true, enter: true })
+    await withPaneLock(sessionName, async () => {
+      await runtime.cancelCopyMode(sessionName)
+      await runtime.sendKeys(sessionName, '.', { literal: true, enter: true })
+    })
 
     console.log(`[Meeting Inject] Queued for ${sessionName} (additionalContext path)`)
     return {
@@ -306,8 +311,10 @@ export async function injectMeetingPrompt(
 
   // ── Legacy path: sanitize + bracketed paste + send-keys ───────────
   const safe = wrapAsBracketedPaste(sanitizeForRawInject(injection))
-  await runtime.cancelCopyMode(sessionName)
-  await runtime.sendKeys(sessionName, safe, { literal: true, enter: true })
+  await withPaneLock(sessionName, async () => {
+    await runtime.cancelCopyMode(sessionName)
+    await runtime.sendKeys(sessionName, safe, { literal: true, enter: true })
+  })
 
   console.log(`[Meeting Inject] Injected into ${sessionName} (legacy send-keys path)`)
   return {

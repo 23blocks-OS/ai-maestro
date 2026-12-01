@@ -52,8 +52,8 @@ describe('sendChatMessage never refuses on memory alone', () => {
       .split('\n')
       .filter(l => !l.trim().startsWith('//') && !l.trim().startsWith('*'))
       .join('\n')
-    expect(code).toContain('isAgentAtPermissionPrompt')
-    expect(code.indexOf('isAgentAtPermissionPrompt'))
+    expect(code).toContain('paneShowsPermission(paneText')
+    expect(code.indexOf('paneShowsPermission(paneText'))
       .toBeLessThan(code.indexOf('_lastPermission'))
   })
 
@@ -62,10 +62,9 @@ describe('sendChatMessage never refuses on memory alone', () => {
   })
 
   it('refuses only when the pane itself shows a prompt', () => {
-    // The refusal must be guarded by the live check, not the remembered one.
-    const refusal = sendChat.indexOf('waiting for permission approval')
-    const guard = sendChat.lastIndexOf('if (paneAtPermission)', refusal)
-    expect(guard).toBeGreaterThan(-1)
+    // The refusal comes from the shared preflight on the live pane text, not from the remembered state
+    expect(sendChat).toMatch(/chatPreflight\(\{ atShell: await isPaneAtBareShell\(sessionName\), paneText, program \}\)/)
+    expect(sendChat).not.toMatch(/if \(sessionState\?\._lastPermission[^\n]*\)\s*\{?\s*return \{ ok: false/)
   })
 })
 

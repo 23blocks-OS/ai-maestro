@@ -84,12 +84,13 @@ import { paneSubmitted, paneStaged, clearInputPlan } from '@/lib/notification-se
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
 import crypto from 'crypto'
 import { type ServiceResult, missingField, notFound, alreadyExists, invalidField, operationFailed, serviceError, runtimeConflict } from '@/services/service-errors'
-import { runtimeOf } from '@/lib/agent-runtime-kind.mjs'
+import { liveRuntime, canStart } from '@/lib/agent-runtime-kind.mjs'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { recordCredentialSeen, parseCredential, credentialLauncherPath } from '@/lib/agent-credential'
 import { agentEnvLine, paneShell } from '@/lib/pane-shell'
 import { typeProblem } from '@/lib/agent-brain.mjs'
 import { installedBases } from '@/lib/agent-types.mjs'
+import { withPaneLock } from '@/lib/chat-verify.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -510,14 +511,11 @@ async function fetchLocalSessions(hostId: string): Promise<Session[]> {
         const agentName = agent.name || agent.alias
         if (!agentName || sessions.find(s => s.name === agentName)) continue
         if (agent.deployment?.type === 'cloud') continue
-        // Skip agents with tmux session history — they are managed (hibernated), not standalone
-        if ((agent.sessions || []).length > 0) continue
-
+        // The listing's own verdict (liveRuntime): a stream or a session outside AI Maestro runs, whatever its
+        // history; an agent that once had tmux and now runs outside was online in /api/agents and missing here
         const heartbeatTs = agentActivity.get(agent.id)
-        if (!heartbeatTs) continue
-
-        const age = (Date.now() - heartbeatTs) / 1000
-        if (age > 120) continue  // stale heartbeat (2 min)
+        if (!liveRuntime(agent, { heartbeatTs })) continue
+        const age = heartbeatTs ? (Date.now() - heartbeatTs) / 1000 : Infinity
 
         sessions.push({
           id: agentName,
@@ -525,7 +523,7 @@ async function fetchLocalSessions(hostId: string): Promise<Session[]> {
           workingDirectory: agent.workingDirectory || agent.sessions?.[0]?.workingDirectory || '',
           status: age > 3 ? 'idle' : 'active',
           createdAt: agent.createdAt,
-          lastActivity: new Date(heartbeatTs).toISOString(),
+          lastActivity: new Date(heartbeatTs || Date.now()).toISOString(),
           windows: 0,
           hostId,
           version: AI_MAESTRO_VERSION,
@@ -1160,9 +1158,9 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
   if (known && cannotBeStarted(known)) {
     return runtimeConflict(`"${normalizedName}" connects over AMP and has no terminal.`)
   }
-  if (known && runtimeOf(known) === 'streaming') {
-    return runtimeConflict(`"${normalizedName}" is running as a streaming session. Switch it to terminal mode instead.`)
-  }
+  // Nor beside its own session outside AI Maestro: the same rule the wake uses
+  const refused = known ? canStart(known, 'terminal') : null
+  if (refused) return runtimeConflict(refused)
 
   // An empty folder is ~/agents/<name> (created), a Windows path is translated
   // (WSL), a missing folder is refused. It used to be process.cwd() — the AI
@@ -1434,6 +1432,13 @@ export async function sendCommand(
     })
   }
 
+  // One typer per pane at a time (lib/chat-verify withPaneLock): the send and its readback stay together
+  return withPaneLock(sessionName, () => typeCommand(runtime, sessionName, command, addNewline, options.verify))
+}
+
+async function typeCommand(
+  runtime: ReturnType<typeof getRuntime>, sessionName: string, command: string, addNewline: boolean, verify?: boolean
+): Promise<ServiceResult<{ success: boolean; sessionName: string; commandSent?: string; method?: string; wasIdle?: boolean; submitted?: boolean; staged?: boolean }>> {
   await runtime.cancelCopyMode(sessionName)
   await runtime.sendKeys(sessionName, command, { literal: true, enter: addNewline })
 
@@ -1448,7 +1453,7 @@ export async function sendCommand(
   // Off by default: most callers (canvas, chat inject, meetings) send commands
   // whose text is not expected to echo back the way a prompt does, and paying
   // ~1s of polling for them would be waste.
-  if (options.verify && addNewline) {
+  if (verify && addNewline) {
     let submitted = false
     let staged = false
     let stagedPane = ''

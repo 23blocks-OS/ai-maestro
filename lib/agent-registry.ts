@@ -247,6 +247,15 @@ export function loadAgents(): Agent[] {
  * Save agents to registry. Atomic (B042): readers and crashes see the old file or the new one.
  * Refuses, returning false, while registry.json exists but cannot be read.
  */
+/**
+ * The record as stored: without the fields the agent listing computes while it runs. A load-modify-save of a
+ * listed agent wrote them to disk, and a stale "running" or meeting room then read back as fact.
+ */
+export function storedAgent(agent: Agent): Agent {
+  const { credentialCheck, sharedFolder, credentialLogin, inMeeting, session, isOrphan, lifecycle, ...stored } = agent
+  return stored
+}
+
 export function saveAgents(agents: Agent[]): boolean {
   if (_registryError) {
     console.error(`[Agent Registry] Save refused: ${REGISTRY_FILE} cannot be read (${_registryError.error}). Restore it; see the Doctor.`)
@@ -261,7 +270,7 @@ export function saveAgents(agents: Agent[]): boolean {
       _lastGoodCopied = true
     }
 
-    writeFileAtomicSync(REGISTRY_FILE, JSON.stringify(agents, null, 2))
+    writeFileAtomicSync(REGISTRY_FILE, JSON.stringify(agents.map(storedAgent), null, 2))
 
     // Invalidate cache so next loadAgents() re-reads from disk
     _cachedAgents = null

@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useSyncExternalStore } from 'react'
-import { presenceFrom, type AgentPresence } from '@/lib/agent-presence'
+import { presenceFrom, isRunning, type AgentPresence, type LifecycleSubject } from '@/lib/agent-presence'
 import type { StatusSnapshot } from '@/lib/transcript-snapshot'
 
 export type SessionActivityStatus = 'active' | 'idle' | 'waiting'
@@ -208,6 +208,7 @@ export interface PresenceSubject {
   alias?: string
   session?: { status?: string; tmuxSessionName?: string } | null
   sessions?: Array<{ status?: string }> | null
+  lifecycle?: LifecycleSubject['lifecycle']
   /** Set by useAgents on agents of a host that cannot be reached (shown from its last list) */
   hostUnreachable?: boolean
   hostId?: string
@@ -219,10 +220,14 @@ function lookup(activity: SessionActivityMap, sessionName?: string | null, agent
     || (sessionName ? activity[sessionName] : undefined) || (agentId ? activity[agentId] : undefined) || null
 }
 
-/** The one mapping from an agent to its status, used by every view */
-export function presenceFromActivity(activity: SessionActivityMap, agent: PresenceSubject, opts: { online?: boolean } = {}): AgentPresence {
+/**
+ * The one mapping from an agent to its status, used by every view. Whether it runs is the server's verdict
+ * (isRunning). A bare { name, id } (no listing fields) is an open terminal or chat: what runs there is live.
+ */
+export function presenceFromActivity(activity: SessionActivityMap, agent: PresenceSubject): AgentPresence {
   if (agent.hostUnreachable) return 'unknown'
-  const online = opts.online ?? (agent.session?.status === 'online' || agent.sessions?.[0]?.status === 'online')
+  const listed = agent.lifecycle !== undefined || agent.session !== undefined || agent.sessions !== undefined
+  const online = listed ? isRunning(agent) : true
   const info = lookup(activity, agent.name || agent.alias || agent.session?.tmuxSessionName, agent.id, agent.hostId)
   return presenceFrom({ online, activity: info?.status, hookStatus: info?.hookStatus, notificationType: info?.notificationType })
 }
@@ -252,7 +257,7 @@ export function useSessionActivity() {
   const isSessionActive = useCallback((sessionName: string) => activity[sessionName]?.status === 'active', [activity])
   /** An agent's status, the same everywhere */
   const presenceOf = useCallback(
-    (agent: PresenceSubject, opts?: { online?: boolean }) => presenceFromActivity(activity, agent, opts),
+    (agent: PresenceSubject) => presenceFromActivity(activity, agent),
     [activity]
   )
 

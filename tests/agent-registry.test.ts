@@ -217,6 +217,15 @@ describe('saveAgents / loadAgents round-trip', () => {
     expect(loaded[0].id).toBe(agent.id)
   })
 
+  it('never stores what the agent list computes while it runs', () => {
+    createAgent(makeCreateRequest({ name: 'live-fields' }))
+    const listed = loadAgents().map(a => ({ ...a, lifecycle: 'running', inMeeting: 'room-1', sharedFolder: [{ pid: 1, where: 'x' }], session: { status: 'online' }, isOrphan: false })) as any
+    saveAgents(listed)
+    const stored = loadAgents()[0] as any
+    expect(stored.name).toBe('live-fields')
+    for (const k of ['lifecycle', 'inMeeting', 'sharedFolder', 'session', 'isOrphan']) expect(stored[k]).toBeUndefined()
+  })
+
   it('invalidates cache after saveAgents', () => {
     const agent1 = createAgent(makeCreateRequest({ name: 'agent-one' }))
     const firstLoad = loadAgents()

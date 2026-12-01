@@ -85,9 +85,4 @@ export async function paneHoldsProgram(sessionName: string): Promise<boolean> {
  * so the message names the actual state and the actual next step, rather than
  * failing with something they would have to interpret.
  */
-export const BARE_SHELL_MESSAGE =
-  'The agent\'s session is sitting at a shell prompt — no agent program is running in it, ' +
-  'so this message would be executed as shell commands instead of read. ' +
-  'Wake the agent (or start its program in the Terminal tab). ' +
-  'If waking does not help, the configured program is probably not installed or not on PATH ' +
-  'in that session — check the Terminal tab and try running it by hand.'
+export { BARE_SHELL_MESSAGE } from '@/lib/chat-verify.mjs'

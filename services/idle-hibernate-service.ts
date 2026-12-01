@@ -1,7 +1,8 @@
 /**
  * Idle hibernate (F073 step 3). Every 5 minutes, a local Claude Code agent that opted in
  * (`preferences.hibernateAfterIdleHours`) is hibernated when its program last said it was idle longer ago
- * than that. Never an agent that is working, has a question or a permission open, has wakes waiting, or runs outside AI Maestro (no terminal here). With "Wake for messages" on, mail and
+ * than that. Never an agent that is working, has a question or a permission open, is in a meeting, has
+ * wakes waiting, or runs outside AI Maestro (no terminal here). With "Wake for messages" on, mail and
  * board instructions start it again.
  */
 import { loadAgents } from '@/lib/agent-registry'
@@ -11,6 +12,7 @@ import { matchProgramName } from '@/lib/program-names'
 import { computeSessionName, type Agent } from '@/types/agent'
 import { lastHookReport } from '@/services/sessions-service'
 import { msSinceActivity } from '@/lib/session-idle'
+import { meetingOf } from '@/lib/agent-holds'
 import { pendingWakeCount } from '@/lib/wake-queue'
 import { hasStreamSession } from '@/lib/streaming-bridge.mjs'
 
@@ -19,7 +21,7 @@ export interface IdleDeps {
   sessionExists: (sessionName: string) => Promise<boolean>
   /** Ms since the terminal last printed, or null when no terminal is attached */
   sinceOutput: (sessionName: string) => number | null
-  /** Wakes queued, or a streaming session */
+  /** In a meeting, wakes queued, or a streaming session */
   busy: (agent: Agent) => boolean
   hibernate: (agentId: string) => Promise<boolean>
   now: () => number
@@ -62,7 +64,7 @@ const defaultDeps: IdleDeps = {
   },
   sessionExists: name => getRuntime().sessionExists(name),
   sinceOutput: name => msSinceActivity(name),
-  busy: agent => pendingWakeCount(agent.id) > 0 || hasStreamSession(agent.id),
+  busy: agent => !!meetingOf(agent.id) || pendingWakeCount(agent.id) > 0 || hasStreamSession(agent.id),
   hibernate: async id => {
     const { hibernateAgent } = await import('@/services/agents-core-service')
     const r = await hibernateAgent(id, {})

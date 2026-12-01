@@ -1,6 +1,6 @@
 'use client'
 
-import { PRESENCE_STYLE, presenceFrom } from '@/lib/agent-presence'
+import { PRESENCE_STYLE, presenceFrom, isRunning, isHibernated as isHibernatedAgent } from '@/lib/agent-presence'
 import { useState, useMemo, useRef, useEffect } from 'react'
 import {
   Server,
@@ -365,9 +365,9 @@ export default function MobileHostsList({
                           const isActive = agent.id === activeAgentId
                           const displayName = getAgentDisplayName(agent)
                           const breadcrumb = getAgentBreadcrumb(agent)
-                          const isOnline = agent.session?.status === 'online'
-                          // Hibernated = offline but has session config (can be woken)
-                          const isHibernated = !isOnline && (agent.sessions && agent.sessions.length > 0)
+                          // The server's verdict (lifecycle), never this view's own guess
+                          const isOnline = isRunning(agent)
+                          const isHibernated = isHibernatedAgent(agent)
 
                           // Get activity status for online agents
                           const sessionName = agent.name || agent.session?.tmuxSessionName
@@ -380,7 +380,7 @@ export default function MobileHostsList({
 
                           if (isOnline) {
                             // One rule for every view (lib/agent-presence.ts)
-                            const presence = presenceOf(agent, { online: true })
+                            const presence = presenceOf(agent)
                             statusColor = presence === 'working' ? 'bg-emerald-500' : presence === 'needs-you' ? 'bg-orange-500' : 'bg-yellow-400'
                             statusLabel = PRESENCE_STYLE[presence].label
                           } else if (isHibernated) {

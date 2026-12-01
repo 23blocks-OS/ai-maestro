@@ -106,7 +106,11 @@ AI Maestro is also an AMP provider (`/api/v1/*`). Details:
 - The inbox poll (`checkMessages`, every 5 minutes) is **on by default**
   (`messagePollingEnabled !== false`). It is the safety net when a push reaches
   the pane but never submits. Do not turn it off unless push is proven on every
-  agent.
+  agent. Like every wake path it asks `handOverDue` (`lib/wake-state.ts`), so a
+  message is announced once and again only after its backoff, never every poll.
+- Everything that types into a pane takes `withPaneLock`
+  (`lib/chat-verify.mjs`), and every chat send asks `chatPreflight` first (a
+  shell runs the text, Enter on a permission menu answers it).
 
 ## The chat has two send paths and three question renderers
 

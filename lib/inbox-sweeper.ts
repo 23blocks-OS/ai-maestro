@@ -38,7 +38,7 @@ import { runWakeChain, describeWakeResult, type WakeContext, type WakeResult } f
 import { enqueueWake } from '@/lib/wake-queue'
 import { messageRef } from '@/lib/notification-service'
 import { senderLabel } from '@/lib/sender-label'
-import { getWakeRecord, recordWake, baselineMessage, takeFirstRun } from '@/lib/wake-state'
+import { recordWake, baselineMessage, takeFirstRun, handOverDue, MAX_HANDOFFS } from '@/lib/wake-state'
 import { computeSessionName } from '@/types/agent'
 
 export type SweepMode = 'off' | 'shadow' | 'on'
@@ -48,10 +48,7 @@ export const SWEEP_INTERVAL_MS = 60_000
 export const GRACE_MS = 90_000
 /** Older unread messages are left alone: they are history, not news. */
 export const MAX_AGE_MS = 24 * 60 * 60 * 1000
-/** Wait before handing the same message over again, indexed by hand-offs so far minus one. */
-export const REHAND_BACKOFF_MS = [15 * 60_000, 60 * 60_000]
-/** Hand-offs per message across every path (push, poll, sweeper). */
-export const MAX_HANDOFFS = REHAND_BACKOFF_MS.length + 1
+export { REHAND_BACKOFF_MS, MAX_HANDOFFS, handOverDue } from '@/lib/wake-state'
 export const MAX_WAKES_PER_SWEEP = 5
 const SKIP_TYPES = new Set(['system', 'heartbeat'])
 
@@ -92,10 +89,7 @@ function eligible(msg: MessageSummary, agentId: string, now: number): boolean {
     if (age > MAX_AGE_MS) return false
     if (age < GRACE_MS) return false
   }
-  const rec = getWakeRecord(agentId, msg.id)
-  if (!rec) return true
-  if (rec.count >= MAX_HANDOFFS) return false
-  return now - rec.lastWake >= REHAND_BACKOFF_MS[Math.min(rec.count - 1, REHAND_BACKOFF_MS.length - 1)]
+  return handOverDue(agentId, msg.id, now)
 }
 
 export async function sweepOnce(deps: SweepDeps): Promise<SweepResult> {

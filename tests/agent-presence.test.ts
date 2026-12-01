@@ -93,7 +93,25 @@ describe('presenceFromActivity: the one mapping every view uses', () => {
     expect(presenceFromActivity(activity, { name: 'other', id: 'b-id', session: online })).toBe('needs-you')
     expect(presenceFromActivity(activity, { name: 'nobody', id: 'x', session: online })).toBe('ready')
     expect(presenceFromActivity(activity, { name: 'api-jarvis', id: 'a-id', session: { status: 'offline' } })).toBe('offline')
-    expect(presenceFromActivity(activity, { name: 'api-jarvis' }, { online: true })).toBe('working')
+    // A bare { name, id } is an open terminal or chat: what runs there is live
+    expect(presenceFromActivity(activity, { name: 'api-jarvis' })).toBe('working')
+    // The server's verdict wins over a stale session status
+    expect(presenceFromActivity(activity, { name: 'api-jarvis', lifecycle: 'running', session: { status: 'offline' } })).toBe('working')
+    expect(presenceFromActivity(activity, { name: 'api-jarvis', lifecycle: 'hibernated', session: online })).toBe('offline')
+  })
+
+  it('isRunning and isHibernated read the lifecycle, else an older host\'s session status', async () => {
+    const { isRunning, isHibernated, statusRank } = await import('@/lib/agent-presence')
+    expect(isRunning({ lifecycle: 'running' })).toBe(true)
+    expect(isRunning({ lifecycle: 'stopped-outside', sessions: [{ status: 'online' }] })).toBe(false)
+    expect(isHibernated({ lifecycle: 'stopped-outside', sessions: [{ status: 'offline' }] })).toBe(false)
+    expect(isHibernated({ lifecycle: 'hibernated' })).toBe(true)
+    // An older host: no lifecycle field
+    expect(isRunning({ sessions: [{ status: 'offline' }, { status: 'online' }] })).toBe(true)
+    expect(isHibernated({ session: { status: 'offline' }, sessions: [{ status: 'offline' }] })).toBe(true)
+    expect(statusRank({ lifecycle: 'running' })).toBe(2)
+    expect(statusRank({ lifecycle: 'hibernated' })).toBe(1)
+    expect(statusRank({ lifecycle: 'never-run' })).toBe(0)
   })
 })
 

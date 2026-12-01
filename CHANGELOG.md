@@ -3,6 +3,26 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.19] - 2026-12-01
+
+### Fixed
+- Messages: the 5-minute inbox poll follows the same backoff and cap as the sweeper, so an idle agent is no longer told about the same unread message every 5 minutes (a paid turn each time). Every path that types into a pane takes the pane lock, so a wake notice and a chat message can no longer merge in one input box.
+- Chat: one pre-send check for both send paths refuses a bare shell (a message into a pane where the agent crashed ran as a shell command) and a live permission menu. The two `/term` chat-frame handlers are one.
+- Calls: `call:said` runs the policy check first, counts the caller as a person only for a phone paired with an active key, and keys replies by agent and device.
+- Agent status: one lifecycle verdict from the server (`running`, `hibernated`, `stopped-outside`, `never-run`) that every view renders. An idle streaming or outside agent no longer shows Offline with a Wake that refuses. One `canStart` rule for every way an agent starts.
+- Streaming agents keep their model and permission mode, restart resuming their conversation, and switch to the fallback credential at the usage limit.
+- Sign-in: one mapping from an agent's credential to its environment for terminal and streaming launches. `~/.aimaestro/claude-oauth-token` is used only when the login is out of reach, so a stale token no longer overrides a working login; the doctor warns when the file is left over. Live-only fields are no longer written to the registry.
+- State that `server.mjs` and Next.js each loaded a copy of (the wake queue, the wake record, the consolidation guard) lives on `globalThis`.
+
+### Changed
+- CI lints undefined names in `server.mjs` and `lib/*.mjs` (`yarn lint:mjs`) and type-checks the source (`yarn typecheck`). Optional parts register through hooks (`lib/agent-holds.ts`), and the Jarvis module's dependencies are built in one place (`lib/jarvis-deps.mjs`).
+
+## [0.107.18] - 2026-12-01
+
+### Fixed
+- `update-aimaestro.sh` builds into `.next-build` and swaps it in only when the build passes. A failed build used to leave the running server without a usable `.next`, so the UI stopped loading while the updater said the running version stayed up.
+- Speaking sides: `server.mjs` used `cerebellumOf` without importing it and still read the old `experiments.speakingSide` gate (#878, thanks to Alejo Vargas).
+
 ## [0.107.17] - 2026-11-30
 
 ### Added

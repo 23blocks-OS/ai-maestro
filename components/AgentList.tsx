@@ -2,7 +2,7 @@
 
 import { agentRoleLine } from '@/lib/agent-role-line'
 import PresenceLegend from './PresenceLegend'
-import { PRESENCE_STYLE, type AgentPresence } from '@/lib/agent-presence'
+import { PRESENCE_STYLE, isRunning, isHibernated as isHibernatedAgent, statusRank, type AgentPresence } from '@/lib/agent-presence'
 import LiveAvatar from './LiveAvatar'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import type { UnifiedAgent } from '@/types/agent'
@@ -440,10 +440,8 @@ export default function AgentList({
   }
 
   const handleAgentClick = (agent: UnifiedAgent) => {
-    // Check if this is a hibernated agent (offline but has session config)
-    const isHibernated = agent.session?.status !== 'online' && (agent.sessions && agent.sessions.length > 0)
-
-    if (agent.session?.status === 'online' || isHibernated) {
+    // The server's verdict: running or hibernated opens the tabs
+    if (isRunning(agent) || isHibernatedAgent(agent)) {
       // Online or hibernated agent - select and show tabs
       onAgentSelect(agent)
     } else {
@@ -766,8 +764,7 @@ export default function AgentList({
               <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin">
                 {favoriteAgents.map(agent => {
                   const isActive = activeAgentId === agent.id
-                  const session = agent.sessions?.[0]
-                  const isOnline = session?.status === 'online' || agent.session?.status === 'online'
+                  const isOnline = isRunning(agent)
                   const avatarUrl = agent.avatar && (agent.avatar.startsWith('http') || agent.avatar.startsWith('/'))
                     ? agent.avatar
                     : getAvatarUrl(agent.id)
@@ -1055,17 +1052,14 @@ export default function AgentList({
                                     {[...agentsList]
                                       .sort((a, b) => {
                                         // Sort by status first (online > hibernated > offline), then by alias
-                                        const aSession = a.sessions?.[0]
-                                        const bSession = b.sessions?.[0]
-                                        const aOnline = (aSession?.status === 'online' || a.session?.status === 'online') ? 2 : (a.sessions?.length ? 1 : 0)
-                                        const bOnline = (bSession?.status === 'online' || b.session?.status === 'online') ? 2 : (b.sessions?.length ? 1 : 0)
+                                        const aOnline = statusRank(a)
+                                        const bOnline = statusRank(b)
                                         if (aOnline !== bOnline) return bOnline - aOnline
                                         return (a.label || a.name || a.alias || '').toLowerCase().localeCompare((b.label || b.name || b.alias || '').toLowerCase())
                                       })
                                       .map((agent) => {
-                                        const session = agent.sessions?.[0]
-                                        const isOnline = session?.status === 'online' || agent.session?.status === 'online'
-                                        const isHibernated = !isOnline && agent.sessions && agent.sessions.length > 0
+                                        const isOnline = isRunning(agent)
+                                        const isHibernated = isHibernatedAgent(agent)
                                         const sessionName = agent.name
                                         const activityInfo = sessionName ? getSessionActivity(sessionName) : null
 
@@ -1224,18 +1218,15 @@ export default function AgentList({
                                 {[...agentsList]
                                   .sort((a, b) => {
                                     // Sort by status first (online > hibernated > offline), then by alias
-                                    const aSession = a.sessions?.[0]
-                                    const bSession = b.sessions?.[0]
-                                    const aOnline = aSession?.status === 'online' ? 2 : (a.sessions?.length ? 1 : 0)
-                                    const bOnline = bSession?.status === 'online' ? 2 : (b.sessions?.length ? 1 : 0)
+                                    const aOnline = statusRank(a)
+                                    const bOnline = statusRank(b)
                                     if (aOnline !== bOnline) return bOnline - aOnline
                                     return (a.label || a.name || a.alias || '').toLowerCase().localeCompare((b.label || b.name || b.alias || '').toLowerCase())
                                   })
                                   .map((agent) => {
                                   const isActive = activeAgentId === agent.id
-                                  const session = agent.sessions?.[0]
-                                  const isOnline = session?.status === 'online'
-                                  const isHibernated = !isOnline && agent.sessions && agent.sessions.length > 0
+                                  const isOnline = isRunning(agent)
+                                  const isHibernated = isHibernatedAgent(agent)
                                   const indentClass = level2 === 'default' ? 'pl-10' : 'pl-14'
 
                                   // Get activity status for online agents
@@ -1366,7 +1357,7 @@ export default function AgentList({
                                                 <AgentStatusIndicator
                                                   isOnline={isOnline}
                                                   isHibernated={isHibernated}
-                                                  presence={presenceOf(agent, { online: isOnline })}
+                                                  presence={presenceOf(agent)}
                                                   reason={blockedOf(agent)}
                                                 />
                                               </div>

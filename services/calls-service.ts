@@ -13,7 +13,21 @@ import { pushCall } from '@/lib/push-expo'
 import { RTC_EVENT_TYPES, type RTCCall, type RTCEvent } from '@/lib/amp-rtc'
 import { checkPolicy, holdForApproval, resolveParty } from '@/lib/policy-check'
 import { policyDeniedResult } from '@/lib/policy'
-import { type ServiceResult, missingField, invalidField, notFound, serviceError, operationFailed } from '@/services/service-errors'
+import { type ServiceResult, missingField, invalidField, notFound, serviceError, operationFailed, forbidden } from '@/services/service-errors'
+import { getAgent, getAgentByNameAnyHost } from '@/lib/agent-registry'
+import { cerebellumOf } from '@/lib/agent-brain.mjs'
+import { personIdFromAddress } from '@/lib/person-address'
+
+/**
+ * A call is a voice conversation, so only an agent with a fast voice (a Jarvis agent with its cerebellum on) calls or is
+ * called. An agent this host does not know (another host's) is left to its own host. Persons are never refused here.
+ */
+function voicelessAgent(ref: string): string | null {
+  if (ref.startsWith('person:') || personIdFromAddress(ref)) return null
+  const name = (ref.startsWith('agent:') ? ref.slice(6) : ref).split('@')[0]
+  const agent = getAgent(name) || getAgentByNameAnyHost(name)
+  return agent && !cerebellumOf(agent) ? agent.name : null
+}
 
 const PARTY = /^[A-Za-z0-9][A-Za-z0-9@._:-]{0,127}$/
 // 2026-11-23: 30 s ran out while a phone woke, opened the app and found the call (Lola rang Juan; the call was gone)
@@ -46,6 +60,10 @@ export function startCall(params: Record<string, unknown>): ServiceResult<{ call
   if (params.caller === params.callee) return invalidField('callee', 'a call needs two parties')
   const ttl = params.ttlSeconds ?? DEFAULT_TTL_S
   if (typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl < 1 || ttl > MAX_TTL_S) return invalidField('ttlSeconds', `ttlSeconds must be 1 to ${MAX_TTL_S}`)
+  for (const ref of [params.caller, params.callee] as string[]) {
+    const who = voicelessAgent(ref)
+    if (who) return forbidden(`${who} has no fast voice: only a Jarvis agent with its cerebellum on can call or be called`)
+  }
   // F042: this host's rules for calls (a rule with action "call", or one for any action)
   const caller = resolveParty(params.caller as string)
   const callee = resolveParty(params.callee as string)

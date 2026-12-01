@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.16] - 2026-11-30
+
+### Changed
+- Only an agent with a fast voice (a Jarvis agent with its cerebellum on) calls or is called. The host refuses any other call with 403 before a notification is sent; an agent another host owns is left to that host.
+
 ## [0.107.15] - 2026-11-30
 
 ### Fixed

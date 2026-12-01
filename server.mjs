@@ -58,6 +58,7 @@ import {
   peerFeed
 } from './services/shared-state-bridge.mjs'
 import { createMesh } from './lib/mesh-sync.mjs'
+import { cerebellumOf } from './lib/agent-brain.mjs'
 
 // =============================================================================
 // GLOBAL ERROR HANDLERS - Must be first to catch all errors
@@ -976,7 +977,7 @@ async function handleCallSaid(ws, sessionName, sessionState, parsed) {
     // Who the phone belongs to, as paired on this host: the same "verified" the operator gives a device
     const person = listDevices().data?.devices?.find((d) => d.deviceId === phone)?.personName
     const sides = globalThis._speakingSides
-    if (agent?.experiments?.speakingSide && sides) {
+    if (cerebellumOf(agent) && sides) {
       ;(globalThis._callSockets ??= new Map()).set(key, ws)
       if (!ws._callKey) ws.on('close', () => { if (globalThis._callSockets?.get(ws._callKey) === ws) globalThis._callSockets.delete(ws._callKey) })
       ws._callKey = key
@@ -2684,7 +2685,7 @@ async function startServer(handleRequest) {
         labelOf: (id) => { const a = getAgent(id); return a?.label || a?.name },
         voiceOf: (id) => getAgent(id)?.voice,
         // A tap on the mic warms the agent's speaking side while the person talks (F100)
-        onUsed: (id) => { const a = getAgent(id); if (a?.experiments?.speakingSide) globalThis._speakingSides?.ensure(a) },
+        onUsed: (id) => { const a = getAgent(id); if (cerebellumOf(a)) globalThis._speakingSides?.ensure(a) },
         // The one status feed: a device shows what every other view shows
         activity: async () => (await (await fetch(`http://127.0.0.1:${port}/api/sessions/activity?local=true`, { signal: AbortSignal.timeout(4000) })).json()).activity || {},
         homeAddress: homeOk ? homeAddress : null,
@@ -2698,7 +2699,7 @@ async function startServer(handleRequest) {
             const id = globalThis._deviceHost.agentIdOf(event.agent)
             const { getAgent } = await import('./lib/agent-registry.ts')
             const agent = id && getAgent(id)
-            if (agent?.experiments?.speakingSide && agent.credential) void globalThis._speakingSides?.prepare?.(agent)
+            if (cerebellumOf(agent) && agent.credential) void globalThis._speakingSides?.prepare?.(agent)
             // S005: a board that connects tells its Bluetooth setup code, for the owner's phone away from home
             if (event.type === 'device.online' && agent) {
               import('./services/agent-devices-service.ts')

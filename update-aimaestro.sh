@@ -446,6 +446,17 @@ else
     echo "         Start manually with: yarn start"
 fi
 
+# A system-level boot entry from 2025 (com.aimaestro.pm2) starts pm2 before anyone logs in, where AI Maestro cannot
+# read the Keychain: after a restart every vault secret looks missing (2026-11-30). The installer now uses a login item.
+LEGACY_BOOT_PLIST="${AIM_LEGACY_BOOT_PLIST:-/Library/LaunchDaemons/com.aimaestro.pm2.plist}"
+if [ "$(uname -s)" = "Darwin" ] && [ -f "$LEGACY_BOOT_PLIST" ]; then
+    echo ""
+    print_warning "An old boot entry starts AI Maestro before you log in, where it cannot read your Keychain: $LEGACY_BOOT_PLIST"
+    echo "         Remove it in a Terminal window (it asks for your password):"
+    echo "         sudo launchctl bootout system/com.aimaestro.pm2; sudo rm $LEGACY_BOOT_PLIST"
+    VERIFICATION_WARNINGS=true
+fi
+
 # Report accumulated warnings from build/verification at the end
 if [ "$BUILD_FAILED" = true ]; then
     echo ""

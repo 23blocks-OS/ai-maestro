@@ -678,3 +678,21 @@ export function checkSharedFolder(agents: Agent[], sessions: { pid: number; cwd:
   return check('shared-folder', 'agents', items, 'Every agent folder has at most one Claude program', `${items.length} agent folder(s) have more than one Claude program`,
     "Close the Claude that is not the agent's (usually the one outside AI Maestro); each reads the agent's mail, and only one remembers it.")
 }
+
+// ---------------------------------------------------------------------------
+// legacy-boot-entry: a 2025 system-level boot entry starts pm2 before login (macOS)
+// ---------------------------------------------------------------------------
+
+export const LEGACY_BOOT_PLIST = '/Library/LaunchDaemons/com.aimaestro.pm2.plist'
+
+/** That entry runs AI Maestro outside the login session: after a restart it cannot read the Keychain, so every secret looks missing */
+export function checkLegacyBootEntry(platform: string = process.platform, file: string = LEGACY_BOOT_PLIST): DiagnosticCheck {
+  if (platform !== 'darwin' || !fs.existsSync(file)) {
+    return { name: 'legacy-boot-entry', category: 'host', status: 'pass', message: 'AI Maestro starts at login, where it can read the Keychain' }
+  }
+  return {
+    name: 'legacy-boot-entry', category: 'host', status: 'warn',
+    message: `An old boot entry (${file}) starts AI Maestro before you log in, where it cannot read your Keychain: after a restart every secret looks missing`,
+    hint: `In a Terminal window (it asks for your password): sudo launchctl bootout system/com.aimaestro.pm2; sudo rm ${file}`,
+  }
+}

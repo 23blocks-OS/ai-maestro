@@ -29,6 +29,7 @@ import { useToast } from '@/contexts/ToastContext'
 import { Terminal, Mail, User, GitBranch, MessageSquare, Share2, FileText, Moon, Power, Loader2, Brain, Plus, Search, Download, Play, ExternalLink, PanelTop, Zap, KanbanSquare, LayoutGrid } from 'lucide-react'
 import { agentToSession, getAgentBaseUrl } from '@/lib/agent-utils'
 import type { Agent } from '@/types/agent'
+import { isRunning, isHibernated as isHibernatedAgent } from '@/lib/agent-presence'
 import { buildWakeBody, type WakeChoiceOptions } from '@/lib/wake-request'
 import { canWakeInOneClick, oneClickWakeOptions, oneClickToast } from '@/lib/wake-flow'
 
@@ -153,7 +154,7 @@ export default function DashboardPage() {
 
   // Compute selectable agents: online + hibernated (offline with session config)
   const selectableAgents = useMemo(
-    () => agents.filter(a => a.session?.status === 'online' || (a.sessions && a.sessions.length > 0)),
+    () => agents.filter(a => isRunning(a) || (a.sessions && a.sessions.length > 0)),
     [agents]
   )
 
@@ -758,7 +759,7 @@ export default function DashboardPage() {
               if (!agent) return null
 
               const isActive = true  // We only render the active agent
-              const isHibernated = agent.session?.status !== 'online' && (agent.sessions && agent.sessions.length > 0)
+              const isHibernated = isHibernatedAgent(agent)
               const session = agentToSession(agent)
               const agentMode = runtimeModeOf(agent)  // 'terminal' | 'streaming', from the server
 

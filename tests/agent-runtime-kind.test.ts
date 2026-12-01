@@ -3,9 +3,9 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { hookStateFilePath } from '@/lib/chat-transcript.mjs'
-import { runtimeOf, lastRuntimeOf, OUTSIDE_LIVE_MS, resumableSessionId, RESUME_QUIET_MS, claimStart, releaseStart } from '@/lib/agent-runtime-kind.mjs'
+import { runtimeOf, lastRuntimeOf, liveRuntime, lifecycleOf, canStart, HEARTBEAT_LIVE_MS, OUTSIDE_LIVE_MS, resumableSessionId, RESUME_QUIET_MS, claimStart, releaseStart } from '@/lib/agent-runtime-kind.mjs'
 import { stopStreamSessions } from '@/lib/streaming-bridge.mjs'
-import { buildLaunchCommand } from '@/lib/launch-command'
+import { buildLaunchCommand, streamLaunchSettings } from '@/lib/launch-command'
 import { buildEnv } from '@/lib/streaming-runtime.mjs'
 
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: vi.fn() }))
@@ -76,6 +76,52 @@ describe('runtimeOf', () => {
   it('is streaming when a live stream session exists under its id or name', () => {
     ;(globalThis as { _streamSessions?: Map<string, unknown> })._streamSessions = new Map([['dahlia', { closed: false }]])
     expect(runtimeOf(agent)).toBe('streaming')
+  })
+})
+
+describe('one lifecycle verdict (liveRuntime, lifecycleOf)', () => {
+  const stream = () => { ;(globalThis as { _streamSessions?: Map<string, unknown> })._streamSessions = new Map([['dahlia', { closed: false }]]) }
+
+  it('an idle stream with no heartbeat for minutes is running, not offline', () => {
+    stream()
+    const old = Date.now() - 10 * HEARTBEAT_LIVE_MS
+    expect(liveRuntime(agent, { heartbeatTs: old })).toBe('streaming')
+    expect(lifecycleOf({ ...agent, sessions: [{}] }, 'streaming')).toBe('running')
+  })
+
+  it('a fresh heartbeat alone is a session outside; a stale one is nothing', () => {
+    expect(liveRuntime(agent, { heartbeatTs: Date.now() - 1000 })).toBe('outside')
+    expect(liveRuntime(agent, { heartbeatTs: Date.now() - HEARTBEAT_LIVE_MS - 1 })).toBeNull()
+  })
+
+  it('a stopped agent is hibernated, stopped outside, or never run', () => {
+    expect(lifecycleOf({ sessions: [{}] }, null)).toBe('hibernated')
+    expect(lifecycleOf({ lastRuntime: 'streaming' }, null)).toBe('hibernated')
+    expect(lifecycleOf({ lastRuntime: 'outside', sessions: [{}] }, null)).toBe('stopped-outside')
+    expect(lifecycleOf({ sessions: [] }, null)).toBe('never-run')
+  })
+})
+
+describe('canStart: one rule for every start', () => {
+  it('refuses a terminal beside a stream, a stream beside a terminal, and either beside an outside session', () => {
+    expect(canStart(agent, 'terminal')).toBeNull()
+    expect(canStart(agent, 'streaming', { tmuxLive: true })).toMatch(/running in its terminal/)
+    ;(globalThis as { _streamSessions?: Map<string, unknown> })._streamSessions = new Map([['dahlia', { closed: false }]])
+    expect(canStart(agent, 'terminal')).toMatch(/streaming session/)
+    delete (globalThis as { _streamSessions?: unknown })._streamSessions
+    hookState({ sessionId: 'sess-1', status: 'active', lastEvent: 'Stop', pid: process.pid, updatedAt: new Date().toISOString() })
+    expect(canStart(agent, 'terminal')).toMatch(/outside AI Maestro/)
+    expect(canStart(agent, 'streaming')).toMatch(/outside AI Maestro/)
+  })
+})
+
+describe('streamLaunchSettings: a stream starts as the terminal would', () => {
+  it('uses the chosen model, never the "Claude" placeholder, and maps the permission mode', () => {
+    expect(streamLaunchSettings({ model: 'sonnet', permissionMode: 'fullAutonomy' })).toEqual({ model: 'sonnet', permissionMode: 'bypassPermissions' })
+    expect(streamLaunchSettings({ model: 'Claude' })).toEqual({ permissionMode: 'default' })
+    expect(streamLaunchSettings({ model: 'sonnet', launchOptions: { model: 'opus' } }).model).toBe('opus')
+    expect(streamLaunchSettings({ programArgs: '--verbose --model haiku', permissionMode: 'trustEdits' })).toEqual({ model: 'haiku', permissionMode: 'acceptEdits' })
+    expect(streamLaunchSettings(null)).toEqual({ permissionMode: 'default' })
   })
 })
 

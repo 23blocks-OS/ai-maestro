@@ -1,6 +1,6 @@
 {
   "name": "ai-maestro",
-  "version": "0.107.17",
+  "version": "0.107.19",
   "description": "Web dashboard for orchestrating multiple AI coding agents with hierarchical organization and real-time terminals",
   "author": "Juan Peláez <juan@23blocks.com> (https://23blocks.com)",
   "license": "MIT",
@@ -39,6 +39,8 @@
     "headless": "cross-env MAESTRO_MODE=headless tsx server.mjs",
     "headless:prod": "cross-env NODE_ENV=production MAESTRO_MODE=headless tsx server.mjs",
     "lint": "next lint",
+    "lint:mjs": "eslint --no-eslintrc --env node,es2022 --parser-options ecmaVersion:latest --parser-options sourceType:module --rule 'no-undef: error' server.mjs 'lib/**/*.mjs' 'scripts/*.mjs'",
+    "typecheck": "tsc -p tsconfig.check.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:services": "vitest run tests/services/",

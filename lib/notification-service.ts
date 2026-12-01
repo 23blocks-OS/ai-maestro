@@ -14,6 +14,7 @@ import { getRuntime } from '@/lib/agent-runtime'
 import { hasHookReport } from '@/lib/session-idle'
 import { paneHoldsProgram } from '@/lib/pane-occupant'
 import { senderLabel } from '@/lib/sender-label'
+import { withPaneLock } from '@/lib/chat-verify.mjs'
 
 // Configuration (can be overridden via environment variables)
 const NOTIFICATIONS_ENABLED = process.env.NOTIFICATIONS_ENABLED !== 'false'
@@ -214,7 +215,11 @@ export {
  * running in the pane, so it works for Claude Code, Codex, Gemini CLI, Aider,
  * or a bare shell alike.
  */
-async function sendTmuxNotification(
+function sendTmuxNotification(sessionName: string, message: string, needle: string): Promise<PaneDeliveryResult> {
+  return withPaneLock(sessionName, () => sendTmuxNotificationNow(sessionName, message, needle))
+}
+
+async function sendTmuxNotificationNow(
   sessionName: string,
   message: string,
   needle: string

@@ -653,7 +653,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
 
   // The header dot is the agent's presence, the same rule as every other view
   // (lib/agent-presence.ts); a lost terminal connection is said in words.
-  const presence = presenceOf({ name: session.id, id: session.agentId }, { online: true })
+  const presence = presenceOf({ name: session.id, id: session.agentId })
 
   return (
     <div className="flex-1 flex flex-col bg-terminal-bg overflow-hidden">

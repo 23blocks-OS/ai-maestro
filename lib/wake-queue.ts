@@ -43,6 +43,7 @@ import { notifyAgent } from '@/lib/notification-service'
 import { isSessionIdle } from '@/lib/session-idle'
 import { getMessage } from '@/lib/messageQueue'
 import { senderLabel } from '@/lib/sender-label'
+import { meetingOf } from '@/lib/agent-holds'
 
 /** How often to re-check queued agents for idleness. */
 const FLUSH_INTERVAL_MS = 5_000
@@ -100,22 +101,24 @@ export interface QueuedWake {
 }
 
 /** agentId -> FIFO of pending wakes. */
-const queues = new Map<string, QueuedWake[]>()
-let ticker: ReturnType<typeof setInterval> | null = null
+// One queue per process: server.mjs (tsx) fills it and the Next routes read it, and each loads its own copy of this module
+const g = globalThis as typeof globalThis & { __aimWakeQueue?: { queues: Map<string, QueuedWake[]>; ticker: ReturnType<typeof setInterval> | null } }
+const wq = (g.__aimWakeQueue ??= { queues: new Map<string, QueuedWake[]>(), ticker: null })
+const queues = wq.queues
 
 function startTicker() {
-  if (ticker) return
-  ticker = setInterval(() => {
+  if (wq.ticker) return
+  wq.ticker = setInterval(() => {
     void flushDueWakes()
   }, FLUSH_INTERVAL_MS)
   // Never hold the process open for a queue that is only best-effort.
-  ticker.unref?.()
+  wq.ticker.unref?.()
 }
 
 function stopTickerIfEmpty() {
-  if (queues.size === 0 && ticker) {
-    clearInterval(ticker)
-    ticker = null
+  if (queues.size === 0 && wq.ticker) {
+    clearInterval(wq.ticker)
+    wq.ticker = null
   }
 }
 
@@ -185,6 +188,8 @@ export function enqueueWake(
  * Failing open stays: when the status cannot be read the wake goes out.
  */
 export async function stillNeedsDelivery(item: QueuedWake): Promise<boolean> {
+  // F116: a meeting notice has no inbox message to be read
+  if (item.messageId.startsWith('meeting-')) return true
   try {
     const msg = await getMessage(item.agentId, item.messageId, 'inbox')
     // No message found: it was deleted/moved — nothing left to deliver.
@@ -219,6 +224,8 @@ export async function flushDueWakes(): Promise<void> {
     queues.set(agentId, fresh)
 
     const next = fresh[0]
+    // F116: no retries into an agent in a meeting; what it missed is in the notice when it leaves
+    if (meetingOf(agentId) && !next.messageId.startsWith('meeting-')) continue
     // Two gates: the agent must be quiet, and a retry must have served its
     // backoff. Either one failing just means "not this tick".
     if (!isSessionIdle(next.sessionName)) continue
@@ -349,8 +356,8 @@ export function pendingWakes(): PendingWakeView[] {
 /** Test seam: drop all queued state and stop the ticker. */
 export function __resetWakeQueue(): void {
   queues.clear()
-  if (ticker) {
-    clearInterval(ticker)
-    ticker = null
+  if (wq.ticker) {
+    clearInterval(wq.ticker)
+    wq.ticker = null
   }
 }

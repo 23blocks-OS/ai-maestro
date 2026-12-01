@@ -1,7 +1,7 @@
 'use client'
 
 import { useSessionActivity } from '@/hooks/useSessionActivity'
-import { PRESENCE_STYLE } from '@/lib/agent-presence'
+import { PRESENCE_STYLE, isRunning } from '@/lib/agent-presence'
 import { useState, useEffect, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAgents } from '@/hooks/useAgents'
@@ -77,7 +77,7 @@ function CompanionContent() {
   const activeAgent = agents.find(a => a.id === activeAgentId)
   const { presenceOf } = useSessionActivity()
   const tmuxSessionName = activeAgent?.session?.tmuxSessionName
-  const isOnline = activeAgent?.session?.status === 'online'
+  const isOnline = !!activeAgent && isRunning(activeAgent)
 
   // Display name helpers
   const displayName = activeAgent
@@ -409,7 +409,7 @@ function CompanionContent() {
               <div className="flex items-center gap-1.5 mt-0.5">
                 {/* The shared status store: the same value every other view shows */}
                 <span className={`w-1.5 h-1.5 rounded-full ${
-                  PRESENCE_STYLE[activeAgent ? presenceOf(activeAgent, { online: !!isOnline }) : 'offline'].dot
+                  PRESENCE_STYLE[activeAgent ? presenceOf(activeAgent) : 'offline'].dot
                 }`} />
                 <span className={`text-xs drop-shadow-lg ${isOnline ? 'text-white/70' : 'text-white/40'}`}>
                   {isOnline ? formatDuration(callDuration) : 'Offline'}
@@ -572,7 +572,7 @@ function CompanionContent() {
               <div className="flex items-center gap-1.5 mt-0.5">
                 {/* The shared status store: the same value every other view shows */}
                 <span className={`w-1.5 h-1.5 rounded-full ${
-                  PRESENCE_STYLE[activeAgent ? presenceOf(activeAgent, { online: !!isOnline }) : 'offline'].dot
+                  PRESENCE_STYLE[activeAgent ? presenceOf(activeAgent) : 'offline'].dot
                 }`} />
                 <AnimatePresence mode="wait">
                   <motion.span

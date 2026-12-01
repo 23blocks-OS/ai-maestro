@@ -41,6 +41,27 @@ export interface LaunchCommandInput {
   shell?: PaneShell
 }
 
+/** The model a start uses: one chosen among the launch options, else the agent's stored one. */
+export function launchModel(kind: ProgramKind | null, launchOptions: unknown, stored?: string): string | undefined {
+  const options = sanitizeLaunchOptions(kind, launchOptions)
+  const chosen = typeof options.model === 'string' ? options.model : stored
+  // Older agent records hold "Claude" as their model, the product's name and not a model; Claude Code now refuses
+  // `--model Claude` ("There's an issue with the selected model"), so it means "the tool's own default"
+  return chosen && chosen.trim().toLowerCase() !== 'claude' ? chosen : undefined
+}
+
+/**
+ * What a streaming (Agent SDK) start uses, from the same settings the terminal start reads: the model (launch
+ * options, the stored model, else a --model in the extra arguments) and the permission mode. A stream ran on the
+ * default model and the "default" permission mode whatever the agent was set to.
+ */
+export function streamLaunchSettings(agent: { model?: string; launchOptions?: unknown; programArgs?: string; permissionMode?: string | null } | null | undefined): { model?: string; permissionMode: string } {
+  const fromArgs = agent?.programArgs?.match(/(?:^|\s)--model(?:=|\s+)(\S+)/)?.[1]
+  const model = launchModel('claude', agent?.launchOptions, agent?.model) ?? launchModel('claude', undefined, fromArgs)
+  const permissionMode = PERMISSION_MODE_TO_CLI[(agent?.permissionMode || 'supervised') as AgentPermissionMode] || 'default'
+  return { ...(model && { model }), permissionMode }
+}
+
 export function buildLaunchCommand(input: LaunchCommandInput): string {
   const env = input.env ?? process.env
   const shell = input.shell ?? paneShell()
@@ -48,10 +69,7 @@ export function buildLaunchCommand(input: LaunchCommandInput): string {
   let full = input.command
 
   const options = sanitizeLaunchOptions(kind, input.launchOptions)
-  const chosen = typeof options.model === 'string' ? options.model : input.model
-  // Older agent records hold "Claude" as their model, the product's name and not a model; Claude Code now refuses
-  // `--model Claude` ("There's an issue with the selected model"), so it means "the tool's own default"
-  const model = chosen && chosen.trim().toLowerCase() !== 'claude' ? chosen : undefined
+  const model = launchModel(kind, input.launchOptions, input.model)
 
   if (input.programArgs) {
     let args = sanitizeProgramArgs(input.programArgs)

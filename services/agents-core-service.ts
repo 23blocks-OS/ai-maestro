@@ -75,7 +75,7 @@ import { persistSession, unpersistSession } from '@/lib/session-persistence'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
 import { initializeAllAgents, getStartupStatus } from '@/lib/agent-startup'
 import { sessionActivity, agentActivity, peerAgents, peerActivity } from '@/services/shared-state'
-import { runtimeOf, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId, liveClaudeSessions, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
+import { runtimeOf, liveRuntime, lifecycleOf, canStart, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId, liveClaudeSessions, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
 import { stopStreamSessions } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
 import { resolveProgramCommand, isNoProgram, type ResolvedProgram } from '@/lib/program-command'
@@ -100,9 +100,11 @@ import { raisesMode } from '@/lib/freedom'
 import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict } from '@/services/service-errors'
 import { parseCredential, settingsWarnings, describeCredential, credentialCheck, forgetCredentialSeen, grantedNames, credentialLauncherPath } from '@/lib/agent-credential'
 import { loginFor } from '@/lib/claude-login'
+import { meetingOf } from '@/lib/agent-holds'
 import type { AgentCredential as AgentCredentialRecord } from '@/types/agent'
 import { agentEnvLine, paneShell, sequence, setEnv, unsetEnv } from '@/lib/pane-shell'
 import { runAmpInit } from '@/lib/amp-init-runner'
+import { withPaneLock } from '@/lib/chat-verify.mjs'
 
 // ---------------------------------------------------------------------------
 // Circuit breaker — half-open pattern with exponential backoff
@@ -431,16 +433,18 @@ async function executeHook(
   // Wait for the CLI to be ready instead of a fixed delay
   await waitForPrompt(sessionName, runtime)
 
-  if (resolved.startsWith('prompt:')) {
-    const userPrompt = resolved.slice('prompt:'.length).trim()
-    const finalPrompt = meshPrimer ? `${meshPrimer}\n\n${userPrompt}` : userPrompt
-    await runtime.sendKeys(sessionName, finalPrompt, { literal: true, enter: true })
-  } else {
-    const sanitized = sanitizeArgs(resolved)
-    if (sanitized) {
-      await runtime.sendKeys(sessionName, `"${sanitized}"`, { enter: true })
+  await withPaneLock(sessionName, async () => {
+    if (resolved.startsWith('prompt:')) {
+      const userPrompt = resolved.slice('prompt:'.length).trim()
+      const finalPrompt = meshPrimer ? `${meshPrimer}\n\n${userPrompt}` : userPrompt
+      await runtime.sendKeys(sessionName, finalPrompt, { literal: true, enter: true })
+    } else {
+      const sanitized = sanitizeArgs(resolved)
+      if (sanitized) {
+        await runtime.sendKeys(sessionName, `"${sanitized}"`, { enter: true })
+      }
     }
-  }
+  })
 }
 
 /**
@@ -912,13 +916,8 @@ export async function listAgents(): Promise<ServiceResult<{
 
       updatedSessions.sort((a, b) => a.index - b.index)
 
-      const hasOnlineSession = updatedSessions.some(s => s.status === 'online')
-
       // Check for standalone agent heartbeat (agents without tmux sessions)
       const heartbeatTs = agentActivity.get(agent.id)
-      const heartbeatAge = heartbeatTs ? (Date.now() - heartbeatTs) / 1000 : Infinity
-      const hasRecentHeartbeat = heartbeatAge < 120 // 2 minutes
-      const isOnline = hasOnlineSession || hasRecentHeartbeat
       // Standalone = registered by heartbeat: no tmux session now or in its history (a hibernated agent has one), not cloud
       const isStandalone = agentSessions.length === 0 && (agent.sessions || []).length === 0 && agent.deployment?.type !== 'cloud'
 
@@ -929,8 +928,10 @@ export async function listAgents(): Promise<ServiceResult<{
         ? agentSessions.find(s => parseSessionName(s.name).index === onlineSession.index)
         : undefined
 
-      // A recent heartbeat with no tmux session is a Claude session running elsewhere
-      const runtime = runtimeOf(agent, { tmuxLive: !!onlineSession }) ?? (hasRecentHeartbeat ? 'outside' : null)
+      // One verdict: tmux, a stream, or a session outside (its process, or a fresh heartbeat). Running means online:
+      // an idle stream or outside session sent no heartbeat for minutes and read as offline, with a Wake that refused.
+      const runtime = liveRuntime(agent, { tmuxLive: !!onlineSession, heartbeatTs })
+      const isOnline = runtime !== null
       const lastRuntime = lastRuntimeOf(agent, runtime)
       if (runtime && agent.lastRuntime !== runtime) seenRuntimes.set(agent.id, runtime)
 
@@ -945,11 +946,11 @@ export async function listAgents(): Promise<ServiceResult<{
             runtime,
             lastRuntime,
           }
-        : hasRecentHeartbeat
+        : isOnline
         ? {
             status: 'online',
             workingDirectory: agent.workingDirectory || primarySession?.workingDirectory,
-            lastActivity: new Date(heartbeatTs!).toISOString(),
+            lastActivity: new Date(heartbeatTs || Date.now()).toISOString(),
             hostId,
             hostName,
             standalone: true,
@@ -971,10 +972,11 @@ export async function listAgents(): Promise<ServiceResult<{
         name: agentName,
         sessions: updatedSessions,
         status: isOnline ? 'active' : 'offline',
+        lifecycle: lifecycleOf(agent, runtime),
         lastActive: isOnline ? activeAt(updatedSessions, heartbeatTs, agent.lastActive) : agent.lastActive,
       }
       // #65 part 2: what the running session signs in with, against its profile (only while it runs)
-      const credCheck = isOnline ? credentialCheck(agent.credential, agent.id) : null
+      const credCheck = isOnline || runtime === 'streaming' ? credentialCheck(agent.credential, agent.id) : null
       if (credCheck) updatedAgent.credentialCheck = credCheck
       // A second Claude in the agent's folder acts as the agent too (same mailbox), and only one remembers what it read
       const inFolder = (!agent.hostId || isSelf(agent.hostId)) ? claudesInFolder(agent, claudeSessions) : []
@@ -990,6 +992,8 @@ export async function listAgents(): Promise<ServiceResult<{
         if (login) updatedAgent.credentialLogin = login
       }
 
+      const room = meetingOf(agent.id)
+      if (room) updatedAgent.inMeeting = room
       resultAgents.push(mergeAgentWithSession(updatedAgent, sessionStatus, hostId, hostName, hostUrl, false))
     }
 
@@ -1785,8 +1789,10 @@ export async function sendAgentSessionCommand(
       }
     }
 
-    await runtime.cancelCopyMode(sessionName)
-    await runtime.sendKeys(sessionName, command, { literal: true, enter: addNewline })
+    await withPaneLock(sessionName, async () => {
+      await runtime.cancelCopyMode(sessionName)
+      await runtime.sendKeys(sessionName, command, { literal: true, enter: addNewline })
+    })
 
     // Update activity timestamp
     sessionActivity.set(sessionName, Date.now())
@@ -2105,13 +2111,9 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
     // Never a terminal while the agent runs as a streaming session: two processes on one conversation
     // corrupt it. Switching modes stops the stream first (switchRuntimeMode).
     const elsewhere = runtimeOf(agent)
-    if (elsewhere === 'streaming' && !params.automatic) {
-      return runtimeConflict(`"${agentName}" is running as a streaming session. Switch it to terminal mode instead, which stops the stream first.`)
-    }
-    // Nor beside its own session outside tmux: a second copy under the same identity
-    if (elsewhere === 'outside' && !params.automatic) {
-      return runtimeConflict(`"${agentName}" is running outside AI Maestro (its own terminal or app). Close that session first.`)
-    }
+    // Nor beside its own session outside tmux: a second copy under the same identity (one rule: canStart)
+    const refused = params.automatic ? null : canStart(agent, 'terminal')
+    if (refused) return runtimeConflict(refused)
     // An automatic wake must not start a second copy of an agent that runs elsewhere: outside tmux
     // (its own terminal or app) or as a streaming session (restore cloned Dahlia this way, 2026-10-30).
     // Nor a terminal for an agent set to run streaming: it starts when its streaming tab opens.
@@ -2481,7 +2483,7 @@ export async function hibernateAgent(agentId: string, params: HibernateAgentPara
     updateAgentSessionInRegistry(agentId, sessionIndex, 'offline')
 
     // Clear the in-memory heartbeat so /api/agents stops counting this agent
-    // as online via hasRecentHeartbeat (line ~597). Without this, the UI keeps
+    // as online through a fresh heartbeat (liveRuntime). Without this, the UI keeps
     // the hibernate button instead of flipping to wake for up to 120s while
     // the stale timestamp ages out — symptom Shane saw on cloud agents but
     // the host/tmux path has the same shape so we clear it here too.
@@ -2513,10 +2515,11 @@ export async function hibernateAgent(agentId: string, params: HibernateAgentPara
 
 
 /**
- * Stop the agent's terminal session and start it again in the same conversation, under the agent's start lock. Used
- * by the credential fallback (F128): the launcher reads the agent's new credential only at start.
+ * Stop the agent's session and start it again in the same conversation, under the agent's start lock. Used by the
+ * credential fallback (F128) and the crash restart: the launcher reads the agent's credential only at start.
+ * A streaming agent is stopped and marked switched; its stream starts again, resuming, when its tab reconnects.
  */
-export async function restartAgentResuming(agentId: string): Promise<ServiceResult<{ resumed: boolean }>> {
+export async function restartAgentResuming(agentId: string): Promise<ServiceResult<{ resumed: boolean; restartsOnConnect?: boolean }>> {
   const agent = getAgent(agentId)
   if (!agent) return notFound('Agent', agentId)
   const name = agent.name || agent.alias
@@ -2525,6 +2528,14 @@ export async function restartAgentResuming(agentId: string): Promise<ServiceResu
   const sessionName = computeSessionName(name, 0)
   if (!claimStart(agentId)) return runtimeConflict('This agent is being started right now; try again in a moment')
   try {
+    if (runtimeOf(agent) === 'streaming') {
+      if (!(await stopStreamSessions(agent))) return operationFailed('stop the streaming session', 'it did not end in time')
+      for (let i = 0; i < 50 && runningOutsideTmux(agent); i++) await new Promise(r => setTimeout(r, 100))
+      if (runningOutsideTmux(agent)) return operationFailed('stop the streaming session', 'its Claude process is still running')
+      // The switch time lets the next stream resume the conversation the stopped one wrote
+      updateAgent(agentId, { runtimeSwitchedAt: new Date().toISOString() })
+      return { data: { resumed: false, restartsOnConnect: true }, status: 200 }
+    }
     if (await runtime.sessionExists(sessionName)) {
       const stopped = await hibernateAgent(agentId, {})
       if (stopped.status !== 200) return stopped as ServiceResult<never>

@@ -27,10 +27,14 @@ export interface WakeRecord {
 }
 
 const KEEP_MS = 14 * 24 * 60 * 60 * 1000
+/** Wait before handing the same message over again, indexed by hand-offs so far minus one. */
+export const REHAND_BACKOFF_MS = [15 * 60_000, 60 * 60_000]
+/** Hand-offs per message across every path (push, poll, sweeper). */
+export const MAX_HANDOFFS = REHAND_BACKOFF_MS.length + 1
 
-let records: Map<string, WakeRecord> | null = null
-let firstRun = false
-let saveTimer: ReturnType<typeof setTimeout> | null = null
+// One record per process: server.mjs (tsx) and Next load their own copy of this module, and every wake path must see the same hand-offs
+const st: { records: Map<string, WakeRecord> | null; firstRun: boolean; saveTimer: ReturnType<typeof setTimeout> | null } =
+  ((globalThis as Record<string, unknown>).__aimWakeState as never) || ((globalThis as Record<string, unknown>).__aimWakeState = { records: null, firstRun: false, saveTimer: null }) as never
 
 function filePath(): string {
   return process.env.AIM_WAKE_STATE_FILE || path.join(os.homedir(), '.aimaestro', 'wake-state.json')
@@ -56,27 +60,27 @@ function key(agentId: string, messageId: string): string {
 }
 
 function load(): Map<string, WakeRecord> {
-  if (records) return records
-  records = new Map()
-  if (!persistent()) return records
+  if (st.records) return st.records
+  st.records = new Map()
+  if (!persistent()) return st.records
   try {
     const raw = JSON.parse(fs.readFileSync(filePath(), 'utf-8')) as Record<string, WakeRecord>
     const cutoff = Date.now() - KEEP_MS
     for (const [k, v] of Object.entries(raw)) {
-      if (v && typeof v.lastWake === 'number' && v.lastWake > cutoff) records.set(k, v)
+      if (v && typeof v.lastWake === 'number' && v.lastWake > cutoff) st.records.set(k, v)
     }
   } catch (err) {
     // No file yet (first run) or it is corrupt: start clean. Either way the
     // sweeper must not treat every old unread message as new.
-    firstRun = true
+    st.firstRun = true
   }
-  return records
+  return st.records
 }
 
 function scheduleSave() {
-  if (!persistent() || saveTimer) return
-  saveTimer = setTimeout(() => {
-    saveTimer = null
+  if (!persistent() || st.saveTimer) return
+  st.saveTimer = setTimeout(() => {
+    st.saveTimer = null
     try {
       const dir = path.dirname(filePath())
       fs.mkdirSync(dir, { recursive: true })
@@ -87,7 +91,7 @@ function scheduleSave() {
       // Best effort: a lost write costs at most one repeated wake after a restart.
     }
   }, 2000)
-  saveTimer.unref?.()
+  st.saveTimer.unref?.()
 }
 
 /**
@@ -96,8 +100,8 @@ function scheduleSave() {
  */
 export function takeFirstRun(): boolean {
   load()
-  const was = firstRun
-  firstRun = false
+  const was = st.firstRun
+  st.firstRun = false
   return was
 }
 
@@ -132,10 +136,18 @@ export function baselineMessage(agentId: string, messageId: string, count: numbe
 }
 
 export function __resetWakeState(): void {
-  records = null
-  firstRun = false
-  if (saveTimer) {
-    clearTimeout(saveTimer)
-    saveTimer = null
+  st.records = null
+  st.firstRun = false
+  if (st.saveTimer) {
+    clearTimeout(st.saveTimer)
+    st.saveTimer = null
   }
+}
+
+/** Has this message never been handed over, or has its backoff passed and the cap not been reached? Every path that wakes for a message asks this. */
+export function handOverDue(agentId: string, messageId: string, now = Date.now()): boolean {
+  const rec = getWakeRecord(agentId, messageId)
+  if (!rec) return true
+  if (rec.count >= MAX_HANDOFFS) return false
+  return now - rec.lastWake >= REHAND_BACKOFF_MS[Math.min(rec.count - 1, REHAND_BACKOFF_MS.length - 1)]
 }

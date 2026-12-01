@@ -16,6 +16,7 @@ import { type ServiceResult, invalidRequest, notFound, missingField } from '@/se
 import type { Agent } from '@/types/agent'
 import { computeSessionName } from '@/types/agent'
 import { getRuntime } from '@/lib/agent-runtime'
+import { withPaneLock } from '@/lib/chat-verify.mjs'
 import { isA2uiFile } from '@/lib/a2ui-canvas'
 
 /** HTML pages, and A2UI pages (F114) */
@@ -172,9 +173,11 @@ async function notifyCanvasInteraction(agent: Agent, summary: string): Promise<v
 
     const escaped = summary.replace(/'/g, "'\\''")
     const target = `${sessionName}:0.0`
-    await runtime.sendKeys(target, `echo '${escaped}'`, { literal: true })
-    await new Promise(resolve => setTimeout(resolve, 150))
-    await runtime.sendKeys(target, 'Enter')
+    await withPaneLock(sessionName, async () => {
+      await runtime.sendKeys(target, `echo '${escaped}'`, { literal: true })
+      await new Promise(resolve => setTimeout(resolve, 150))
+      await runtime.sendKeys(target, 'Enter')
+    })
   } catch {
     // Fire-and-forget — notification failure is non-fatal
   }

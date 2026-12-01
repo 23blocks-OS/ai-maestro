@@ -2,6 +2,9 @@ const IMMUTABLE = [{ key: 'Cache-Control', value: 'public, max-age=31536000, imm
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The updater builds into a side folder and swaps it in only on success, so a failed build never breaks the running UI
+  distDir: process.env.AIM_NEXT_DIST_DIR || '.next',
+
   // Disable strict mode to prevent double rendering of terminal
   reactStrictMode: false,
 

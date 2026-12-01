@@ -1,7 +1,7 @@
 'use client'
 
 import { useSessionActivity } from '@/hooks/useSessionActivity'
-import { PRESENCE_STYLE, presenceFrom, type AgentPresence } from '@/lib/agent-presence'
+import { PRESENCE_STYLE, isRunning, isHibernated as isHibernatedAgent, type AgentPresence } from '@/lib/agent-presence'
 import { getAgentBaseUrl } from '@/lib/agent-utils'
 import LiveAvatar from './LiveAvatar'
 import React from 'react'
@@ -18,7 +18,7 @@ import {
   Star,
 } from 'lucide-react'
 import { computeHash, getAvatarUrl } from '@/lib/hash-utils'
-import { Agent, AgentSession } from '@/types/agent'
+import { Agent } from '@/types/agent'
 import InfraIcon from './InfraIcon'
 import CredentialAlarm from './CredentialAlarm'
 import SharedFolderAlarm from './SharedFolderAlarm'
@@ -72,21 +72,14 @@ function isEmoji(str: string): boolean {
   return /\p{Emoji_Presentation}|\p{Extended_Pictographic}/u.test(str)
 }
 
-// Get status info from agent state
+// Status from the server's verdict and the shared store (lib/agent-presence.ts): one rule for every view
 function getStatusInfo(
-  session: AgentSession | undefined,
+  running: boolean,
   isHibernated: boolean,
-  activityStatus?: SessionActivityStatus,
-  standaloneOnline?: boolean,
-  /** From the shared status store; wins over the bare activity word */
-  presenceOverride?: AgentPresence
+  presence: AgentPresence
 ): { color: string; bgColor: string; label: string; pulse?: boolean } {
-  const isOnline = session?.status === 'online' || standaloneOnline
-
-  // One rule for every view (lib/agent-presence.ts). Hibernated is grey: yellow
-  // now means "ready", and a hibernated agent is not.
-  if (isOnline) {
-    const presence = presenceOverride ?? presenceFrom({ online: true, activity: activityStatus })
+  // Hibernated is grey: yellow now means "ready", and a hibernated agent is not.
+  if (running) {
     const s = PRESENCE_STYLE[presence]
     // Literal class names: Tailwind only compiles classes it can see in source
     const [color, bgColor] = presence === 'working' ? ['bg-emerald-500', 'bg-emerald-500/20']
@@ -105,7 +98,6 @@ function getStatusInfo(
 export default function AgentBadge({
   agent,
   isSelected,
-  activityStatus,
   unreadCount,
   onSelect,
   onRename,
@@ -122,14 +114,13 @@ export default function AgentBadge({
   const [showMenu, setShowMenu] = React.useState(false)
   const menuRef = React.useRef<HTMLDivElement>(null)
 
-  // Get the primary session — check runtime session status (covers standalone agents)
-  const session = agent.sessions?.[0]
-  const isOnline = session?.status === 'online' || agent.session?.status === 'online'
-  const isHibernated = !isOnline && agent.sessions && agent.sessions.length > 0
+  // The server's verdict (lifecycle), never this view's own guess
+  const isOnline = isRunning(agent)
+  const isHibernated = isHibernatedAgent(agent)
 
   const { presenceOf, blockedOf, snapshotOf } = useSessionActivity()
   const blockedReason = blockedOf(agent)
-  const statusInfo = getStatusInfo(session, isHibernated, activityStatus, agent.session?.status === 'online', presenceOf(agent, { online: true }))
+  const statusInfo = getStatusInfo(isOnline, isHibernated, presenceOf(agent))
   const ringColor = stringToRingColor(agent.name)
 
   // Avatar priority: stored URL > stored emoji > computed from ID

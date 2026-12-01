@@ -11,7 +11,7 @@ import { useAttachFiles } from '@/hooks/useAttachFiles'
 import DeviceMessage, { SpeakingMessage } from '@/components/chat/DeviceMessage'
 import { useChatReactions } from '@/hooks/useChatReactions'
 import { useSqlWriteRequests } from '@/hooks/useSqlWriteRequests'
-import { PRESENCE_STYLE, type AgentPresence } from '@/lib/agent-presence'
+import { PRESENCE_STYLE, isRunning, type AgentPresence } from '@/lib/agent-presence'
 import { useSessionActivity } from '@/hooks/useSessionActivity'
 import { avatarStateForPresence } from './LiveAvatar'
 import AgentHeaderBar from './AgentHeaderBar'
@@ -1003,7 +1003,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
     }
   }
 
-  const isOnline = agent.sessions?.some(s => s.status === 'online')
+  const isOnline = isRunning(agent)
 
   // Group consecutive tool-only messages into collapsible bursts
   const groupedItems = useMemo(() => withDividers(groupMessages(messages, chatMode), find.found), [messages, chatMode, find.found])
@@ -1011,7 +1011,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
   // The status is the shared store's (hooks/useSessionActivity.ts), the same
   // value the sidebar and the terminal show. The chat's own data only adds the
   // detail wording ("Working · Bash · yarn test", "Needs you · approval").
-  const presence: AgentPresence = presenceOf(agent, { online: !!isOnline })
+  const presence: AgentPresence = presenceOf(agent)
   const presenceStyle = PRESENCE_STYLE[presence]
 
   return (

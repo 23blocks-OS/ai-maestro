@@ -165,3 +165,5 @@ ai-team/
 
 # Support cases (agentic-support skill): customer and incident data, never committed
 support/
+.next-build
+.next.prev

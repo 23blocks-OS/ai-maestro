@@ -9,12 +9,13 @@ import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
+import { cerebellumOf } from './lib/agent-brain.mjs'
 import { parsePermissionMenu } from './lib/pane-permission.mjs'
 import { resolveBindHost } from './lib/bind-host.mjs'
 import { compressJson } from './lib/json-compression.mjs'
 // Grok Build / Codex keep approval prompts in the terminal only; parse them from the pane.
 import { approvalKindForProgram, parseApprovalForProgram, needsPaneApprovalCard, cardWithPaneMenu } from './lib/pane-approval.mjs'
-import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock } from './lib/chat-verify.mjs'
+import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
 // (argv only, target validated there). tests/no-shell-tmux.test.ts fails if a
@@ -41,7 +42,7 @@ import {
   getStreamSession,
   destroyAllStreamSessions,
 } from './lib/streaming-runtime.mjs'
-import { resumableSessionId, runningOutsideTmux, claimStart, releaseStart } from './lib/agent-runtime-kind.mjs'
+import { resumableSessionId, claimStart, releaseStart, canStart } from './lib/agent-runtime-kind.mjs'
 import {
   sessionActivity,
   terminalSessions,
@@ -58,7 +59,6 @@ import {
   peerFeed
 } from './services/shared-state-bridge.mjs'
 import { createMesh } from './lib/mesh-sync.mjs'
-import { cerebellumOf } from './lib/agent-brain.mjs'
 
 // =============================================================================
 // GLOBAL ERROR HANDLERS - Must be first to catch all errors
@@ -908,16 +908,7 @@ function pasteTailProbe(text) {
 }
 
 function isAgentAtPermissionPrompt(sessionName, program) {
-  try {
-    if (approvalKindForProgram(program)) return !!detectPermissionFromPane(sessionName, program)
-    const raw = tmuxRt.capturePaneSync(sessionName, 15, { timeout: 2000 })
-    const lines = raw.split('\n').map(l => l.trim()).filter(Boolean)
-    const lastLines = lines.slice(-12).join('\n').toLowerCase()
-    return lastLines.includes('esc to cancel') &&
-      (lastLines.includes('do you want to proceed') ||
-       lastLines.includes('yes, and don\'t ask') ||
-       /❯\s*1\.\s*yes/i.test(lastLines))
-  } catch { return false }
+  try { return paneShowsPermission(tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }), program) } catch { return false }
 }
 
 /** Exit tmux copy-mode if the pane is in it. The terminal scroll feature
@@ -955,6 +946,80 @@ async function chatPolicyRefusal(sessionName, message, approved) {
   }
 }
 
+/**
+ * The chat frames of the /term socket, for both of its forms (chat-only and terminal). One handler, so the two can
+ * no longer drift apart (chat:cycleMode existed in one only). Returns false for a frame that is not a chat frame.
+ */
+async function handleChatFrame(ws, sessionName, sessionState, parsed) {
+  if (parsed.type === 'chat:search') {
+    await sendChatSearch(ws, sessionName, parsed)
+  } else if (parsed.type === 'chat:requestHistory' && parsed.before != null) {
+    await sendChatHistoryPage(ws, sessionName, parsed)
+  } else if (parsed.type === 'chat:requestHistory') {
+    try {
+      const history = await getChatHistory(sessionName, parsed.agentId)
+      if (ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'chat:history', data: history }))
+      }
+    } catch (err) {
+      if (ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'chat:error', error: err.message }))
+      }
+    }
+    startJsonlWatcher(sessionName, sessionState, parsed.agentId)
+  } else if (parsed.type === 'chat:permissionResponse') {
+    // Answer a pending permission/choice menu with a raw keystroke.
+    // Bypasses the send guard (this IS the answer) and clears the card.
+    if (parsed.key != null) {
+      const result = await sendPermissionResponse(sessionName, parsed.key)
+      if (ws.readyState === 1) {
+        if (result.ok) ws.send(JSON.stringify({ type: 'chat:permissionAnswered', key: parsed.key }))
+        else ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
+      }
+      for (const delay of [400, 1000, 2000, 4000, 8000]) {
+        setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
+      }
+    }
+  } else if (parsed.type === 'chat:cycleMode') {
+    // Shift+Tab, which a phone keyboard can't type: Claude Code cycles its permission mode. Fixed key, nothing from the client
+    exitCopyMode(sessionName)
+    try {
+      tmuxRt.sendKeySync(sessionName, 'BTab', { timeout: 3000 })
+      setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), 500)
+    } catch (err) {
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:error', error: 'Failed to change mode: ' + err.message }))
+    }
+  } else if (parsed.type === 'call:said') {
+    await handleCallSaid(ws, sessionName, sessionState, parsed)
+  } else if (parsed.type === 'chat:send') {
+    if (parsed.message) {
+      const result = await sendChatMessage(sessionName, parsed.message)
+      if (result.ok) {
+        if (ws.readyState === 1) {
+          // The text, so the client marks THAT bubble delivered (B038); matches chat:sendFailed
+          ws.send(JSON.stringify({ type: 'chat:sent', message: parsed.message }))
+        }
+        for (const delay of [500, 1500, 3000, 5000, 8000, 12000]) {
+          setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
+        }
+      } else if (result.held) {
+        // F118: quarantined, waiting for an approver; chat:quarantineOutcome says what became of it
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:quarantined', message: parsed.message, reason: result.error, quarantine: result.held }))
+      } else {
+        if (ws.readyState === 1) {
+          // sendFailed carries the original text so the client can mark
+          // the exact pending bubble as failed (with Retry) immediately
+          ws.send(JSON.stringify({ type: 'chat:sendFailed', message: parsed.message, error: result.error }))
+          ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
+        }
+      }
+    }
+  } else {
+    return false
+  }
+  return true
+}
+
 // One voice per agent on every medium: a phone call's words go to the agent's speaking side, like a meeting,
 // a kiosk or a board. Its answers come back on the caller's socket as call:say (text and a WAV per clip). An agent
 // without a speaking side gets them in its pane, as chat:send does. The phone calls on its chat-only socket; the
@@ -962,23 +1027,40 @@ async function chatPolicyRefusal(sessionName, message, approved) {
 async function handleCallSaid(ws, sessionName, sessionState, parsed) {
   const text = typeof parsed.text === 'string' ? parsed.text.trim().slice(0, 4000) : ''
   if (!text) return
-  const phone = typeof parsed.deviceId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(parsed.deviceId) ? parsed.deviceId : 'phone'
-  const key = `call:${phone}`
+  const reply = (result) => {
+    if (ws.readyState !== 1) return
+    ws.send(JSON.stringify(result.ok ? { type: 'chat:sent', message: text }
+      : result.held ? { type: 'chat:quarantined', message: text, reason: result.error, quarantine: result.held }
+      : { type: 'chat:sendFailed', message: text, error: result.error }))
+  }
+  // The person's rules apply to every path the words can take, the speaking side included (F042)
+  const refused = await chatPolicyRefusal(sessionName, text)
+  if (refused) {
+    console.log(`[Call] ${sessionName}: call:said refused by policy (${refused.reason})`)
+    return reply({ ok: false, error: refused.reason, held: refused.held })
+  }
   const viaPane = async () => {
-    const result = await sendChatMessage(sessionName, text)
-    if (ws.readyState === 1) ws.send(JSON.stringify(result.ok ? { type: 'chat:sent', message: text } : { type: 'chat:sendFailed', message: text, error: result.error }))
+    reply(await withPaneLock(sessionName, () => sendChatMessageNow(sessionName, text)))
     for (const delay of [500, 1500, 3000, 5000, 8000]) setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
   }
   let taken = false
   let why = 'no agent for this session'
   try {
-    const [{ getAgent, getAgentBySession }, { listDevices }] = await Promise.all([import('./lib/agent-registry.ts'), import('./services/person-devices-service.ts')])
+    const [{ getAgent, getAgentBySession }, { getDevice }, { getPerson }] = await Promise.all([import('./lib/agent-registry.ts'), import('./lib/person-devices-registry.ts'), import('./lib/people-registry.ts')])
     const agent = (parsed.agentId && getAgent(parsed.agentId)) || getAgentBySession(sessionName)
-    // Who the phone belongs to, as paired on this host: the same "verified" the operator gives a device
-    const person = listDevices().data?.devices?.find((d) => d.deviceId === phone)?.personName
+    // The caller is a paired phone with an approved key on this host, the same bar reactions set; a claimed id is not enough
+    const device = typeof parsed.deviceId === 'string' ? getDevice(parsed.deviceId) : null
+    const verified = device?.key?.status === 'active' && getPerson(device.personId)?.active !== false
+    const person = verified ? device.personName : undefined
+    // One socket per agent and phone: a reply of agent A never plays on a call to agent B
+    const key = verified && agent ? `call:${agent.id}:${device.deviceId}` : null
     const sides = globalThis._speakingSides
-    if (cerebellumOf(agent) && sides) {
-      ;(globalThis._callSockets ??= new Map()).set(key, ws)
+    if (!key) {
+      why = agent ? 'the phone is not paired with an approved key on this host' : why
+    } else if (cerebellumOf(agent) && sides) {
+      const calls = (globalThis._callSockets ??= new Map())
+      if (ws._callKey && ws._callKey !== key && calls.get(ws._callKey) === ws) calls.delete(ws._callKey)
+      calls.set(key, ws)
       if (!ws._callKey) ws.on('close', () => { if (globalThis._callSockets?.get(ws._callKey) === ws) globalThis._callSockets.delete(ws._callKey) })
       ws._callKey = key
       // One reply per turn: its sentences are numbered, and call:done closes it
@@ -1034,16 +1116,22 @@ async function sendChatMessageNow(sessionName, message) {
   // So: re-validate against the pane, which is the ground truth. If the prompt is
   // gone, the memory is stale — drop it and carry on.
   const sessionState = terminalSessions.get(sessionName)
-  const paneAtPermission = isAgentAtPermissionPrompt(sessionName, sessionState?._program)
+  const program = sessionState?._program
+  let paneText = ''
+  try { paneText = tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }) } catch { /* unreadable: no prompt seen */ }
+  const paneAtPermission = paneShowsPermission(paneText, program)
 
   if (sessionState?._lastPermission?.status === 'permission_request' && !paneAtPermission) {
     console.log(`[Chat] ${sessionName}: clearing stale permission state — pane shows no prompt`)
     sessionState._lastPermission = null
   }
 
-  // 2. Refuse only when the PANE actually shows a prompt right now.
-  if (paneAtPermission) {
-    return { ok: false, error: 'Agent is waiting for permission approval. Approve or deny the pending action first.' }
+  // 2. Refuse only when the PANE shows a shell or a live prompt right now: the one check every chat path makes
+  const { isPaneAtBareShell } = await import('./lib/pane-occupant.ts')
+  const refusal = chatPreflight({ atShell: await isPaneAtBareShell(sessionName), paneText, program })
+  if (refusal) {
+    console.warn(`[Chat] ${sessionName}: not sent: ${refusal.slice(0, 60)}`)
+    return { ok: false, error: refusal }
   }
 
   // 3. Capture baseline for paste-probe verification
@@ -1356,6 +1444,9 @@ async function startServer(handleRequest) {
           }
         }
       }
+
+      // Routes of the private parts (lib/private-parts.mjs), outside Next and the headless router
+      if (globalThis._privateParts?.handleRequest && await globalThis._privateParts.handleRequest(req, res, parsedUrl.pathname)) return
 
       await handleRequest(req, res, parsedUrl)
     } catch (err) {
@@ -1737,11 +1828,9 @@ async function startServer(handleRequest) {
       if (agent && cannotBeStarted(agent)) {
         refusal = `${agentName} connects over AMP and has no stream.`
       } else if (!live || live.exited) {
-        if (tmuxRt.hasSessionSync(agentName || agentKey, { timeout: 2000 })) {
-          refusal = `${agentName} is running in its terminal. Switch it to streaming mode, which stops the terminal first.`
-        } else if (agent && runningOutsideTmux(agent)) {
-          refusal = `${agentName} is running outside AI Maestro (its own terminal or app). Close that session first.`
-        } else {
+        const tmuxLive = tmuxRt.hasSessionSync(agentName || agentKey, { timeout: 2000 })
+        refusal = canStart(agent || { name: agentName }, 'streaming', { tmuxLive })
+        if (!refusal) {
           // The agent's own conversation, never another agent's file in a shared folder
           resumeSessionId = resumableSessionId(agent, { dir: workingDir, switchedAt: agent?.runtimeSwitchedAt })
         }
@@ -1776,12 +1865,15 @@ async function startServer(handleRequest) {
         const { loadAgentCredential } = await import('./lib/streaming-runtime.mjs')
         await loadAgentCredential(agentId, agentRecord.credential)
       }
+      // The same model and permission mode its terminal start uses
+      const { streamLaunchSettings } = await import('./lib/launch-command.ts')
       session = getOrCreateStreamSession(agentKey, {
         cwd: workingDir,
         agentId: agentId || null,
         agentName,
         resumeSessionId,
         credential: agentRecord?.credential,
+        ...streamLaunchSettings(agentRecord),
       })
       if (starting && agentId && agentRecord?.runtimeMode !== 'streaming') {
         import('./lib/agent-registry.ts').then(({ updateAgent }) => updateAgent(agentId, { runtimeMode: 'streaming' })).catch(() => {})
@@ -2021,70 +2113,7 @@ async function startServer(handleRequest) {
             return
           }
 
-          if (parsed.type === 'chat:search') {
-            await sendChatSearch(ws, sessionName, parsed)
-          } else if (parsed.type === 'chat:requestHistory' && parsed.before != null) {
-            await sendChatHistoryPage(ws, sessionName, parsed)
-          } else if (parsed.type === 'chat:requestHistory') {
-            try {
-              const history = await getChatHistory(sessionName, parsed.agentId)
-              if (ws.readyState === 1) {
-                ws.send(JSON.stringify({ type: 'chat:history', data: history }))
-              }
-            } catch (err) {
-              if (ws.readyState === 1) {
-                ws.send(JSON.stringify({ type: 'chat:error', error: err.message }))
-              }
-            }
-            startJsonlWatcher(sessionName, sessionState, parsed.agentId)
-          } else if (parsed.type === 'chat:permissionResponse') {
-            // Answer a pending permission/choice menu with a raw keystroke.
-            // Bypasses the send guard (this IS the answer) and clears the card.
-            if (parsed.key != null) {
-              const result = await sendPermissionResponse(sessionName, parsed.key)
-              if (ws.readyState === 1) {
-                if (result.ok) ws.send(JSON.stringify({ type: 'chat:permissionAnswered', key: parsed.key }))
-                else ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
-              }
-              for (const delay of [400, 1000, 2000, 4000, 8000]) {
-                setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
-              }
-            }
-          } else if (parsed.type === 'chat:cycleMode') {
-            // Shift+Tab, which a phone keyboard can't type: Claude Code cycles its permission mode. Fixed key, nothing from the client
-            exitCopyMode(sessionName)
-            try {
-              tmuxRt.sendKeySync(sessionName, 'BTab', { timeout: 3000 })
-              setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), 500)
-            } catch (err) {
-              if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:error', error: 'Failed to change mode: ' + err.message }))
-            }
-          } else if (parsed.type === 'call:said') {
-            await handleCallSaid(ws, sessionName, sessionState, parsed)
-          } else if (parsed.type === 'chat:send') {
-            if (parsed.message) {
-              const result = await sendChatMessage(sessionName, parsed.message)
-              if (result.ok) {
-                if (ws.readyState === 1) {
-                  // The text, so the client marks THAT bubble delivered (B038); matches chat:sendFailed
-                  ws.send(JSON.stringify({ type: 'chat:sent', message: parsed.message }))
-                }
-                for (const delay of [500, 1500, 3000, 5000, 8000, 12000]) {
-                  setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
-                }
-              } else if (result.held) {
-                // F118: quarantined, waiting for an approver; chat:quarantineOutcome says what became of it
-                if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:quarantined', message: parsed.message, reason: result.error, quarantine: result.held }))
-              } else {
-                if (ws.readyState === 1) {
-                  // sendFailed carries the original text so the client can mark
-                  // the exact pending bubble as failed (with Retry) immediately
-                  ws.send(JSON.stringify({ type: 'chat:sendFailed', message: parsed.message, error: result.error }))
-                  ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
-                }
-              }
-            }
-          } else if (typeof parsed.type === 'string') {
+          if (!(await handleChatFrame(ws, sessionName, sessionState, parsed)) && typeof parsed.type === 'string') {
             console.warn(`[Chat] Dropping unknown frame '${parsed.type}' on the chat socket for ${sessionName}`)
           }
         } catch { /* not JSON, ignore */ }
@@ -2532,70 +2561,7 @@ async function startServer(handleRequest) {
             return
           }
 
-          if (parsed.type === 'chat:search') {
-            await sendChatSearch(ws, sessionName, parsed)
-          } else if (parsed.type === 'chat:requestHistory' && parsed.before != null) {
-            await sendChatHistoryPage(ws, sessionName, parsed)
-          } else if (parsed.type === 'chat:requestHistory') {
-            try {
-              const history = await getChatHistory(sessionName, parsed.agentId)
-              if (ws.readyState === 1) {
-                ws.send(JSON.stringify({ type: 'chat:history', data: history }))
-              }
-            } catch (err) {
-              if (ws.readyState === 1) {
-                ws.send(JSON.stringify({ type: 'chat:error', error: err.message }))
-              }
-            }
-            // Start JSONL file watcher for this session if not already watching
-            startJsonlWatcher(sessionName, sessionState, parsed.agentId)
-            return
-          }
-
-          if (parsed.type === 'chat:permissionResponse') {
-            if (parsed.key != null) {
-              const result = await sendPermissionResponse(sessionName, parsed.key)
-              if (ws.readyState === 1) {
-                if (result.ok) ws.send(JSON.stringify({ type: 'chat:permissionAnswered', key: parsed.key }))
-                else ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
-              }
-              for (const delay of [400, 1000, 2000, 4000, 8000]) {
-                setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
-              }
-            }
-            return
-          }
-
-          if (parsed.type === 'call:said') {
-            await handleCallSaid(ws, sessionName, sessionState, parsed)
-            return
-          }
-
-          if (parsed.type === 'chat:send') {
-            if (parsed.message) {
-              const result = await sendChatMessage(sessionName, parsed.message)
-              if (result.ok) {
-                if (ws.readyState === 1) {
-                  // The text, so the client marks THAT bubble delivered (B038); matches chat:sendFailed
-                  ws.send(JSON.stringify({ type: 'chat:sent', message: parsed.message }))
-                }
-                for (const delay of [500, 1500, 3000, 5000, 8000, 12000]) {
-                  setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
-                }
-              } else if (result.held) {
-                // F118: quarantined, waiting for an approver; chat:quarantineOutcome says what became of it
-                if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:quarantined', message: parsed.message, reason: result.error, quarantine: result.held }))
-              } else {
-                if (ws.readyState === 1) {
-                  // sendFailed carries the original text so the client can mark
-                  // the exact pending bubble as failed (with Retry) immediately
-                  ws.send(JSON.stringify({ type: 'chat:sendFailed', message: parsed.message, error: result.error }))
-                  ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
-                }
-              }
-            }
-            return
-          }
+          if (await handleChatFrame(ws, sessionName, sessionState, parsed)) return
 
           // Unknown protocol frame (JSON with a type field we don't handle):
           // DROP it — never write it to the PTY. Old servers typed frames like
@@ -2668,6 +2634,15 @@ async function startServer(handleRequest) {
       }
     } catch { /* tmux not available or no sessions */ }
 
+    // Private parts of this installation (lib/private-parts.mjs, not in the public copy): loaded when the file is here
+    if (fs.existsSync(new URL('./lib/private-parts.mjs', import.meta.url))) {
+      try {
+        globalThis._privateParts = await import('./lib/private-parts.mjs')
+      } catch (err) {
+        console.error('[Private parts] Not loaded:', err.message)
+      }
+    }
+
     // Device controller: one for the host (docs/SPEC-AGENT-DEVICES.md). An agent with no device costs nothing here
     try {
       const [{ createDeviceHost }, { loadAgents, getAgent }, { homeAddress: isHomeAddress }] = await Promise.all([import('./lib/device-host.mjs'), import('./lib/agent-registry.ts'), import('./lib/device-sdk/reverse.mjs')])
@@ -2724,82 +2699,10 @@ async function startServer(handleRequest) {
       // The cerebellum of Jarvis agents, from the private Jarvis module when this host has it (lib/jarvis-module.mjs):
       // created now, started on the first tap or words. Without it, Jarvis agents answer through their main session
       try {
-        const [{ loadJarvisModule }, { buildEnv, loadAgentCredential, credentialReady }, { appendSpeakingLog }, { relayNote }] = await Promise.all([
-          import('./lib/jarvis-module.mjs'), import('./lib/streaming-runtime.mjs'), import('./lib/speaking-log.mjs'), import('./lib/device-relay.mjs'),
-        ])
+        const [{ loadJarvisModule }, { buildJarvisDeps }] = await Promise.all([import('./lib/jarvis-module.mjs'), import('./lib/jarvis-deps.mjs')])
         const jarvis = await loadJarvisModule()
         if (!jarvis.module) throw Object.assign(new Error(`${jarvis.why}: Jarvis agents answer through their main session`), { quiet: true })
-        const { toChatEntry } = await import('./lib/speaking-log.mjs')
-        const devices = () => import('./services/agent-devices-service.ts')
-        const value = (r) => { if (r.status !== 200 || r.data?.ok === false) throw new Error(r.data?.error || r.data?.message || 'refused'); return r.data.value }
-        const { typeConfigFor } = await import('./lib/agent-types.mjs')
-        globalThis._speakingSides = await jarvis.module.createParts({
-          cerebellumOf, relayNote,
-          // A package from this installation, by name: the module decides which it needs
-          importPackage: (name) => import(name),
-          // The environment to run a model process as the agent: its own account when it has one (#65)
-          agentEnv: {
-            ready: ({ id, credential }) => credentialReady(id, credential),
-            prepare: ({ id, credential }) => loadAgentCredential(id, credential),
-            env: ({ id, name, credential }) => buildEnv(id, name, credential),
-          },
-          // A custom type built on Jarvis replaces prompt parts, start phrases and the model; the module decides what it may
-          configFor: (agent) => typeConfigFor(agent),
-          // A phone call's reply is over: after its last clip
-          turnDone: (agentId, key) => {
-            if (!key?.startsWith('call:')) return
-            const ws = globalThis._callSockets?.get(key)
-            if (ws?.readyState === 1 && ws._callReply) ws.send(JSON.stringify({ type: 'call:done', replyId: ws._callReply.id }))
-          },
-          // The next sentence's speech starts now, in the agent's own voice, while the one before it plays
-          prefetch: (agentId, text) => Promise.all([import('./lib/speech.mjs'), import('./lib/agent-registry.ts')])
-            .then(([{ prefetchSpeech }, { getAgent }]) => prefetchSpeech(text, getAgent(agentId)?.voice)).catch(() => {}),
-          say: async (agentId, key, text) => {
-            // A phone call: the same voice as every other medium, sent as clips the phone plays in order
-            if (key.startsWith('call:')) {
-              const ws = globalThis._callSockets?.get(key)
-              if (!ws || ws.readyState !== 1) return { played: false }
-              const reply = ws._callReply ?? (ws._callReply = { id: globalThis.crypto.randomUUID(), seq: 0 })
-              const seq = ++reply.seq
-              // The words first, for the caption and the phone's echo check; then the audio, one frame per clip
-              ws.send(JSON.stringify({ type: 'call:text', replyId: reply.id, seq, text }))
-              const [{ speakWith }, { getAgent }] = await Promise.all([import('./lib/speech.mjs'), import('./lib/agent-registry.ts')])
-              let part = 0
-              for await (const file of speakWith(text, getAgent(agentId)?.voice)) {
-                if (ws.readyState !== 1) return { played: false }
-                ws.send(JSON.stringify({ type: 'call:clip', replyId: reply.id, seq, part: part++, text, wav: fs.readFileSync(file).toString('base64') }))
-              }
-              return { played: true }
-            }
-            const { invokeAgentDevice } = await import('./services/agent-devices-service.ts')
-            return (await invokeAgentDevice(agentId, key, { capability: 'speaker.say', args: { text } })).data?.value
-          },
-          transcriptPath: (agent) => resolveJsonlPath(agent)?.path,
-          // The device it is at: quick things it does itself (F100). The device's own switches still decide
-          device: {
-            look: async (agentId, key) => {
-              const v = value(await (await devices()).invokeAgentDevice(agentId, key, { capability: 'camera.snapshot', args: {} }))
-              return { mime: v.mime, data: fs.readFileSync(v.path).toString('base64') }
-            },
-            show: async (agentId, key, text) => value(await (await devices()).invokeAgentDevice(agentId, key, { capability: 'display.text', args: { text } })),
-            health: async (agentId, key) => value(await (await devices()).invokeAgentDevice(agentId, key, { capability: 'device.health', args: {} })),
-            listen: async (agentId, key, seconds) => {
-              const v = value(await (await devices()).captureAgentDevice(agentId, key, { kind: 'microphone', seconds }))
-              const { hear } = await import('./lib/speech.mjs')
-              return hear(fs.readFileSync(v.path), getAgent(agentId)?.voice)
-            },
-          },
-          log: (agentId, entry) => {
-            const record = appendSpeakingLog(agentId, entry)
-            // Live: anyone with this agent's chat open sees it now
-            const name = getAgent(agentId)?.name
-            const st = name && terminalSessions.get(name)
-            if (record && st?.chatClients?.size) {
-              const msg = JSON.stringify({ type: 'chat:messages', data: [toChatEntry(record)] })
-              st.chatClients.forEach((ws) => { if (ws.readyState === 1) try { ws.send(msg) } catch {} })
-            }
-          },
-        })
+        globalThis._speakingSides = await jarvis.module.createParts(buildJarvisDeps({ getAgent, resolveJsonlPath, terminalSessions }))
         // 'always' agents (a host with memory to spare): their speaking side runs whenever their main session does
         const keepWarm = async () => {
           try {
@@ -2811,6 +2714,12 @@ async function startServer(handleRequest) {
         setInterval(keepWarm, 60_000).unref?.()
       } catch (err) {
         ;(err.quiet ? console.log : console.error)('[Speaking] Not available:', err.message)
+      }
+      // Parts of this installation that are not in the public copy start here (lib/private-parts.mjs)
+      try {
+        await globalThis._privateParts?.start?.({ terminalSessions })
+      } catch (err) {
+        console.error('[Private parts] Not started:', err.message)
       }
       // Not awaited: a dead device takes 15 s to time out, and the startup tasks below must not wait for it
       globalThis._deviceHost.restore(loadAgents().filter((a) => !a.deletedAt && (!a.hostId || isSelf(a.hostId)))).catch((err) => console.error('[Devices] Restore failed:', err.message))

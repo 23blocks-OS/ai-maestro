@@ -199,10 +199,10 @@ describe('amp-mailboxes', () => {
 
 describe('outside-agents', () => {
   it('lists them as information, never a problem', () => {
-    const a = makeAgent({ name: 'salesland', hostId: 'self' })
+    const a = makeAgent({ name: 'acme-dev', hostId: 'self' })
     m.outside.add(a.id)
     const r = d.checkOutsideAgents([a], [])
-    expect(r).toMatchObject({ status: 'pass', items: [{ agentName: 'salesland', status: 'pass' }] })
+    expect(r).toMatchObject({ status: 'pass', items: [{ agentName: 'acme-dev', status: 'pass' }] })
     expect(r.items?.[0].fix).toBeUndefined()
   })
   it('an agent with a live tmux session is not outside, whatever its hook state says', () => {

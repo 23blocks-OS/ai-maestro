@@ -558,7 +558,8 @@ export async function getConsolidationStatus(agentId: string): Promise<ServiceRe
  * in-memory nightly timer and the Consolidate button can all fire for the same
  * agent; two concurrent runs would classify the same messages twice.
  */
-const consolidating = new Set<string>()
+// On globalThis: the subconscious runs in the server.mjs copy of this module and the button in the Next copy
+const consolidating: Set<string> = ((globalThis as Record<string, unknown>).__aimConsolidating as Set<string>) || ((globalThis as Record<string, unknown>).__aimConsolidating = new Set<string>()) as Set<string>
 
 export async function triggerConsolidation(
   agentId: string,

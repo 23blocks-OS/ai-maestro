@@ -13,7 +13,7 @@
  * - Each agent is truly autonomous and self-sufficient
  */
 
-import { recordWake } from '@/lib/wake-state'
+import { recordWake, handOverDue } from '@/lib/wake-state'
 import { isMemoryConsolidationEnabled } from './memory/skill'
 import { loadConsolidationSettings } from './memory/settings'
 import { AgentDatabase } from './cozo-db'
@@ -488,12 +488,14 @@ export class AgentSubconscious {
 
         this.lastMessageResult = { success: true, unreadCount }
 
-        if (unreadCount > 0) {
-          console.log(`[Agent ${this.agentId.substring(0, 8)}] 📨 ${unreadCount} unread message(s)`)
-
-          // Try to trigger message check in the agent's terminal if idle
-          // Pass message summaries so we can craft a helpful prompt
-          await this.triggerMessageCheck(messagesData.messages || [])
+        // F116: in a meeting the poll waits; the agent hears about these when it leaves
+        const { meetingOf } = await import('@/lib/agent-holds')
+        // Only messages no path has handed over yet, or whose backoff has passed (same rule as the sweeper):
+        // without it an idle agent was told about the same unread message every 5 minutes, a paid turn each time
+        const due = (messagesData.messages || []).filter((m: { id?: string }) => !m.id || handOverDue(this.agentId, m.id))
+        if (due.length > 0 && !meetingOf(this.agentId)) {
+          console.log(`[Agent ${this.agentId.substring(0, 8)}] 📨 ${due.length} of ${unreadCount} unread message(s) due`)
+          await this.triggerMessageCheck(due)
         }
       } else {
         this.lastMessageResult = { success: false, error: `HTTP ${messagesResponse.status}` }

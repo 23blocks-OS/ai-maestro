@@ -267,6 +267,9 @@ export interface Agent {
   credentialCheck?: CredentialCheck // set by the agent list while it runs: what its session signs in with, against the profile
   sharedFolder?: { pid: number; where: string }[] // set by the agent list: more than one Claude program runs in its folder
   credentialLogin?: CredentialLogin // set by the agent list for a host-login or config-dir profile: the account that login is
+  inMeeting?: string // set by the agent list while the agent is in a meeting room (F116): the room
+  /** Set by the agent list, the one verdict every view renders (lib/agent-runtime-kind.mjs lifecycleOf). Never stored. */
+  lifecycle?: AgentLifecycle
   /** F103: paired devices that speak for one person, by device key. Set by the operator only; a device can never claim it */
   devicePeople?: Record<string, DevicePerson>
   /** F129: Wi-Fi networks for the agent's boards, in priority order. `secret` names the vault entry holding the password; open networks have none */
@@ -656,6 +659,9 @@ export interface DevicePerson {
   personId: string
   name: string
 }
+
+/** running: tmux, streaming or outside now. hibernated: ran in AI Maestro before. stopped-outside: last ran outside. */
+export type AgentLifecycle = 'running' | 'hibernated' | 'stopped-outside' | 'never-run'
 
 export interface UpdateAgentRequest {
   voice?: AgentVoice | null     // null clears it

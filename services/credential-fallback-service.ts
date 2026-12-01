@@ -10,6 +10,7 @@ import { isSelf } from '@/lib/hosts-config'
 import { resolveJsonlPathForDir } from '@/lib/chat-transcript.mjs'
 import { listSecretNames } from '@/lib/secret-vault.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
+import { runtimeOf } from '@/lib/agent-runtime-kind.mjs'
 import { computeSessionName } from '@/types/agent'
 import { chooseFallback, usageLimitFromLines, FALLBACK_KINDS, type UsageLimitHit } from '@/lib/credential-fallback'
 import type { Agent } from '@/types/agent'
@@ -58,7 +59,12 @@ export interface FallbackDeps {
 
 const defaultDeps: FallbackDeps = {
   inVault: name => listSecretNames().includes(name),
-  sessionRunning: async agent => getRuntime().sessionExists(computeSessionName(agent.name || agent.alias || '', 0)),
+  // A terminal or a stream: both restart in the same conversation (an outside session is not ours to restart)
+  sessionRunning: async agent => {
+    const tmuxLive = await getRuntime().sessionExists(computeSessionName(agent.name || agent.alias || '', 0))
+    const rt = runtimeOf(agent, { tmuxLive })
+    return rt === 'terminal' || rt === 'streaming'
+  },
   restart: async id => (await import('@/services/agents-core-service')).restartAgentResuming(id),
   tell: (id, text) => {
     // After the restart Claude needs a moment to draw its prompt; the chat send checks the text was submitted
@@ -112,6 +118,8 @@ export async function checkCredentialFallbacks(deps: FallbackDeps = defaultDeps)
       console.warn(`[Credential] ${name} moved to ${pick.next} but did not restart (${r.status}); it uses the new credential at its next wake`)
       continue
     }
+    // A stream has no pane to tell: it starts on the new credential, resuming, when its tab reconnects
+    if ((r.data as { restartsOnConnect?: boolean } | undefined)?.restartsOnConnect) continue
     deps.tell(agent.id, `Your account (${from}) hit its usage limit. AI Maestro moved you to ${pick.next}, one of the credentials you are allowed to use, and restarted you in the same conversation. Continue where you left off.`)
   }
   return moves

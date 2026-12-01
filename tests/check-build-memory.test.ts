@@ -130,7 +130,7 @@ describe('the installer and updater use it', () => {
 
   it('update-aimaestro.sh checks before the build and explains exit 137', () => {
     const s = read('update-aimaestro.sh')
-    expect(s.indexOf('check-build-memory.sh')).toBeLessThan(s.indexOf('elif yarn build'))
+    expect(s.indexOf('check-build-memory.sh')).toBeLessThan(s.indexOf('elif AIM_NEXT_DIST_DIR=.next-build yarn build'))
     expect(s).toMatch(/-eq 137/)
   })
 })

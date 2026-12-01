@@ -20,6 +20,31 @@
  * which is only "still idle after a minute", i.e. ready, not needs-you.
  */
 
+/** What a view needs to know whether an agent runs: the server's verdict, or the session status from an older host */
+export interface LifecycleSubject {
+  lifecycle?: 'running' | 'hibernated' | 'stopped-outside' | 'never-run'
+  session?: { status?: string } | null
+  sessions?: Array<{ status?: string }> | null
+}
+
+/**
+ * Is the agent running? The server's one verdict (`lifecycle`, from lib/agent-runtime-kind.mjs). A host older than
+ * that field sends only the session status, read the old way. Views never decide this themselves.
+ */
+export function isRunning(agent: LifecycleSubject): boolean {
+  if (agent.lifecycle) return agent.lifecycle === 'running'
+  return agent.session?.status === 'online' || !!agent.sessions?.some(s => s.status === 'online')
+}
+
+/** Asleep in AI Maestro and can be woken (not stopped in its own terminal, not new) */
+export function isHibernated(agent: LifecycleSubject): boolean {
+  if (agent.lifecycle) return agent.lifecycle === 'hibernated'
+  return !isRunning(agent) && (agent.sessions?.length ?? 0) > 0
+}
+
+/** Sort order for lists: running, then hibernated, then the rest */
+export const statusRank = (agent: LifecycleSubject): number => isRunning(agent) ? 2 : isHibernated(agent) ? 1 : 0
+
 export type AgentPresence = 'working' | 'needs-you' | 'ready' | 'offline' | 'unknown'
 
 /** Hook notification types that mean the agent is blocked on the user */

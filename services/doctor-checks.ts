@@ -22,6 +22,7 @@ import { matchProgramName } from '@/lib/program-names'
 import { ampRefusalsFile, readAmpRefusals } from '@/lib/amp-refusals'
 import { allOnPath, realDeps, type ReadinessDeps } from '@/services/tool-readiness-service'
 import { resolveJsonlPathForDir } from '@/lib/chat-transcript.mjs'
+import { loginReachable, HEADLESS_TOKEN_FILE } from '@/lib/agent-credential-env.mjs'
 import { tmux } from '@/lib/tmux-safe.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -694,5 +695,20 @@ export function checkLegacyBootEntry(platform: string = process.platform, file: 
     name: 'legacy-boot-entry', category: 'host', status: 'warn',
     message: `An old boot entry (${file}) starts AI Maestro before you log in, where it cannot read your Keychain: after a restart every secret looks missing`,
     hint: `In a Terminal window (it asks for your password): sudo launchctl bootout system/com.aimaestro.pm2; sudo rm ${file}`,
+  }
+}
+
+/**
+ * ~/.aimaestro/claude-oauth-token is for a server that cannot reach the login. In the login session a leftover file
+ * is only a risk: once revoked it signed streams in as nobody. Checks that the file exists; never reads it.
+ */
+export function checkHeadlessTokenFile(reachable: boolean = loginReachable(), file: string = HEADLESS_TOKEN_FILE): DiagnosticCheck {
+  if (!reachable || !fs.existsSync(file)) {
+    return { name: 'headless-token-file', category: 'host', status: 'pass', message: reachable ? 'Streams sign in with the computer\'s own login' : 'The server cannot reach the login; streams use the headless token file if there is one' }
+  }
+  return {
+    name: 'headless-token-file', category: 'host', status: 'warn',
+    message: `${file} is left over: the server can reach your login, so the file is not needed (streams ignore it now)`,
+    hint: `Remove it: rm ${file}`,
   }
 }

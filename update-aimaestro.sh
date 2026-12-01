@@ -256,11 +256,14 @@ if [ "$BUILD_FAILED" = true ]; then
 elif [ -f scripts/check-build-memory.sh ] && ! bash scripts/check-build-memory.sh; then
     print_warning "Skipping the build: not enough memory (the running version stays as it is)"
     BUILD_FAILED=true
-elif yarn build; then
+elif AIM_NEXT_DIST_DIR=.next-build yarn build; then
+    # Built aside: swap it in only now, so a failed build leaves the running UI's .next untouched
+    rm -rf .next.prev && { [ ! -d .next ] || mv .next .next.prev; } && mv .next-build .next && rm -rf .next.prev
     print_success "Build complete"
 else
     build_rc=$?
-    print_warning "Build failed - continuing with tool reinstallation"
+    rm -rf .next-build
+    print_warning "Build failed - the running version stays as it is; continuing with tool reinstallation"
     if [ "$build_rc" -eq 137 ]; then
         echo "         The build was KILLED (exit 137): the machine ran out of memory."
         echo "         Add swap or use 4 GB of RAM, then run this again. See docs/LINUX-DEPLOYMENT.md"

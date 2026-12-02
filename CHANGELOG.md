@@ -8,6 +8,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 - Every device input logs how long it took to reach the agent and how: seen (with the proof), waiting behind a busy turn, announced but not proven, or in the inbox only. So the next slow turn shows its cause (B037; the 2026-11-07 case could not be read back).
 
+### Docs
+- `docs/SECRETS.md`: the vault does not separate agents on one host; use containers for that (B021).
+
 ## [0.107.35] - 2026-12-02
 
 ### Changed

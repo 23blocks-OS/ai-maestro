@@ -11,7 +11,7 @@ const SHORT: Record<string, string> = {
 const FULL: Record<string, string> = {
   meetings: 'Host meetings (room, transcription, agents in the room)', publicMeetings: 'Public meeting page for guests',
   lipSyncFace: "An agent's lip-synced face in meetings", agentVoice: 'Agent voice (speech and hearing)',
-  localVoice: 'Local voice models (no cloud)', speakingSide: "Agents' speaking side (Claude Code installed)",
+  localVoice: 'Local voice models (no cloud)', speakingSide: "Jarvis agents' fast voice (Claude Code and the Jarvis module installed)",
   heavyWork: 'Heavy work (indexing, many agents)',
 }
 

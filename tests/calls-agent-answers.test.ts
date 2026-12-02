@@ -26,7 +26,7 @@ vi.mock('@/lib/agent-registry', () => ({
   getAgentByNameAnyHost: (x: string) => agents[x] || null,
 }))
 
-const { startCall } = await import('@/services/calls-service')
+const { startCall, startCallFromRequest } = await import('@/services/calls-service')
 const { getCall, callTurnRefusal } = await import('@/lib/call-store')
 const P = 'f3b1c2d4-0000-4000-8000-000000000001'
 
@@ -47,5 +47,25 @@ describe('a fast-voice agent answers a person\'s call at once', () => {
     const out = startCall({ caller: 'agent:voice', callee: `person:${P}` }) as any
     expect(out.data.call.state).toBe('inviting')
     expect(pushCall).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('a fast-voice agent on a host that cannot run its speaking side (F109)', () => {
+  const host = (speakingSide: { can: boolean; why: string }) => vi.fn(async (name: string) => name === 'speakingSide' ? speakingSide : { can: true, why: 'yes' })
+
+  it('the call still starts and says why the voice will be slow', async () => {
+    const can = host({ can: false, why: 'the Jarvis module is not installed' })
+    const r = await startCallFromRequest({ caller: `person:${P}`, callee: 'agent:voice' }, can) as any
+    expect(r.status).toBe(201)
+    expect(r.data.slowVoice).toBe('speakingSide: the Jarvis module is not installed')
+  })
+
+  it('says nothing when the host can, and does not ask for an agent of another host', async () => {
+    const ok = await startCallFromRequest({ caller: `person:${P}`, callee: 'agent:voice' }, host({ can: true, why: 'yes' })) as any
+    expect(ok.data.slowVoice).toBeUndefined()
+    const can = host({ can: false, why: 'no' })
+    const away = await startCallFromRequest({ caller: `person:${P}`, callee: 'agent:away' }, can) as any
+    expect(away.data.slowVoice).toBeUndefined()
+    expect(can).not.toHaveBeenCalled()
   })
 })

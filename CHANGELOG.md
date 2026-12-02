@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.47] - 2026-12-02
+
+### Added
+- `POST /api/calls` tells the app when an agent's voice will be slow (F109). When a party is a Jarvis agent on this host and the host cannot run its speaking side (Claude Code or the Jarvis module missing), the call still starts and the agent answers through its main session, and the response carries `slowVoice: "speakingSide: <why>"`. It works like `videoRefused`. The app can read every capability, with its reason, from `GET /api/mesh/capabilities?local=1`.
+
+### Fixed
+- Settings → Hosts described the speaking side as needing only Claude Code; it also needs the Jarvis module.
+
 ## [0.107.46] - 2026-12-02
 
 ### Changed

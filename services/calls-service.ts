@@ -68,7 +68,7 @@ export function getCallById(id: string): ServiceResult<{ call: RTCCall }> {
  * invites the agent), so it rings as video only when this host can run that room for guests and give the agent a
  * voice; otherwise it rings as a voice call and says why, so a video call never rings that cannot open.
  */
-export async function startCallFromRequest(params: Record<string, unknown>, can = canRun): Promise<ServiceResult<{ call: RTCCall; videoRefused?: string }>> {
+export async function startCallFromRequest(params: Record<string, unknown>, can = canRun): Promise<ServiceResult<{ call: RTCCall; videoRefused?: string; slowVoice?: string }>> {
   let videoRefused: string | undefined
   if (params.video === true && typeof params.caller === 'string' && !isPerson(params.caller)) {
     for (const name of ['publicMeetings', 'agentVoice']) {
@@ -76,8 +76,17 @@ export async function startCallFromRequest(params: Record<string, unknown>, can 
       if (!c.can) { videoRefused = `${name}: ${c.why}`; break }
     }
   }
+  // F109: a fast-voice agent here whose speaking side this host cannot run still talks, through its main session
+  // (slower); the call says why, so the app can tell the person instead of leaving them waiting
+  let slowVoice: string | undefined
+  for (const ref of [params.caller, params.callee]) {
+    if (typeof ref !== 'string' || !answeringAgent(ref)) continue
+    const c = await can('speakingSide').catch(() => ({ can: false, why: 'could not check' }))
+    if (!c.can) slowVoice = `speakingSide: ${c.why}`
+    break
+  }
   const r = startCall(videoRefused ? { ...params, video: false } : params)
-  return videoRefused && r.data ? { ...r, data: { ...r.data, videoRefused } } : r
+  return r.data && (videoRefused || slowVoice) ? { ...r, data: { ...r.data, ...(videoRefused && { videoRefused }), ...(slowVoice && { slowVoice }) } } : r
 }
 
 export function startCall(params: Record<string, unknown>): ServiceResult<{ call: RTCCall }> {

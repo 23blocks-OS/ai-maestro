@@ -1,6 +1,6 @@
 # F073 — Hibernate idle agents by rule, and wake them for a message or a task
 
-**Status:** In Progress
+**Status:** Done
 **Type:** Feature
 **Created:** 2026-11-03
 
@@ -38,7 +38,9 @@ working, asking, in a meeting, with wakes queued or streaming.
 
 **Done 2026-11-21 (0.106.259): resume on wake.** Claude Code's launch option `continue` (wake dialog, "remember" keeps it on
 the agent) makes every wake resume the agent's own conversation via `resumableSessionId` (its `claudeSessionId`, and
-only when the file is quiet). No age limit. Not done: the `aimaestro-agent.sh` flags.
+only when the file is quiet). No age limit.
+
+**Done 2026-12-02 (plugin 1.19.42, 0.107.48): the CLI flags.** `aimaestro-agent.sh update <agent> --hibernate-after <1-168|off> --wake-on-message on|off`.
 
 ## Why It's Needed
 

@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.48] - 2026-12-02
+
+### Added
+- Plugin 1.19.42: `aimaestro-agent.sh update <agent> --hibernate-after <hours>|off --wake-on-message on|off` sets an agent's idle hibernation and wake-on-message preferences from the CLI. F073 is done.
+
 ## [0.107.47] - 2026-12-02
 
 ### Added

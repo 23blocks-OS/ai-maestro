@@ -1,6 +1,6 @@
 # F089 — One pattern for the mesh: a directory on every host
 
-**Status:** In Progress (step 1 in 0.107.40; spec: [docs/SPEC-MESH-ENTITIES.md](../docs/SPEC-MESH-ENTITIES.md))
+**Status:** In Progress (steps 1 and 2 in 0.107.40 and 0.107.41; spec: [docs/SPEC-MESH-ENTITIES.md](../docs/SPEC-MESH-ENTITIES.md))
 **Type:** Feature
 **Created:** 2026-11-06
 
@@ -37,3 +37,7 @@ sync. Absorbs part of F057; F074 and F075 follow it.
 - A home move converges: the old home's tombstone can outrank the new home's untouched `deleted` flag for one poll; the new home's next sync rewrites it, and the old home leaves an entry whose home is elsewhere alone.
 - Tests: `tests/mesh-directory.test.ts`, including three hosts on real mesh sockets in a chain (the far host learns the entry through the middle one and keeps it after the owner stops).
 - Shortcuts: the feed sends the whole copy (small: about 100 entries), not the per-host change vector of section 8; the 5-minute full list repairs anything missed. Not in step 1: public keys and revocation (decision 4), teams, projects and orgs (step 4).
+
+## Step 2 done (0.107.41, 2026-12-02)
+
+Routing reads the directory when no host answers, and the sender's host stores and forwards (`lib/mesh-outbox.ts`). One path for agents and people. Details in B034. Next: step 3, names from the directory in every view (B033).

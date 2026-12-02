@@ -2006,6 +2006,14 @@ async function startServer(handleRequest) {
   })
   globalThis._meshNotify = mesh.notify
 
+  // Store and forward (F089 step 2, B034): messages for a host that did not answer are forwarded again until it does
+  setInterval(async () => {
+    try {
+      const [{ retryOutbox }, { forwardOutboxItem }] = await Promise.all([import('./lib/mesh-outbox.ts'), import('./services/amp-service.ts')])
+      await retryOutbox(forwardOutboxItem)
+    } catch (err) { console.warn('[Outbox] Retry pass failed:', err.message) }
+  }, 60_000).unref?.()
+
   server.on('upgrade', (request, socket, head) => {
     const { pathname, query } = parse(request.url, true)
     if (!originGuard.check(request, { upgrade: true }).allow) {

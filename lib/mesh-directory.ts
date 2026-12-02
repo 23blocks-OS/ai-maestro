@@ -131,3 +131,10 @@ export function lookupEntity(type: EntityType, id: string): (Record<string, unkn
   const v = valuesOf(e)
   return v.deleted === true ? null : { ...v, type, id }
 }
+
+/** The one live agent with this name, or null (none, or a name clash, which is shown, never guessed) */
+export function lookupAgentName(name: string): (Record<string, unknown> & { type: EntityType; id: string }) | null {
+  const n = name.trim().toLowerCase()
+  const found = Object.values(loadDirectory()).filter((e) => e.type === 'agent' && e.fields.deleted?.value !== true && String(e.fields.name?.value ?? '').toLowerCase() === n)
+  return found.length === 1 ? { ...valuesOf(found[0]), type: 'agent', id: found[0].id } : null
+}

@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.40] - 2026-12-02
+
+### Added
+- The mesh directory, step 1 of F089 (`docs/SPEC-MESH-ENTITIES.md`). Every host keeps a copy of every agent and person in the town: name, label, title, addresses and home host. It is stored in `~/.aimaestro/directory/entries.json` and read with no call to a peer. Each field carries its own stamp (version, then time, then host), so copies merge by themselves. A removed entity stays as a tombstone for 180 days, and a stamp more than 10 minutes in the future is refused. The directory travels as a new mesh feed, `directory`, whose list is a host's whole copy, so an entry reaches a host through any peer and survives its home host going to sleep. Older peers ignore the feed. Nothing reads it yet: names in messages (B033) and routing to a sleeping host (B034) come next. Public keys, teams and projects are later steps.
+
 ## [0.107.39] - 2026-12-02
 
 ### Fixed

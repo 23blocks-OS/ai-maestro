@@ -1,6 +1,6 @@
 # F089 — One pattern for the mesh: a directory on every host
 
-**Status:** Todo (spec: [docs/SPEC-MESH-ENTITIES.md](../docs/SPEC-MESH-ENTITIES.md))
+**Status:** In Progress (step 1 in 0.107.40; spec: [docs/SPEC-MESH-ENTITIES.md](../docs/SPEC-MESH-ENTITIES.md))
 **Type:** Feature
 **Created:** 2026-11-06
 
@@ -28,3 +28,12 @@ Steps and decisions are in the spec, sections 6 and 7; how every host writes is 
 sync. Absorbs part of F057; F074 and F075 follow it.
 
 - Effort: L, in steps.
+
+## Step 1 done (0.107.40, 2026-12-02)
+
+- `lib/mesh-directory.ts`: entries `{type, id, fields}`, each field `{value, v, t, h}`. `mergeEntry` takes a field when its stamp is newer (version, time, host); `writeLocal` stamps only values that changed, so the gossip stops; `syncLocal` writes what this host holds and tombstones what it was home to and no longer holds; tombstones are dropped after 180 days; stamps more than 10 minutes ahead are refused. `lookupAddress` and `lookupEntity` read the cache (`globalThis`, shared with the Next routes).
+- `lib/mesh-directory-own.ts`: this host's live agents (name, label, title, every address from `agentAddresses`) and people (name, active, `p-<id>@...`); the feed's list; merging a peer's entry, with disk writes batched.
+- `server.mjs`: mesh feed `directory` (polled every 30 s, the whole copy), merged on `onRemoteChange`. Unlike the other feeds' copies, what is merged is kept when the peer goes quiet.
+- A home move converges: the old home's tombstone can outrank the new home's untouched `deleted` flag for one poll; the new home's next sync rewrites it, and the old home leaves an entry whose home is elsewhere alone.
+- Tests: `tests/mesh-directory.test.ts`, including three hosts on real mesh sockets in a chain (the far host learns the entry through the middle one and keeps it after the owner stops).
+- Shortcuts: the feed sends the whole copy (small: about 100 entries), not the per-host change vector of section 8; the 5-minute full list repairs anything missed. Not in step 1: public keys and revocation (decision 4), teams, projects and orgs (step 4).

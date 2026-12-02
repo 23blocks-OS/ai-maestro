@@ -146,13 +146,8 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 
 ## Bugs
 
-<<<<<<< Updated upstream
 - **B001** — [Two browsers on one agent fight over the terminal size](./backlog/B001-multi-client-terminal-sizing.md) — `Done`
-- **B002** — [wterm and ws are behind](./backlog/B002-wterm-and-ws-updates.md) — `Todo`
-=======
-- **B001** — [Two browsers on one agent fight over the terminal size](./backlog/B001-multi-client-terminal-sizing.md) — `Todo`
 - **B002** — [wterm and ws are behind](./backlog/B002-wterm-and-ws-updates.md) — `Done`
->>>>>>> Stashed changes
 - **B003** — [Clicking a question option may not confirm it](./backlog/B003-option-click-missing-enter.md) — `Done` (does not reproduce on Claude Code 2.1.318; no code change)
 - **B004** — [Audit remaining shell-string external commands (git, aws) for injection](./backlog/B004-shell-string-external-command-audit.md) — `Done` (0.106.69)
 - **B005** — [Listener network posture (bind address / firewall)](./backlog/B005-listener-network-posture.md) — `Wontfix` (no auth is by design)

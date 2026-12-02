@@ -1931,6 +1931,7 @@ async function startServer(handleRequest) {
 
   // One sync channel between hosts: each host publishes its own agents' status (docs/SPEC-MESH-SYNC.md)
   const { getSelfHostId, getPeerHosts } = await import('./lib/hosts-config.ts')
+  const { receiveDirectoryEntry } = await import('./lib/mesh-directory-own.ts')
   const mesh = createMesh({
     selfId: getSelfHostId(),
     version: process.env.AIM_RUNNING_VERSION || '?',
@@ -1977,6 +1978,11 @@ async function startServer(handleRequest) {
         pollMs: 30_000,
         get: async () => (await import('./lib/agent-registry.ts')).getEmailIndex(),
       },
+      // The mesh directory (F089): this host's whole copy, so names and homes reach every host through any peer
+      directory: {
+        pollMs: 30_000, polledOnly: true,
+        get: async () => (await import('./lib/mesh-directory-own.ts')).publishDirectory(getSelfHostId()),
+      },
       sessions: {
         pollMs: 10_000, minGapMs: 2_000,
         get: async () => {
@@ -1985,12 +1991,14 @@ async function startServer(handleRequest) {
         },
       },
     },
-    copies: { status: peerActivity, agents: peerAgents, sessions: peerSessions, snapshots: peerSnapshots, people: peerPeople, worldEvents: peerWorldEvents, emails: peerFeed('emails'), ...Object.fromEntries(['projects', 'tasks', 'orgs', 'teams', 'taskSummary', 'capabilities', 'peopleList', 'personDevices', 'boardCards'].map(f => [f, peerFeed(f)])) },
+    copies: { status: peerActivity, agents: peerAgents, sessions: peerSessions, snapshots: peerSnapshots, people: peerPeople, worldEvents: peerWorldEvents, emails: peerFeed('emails'), directory: peerFeed('directory'), ...Object.fromEntries(['projects', 'tasks', 'orgs', 'teams', 'taskSummary', 'capabilities', 'peopleList', 'personDevices', 'boardCards'].map(f => [f, peerFeed(f)])) },
     getPeers: () => getPeerHosts().filter(h => h.enabled !== false),
     // A remote agent's status change reaches this host's pages in under a second. A dropped
     // host's agents are not announced: the page's next fetch no longer has them.
     // `name@host` always (same key as getActivity), the bare name only when no local agent has it.
     onRemoteChange: (feed, hostId, name, info, local) => {
+      // A peer's copy going quiet drops it from `copies`; the directory keeps what it learned (F089)
+      if (feed === 'directory') { if (info) receiveDirectoryEntry(info); return }
       if (feed !== 'status' || !info) return
       broadcastStatusUpdate(`${name}@${hostId}`, info.status, info.hookStatus, info.notificationType)
       if (!local) broadcastStatusUpdate(name, info.status, info.hookStatus, info.notificationType)

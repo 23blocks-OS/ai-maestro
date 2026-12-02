@@ -1,0 +1,133 @@
+/**
+ * The mesh directory (docs/SPEC-MESH-ENTITIES.md, F089 step 1): every host keeps a copy of what the town knows about
+ * every agent and person (name, label, addresses, home host), so a name or a home is known with no call to a peer, and
+ * an entity whose host sleeps still exists.
+ *
+ * Each field carries its own stamp: version, then time, then host id (section 8). A host writes the entities it holds
+ * (syncLocal); copies from peers merge in field by field (mergeEntry), whichever peer they came through. A removed
+ * entity is a tombstone (deleted: true) for 180 days, so an old copy cannot bring it back. It travels as the mesh
+ * feed `directory` (server.mjs), whose list is this host's whole directory, so entries reach a host through any peer.
+ * Stored in ~/.aimaestro/directory/entries.json; read from a cache on globalThis shared with the Next routes.
+ *
+ * Not yet here: public keys and revocation (decision 4), teams, projects and orgs (step 4).
+ */
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+
+export type EntityType = 'agent' | 'person'
+export interface Stamp { v: number; t: number; h: string }
+export interface Field extends Stamp { value: unknown }
+export interface DirEntry { type: EntityType; id: string; fields: Record<string, Field> }
+export type Directory = Record<string, DirEntry>
+
+const DAY = 86_400_000
+export const TOMBSTONE_MS = 180 * DAY
+/** A stamp this far ahead of our clock is refused: a clock is only a tiebreak, never a way to win */
+export const FUTURE_MS = 10 * 60_000
+
+export const entryKey = (type: EntityType, id: string) => `${type}:${id}`
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Is stamp a newer than stamp b? Version first, then time, then host id */
+export function newer(a: Stamp, b: Stamp): boolean {
+  if (a.v !== b.v) return a.v > b.v
+  if (a.t !== b.t) return a.t > b.t
+  return a.h > b.h
+}
+
+/** Merge a peer's copy of one entry. True when anything changed */
+export function mergeEntry(dir: Directory, incoming: DirEntry, now = Date.now()): boolean {
+  if (!incoming || (incoming.type !== 'agent' && incoming.type !== 'person') || typeof incoming.id !== 'string' || !incoming.fields) return false
+  const key = entryKey(incoming.type, incoming.id)
+  const cur = dir[key] ?? { type: incoming.type, id: incoming.id, fields: {} }
+  let changed = false
+  for (const [name, f] of Object.entries(incoming.fields)) {
+    if (!f || typeof f.v !== 'number' || typeof f.t !== 'number' || typeof f.h !== 'string' || f.t > now + FUTURE_MS) continue
+    const mine = cur.fields[name]
+    if (!mine || newer(f, mine)) { cur.fields[name] = { value: f.value, v: f.v, t: f.t, h: f.h }; changed = true }
+  }
+  if (changed) dir[key] = cur
+  return changed
+}
+
+/** This host writes an entity's fields; only values that differ get a new stamp. True when anything changed */
+export function writeLocal(dir: Directory, type: EntityType, id: string, values: Record<string, unknown>, selfId: string, now = Date.now()): boolean {
+  const key = entryKey(type, id)
+  const cur = dir[key] ?? { type, id, fields: {} }
+  let changed = false
+  for (const [name, value] of Object.entries(values)) {
+    const mine = cur.fields[name]
+    if (mine && same(mine.value, value)) continue
+    cur.fields[name] = { value, v: (mine?.v ?? 0) + 1, t: Math.max(now, (mine?.t ?? 0) + 1), h: selfId }
+    changed = true
+  }
+  if (changed) dir[key] = cur
+  return changed
+}
+
+export interface OwnEntity { type: EntityType; id: string; values: Record<string, unknown> }
+
+/**
+ * Write what this host holds. An entity this host was home to that is gone from `own` becomes a tombstone. Tombstones
+ * older than 180 days are forgotten. True when anything changed
+ */
+export function syncLocal(dir: Directory, own: OwnEntity[], selfId: string, now = Date.now()): boolean {
+  let changed = false
+  const held = new Set<string>()
+  for (const e of own) {
+    held.add(entryKey(e.type, e.id))
+    changed = writeLocal(dir, e.type, e.id, { ...e.values, home: selfId, deleted: false }, selfId, now) || changed
+  }
+  for (const [key, e] of Object.entries(dir)) {
+    const deleted = e.fields.deleted
+    if (deleted?.value === true) {
+      if (deleted.t < now - TOMBSTONE_MS) { delete dir[key]; changed = true }
+      continue
+    }
+    if (e.fields.home?.value === selfId && !held.has(key)) changed = writeLocal(dir, e.type, e.id, { deleted: true }, selfId, now) || changed
+  }
+  return changed
+}
+
+/** An entry's plain values */
+export function valuesOf(e: DirEntry): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, f.value]))
+}
+
+// ---------- the host's copy ----------
+
+const fileOf = () => path.join(os.homedir(), '.aimaestro', 'directory', 'entries.json')
+const g = globalThis as { __aimDirectory?: Directory }
+
+export function loadDirectory(): Directory {
+  if (g.__aimDirectory) return g.__aimDirectory
+  try { g.__aimDirectory = JSON.parse(fs.readFileSync(fileOf(), 'utf8')) || {} } catch { g.__aimDirectory = {} }
+  return g.__aimDirectory!
+}
+
+export function saveDirectory(dir: Directory = loadDirectory()): void {
+  const file = fileOf()
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify(dir))
+  fs.renameSync(tmp, file)
+}
+
+/** A live entity by address (agent or person), or null. Tombstones do not answer */
+export function lookupAddress(address: string): (Record<string, unknown> & { type: EntityType; id: string }) | null {
+  const a = address.trim().toLowerCase()
+  for (const e of Object.values(loadDirectory())) {
+    const v = valuesOf(e)
+    if (v.deleted !== true && Array.isArray(v.addresses) && v.addresses.some((x) => typeof x === 'string' && x.toLowerCase() === a)) return { ...v, type: e.type, id: e.id }
+  }
+  return null
+}
+
+/** A live entity by type and id, or null */
+export function lookupEntity(type: EntityType, id: string): (Record<string, unknown> & { type: EntityType; id: string }) | null {
+  const e = loadDirectory()[entryKey(type, id)]
+  if (!e) return null
+  const v = valuesOf(e)
+  return v.deleted === true ? null : { ...v, type, id }
+}

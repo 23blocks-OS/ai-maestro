@@ -7,7 +7,7 @@ import { probeCapabilities } from '@/lib/host-capabilities'
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'caps-'))
 const deps = (keys: string[], o: any = {}) => ({
   hasSecret: async (n: string) => keys.includes(n),
-  localVoiceReady: () => false, claudeInstalled: () => true, jarvisModule: () => true, diskFreeGB: () => 120,
+  localVoiceReady: () => false, claudeInstalled: () => true, jarvisModule: () => true, meetingsModule: () => true, diskFreeGB: () => 120,
   overrides: () => ({}), home, ...o,
 })
 
@@ -32,6 +32,10 @@ describe('what a host can run (F109)', () => {
     expect((await probeCapabilities(deps([], { localVoiceReady: () => true }))).capabilities.agentVoice.why).toBe('local voice models')
     expect((await probeCapabilities(deps([], { claudeInstalled: () => false }))).capabilities.speakingSide.can).toBe(false)
     expect((await probeCapabilities(deps([], { jarvisModule: () => false }))).capabilities.speakingSide.can).toBe(false)
+    // No meetings module: no meetings, whatever keys the vault holds
+    const noRoom = (await probeCapabilities(deps(['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET', 'ASSEMBLYAI_API_KEY', 'MEETING_CODE'], { meetingsModule: () => false }))).capabilities
+    expect([noRoom.meetings.can, noRoom.publicMeetings.can]).toEqual([false, false])
+    expect(noRoom.meetings.why).toMatch(/meetings module/)
   })
 
   it('heavy work needs memory and disk; the operator decides last', async () => {

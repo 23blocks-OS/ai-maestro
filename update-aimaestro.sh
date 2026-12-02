@@ -301,17 +301,28 @@ else
 fi
 echo ""
 
-# The private Jarvis module (lib/jarvis-module.mjs), when this host has one: keep it on its main branch.
-# Fast-forward only; a host without it, or without access to it, runs Jarvis agents through their main session.
-JARVIS_MODULE_DIR="$HOME/.aimaestro/modules/jarvisbot"
-if [ -d "$JARVIS_MODULE_DIR/.git" ]; then
-    if git -C "$JARVIS_MODULE_DIR" pull -q --ff-only origin main >/dev/null 2>&1; then
-        print_success "Jarvis module at $(git -C "$JARVIS_MODULE_DIR" rev-parse --short HEAD)"
-    else
-        print_warning "Jarvis module did not update (local changes, or no access): $JARVIS_MODULE_DIR"
+# Private modules, when this host has them: Jarvis (lib/jarvis-module.mjs) and meetings (lib/meetings-module.mjs).
+# Fast-forward only; a host without one, or without access to it, runs without that part. A module with its own
+# packages gets them installed (a host that receives the module by copy, without git access, still gets them).
+for MODULE_DIR in "$HOME/.aimaestro/modules/jarvisbot" "$HOME/.aimaestro/modules/meetings"; do
+    [ -d "$MODULE_DIR" ] || continue
+    MODULE_NAME="$(basename "$MODULE_DIR")"
+    if [ -d "$MODULE_DIR/.git" ]; then
+        if git -C "$MODULE_DIR" pull -q --ff-only origin main >/dev/null 2>&1; then
+            print_success "Module $MODULE_NAME at $(git -C "$MODULE_DIR" rev-parse --short HEAD)"
+        else
+            print_warning "Module $MODULE_NAME did not update (local changes, or no access): $MODULE_DIR"
+        fi
+    fi
+    if [ -f "$MODULE_DIR/package.json" ] && [ -f "$MODULE_DIR/yarn.lock" ]; then
+        if (cd "$MODULE_DIR" && yarn install --frozen-lockfile --silent >/dev/null 2>&1); then
+            print_success "Module $MODULE_NAME packages installed"
+        else
+            print_warning "Module $MODULE_NAME packages did not install: run yarn install in $MODULE_DIR"
+        fi
     fi
     echo ""
-fi
+done
 
 # ── v0.21.26 fix: delegate to component installers ──────────────────────
 # Previously this section iterated separate script directories.

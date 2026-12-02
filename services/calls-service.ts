@@ -17,6 +17,8 @@ import { type ServiceResult, missingField, invalidField, notFound, serviceError,
 import { getAgent, getAgentByNameAnyHost } from '@/lib/agent-registry'
 import { cerebellumOf } from '@/lib/agent-brain.mjs'
 import { personIdFromAddress } from '@/lib/person-address'
+import { isSelf } from '@/lib/hosts-config'
+import { canRun } from '@/lib/host-capabilities'
 
 /**
  * A call is a voice conversation, so only an agent with a fast voice (a Jarvis agent with its cerebellum on) calls or is
@@ -27,6 +29,15 @@ function voicelessAgent(ref: string): string | null {
   const name = (ref.startsWith('agent:') ? ref.slice(6) : ref).split('@')[0]
   const agent = getAgent(name) || getAgentByNameAnyHost(name)
   return agent && !cerebellumOf(agent) ? agent.name : null
+}
+
+const isPerson = (ref: string) => ref.startsWith('person:') || !!personIdFromAddress(ref)
+
+/** A fast-voice agent that lives on this host: it answers a person's call itself, at once (F033) */
+function answeringAgent(ref: string) {
+  if (isPerson(ref)) return null
+  const agent = getAgent((ref.startsWith('agent:') ? ref.slice(6) : ref).split('@')[0])
+  return agent && (!agent.hostId || isSelf(agent.hostId)) && cerebellumOf(agent) ? agent : null
 }
 
 const PARTY = /^[A-Za-z0-9][A-Za-z0-9@._:-]{0,127}$/
@@ -52,6 +63,23 @@ export function getCallById(id: string): ServiceResult<{ call: RTCCall }> {
   return call ? { data: { call }, status: 200 } : notFound('Call', id)
 }
 
+/**
+ * POST /api/calls. A video call from an agent opens as a meeting room on this host (the phone creates the room and
+ * invites the agent), so it rings as video only when this host can run that room for guests and give the agent a
+ * voice; otherwise it rings as a voice call and says why, so a video call never rings that cannot open.
+ */
+export async function startCallFromRequest(params: Record<string, unknown>, can = canRun): Promise<ServiceResult<{ call: RTCCall; videoRefused?: string }>> {
+  let videoRefused: string | undefined
+  if (params.video === true && typeof params.caller === 'string' && !isPerson(params.caller)) {
+    for (const name of ['publicMeetings', 'agentVoice']) {
+      const c = await can(name).catch(() => ({ can: false, why: 'could not check' }))
+      if (!c.can) { videoRefused = `${name}: ${c.why}`; break }
+    }
+  }
+  const r = startCall(videoRefused ? { ...params, video: false } : params)
+  return videoRefused && r.data ? { ...r, data: { ...r.data, videoRefused } } : r
+}
+
 export function startCall(params: Record<string, unknown>): ServiceResult<{ call: RTCCall }> {
   if (params.caller === undefined || params.caller === '') return missingField('caller')
   if (params.callee === undefined || params.callee === '') return missingField('callee')
@@ -60,6 +88,7 @@ export function startCall(params: Record<string, unknown>): ServiceResult<{ call
   if (params.caller === params.callee) return invalidField('callee', 'a call needs two parties')
   const ttl = params.ttlSeconds ?? DEFAULT_TTL_S
   if (typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl < 1 || ttl > MAX_TTL_S) return invalidField('ttlSeconds', `ttlSeconds must be 1 to ${MAX_TTL_S}`)
+  if (params.video !== undefined && typeof params.video !== 'boolean') return invalidField('video', 'video must be true or false')
   for (const ref of [params.caller, params.callee] as string[]) {
     const who = voicelessAgent(ref)
     if (who) return forbidden(`${who} has no fast voice: only a Jarvis agent with its cerebellum on can call or be called`)
@@ -71,7 +100,16 @@ export function startCall(params: Record<string, unknown>): ServiceResult<{ call
   const decision = holdForApproval(checkPolicy(caller, callee, 'call'), caller, callee, 'call')
   if (!decision.allowed) return policyDeniedResult(decision)
   try {
-    const call = createCall(params.caller as string, params.callee as string, ttl * 1000)
+    const call = createCall(params.caller as string, params.callee as string, ttl * 1000, Date.now(), params.video === true)
+    // A person calling a fast-voice agent here: the agent answers now, through the same state machine as any answer,
+    // so the phone has an accepted call whose callId its voice turns name. Nothing to ring: the callee is an agent.
+    const agent = isPerson(call.caller) ? answeringAgent(call.callee) : null
+    if (agent) {
+      const r = applyCallEvent(call.callId, { type: 'rtc:accept', callId: call.callId, eventId: `auto-accept-${call.callId}`, actor: call.callee, deviceId: `agent:${agent.id}` })
+      if (r.ok) return { data: { call: r.call }, status: 201 }
+      console.warn(`[Calls] ${agent.name} could not answer call ${call.callId}: ${r.reason}`)
+      return { data: { call }, status: 201 }
+    }
     // Ring the callee's phone. Fire-and-forget: a push must never delay or fail starting the call.
     pushCall(call).catch(err => console.warn('[Push] call push failed:', err))
     return { data: { call }, status: 201 }

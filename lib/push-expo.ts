@@ -10,7 +10,7 @@
  * file paths, message bodies or card text. The app opens the right screen from `data`.
  */
 
-import { loadDevices, clearPushToken } from '@/lib/person-devices-registry'
+import { loadDevices, clearPushToken, clearRing } from '@/lib/person-devices-registry'
 import { getAgent, getAgentBySession } from '@/lib/agent-registry'
 import { getSelfHostId } from '@/lib/hosts-config'
 import { getPerson } from '@/lib/people-registry'
@@ -46,14 +46,15 @@ function claimSlot(key: string, windowMs: number, now = Date.now()): boolean {
 
 interface ExpoMessage {
   to: string
-  title: string
-  body: string
-  data: { type: PushType; agentId?: string; callId?: string; hostId: string; personId?: string; messageId?: string; agentAddress?: string; requestId?: string }
-  channelId: string
+  /** Absent on a data-only push (F033 expo-data): the app posts its own notification */
+  title?: string
+  body?: string
+  data: { type: PushType; agentId?: string; callId?: string; callerAgentId?: string; from?: string; video?: boolean; expiresAt?: string; hostId: string; personId?: string; messageId?: string; agentAddress?: string; requestId?: string }
+  channelId?: string
   /** Seconds Expo keeps trying to deliver; a call that has stopped ringing is not worth delivering */
   ttl?: number
   priority: 'high'
-  sound: 'default'
+  sound?: 'default'
   interruptionLevel?: 'time-sensitive'
 }
 
@@ -172,22 +173,48 @@ export function agentHeading(agent: { label?: string; name?: string; title?: str
 const personOf = (party: string) => party.startsWith('person:') ? party.slice('person:'.length) : null
 
 /** A call started: ring the callee's paired phones that opted in to `call`. Only people have phones. */
-export async function pushCall(call: { callId: string; caller: string; callee: string; expiresAt: string }): Promise<void> {
+export async function pushCall(call: { callId: string; caller: string; callee: string; expiresAt: string; video?: boolean }): Promise<void> {
   const personId = personOf(call.callee)
   if (!personId) return
   if (!claimSlot(`call:${personId}`, CALL_COOLDOWN_MS)) return
-  const targets = loadDevices().filter(d => d.personId === personId && d.pushToken && d.pushTypes?.includes('call'))
+  // A phone rings through the ring relay (apns-voip) or Expo; the push token alone was the only way before F033
+  const targets = loadDevices().filter(d => d.personId === personId &&
+    (d.ring?.kind === 'apns-voip' || (d.pushToken && d.pushTypes?.includes('call'))))
   // Which devices rang and when they last paired: a stale pairing rings a phone whose app no longer answers (2026-11-30)
-  console.log(`[Push] call ${call.callId} -> ${targets.length} device(s): ${targets.map(d => `${d.deviceId} (last seen ${d.lastSeenAt || '?'})`).join(', ') || 'none'}`)
+  console.log(`[Push] call ${call.callId} -> ${targets.length} device(s): ${targets.map(d => `${d.deviceId} (${d.ring?.kind || 'alert'}, last seen ${d.lastSeenAt || '?'})`).join(', ') || 'none'}`)
   if (!targets.length) return
   const ttl = Math.floor((Date.parse(call.expiresAt) - Date.now()) / 1000)
   if (ttl < 1) return
   // Only names this host knows: the caller string is chosen by whoever starts the call
   const callerAgent = call.caller.startsWith('agent:') ? getAgent(call.caller.slice(6)) : null
-  const callerName = agentHeading(callerAgent) ||
-    (call.caller.startsWith('person:') && getPerson(call.caller.slice(7))?.displayName) || 'Someone'
+  const callerName = (agentHeading(callerAgent) ||
+    (call.caller.startsWith('person:') && getPerson(call.caller.slice(7))?.displayName) || 'Someone').slice(0, 79)
+  const video = call.video === true
   const hostId = getSelfHostId()
-  await deliver(targets, to => ({
+
+  // iOS: the ring relay wakes CallKit; only these five fields pass it. Anything but 200 falls back to the alert.
+  const alerts: PersonDevice[] = []
+  const dataOnly: PersonDevice[] = []
+  for (const d of targets) {
+    if (d.ring?.kind === 'apns-voip') {
+      const status = await ringRelay(d.ring.url, {
+        ring: d.ring.ring,
+        call: { id: call.callId, from: callerName, ...(callerAgent && { agentId: callerAgent.id }), video, expiresAt: call.expiresAt },
+      })
+      console.log(`[Push] call ${call.callId}: ring relay for ${d.deviceId} answered ${status ?? 'nothing'}`)
+      if (status === 200) continue
+      if (status === 410) clearRing(d.deviceId, d.ring.ring)
+    } else if (d.ring?.kind === 'expo-data' && d.pushToken) { dataOnly.push(d); continue }
+    if (d.pushToken && d.pushTypes?.includes('call')) alerts.push(d)
+  }
+  // Android: data only, the app posts its own ringing notification
+  if (dataOnly.length) await deliver(dataOnly, to => ({
+    to,
+    data: { type: 'call', callId: call.callId, ...(callerAgent && { callerAgentId: callerAgent.id }), from: callerName, video, expiresAt: call.expiresAt, hostId },
+    priority: 'high',
+    ttl,
+  }))
+  if (alerts.length) await deliver(alerts, to => ({
     to,
     title: `${callerName} is calling`,
     body: 'Open AI Maestro to answer.',
@@ -198,6 +225,16 @@ export async function pushCall(call: { callId: string; caller: string; callee: s
     interruptionLevel: 'time-sensitive',
     ttl,
   }))
+}
+
+/** POST a call to the ring relay: its HTTP status, or null when it could not be reached. The sealed token is never logged. */
+async function ringRelay(url: string, body: unknown): Promise<number | null> {
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS) })
+    return res.status
+  } catch {
+    return null
+  }
 }
 
 /**

@@ -6,6 +6,7 @@
  * Shared over /mesh as the page feed `capabilities` (services/mesh-feeds-service.ts).
  */
 import { jarvisModulePresent } from '@/lib/jarvis-module.mjs'
+import { meetingsModulePath } from '@/lib/meetings-module.mjs'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -34,6 +35,7 @@ export interface ProbeDeps {
   localVoiceReady: () => boolean
   claudeInstalled: () => boolean
   jarvisModule: () => boolean   // the private Jarvis module (lib/jarvis-module.mjs)
+  meetingsModule: () => boolean // the private meetings module (lib/meetings-module.mjs)
   diskFreeGB: () => number | null
   overrides: () => Record<string, boolean | { can: boolean; why?: string }>
   home?: string
@@ -59,12 +61,14 @@ export async function probeCapabilities(deps: ProbeDeps): Promise<HostCapabiliti
   const localVoice = deps.localVoiceReady()
   const claude = deps.claudeInstalled()
   const meetingKeys = missing(have, ['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET', 'ASSEMBLYAI_API_KEY'])
+  const meetingsModule = deps.meetingsModule()
+  const capMeetings = meetingsModule && !meetingKeys.length
   let faces = false
   try { faces = Object.keys(JSON.parse(fs.readFileSync(path.join(home, '.aimaestro', 'meetings', 'avatars.json'), 'utf8'))).length > 0 } catch { /* none */ }
 
   const capabilities: Record<string, Capability> = {
-    meetings: meetingKeys.length ? { can: false, why: `missing in the vault: ${meetingKeys.join(', ')}` } : { can: true, why: 'LiveKit and transcription keys are set' },
-    publicMeetings: !have.MEETING_CODE ? { can: false, why: 'no MEETING_CODE in the vault' } : meetingKeys.length ? { can: false, why: 'this host cannot host meetings' } : { can: true, why: 'meeting code set; the public page runs' },
+    meetings: !meetingsModule ? { can: false, why: 'the meetings module is not installed (~/.aimaestro/modules/meetings)' } : meetingKeys.length ? { can: false, why: `missing in the vault: ${meetingKeys.join(', ')}` } : { can: true, why: 'the meetings module, LiveKit and transcription keys are set' },
+    publicMeetings: !have.MEETING_CODE ? { can: false, why: 'no MEETING_CODE in the vault' } : !capMeetings ? { can: false, why: 'this host cannot host meetings' } : { can: true, why: 'meeting code set; the public page runs' },
     lipSyncFace: !have.ANAM_API_KEY ? { can: false, why: 'no ANAM_API_KEY in the vault' } : !faces ? { can: false, why: 'no agent face on record here (meetings/avatars.json)' } : { can: true, why: 'Anam key and an agent face on record' },
     agentVoice: have.ELEVENLABS_API_KEY ? { can: true, why: 'ElevenLabs key is set' } : localVoice ? { can: true, why: 'local voice models' } : { can: false, why: 'no ELEVENLABS_API_KEY and no local voice models' },
     localVoice: localVoice ? { can: true, why: 'voice models installed' } : { can: false, why: 'voice models not installed' },
@@ -99,6 +103,7 @@ function defaultDeps(): ProbeDeps {
     claudeInstalled: () => [...(process.env.PATH || '').split(path.delimiter).filter(Boolean), path.join(home, '.local', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']
       .some(dir => fs.existsSync(path.join(dir, 'claude')) || (process.platform === 'win32' && fs.existsSync(path.join(dir, 'claude.exe')))),
     jarvisModule: () => jarvisModulePresent(),
+    meetingsModule: () => fs.existsSync(meetingsModulePath()),
     diskFreeGB: () => { try { const st = fs.statfsSync(home); return gb(st.bavail * st.bsize) } catch { return null } },
     overrides: () => { try { return JSON.parse(fs.readFileSync(path.join(home, '.aimaestro', 'host-capabilities.json'), 'utf8')) } catch { return {} } },
     home,

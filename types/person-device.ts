@@ -25,11 +25,16 @@ export interface PersonDevice {
   pushToken?: string
   /** What the person wants pushed to this device; empty means nothing */
   pushTypes?: PushType[]
+  /** How a call rings this phone (F033); absent: the Expo alert push. Never returned by the API: whoever holds it can ring the phone. */
+  ring?: DeviceRing
   firstSeenAt: string
   lastSeenAt: string
   /** The device's signing key for sending as the person (AMP spec 13); see docs/PERSON-SIGNING.md */
   key?: DeviceKeyRecord
 }
+
+/** apns-voip: the host POSTs the call to the ring relay (iOS CallKit); expo-data: a data-only Expo push the app turns into its own ringing notification */
+export type DeviceRing = { kind: 'apns-voip'; url: string; ring: string } | { kind: 'expo-data' }
 
 /** pending until the operator approves it on the dashboard; a revoked key never comes back */
 export interface DeviceKeyRecord {
@@ -43,10 +48,12 @@ export interface DeviceKeyRecord {
 }
 
 /** A device as a host returns it */
-export interface PersonDeviceRecord extends Omit<PersonDevice, 'pushToken'> {
+export interface PersonDeviceRecord extends Omit<PersonDevice, 'pushToken' | 'ring'> {
   hostId: string
   /** A push token is stored for this device (the token itself is not returned) */
   pushEnabled: boolean
+  /** How a call rings it (F033), without the sealed token */
+  ringKind?: DeviceRing['kind']
   /** Seen within the last 90 seconds (the app re-sends the pairing as a heartbeat) */
   online: boolean
 }

@@ -11,7 +11,7 @@ import { rawKeyToHex } from '@/lib/person-signing'
 import { isPersonId } from '@/lib/people-registry'
 import { getSelfHostId } from '@/lib/hosts-config'
 import { type ServiceResult, notFound, invalidField, missingField, operationFailed } from '@/services/service-errors'
-import { PUSH_TYPES, type PersonDevice, type PersonDeviceRecord, type PushType, type DeviceKeyRecord } from '@/types/person-device'
+import { PUSH_TYPES, type PersonDevice, type PersonDeviceRecord, type PushType, type DeviceKeyRecord, type DeviceRing } from '@/types/person-device'
 
 const MAX_TEXT = 80
 
@@ -19,7 +19,8 @@ const MAX_TEXT = 80
 const EXPO_TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,128}\]$/
 
 const record = (d: PersonDevice, now = Date.now()): PersonDeviceRecord => ({
-  ...(({ pushToken: _t, ...rest }) => rest)(d),
+  ...(({ pushToken: _t, ring: _r, ...rest }) => rest)(d),
+  ...(d.ring && { ringKind: d.ring.kind }),
   pushEnabled: !!d.pushToken && !!d.pushTypes?.length,
   hostId: getSelfHostId(),
   online: now - new Date(d.lastSeenAt).getTime() <= ONLINE_WINDOW_MS,
@@ -51,15 +52,34 @@ export function pairDevice(deviceId: string, params: Record<string, unknown>): S
     push.pushTypes = [...new Set(params.pushTypes as PushType[])]
   }
   if (push.pushTypes && !push.pushTypes.length) push.pushToken = null
+  // How a call rings this phone (F033): absent leaves what is stored, null clears
+  let ring: DeviceRing | null | undefined
+  if (params.ring !== undefined) {
+    ring = parseRing(params.ring)
+    if (ring === undefined) return invalidField('ring', 'ring must be null, {kind:"expo-data"} or {kind:"apns-voip", url:"https://...", ring:"<token>"}')
+  }
   // The device's signing key (AMP spec 13): it starts pending until approved on the dashboard
   if (params.publicKey !== undefined && (typeof params.publicKey !== 'string' || !rawKeyToHex(params.publicKey))) {
     return invalidField('publicKey', 'publicKey must be a raw 32-byte Ed25519 public key, base64')
   }
   try {
-    return { data: { device: record(upsertDevice(deviceId, { personId: params.personId, ...text, ...push, publicKey: params.publicKey as string | undefined })) }, status: 200 }
+    return { data: { device: record(upsertDevice(deviceId, { personId: params.personId, ...text, ...push, ring, publicKey: params.publicKey as string | undefined })) }, status: 200 }
   } catch (error) {
     return operationFailed('pair device', (error as Error).message)
   }
+}
+
+/** A valid ring setting, null to clear, or undefined when it is malformed */
+export function parseRing(v: unknown): DeviceRing | null | undefined {
+  if (v === null) return null
+  if (!v || typeof v !== 'object') return undefined
+  const r = v as Record<string, unknown>
+  if (r.kind === 'expo-data') return { kind: 'expo-data' }
+  if (r.kind !== 'apns-voip' || typeof r.url !== 'string' || typeof r.ring !== 'string' || !r.ring || r.ring.length > 4096) return undefined
+  try {
+    if (new URL(r.url).protocol !== 'https:') return undefined
+  } catch { return undefined }
+  return { kind: 'apns-voip', url: r.url, ring: r.ring }
 }
 
 export function unpairDevice(deviceId: string): ServiceResult<{ success: boolean }> {

@@ -1,6 +1,6 @@
 # F111 — Chat beside every terminal
 
-**Status:** In Progress
+**Status:** Done (0.106.178)
 **Type:** Feature
 **Created:** 2026-11-11
 

@@ -1,6 +1,6 @@
 # F100 — Experiment: a fast speaking side of the agent answers at its devices
 
-**Status:** In Progress (live on Lola since 0.106.105, tested at the MacBook: about 2.5 s a turn, 0.75 s to "Let me check." on turns that do work; the phone next, with TestFlight 1.0.4. Spec: jarvisbot `docs/aimaestro/SPEC-SPEECH-AGENT.md` (private))
+**Status:** Moved (the cerebellum is in the private jarvisbot module since 0.106.291)
 **Type:** Feature
 **Created:** 2026-11-07
 

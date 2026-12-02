@@ -1,6 +1,6 @@
 # F093 — Search in the chat
 
-**Status:** In Progress
+**Status:** Done (0.106.83)
 **Type:** Feature
 **Created:** 2026-11-06
 

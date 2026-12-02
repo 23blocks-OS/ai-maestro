@@ -1,6 +1,6 @@
 # F096 — Companion mode in the phone app
 
-**Status:** In Progress (works on TestFlight; spec: [docs/SPEC-COMPANION-MODE.md](../docs/SPEC-COMPANION-MODE.md))
+**Status:** Done here (server 0.106.96-0.106.99; the App Store release is ai-maestro-app's)
 **Type:** Feature
 **Created:** 2026-11-06
 

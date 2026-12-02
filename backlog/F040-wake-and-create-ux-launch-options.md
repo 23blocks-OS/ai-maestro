@@ -1,6 +1,6 @@
 # F040 - Waking and creating agents: launch options declared per tool, one-click wake
 
-**Status:** Done (0.76.0); optional follow-ups under "Still open" need tools we do not have installed
+**Status:** Done (0.76.0)
 **Type:** Feature / UX redesign
 **Created:** 2026-10-12
 **Requested by:** Juan, 2026-10-12 ("selecting permissions on agent wake up is a nightmare ... evaluate that UX and UI and design a better flow")

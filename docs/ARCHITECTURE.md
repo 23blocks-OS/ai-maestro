@@ -370,6 +370,14 @@ The Jarvis parts are not in this repo. They come from a private module that a ho
 
 How the parts work inside is not described here. That lives in the private module.
 
+### The meetings module
+
+The live meeting room (its coach, and presence: an agent in a room does no other work) is a second private module, loaded the same way by `lib/meetings-module.mjs` (`loadOptionalModule` in `lib/jarvis-module.mjs` checks both):
+
+- Path: `~/.aimaestro/modules/meetings/index.mjs`, or the file that `AIMAESTRO_MEETINGS_MODULE` names. It has its own packages (LiveKit, esbuild); `update-aimaestro.sh` updates each module under `~/.aimaestro/modules/` and installs its packages.
+- Contract: `apiVersion` equal to `MEETINGS_API` (now `1`) and `async createParts({ app, appDir })`. `app(rel)` imports a file of this checkout by its path, so the module's tests check those paths against a checkout. The result (`handleRequest`, `say`, `deviceOps`, `start`) is `globalThis._privateParts`: `server.mjs` routes `/meet` and `/api/meetings/*` to it, the speaking side speaks into a room through it, and it starts after the speaking sides.
+- Presence uses `lib/agent-holds.ts`: the module registers its holds when it is created. Without the module nothing is ever held and there is no `/meet` page.
+
 ### Custom types
 
 A custom type is a folder, usually a git repo checkout, with `agent-type.json` at its root. `lib/agent-types.mjs` reads it.

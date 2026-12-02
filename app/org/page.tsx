@@ -11,8 +11,6 @@ import { useOpenTasks } from '@/hooks/useOpenTasks'
 import { useSessionActivity } from '@/hooks/useSessionActivity'
 import { usePeople } from '@/hooks/usePeople'
 import OrganizationView from '@/components/org/OrganizationView'
-import { OrgExtrasFields } from '@/components/org/OrgExtras'
-import type { OrgExtras } from '@/lib/org-extras'
 import { VersionChecker } from '@/components/VersionChecker'
 import { agentDisplay, buildOrganizations, type OrgAgentInput, type OrgPersonInput } from '@/lib/organization'
 
@@ -30,8 +28,7 @@ export default function OrganizationPage() {
   const { presenceOf } = useSessionActivity()
   const [selected, setSelected] = useState<string | null>(null)
   // null = closed; { id: null } = new organization; { id } = edit that record
-  // from: the organization being edited (its extra fields start from it); extras: what the person changed there
-  const [form, setForm] = useState<{ id: string | null; newId?: string; name: string; description: string; from?: OrgExtras; extras?: Record<string, unknown> } | null>(null)
+  const [form, setForm] = useState<{ id: string | null; newId?: string; name: string; description: string } | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
 
   const hostName = useCallback((id: string) => hosts.find(h => h.id === id)?.name || id, [hosts])
@@ -85,7 +82,6 @@ export default function OrganizationPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: form.name, description: form.description, ...(!form.id && form.newId ? { id: form.newId } : {}),
-          ...form.extras,
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -138,7 +134,6 @@ export default function OrganizationPage() {
             <input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })}
               className="block mt-0.5 w-full text-xs bg-gray-800 text-gray-100 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-gray-600" />
           </label>
-          <OrgExtrasFields key={form.id ?? form.newId ?? 'new'} org={form.from} onChange={extras => setForm(f => f && { ...f, extras })} />
           <button onClick={save} disabled={!form.name.trim()} className="text-xs px-3 py-1 rounded bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50">Save</button>
           <button onClick={() => setForm(null)} className="text-xs px-3 py-1 rounded bg-gray-800 text-gray-300 hover:bg-gray-700">Cancel</button>
           {!form.id && !form.newId && <span className="basis-full text-[10px] text-gray-500">The id (the value of the agents&apos; org: tag) comes from the name: &quot;3Metas&quot; is org:3metas. Stored on this host.</span>}
@@ -152,7 +147,6 @@ export default function OrganizationPage() {
             onMakeDefault={() => makeDefault(org.id)}
             onEdit={() => { setFormError(null); setForm({
               id: org.hasRecord ? org.id : null, newId: org.hasRecord ? undefined : org.id, name: org.hasRecord ? org.name : org.id, description: org.description || '',
-              from: org,
             }) }} />}
       <VersionChecker />
     </div>

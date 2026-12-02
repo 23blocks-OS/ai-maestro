@@ -1,6 +1,5 @@
 'use client'
 
-import { OrgExtrasSummary } from '@/components/org/OrgExtras'
 import { useMemo, useState } from 'react'
 import { Hourglass, Link2, List, Lock, Network, Pencil, UserRound } from 'lucide-react'
 import { PRESENCE_STYLE, type AgentPresence } from '@/lib/agent-presence'
@@ -72,7 +71,6 @@ export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMa
             <span className="text-gray-600"> · org:{org.id}</span>
             {org.isDefault && <span className="ml-1.5 text-[10px] text-sky-300 bg-sky-500/10 rounded px-1.5">default</span>}
           </p>
-          <OrgExtrasSummary org={org} />
         </div>
         <div className="ml-auto flex gap-1.5 flex-shrink-0">
           {onMakeDefault && !org.isDefault && (

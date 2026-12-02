@@ -3,6 +3,18 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.30] - 2026-12-01
+
+### Changed
+- This is now the one AI Maestro repository: development happens here, and optional private parts live in modules of their own (`~/.aimaestro/modules/`), never in a second copy of this code. The export script and its CI job are gone.
+- Backlog: B038, B039, B040, B045 and F115 are published, and the statuses of the items paused for stabilisation are current.
+
+## [0.107.29] - 2026-12-01
+
+### Changed
+- An organization record is the same in every installation: the "extras" hooks for optional organization fields (`lib/org-extras*.ts`, `components/org/OrgExtras.tsx`) are removed.
+- `update-aimaestro.sh` updates every folder in `~/.aimaestro/modules/`, not a fixed list.
+
 ## [0.107.28] - 2026-12-01
 
 ### Fixed

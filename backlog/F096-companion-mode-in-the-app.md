@@ -1,6 +1,6 @@
 # F096 — Companion mode in the phone app
 
-**Status:** In Progress (works on TestFlight; spec: [docs/SPEC-COMPANION-MODE.md](../docs/SPEC-COMPANION-MODE.md))
+**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before: (works on TestFlight; spec: [docs/SPEC-COMPANION-MODE.md](../docs/SPEC-COMPANION-MODE.md))
 **Type:** Feature
 **Created:** 2026-11-06
 

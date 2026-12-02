@@ -301,10 +301,11 @@ else
 fi
 echo ""
 
-# Private modules, when this host has them: Jarvis (lib/jarvis-module.mjs) and meetings (lib/meetings-module.mjs).
+# Optional modules, when this host has them (each a folder in ~/.aimaestro/modules/).
 # Fast-forward only; a host without one, or without access to it, runs without that part. A module with its own
 # packages gets them installed (a host that receives the module by copy, without git access, still gets them).
-for MODULE_DIR in "$HOME/.aimaestro/modules/jarvisbot" "$HOME/.aimaestro/modules/meetings"; do
+for MODULE_DIR in "$HOME"/.aimaestro/modules/*/; do
+    MODULE_DIR="${MODULE_DIR%/}"
     [ -d "$MODULE_DIR" ] || continue
     MODULE_NAME="$(basename "$MODULE_DIR")"
     if [ -d "$MODULE_DIR/.git" ]; then

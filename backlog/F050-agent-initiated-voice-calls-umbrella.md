@@ -1,8 +1,12 @@
 # F050 - Voice and video with agents: the five stages, the pipeline and the providers
 
-**Status:** In Progress (plan of record 2026-11-02; V1 is next)
+**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before: (plan of record 2026-11-02; V1 is next)
 **Type:** Feature
 **Created:** 2026-10-29 (rewritten 2026-11-02)
+
+## Progress, 2026-11-07
+
+The cascade exists and is measured on devices: Scribe hearing, the cerebellum (a fast part of the agent on Sonnet 5.5) and the agent's own ElevenLabs voice, about 2.5 s from the last word to the voice. What V1 can reuse, and the choice it opens between this cascade and a speech-to-speech model, is in F059.
 
 ## Description
 

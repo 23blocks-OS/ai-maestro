@@ -12,7 +12,6 @@
  */
 
 import type { OrganizationRecord } from '@/types/org'
-import { ORG_EXTRA_KEYS, type OrgExtras } from '@/lib/org-extras'
 
 /** Where agents and cards with no organization of their own are shown, until a default is chosen */
 export const DEFAULT_ORG = 'personal'
@@ -112,8 +111,7 @@ export interface OrgRelation {
   crossOrg: boolean
 }
 
-/** Plus the fields an optional part adds to its record (lib/org-extras) */
-export interface Organization extends OrgExtras {
+export interface Organization {
   id: string
   /** The record's name, or the id when only tags and cards name this organization */
   name: string
@@ -222,7 +220,6 @@ export function buildOrganizations(
     const o = get(r.id)
     o.name = r.name
     o.description = r.description
-    for (const k of ORG_EXTRA_KEYS) if ((r as unknown as Record<string, unknown>)[k] !== undefined) (o as unknown as Record<string, unknown>)[k] = (r as unknown as Record<string, unknown>)[k]
     o.recordHostId = r.hostId
     o.hasRecord = true
   }

@@ -1,6 +1,6 @@
 # F114 — Research: A2UI surfaces in Agent Actions and canvas documents
 
-**Status:** In Progress
+**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before:
 **Type:** Feature (research)
 **Created:** 2026-11-12
 
@@ -32,7 +32,7 @@ Find out if AI Maestro can adopt [A2UI](https://a2ui.org) (spec v1.0, Apache 2.0
 
 - **Tokens and time:** today an agent writes a whole HTML page (CSS, JS, escaping) for a table with two buttons. A surface is a few lines of JSON.
 - **Pages look different from agent to agent and break the dashboard theme.** With a locked catalog, every page uses AI Maestro's components and tokens, in light and dark.
-- **The pages work only in a browser iframe.** The same surface could render in the phone app, on the kiosk (ADP display), and in the chat as a card. The chat's question, permission, secret and SQL cards are already this kind of UI.
+- **The pages work only in a browser iframe.** The same surface could render in the phone app, on the kiosk (ADP display), in the meeting room documents (F108), and in the chat as a card. The chat's question, permission, secret and SQL cards are already this kind of UI.
 - **Safety:** a surface carries no code. That matters more when pages come from agents on other hosts (F107).
 
 ## Business Case

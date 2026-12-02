@@ -1,6 +1,6 @@
 # F107 — One sync channel between hosts
 
-**Status:** Todo
+**Status:** Done (steps 1–4 shipped by v0.106.131)
 **Type:** Feature
 **Created:** 2026-11-09
 

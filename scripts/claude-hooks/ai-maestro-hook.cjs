@@ -617,7 +617,8 @@ async function fetchUnreadMessages(cwd) {
 }
 
 function formatMessageSender(msg) {
-    const name = msg.fromAlias || (msg.from ? msg.from.substring(0, 8) : 'unknown');
+    // fromLabel: the name AI Maestro's directory knows the sender by (B033), never one the sender wrote
+    const name = msg.fromLabel || msg.fromAlias || (msg.from ? msg.from.substring(0, 8) : 'unknown');
     const host = msg.fromHost ? ` (${msg.fromHost})` : '';
     return `${name}${host}`;
 }

@@ -138,3 +138,10 @@ export function lookupAgentName(name: string): (Record<string, unknown> & { type
   const found = Object.values(loadDirectory()).filter((e) => e.type === 'agent' && e.fields.deleted?.value !== true && String(e.fields.name?.value ?? '').toLowerCase() === n)
   return found.length === 1 ? { ...valuesOf(found[0]), type: 'agent', id: found[0].id } : null
 }
+
+/** The name to show for an address: an agent's label (else its name), a person's name; null when unknown */
+export function displayNameFor(address: string): string | null {
+  const e = lookupAddress(address)
+  const name = e && (e.type === 'agent' ? (e.label || e.name) : e.name)
+  return typeof name === 'string' && name.trim() ? name.trim() : null
+}

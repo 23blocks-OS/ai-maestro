@@ -14,6 +14,7 @@
  * amp-inbox.sh and other AMP scripts to work correctly per-agent.
  */
 
+import { displayNameFor } from '@/lib/mesh-directory'
 import type { VerificationRecord } from '@/lib/amp-trust'
 import { promises as fs } from 'fs'
 import * as fsSync from 'fs'
@@ -354,6 +355,7 @@ export async function writeToAMPInbox(
 
     await fs.mkdir(inboxSenderDir, { recursive: true })
 
+    const fromName = displayNameFor(envelope.from)
     const ampMessage = {
       envelope: {
         version: envelope.version || 'amp/0.1',
@@ -384,7 +386,9 @@ export async function writeToAMPInbox(
         // (protocol 07-security). Readers show it; see lib/amp-trust.ts.
         ...(verification ? { verification } : {}),
         // session | key | host: the server identified the sender; claimed: the request named it
-        ...(local?.senderVia ? { sender_via: local.senderVia } : {})
+        ...(local?.senderVia ? { sender_via: local.senderVia } : {}),
+        // AMP 04: the sender's name from this host's directory, never from what the sender wrote (B033)
+        ...(fromName ? { from_name: fromName } : {})
       },
       ...(security ? { security } : {}),
       ...(senderPublicKey ? { sender_public_key: senderPublicKey } : {})

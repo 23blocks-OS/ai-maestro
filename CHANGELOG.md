@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.46] - 2026-12-02
+
+### Changed
+- B014 records the memory purge on the main host: 21 GB of old backups deleted, then the largest agent database went from 20.1 GB to 334 MB with every conversation row kept. Agent databases there now total 28 GB. A dry run on a second host found only 3,653 such rows, left for its next planned restart.
+
 ## [0.107.45] - 2026-12-02
 
 ### Changed

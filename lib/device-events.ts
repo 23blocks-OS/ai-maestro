@@ -80,8 +80,19 @@ export async function deliverDeviceEvent(event: DeviceEvent, agentIdOf: (address
     seen.add(event.id)
     return
   }
-  await usual()
+  // B037: how long from the device's words to the agent having them, and whether it waited behind a turn
+  const startedAt = Date.now()
+  const outcome = await usual()
+  if (input) console.log(`[Devices] Input at ${device} reached ${agent.name} in ${Date.now() - startedAt} ms: ${deliveryNote(outcome)}`)
 
   seen.add(event.id)
   if (seen.size > REMEMBERED) seen.delete(seen.values().next().value as string)
+}
+
+/** One line on how a device input reached the agent (B037) */
+export function deliveryNote(o: { verified?: boolean; verifiedBy?: string; deferred?: boolean; notified?: boolean } | undefined): string {
+  if (!o) return 'no outcome'
+  if (o.verified) return `seen (${o.verifiedBy || 'verified'})`
+  if (o.deferred) return 'waiting: the agent was busy, it gets it when its turn ends'
+  return o.notified ? 'announced, not proven seen' : 'in the inbox only, no wake route took it'
 }

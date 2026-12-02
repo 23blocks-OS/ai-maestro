@@ -1,7 +1,7 @@
 # Spec: What lives where in the mesh (concepts and patterns)
 
-Status: draft, decisions in sections 7 and 8, 2026-11-06. Audit of the code and of three live hosts (MacBook, mac-mini, mini-lola). Nothing
-here is built. Backlog: [F089](../backlog/F089-mesh-directory-one-pattern.md), B033, B034, B035. Touches F057, F074, F075, F078.
+Status: decisions in sections 7 and 8, 2026-11-06. Audit of the code and of three live hosts (MacBook, mac-mini, mini-lola). Step 1
+(the directory) is built in 0.107.40: `lib/mesh-directory.ts`, mesh feed `directory`. Backlog: [F089](../backlog/F089-mesh-directory-one-pattern.md), B033, B034, B035. Touches F057, F074, F075, F078.
 Research: [RESEARCH-DIRECTORY-REPLICATION.md](RESEARCH-DIRECTORY-REPLICATION.md).
 
 ## 1. Why this exists

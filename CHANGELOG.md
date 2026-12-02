@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.43] - 2026-12-02
+
+### Fixed
+- A message held for a sleeping host keeps its id and send time when it finally arrives (B034). Before, the receiving host gave every forwarded message a new id and the time of arrival. So a message from the outbox was stored under an id the sender had never seen, and looked as if it was sent at the retry. Now the receiving host keeps the id and send time the sending host gives it. A malformed id, or a send time more than 10 minutes in the future, is replaced as before. A repeated forward overwrites the same inbox file instead of making a copy. Neither field is signed, so verification is unchanged. Found in the live test: a message to mini-lola while it was stopped reported "queued", waited in the outbox, failed one retry, and arrived 4 minutes later on the second retry, after the restart.
+
 ## [0.107.42] - 2026-12-02
 
 ### Fixed

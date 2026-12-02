@@ -1203,8 +1203,15 @@ async function routeMessageUnrecorded(
 
     // ── Envelope Construction ──────────────────────────────────────────
     const recipientParsed = parseAMPAddress(body.to)
-    const messageId = generateMessageId()
+    // A peer host's forward keeps the sender's id and send time (B034): an outbox retry arrives minutes later, and
+    // the id the sender was told must be the one stored. A repeated forward then overwrites the same inbox file.
+    // Neither field is signed, so keeping them changes no verification.
+    const forwardedId = isMeshForwarded && envelopeIdHeader && /^msg_[A-Za-z0-9_]{1,64}$/.test(envelopeIdHeader) ? envelopeIdHeader : null
+    const sentAt = isMeshForwarded ? Date.parse((body as any)._forwarded?.forwarded_at) : NaN
+    const messageId = forwardedId || generateMessageId()
     const now = new Date().toISOString()
+    // A send time from the future is refused, as in the mesh directory: a clock never decides an order
+    const envelopeTime = Number.isFinite(sentAt) && sentAt <= Date.now() + 10 * 60_000 ? new Date(sentAt).toISOString() : now
 
     let senderAddress: string
     if (isMeshForwarded && body.from) {
@@ -1225,7 +1232,7 @@ async function routeMessageUnrecorded(
       to: body.to,
       subject: body.subject,
       priority: body.priority || 'normal',
-      timestamp: now,
+      timestamp: envelopeTime,
       expires_at: body.expires_at,
       signature: '',
       in_reply_to: body.in_reply_to,

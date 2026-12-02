@@ -1,6 +1,6 @@
 # B014 - Logs and files that grow without limit across the AI Maestro ecosystem
 
-**Status:** In Progress (shipped: AI Maestro 0.61.0, plugin 1.5.0 / claude-plugin 0.3.0, aimaestro-gateways 0.1.1, lolabot 1.0.2; upstream agent-browser PR #2080. Open: agent.db retention (19 GB), gateway retry path verified only by tests, email-bridge / slack-watcher / cloudflare-tunnel not audited)
+**Status:** In Progress (shipped: AI Maestro 0.61.0, plugin 1.5.0 / claude-plugin 0.3.0, aimaestro-gateways 0.1.1, lolabot 1.0.2; upstream agent-browser PR #2080. Open: agent.db VACUUM once per host after the prune catches up (retention on since 0.107.39), gateway retry path verified only by tests, email-bridge / slack-watcher / cloudflare-tunnel not audited)
 **Type:** Bug (epic, one fix per repo)
 **Created:** 2026-10-08
 **Requested by:** Juan, 2026-10-08 ("evaluate the logs problem in all the repos of the AI Maestro ecosystem")
@@ -66,3 +66,11 @@ What is ours to do:
 5. Smaller repos.
 
 Each of our repos gets its own PR; AI Maestro and plugin changes follow the normal release chain.
+
+## 2026-12-02: agent.db retention (0.107.39)
+
+Measured on this Mac: `~/.aimaestro/agents` is 67 GB; ai-maestro-app's `agent.db` alone is 19 GB, all live pages (no freelist). Read-only count by relation: `msg_terms` 99.1M rows (about 960 distinct terms per message, the messages average 38 KB because tool output is indexed), `messages` 103k rows (3.9 GB of text), `msg_vec` 103k, `code_symbols` 850k. No orphans: every term row belongs to a stored message. Messages date back to August: nothing had ever been pruned, because `pruneShortTermMemory` (30 days by default) was only reachable through a manual `PATCH .../memory/consolidate {action: "prune"}`.
+
+Fix (Juan chose "prune after nightly", 2026-12-02): the prune runs after every successful consolidation run. It keeps the rule it had (older than the retention, conversation already in `consolidated_conversations` for this agent) and is rewritten to scale: batched `:rm` through an inline id rule (the plan is `stored_prefix_join`), dependents before the message so a failure leaves it for the next run, at most 20,000 messages per run, and no more full orphan scans of `msg_terms`. Test: `tests/memory-prune-short-term.test.ts` (real Cozo, mem engine).
+
+Still to do: the file does not shrink without `VACUUM` (SQLite reuses the freed pages, so growth stops). Once the prune has caught up on a host, run it once per large `agent.db` with the server stopped and free disk at least the size of the file. Not automated on purpose.

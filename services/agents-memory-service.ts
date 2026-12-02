@@ -620,6 +620,12 @@ async function runTriggeredConsolidation(
         conversationsProcessed: result.conversations_processed || 0,
         memoriesCreated: result.memories_created || 0,
       })
+      // B014: indexed messages past the retention, from conversations now in memory, go after each run
+      try {
+        await pruneShortTermMemory(agentDb, agentId)
+      } catch (err) {
+        console.warn(`[Memory Service] Prune after consolidation failed for ${agentId}: ${(err as Error).message}`)
+      }
     }
 
     const nothingNew = conversations.length === 0

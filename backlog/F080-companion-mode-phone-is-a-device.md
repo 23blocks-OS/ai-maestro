@@ -1,6 +1,6 @@
 # F080 — Companion mode makes the phone one of the agent's devices
 
-**Status:** In Progress (the phone as a small device works, 0.106.99; live media waits for the protocol)
+**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before: (the phone as a small device works, 0.106.99; live media waits for the protocol)
 **Type:** Feature
 **Created:** 2026-11-05
 

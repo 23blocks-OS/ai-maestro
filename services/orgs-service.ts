@@ -13,7 +13,6 @@ import {
 import { getSelfHostId } from '@/lib/hosts-config'
 import { type ServiceResult, missingField, notFound, invalidField, alreadyExists, operationFailed } from '@/services/service-errors'
 import type { OrganizationRecord } from '@/types/org'
-import { parseOrgExtras } from '@/lib/org-extras-parse'
 
 const MAX_NAME = 80
 const MAX_DESCRIPTION = 2000
@@ -22,8 +21,6 @@ export interface OrgParams {
   id?: unknown
   name?: unknown
   description?: unknown
-  /** Fields an optional part adds (lib/org-extras) */
-  [extra: string]: unknown
 }
 
 const withHost = (o: Omit<OrganizationRecord, 'hostId'>): OrganizationRecord => ({ ...o, hostId: getSelfHostId() })
@@ -36,14 +33,7 @@ function checkFields(params: OrgParams, creating: boolean): ServiceResult<never>
   if (params.description !== undefined && (typeof params.description !== 'string' || params.description.length > MAX_DESCRIPTION)) {
     return invalidField('description', `description must be text of at most ${MAX_DESCRIPTION} characters`)
   }
-  const extras = parseOrgExtras(params)
-  if ('error' in extras) return invalidField(extras.field, extras.error)
   return null
-}
-
-const extrasOf = (params: OrgParams) => {
-  const x = parseOrgExtras(params)
-  return 'extras' in x ? x.extras : {}
 }
 
 export function listOrgs(): ServiceResult<{ organizations: OrganizationRecord[]; defaultOrg: string }> {
@@ -80,7 +70,7 @@ export function createOrg(params: OrgParams): ServiceResult<{ organization: Orga
   if (!isOrgId(id)) return invalidField('id', 'id must be lowercase letters, digits and hyphens (it is the value of the agent org: tag), at most 64 characters')
   if (getOrg(id)) return alreadyExists('Organization', id)
   try {
-    const o = createOrgRecord({ id, name: String(params.name).trim(), description: typeof params.description === 'string' ? params.description.trim() : undefined, extras: extrasOf(params) })
+    const o = createOrgRecord({ id, name: String(params.name).trim(), description: typeof params.description === 'string' ? params.description.trim() : undefined })
     return { data: { organization: withHost(o) }, status: 201 }
   } catch (error) {
     return operationFailed('create organization', (error as Error).message)
@@ -95,7 +85,7 @@ export function updateOrg(id: string, params: OrgParams): ServiceResult<{ organi
     const o = updateOrgRecord(id, {
       name: typeof params.name === 'string' ? params.name.trim() : undefined,
       description: typeof params.description === 'string' ? params.description.trim() : undefined,
-    }, extrasOf(params))
+    })
     if (!o) return notFound('Organization', id)
     return { data: { organization: withHost(o) }, status: 200 }
   } catch (error) {

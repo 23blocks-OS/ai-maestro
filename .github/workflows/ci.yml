@@ -155,47 +155,6 @@ jobs:
       - name: Type-check the source
         run: yarn typecheck
 
-  public-export:
-    # The private repo only (it has .public-exclude): build the public copy the way a sync does and check it,
-    # so a shared file that still needs a private one fails here, before the public pull request
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          submodules: true
-
-      - name: Private repo?
-        id: private
-        run: echo "yes=$([ -f .public-exclude ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Node.js
-        if: steps.private.outputs.yes == 'true'
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: yarn
-
-      - name: Install dependencies
-        if: steps.private.outputs.yes == 'true'
-        run: yarn install --frozen-lockfile
-
-      - name: Export the public copy
-        if: steps.private.outputs.yes == 'true'
-        run: scripts/export-public.sh "$RUNNER_TEMP/public"
-
-      - name: Check the public copy
-        if: steps.private.outputs.yes == 'true'
-        working-directory: ${{ runner.temp }}/public
-        run: |
-          ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
-          # Some tests run the scripts, which look for their git checkout
-          git init -q && git add -A && git -c user.email=ci@example.invalid -c user.name=ci commit -qm "public copy"
-          yarn lint:mjs
-          yarn typecheck
-          yarn test
-
   email-bridge:
     runs-on: ubuntu-latest
 

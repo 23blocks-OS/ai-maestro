@@ -15,7 +15,7 @@ Wherever AI Maestro shows an agent's terminal, the person can switch to the same
 | Companion (`app/companion/page.tsx`) | Above the terminal pane, beside the avatar | Chat |
 | Immersive (`app/immersive/page.tsx`) | In its top bar | Terminal: the view exists to show the terminal full-screen |
 
-Not changed: the main dashboard and the mobile and tablet dashboards, which have both already.
+Not changed: the main dashboard and the mobile and tablet dashboards, which have both already, and the live meeting room (F108), which has no terminal.
 
 ## 3. Behaviour
 

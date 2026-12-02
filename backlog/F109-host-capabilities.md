@@ -29,6 +29,6 @@ Juan, 2026-11-10: "All hosts share the same code and the same set of features as
 ## Shipped, first step (v0.106.156)
 
 - `lib/host-capabilities.ts`: probe (memory, CPUs, free disk, vault key names, local voice, Claude Code, agent faces), cached a minute. Capabilities: meetings, publicMeetings, lipSyncFace, agentVoice, localVoice, speakingSide, heavyWork, each with a reason.
-- Operator override in `~/.aimaestro/host-capabilities.json`, e.g. `{ "meetings": { "can": false, "why": "meetings run only on the office computer" } }`.
+- Operator override in `~/.aimaestro/host-capabilities.json`, e.g. `{ "meetings": { "can": false, "why": "meetings run only on the MacBook Pro" } }`.
 - Shared over /mesh as the page feed `capabilities` (`GET /api/mesh/capabilities`); Settings → Hosts shows a row per host (hover for the reason).
 - Enforced so far: meeting invites refuse on a host that cannot host meetings. Still open: speaking side and indexing checks, public reachability probe.

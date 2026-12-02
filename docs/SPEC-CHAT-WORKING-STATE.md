@@ -1,6 +1,6 @@
 # Spec: the chat shows what the agent is doing (B038)
 
-Spec of 2026-11-08. Bug B038. Applies to the tmux chat path (`ChatView.tsx`, `MobileChatView.tsx`) and the phone app. The streaming chat (`StreamingChatView.tsx`) has its own events and is out of scope. Read `docs/CHAT-ARCHITECTURE.md` first.
+Spec of 2026-11-08. Bug: [B038](../backlog/B038-chat-shows-no-working-state.md). Applies to the tmux chat path (`ChatView.tsx`, `MobileChatView.tsx`) and the phone app. The streaming chat (`StreamingChatView.tsx`) has its own events and is out of scope. Read `docs/CHAT-ARCHITECTURE.md` first.
 
 ## 1. The problem
 
@@ -23,7 +23,7 @@ Two smaller gaps:
 
 To check during the fix:
 
-- Does presence also fail for some agents? For example remote agents, Codex and other programs, or a missing hook. The report says "no idea at all", which may mean the header doesn't show "Working" either. **Answered after the deploy, for remote agents: yes, the other way round. They show Working while idle. See section 8.**
+- Does presence also fail for some agents? For example remote agents, Codex and other programs, or a missing hook. Juan reports "no idea at all", which may mean the header doesn't show "Working" either. **Answered after the deploy, for remote agents: yes, the other way round. They show Working while idle. See section 8.**
 - Does the phone app read the same status feed?
 
 ## 3. What the person should see

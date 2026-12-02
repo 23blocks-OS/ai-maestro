@@ -97,6 +97,14 @@ Devices are stored per host, not on the person record, because the person's reco
 
 **Ringing the phone (host 0.106.20).** Starting a call whose callee is `person:<id>` sends one Expo push to that person's paired devices that opted in to `call`: title `"<caller> is calling"`, `data { type: call, callId, hostId }`, `channelId: call`, time-sensitive, with `ttl` set to the seconds of ringing left so Expo does not deliver a stale call. An agent callee has no phone and gets no push. The app then reads `GET /api/calls?callee=person:<id>&active=1` (also `?caller=`) to see the call and answers by posting events. One ring per callee per 15 seconds. The title names the caller only when this host knows them (an agent in its registry, a person in its directory); anything else reads "Someone is calling". A cancel or answer elsewhere does not retract the push yet.
 
+**How a call rings a phone (F033, host 0.107.24).** The pairing (`PUT /api/people-devices/<id>`) may carry `ring`; absent leaves what is stored, `null` clears it, and it is never returned (the record shows only `ringKind`).
+- `{ "kind": "apns-voip", "url": "https://…", "ring": "<sealed token>" }` (iOS): the host POSTs `{ ring, call: { id, from, agentId?, video, expiresAt } }` to `url` (only these fields pass the relay; `from` is the caller's display name, under 80 characters). 200: rang, no Expo alert (CallKit shows the call). 410: the phone's token is dead; the host drops `ring` until the phone pairs again and sends the Expo alert for this call. Anything else (400, 502, no answer): the Expo alert.
+- `{ "kind": "expo-data" }` (Android): an Expo push with data only (no title, body or sound), priority high: `data { type: "call", callId, callerAgentId?, from, video, expiresAt, hostId }`. The app wakes and posts its own ringing notification.
+- No `ring`: the Expo alert described above.
+`POST /api/calls` takes `video: true` to ring as a video call; the call record keeps it.
+
+**A person calling a fast-voice agent (F033).** When the caller is a person and the callee is a Jarvis agent with its cerebellum on that lives on this host, the agent answers at once: the host applies `rtc:accept` through the call store (actor the callee, `deviceId: agent:<id>`) and `POST /api/calls` returns the call already `accepted`. Nothing rings. The phone names that `callId` on its `call:said` turns.
+
 **Signaling:** call control events travel as ordinary signed AMP messages with custom `rtc:*` types between agents and between instances. Between a person's app and its host, a direct connection (the existing `/companion-ws`). The state machine decides; the UI shows `connected` only after the media is up.
 
 **Media, in stages:**

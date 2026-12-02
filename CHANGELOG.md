@@ -3,6 +3,20 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.37] - 2026-12-02
+
+### Security
+- AI Maestro's own keys live in the vault (B020). The memory classifier key and the attachment signing key move there from their plain files at server start: stored, read back, and only then removed from the file. If the vault cannot be read, they stay in the file and are used from there. `ANTHROPIC_API_KEY` is read from the vault first, then from the environment. The Claude login token file stays, because it exists for servers that cannot reach the login Keychain.
+- aimaestro-gateways: a gateway bound to a non-loopback address with no `ADMIN_TOKEN` now refuses to start (B017, aimaestro-gateways#14).
+
+## [0.107.36] - 2026-12-02
+
+### Added
+- Every device input logs how long it took to reach the agent and how: seen (with the proof), waiting behind a busy turn, announced but not proven, or in the inbox only. So the next slow turn shows its cause (B037; the 2026-11-07 case could not be read back).
+
+### Docs
+- `docs/SECRETS.md`: the vault does not separate agents on one host; use containers for that (B021).
+
 ## [0.107.35] - 2026-12-02
 
 ### Changed

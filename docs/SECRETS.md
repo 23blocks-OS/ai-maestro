@@ -21,6 +21,8 @@ The agent only needs the name. If a secret is missing, `exec` stops with exit co
 - Linux servers: `secret-tool` needs an unlocked default keyring, which exists only after a desktop login. Over ssh or on a headless host it usually does not, and `aim-secret` fails after 15 seconds with a message saying so. Use the file backend there.
 - `AIM_VAULT_BACKEND=file`: an encrypted file in `~/.aimaestro/vault`. The key sits next to the data, so this is only as safe as the file permissions. It is meant for tests and hosts with no keychain. On such a host the agent runs as the same user and can read that file too, so it protects against accidents (a value pasted into a chat, a script that logs its environment), not against an agent that goes looking for it.
 
+**The vault does not separate agents on one host (B021).** Every agent on a host runs as the same OS user as AI Maestro, so any of them can read every secret on that host, whatever the backend: the file (its key is beside it), the Keychain (`security` reads back an item it wrote without a prompt), an unlocked libsecret keyring. It keeps secrets out of chats, logs and process listings; it does not keep one agent from another. To isolate agents, run them in containers (the Docker backend): a container sees none of the host's vault, keychain or agent keys. The same holds for messaging keys: on a shared host a verified signature proves which key signed, not which agent process sent it (SECURITY.md).
+
 The value is written through stdin, never as a command-line argument, so it does not show up in process listings or shell history. `aim-secret set NAME VALUE` is refused.
 
 ## Choosing the store for a machine

@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.42] - 2026-12-02
+
+### Fixed
+- A message shows who sent it by name, not by id (B033). When a message lands in an inbox, AI Maestro stores the sender's name from the mesh directory in `local.from_name`: an agent's label (else its name), or a person's name. This field is new in AMP 04 (agentmessaging/protocol#37). The name never comes from anything the sender wrote. The dashboard's message list and the hook's notice use it ("You have a new message from Ana Ruiz"). Older messages get it from the directory when listed. `amp-inbox` and `amp-read` show `Name <address>` (plugin 1.19.40, agentmessaging/claude-plugin#62). An unknown sender still shows its address.
+
 ## [0.107.41] - 2026-12-02
 
 ### Fixed

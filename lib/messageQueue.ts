@@ -1,4 +1,5 @@
 import { promises as fs } from 'fs'
+import { displayNameFor } from '@/lib/mesh-directory'
 import { presentStoredMessage } from '@/lib/content-security'
 import * as fsSync from 'fs'
 import path from 'path'
@@ -237,10 +238,14 @@ function convertAMPToMessage(ampMsg: any, source?: { filePath: string; inboxRoot
   const status = ampMsg.metadata?.status || ampMsg.local?.status || 'unread'
   const verification = ampMsg.local?.verification
 
+  // B033: the name this host knows the sender by, never one the sender wrote; older messages ask the directory now
+  const fromLabel = ampMsg.local?.from_name || displayNameFor(envelope.from)
+
   return {
     id,
     from: fromName,
     fromAlias: fromName,
+    ...(fromLabel ? { fromLabel } : {}),
     fromHost,
     ...(verification?.sender_kind ? { senderKind: verification.sender_kind } : {}),
     ...(verification?.contact_id ? { contactId: verification.contact_id } : {}),

@@ -1,6 +1,6 @@
 # B033 — A person's message shows a unique id, not their name
 
-**Status:** Todo
+**Status:** Done (0.107.42, plugin 1.19.40)
 **Type:** Bug
 **Created:** 2026-11-05
 
@@ -44,3 +44,12 @@ see [docs/SPEC-MESH-ENTITIES.md](../docs/SPEC-MESH-ENTITIES.md).
 - Test: a person and an agent show their names in each place; an unknown sender shows the address; a name in the message text
   changes nothing.
 - Effort: S after F089.
+
+## Done (0.107.42, 2026-12-02)
+
+- Protocol first: AMP 04 now defines an optional `local.from_name`, the provider's name for the sender from its own directory, never from sender-written fields; clients show it next to `envelope.from` (agentmessaging/protocol#37).
+- At delivery, `lib/amp-inbox-writer.ts` writes `local.from_name` from the mesh directory (`displayNameFor`: an agent's label, else its name; a person's name). The directory is F089 step 1, so the name is known on every host, also when the sender's host sleeps.
+- `lib/messageQueue.ts` sets `fromLabel` from `local.from_name`, or asks the directory for older messages; the dashboard already preferred `fromLabel`. The hook's notice prefers `fromLabel`.
+- `amp-inbox.sh` and `amp-read.sh` print `Name <address>` (agentmessaging/claude-plugin#62, plugin 1.19.40, ai-maestro-plugins#134).
+- Tests: `tests/b033-from-name.test.ts` (a person by name, an agent by its label, an unknown sender and a name in the message text get none); `tests/unit/show_from_name.bats` upstream.
+- Shown once the sender's entity has reached this host's directory (up to about 30 s per mesh hop after deploy).

@@ -90,6 +90,25 @@ describe('mesh-forwarded mail is verified and the result recorded', () => {
     expect(verification).toMatchObject({ state: 'unverified', reason: 'no_signature' })
   })
 
+  it('a forward keeps the sender\'s id and send time, so an outbox retry stores what the sender was told (B034)', async () => {
+    const sentAt = '2026-12-02T15:35:11.036Z'
+    const body: any = { from: 'pas-lola@acme.aimaestro.local', to: 'bob', subject: 'late', payload: { type: 'notification', message: 'hi' },
+      _forwarded: { original_from: 'pas-lola@acme.aimaestro.local', original_to: 'bob@acme.aimaestro.local', forwarded_by: 'mini', forwarded_at: sentAt } }
+    const r = await routeMessage(body, null, 'mini', 'msg_1796225711036_n3t2l49', null, null)
+    expect((r.data as any)?.id).toBe('msg_1796225711036_n3t2l49')
+    const env = (deliverMock.mock.calls[0] as any[])[0].envelope
+    expect(env).toMatchObject({ id: 'msg_1796225711036_n3t2l49', timestamp: sentAt })
+  })
+
+  it('a malformed id or a send time from the future is not kept', async () => {
+    const body: any = { from: 'pas-lola@acme.aimaestro.local', to: 'bob', subject: 'x', payload: { type: 'notification', message: 'hi' },
+      _forwarded: { forwarded_at: new Date(Date.now() + 86_400_000).toISOString() } }
+    await routeMessage(body, null, 'mini', '../../evil', null, null)
+    const env = (deliverMock.mock.calls[0] as any[])[0].envelope
+    expect(env.id).toMatch(/^msg_\d+_[a-z0-9]+$/)
+    expect(Date.parse(env.timestamp)).toBeLessThanOrEqual(Date.now())
+  })
+
   it('the sender key changing is delivered but NOT marked verified', async () => {
     const first = await forward()
     expect(first.verification.state).toBe('verified')

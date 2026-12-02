@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.39] - 2026-12-02
+
+### Fixed
+- Agent databases stop growing forever (B014). The 30-day prune of indexed conversation messages existed but nothing called it, so one agent's database reached 19 GB (99 million term rows for 103,000 messages). It now runs after every consolidation run. It removes messages older than 30 days, only from conversations already consolidated into memory, together with their embeddings, terms and code symbols. Deletes go in batches through a keyed join (a prefix scan per message), and at most 20,000 messages go per run, so a large backlog is spread over several nights. The transcripts on disk stay, and the indexer does not index pruned messages again. The file itself shrinks only after a `VACUUM`; until then, the space is reused.
+
 ## [0.107.38] - 2026-12-02
 
 ### Fixed

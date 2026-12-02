@@ -1,6 +1,6 @@
 # F059 - V1: A voice call with an agent
 
-**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before: (signalling and the turn-by-turn voice mode exist; the agent's own voice, Scribe hearing and the cerebellum are built and measured for devices, about 2.5 s a turn; live audio both ways is what a call still needs)
+**Status:** In Progress (signalling and the turn-by-turn voice mode exist; the agent's own voice, Scribe hearing and the cerebellum are built and measured for devices, about 2.5 s a turn; live audio both ways is what a call still needs)
 **Type:** Feature
 **Created:** 2026-11-02
 

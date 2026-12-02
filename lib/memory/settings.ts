@@ -6,6 +6,7 @@
  * permissions; the API key is never returned unmasked by any endpoint.
  */
 
+import { serviceSecret, vaultReady, migrateToVault, forgetServiceSecret, CLASSIFIER_KEY } from '@/lib/service-secrets'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -35,12 +36,33 @@ export const DEFAULT_CLASSIFIER_SETTINGS: ClassifierSettings = {
 const settingsFile = () => path.join(os.homedir(), '.aimaestro', 'memory-settings.json')
 
 export function loadClassifierSettings(): ClassifierSettings {
+  let s: ClassifierSettings
   try {
     const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))
-    return { ...DEFAULT_CLASSIFIER_SETTINGS, ...(raw?.classifier || {}) }
+    s = { ...DEFAULT_CLASSIFIER_SETTINGS, ...(raw?.classifier || {}) }
   } catch {
-    return { ...DEFAULT_CLASSIFIER_SETTINGS }
+    s = { ...DEFAULT_CLASSIFIER_SETTINGS }
   }
+  // The key lives in the vault (B020); a key still in the file is one the vault could not take yet
+  return s.apiKey ? s : { ...s, apiKey: serviceSecret(CLASSIFIER_KEY) || '' }
+}
+
+/** The key as the file holds it (before B020, or when the vault failed) */
+function fileClassifierKey(): string | null {
+  try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))?.classifier?.apiKey || null } catch { return null }
+}
+
+function blankFileClassifierKey(): void {
+  let fileData: Record<string, any> = {}
+  try { fileData = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) } catch { return }
+  if (!fileData.classifier?.apiKey) return
+  fileData.classifier = { ...fileData.classifier, apiKey: '' }
+  fs.writeFileSync(settingsFile(), JSON.stringify(fileData, null, 2), { mode: 0o600 })
+}
+
+/** At start: the file's key into the vault (B020) */
+export function migrateClassifierKey() {
+  return migrateToVault(CLASSIFIER_KEY, fileClassifierKey(), blankFileClassifierKey)
 }
 
 /**
@@ -188,6 +210,10 @@ export function saveClassifierSettings(update: Partial<ClassifierSettings>): Cla
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true })
   fs.writeFileSync(settingsFile(), JSON.stringify(fileData, null, 2), { mode: 0o600 })
   fs.chmodSync(settingsFile(), 0o600)
+  // A new key goes on into the vault; the file keeps it only until the vault has it (B020)
+  if (typeof update.apiKey === 'string' && update.apiKey.trim() && vaultReady()) {
+    void forgetServiceSecret(CLASSIFIER_KEY).then(() => migrateClassifierKey())
+  }
   return next
 }
 
@@ -198,6 +224,7 @@ export function clearClassifierKey(): ClassifierSettings {
   fileData.classifier = { ...current, apiKey: '' }
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true })
   fs.writeFileSync(settingsFile(), JSON.stringify(fileData, null, 2), { mode: 0o600 })
+  void forgetServiceSecret(CLASSIFIER_KEY)
   return { ...current, apiKey: '' }
 }
 

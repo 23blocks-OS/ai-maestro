@@ -32,6 +32,7 @@
  * unnecessary and the second would be a claim we have not earned.
  */
 
+import { serviceSecret, migrateToVault, ATTACHMENT_KEY } from '@/lib/service-secrets'
 import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
@@ -327,16 +328,29 @@ export function readContent(digest: string): Buffer | null {
  * one attachment id, signed with a host secret and expiring, gives exactly the
  * access needed and nothing else.
  */
+const tokenKeyFile = () => path.join(os.homedir(), '.aimaestro', 'attachment-token.key')
+
 function tokenSecret(): string {
-  const file = path.join(os.homedir(), '.aimaestro', 'attachment-token.key')
+  // In the vault since B020; the file is the old place, and the place a new key starts until the vault takes it
+  const fromVault = serviceSecret(ATTACHMENT_KEY)
+  if (fromVault) return fromVault
+  const file = tokenKeyFile()
   try {
     return fs.readFileSync(file, 'utf8').trim()
   } catch {
     const secret = crypto.randomBytes(32).toString('hex')
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, secret, { mode: 0o600 })
+    void migrateAttachmentKey()
     return secret
   }
+}
+
+/** At start (and after a new key is made): the file's key into the vault (B020) */
+export function migrateAttachmentKey() {
+  let plain: string | null = null
+  try { plain = fs.readFileSync(tokenKeyFile(), 'utf8').trim() || null } catch { /* none */ }
+  return migrateToVault(ATTACHMENT_KEY, plain, () => fs.rmSync(tokenKeyFile(), { force: true }))
 }
 
 export function signToken(id: string, expiresAtMs: number): string {

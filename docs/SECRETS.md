@@ -25,6 +25,10 @@ The agent only needs the name. If a secret is missing, `exec` stops with exit co
 
 The value is written through stdin, never as a command-line argument, so it does not show up in process listings or shell history. `aim-secret set NAME VALUE` is refused.
 
+## AI Maestro's own keys
+
+The service keeps its own keys in the same vault (B020): `AIM_MEMORY_CLASSIFIER_KEY` (Settings > Memory), `AIM_ATTACHMENT_TOKEN_KEY` (signs attachment download links) and, if you set it, `ANTHROPIC_API_KEY` for the memory fallback (the vault first, then the server's environment). They are read once when the server starts (`lib/service-secrets.ts`). Copies left in the old plain files (`memory-settings.json`, `attachment-token.key`) are moved into the vault at start, read back, and only then removed; when the vault cannot be read they stay where they are and are used from there. `~/.aimaestro/claude-oauth-token` stays a file on purpose: it is for a server that cannot reach the login Keychain.
+
 ## Choosing the store for a machine
 
 ```bash

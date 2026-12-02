@@ -1016,7 +1016,13 @@ export async function promoteMemories(
 }
 
 /**
- * Prune old short-term memories that have been consolidated
+ * Prune old short-term memories that have been consolidated: indexed messages older than the retention, from
+ * conversations already consolidated into memory, with their embeddings, terms and code symbols. The transcripts
+ * on disk stay, and the indexer tracks progress per conversation, so pruned messages are not indexed again.
+ *
+ * Deletes go in batches through a keyed join (a prefix scan per id), never a scan of msg_terms, which holds
+ * about a thousand rows per long message (99M rows on one agent, B014). At most `limit` messages per run, so a
+ * large first backlog is spread over several nights.
  */
 export async function pruneShortTermMemory(
   agentDb: AgentDatabase,
@@ -1024,102 +1030,47 @@ export async function pruneShortTermMemory(
   options: {
     retentionDays?: number
     dryRun?: boolean
+    limit?: number
   } = {}
 ): Promise<{ pruned: number }> {
-  const retentionDays = options.retentionDays || DEFAULT_MEMORY_SETTINGS.retention.shortTermDays
+  const retentionDays = options.retentionDays ?? DEFAULT_MEMORY_SETTINGS.retention.shortTermDays
 
-  if (retentionDays === 0) {
+  if (!retentionDays) {
     console.log('[CONSOLIDATE] Pruning disabled (retentionDays = 0)')
     return { pruned: 0 }
   }
 
   const cutoffTime = Date.now() - (retentionDays * 24 * 60 * 60 * 1000)
+  const limit = options.limit ?? 20000
 
-  // Find messages older than retention that are in consolidated conversations
-  // Fix: messages table has columns (msg_id, conversation_file, role, ts, text) — no agent_id or timestamp
-  // Filter by agent_id via consolidated_conversations which does have that column
+  // messages has no agent_id; consolidated_conversations does, and says the memories were extracted first
   const result = await agentDb.run(`
-    ?[msg_id, conversation_file] :=
+    ?[msg_id] :=
       *messages{msg_id, conversation_file, ts},
       ts < ${cutoffTime},
       *consolidated_conversations{conversation_file, agent_id},
       agent_id = ${escapeForCozo(agentId)}
+    :limit ${Math.max(1, Math.floor(limit))}
   `)
+  const ids = (result.rows as unknown[][]).map((r) => String(r[0]))
+  if (options.dryRun || ids.length === 0) return { pruned: ids.length }
 
-  const toPrune = result.rows.length
-
-  if (!options.dryRun && toPrune > 0) {
-    // Delete messages
-    for (const row of result.rows) {
-      const msgId = row[0] as string
-      try {
-        await agentDb.run(`
-          ?[msg_id] <- [[${escapeForCozo(msgId)}]]
-          :delete messages
-        `)
-        // Also delete embeddings
-        await agentDb.run(`
-          ?[msg_id] <- [[${escapeForCozo(msgId)}]]
-          :delete msg_vec
-        `)
-      } catch (error: any) {
-        console.error(`[CONSOLIDATE] Failed to delete ${msgId}:`, error.message)
-      }
-    }
-    console.log(`[CONSOLIDATE] Pruned ${toPrune} old messages`)
-
-    // Orphan cleanup: best-effort, non-fatal
-    // If process crashes between memory deletion and orphan cleanup,
-    // orphans will accumulate but won't cause data corruption.
-    // The outer try/catch ensures orphan cleanup failures never crash pruning.
+  let pruned = 0
+  for (let i = 0; i < ids.length; i += 500) {
+    const batch = ids.slice(i, i + 500)
+    const rows = batch.map((id) => `[${escapeForCozo(id)}]`).join(', ')
     try {
-      // Delete orphaned msg_terms rows whose msg_id no longer exists in messages
-      try {
-        const orphanedTerms = await agentDb.run(`
-          ?[msg_id, term] :=
-            *msg_terms{msg_id, term},
-            not *messages{msg_id}
-        `)
-        if (orphanedTerms.rows.length > 0) {
-          for (const row of orphanedTerms.rows) {
-            const orphanMsgId = row[0] as string
-            const orphanTerm = row[1] as string
-            await agentDb.run(`
-              ?[msg_id, term] <- [[${escapeForCozo(orphanMsgId)}, ${escapeForCozo(orphanTerm)}]]
-              :delete msg_terms
-            `)
-          }
-          console.log(`[CONSOLIDATE] Deleted ${orphanedTerms.rows.length} orphaned msg_terms rows`)
-        }
-      } catch (error: any) {
-        console.error(`[CONSOLIDATE] Failed to delete orphaned msg_terms:`, error.message)
-      }
-
-      // Delete orphaned code_symbols rows whose msg_id no longer exists in messages
-      try {
-        const orphanedSymbols = await agentDb.run(`
-          ?[msg_id, symbol] :=
-            *code_symbols{msg_id, symbol},
-            not *messages{msg_id}
-        `)
-        if (orphanedSymbols.rows.length > 0) {
-          for (const row of orphanedSymbols.rows) {
-            const orphanMsgId = row[0] as string
-            const orphanSymbol = row[1] as string
-            await agentDb.run(`
-              ?[msg_id, symbol] <- [[${escapeForCozo(orphanMsgId)}, ${escapeForCozo(orphanSymbol)}]]
-              :delete code_symbols
-            `)
-          }
-          console.log(`[CONSOLIDATE] Deleted ${orphanedSymbols.rows.length} orphaned code_symbols rows`)
-        }
-      } catch (error: any) {
-        console.error(`[CONSOLIDATE] Failed to delete orphaned code_symbols:`, error.message)
-      }
-    } catch (orphanErr) {
-      console.warn('[CONSOLIDATE] Non-fatal: orphan cleanup failed:', orphanErr)
+      // Dependents first: a failure halfway leaves the message, so the next run finds it again
+      await agentDb.run(`ids[msg_id] <- [${rows}]\n?[msg_id, term] := ids[msg_id], *msg_terms{msg_id, term}\n:rm msg_terms {msg_id, term}`)
+      await agentDb.run(`ids[msg_id] <- [${rows}]\n?[msg_id, symbol] := ids[msg_id], *code_symbols{msg_id, symbol}\n:rm code_symbols {msg_id, symbol}`)
+      await agentDb.run(`ids[msg_id] <- [${rows}]\n?[msg_id] := ids[msg_id], *msg_vec{msg_id}\n:rm msg_vec {msg_id}`)
+      await agentDb.run(`ids[msg_id] <- [${rows}]\n?[msg_id] := ids[msg_id], *messages{msg_id}\n:rm messages {msg_id}`)
+      pruned += batch.length
+    } catch (error: any) {
+      console.error(`[CONSOLIDATE] Prune batch failed, the rest waits for the next run: ${error.message}`)
+      break
     }
   }
-
-  return { pruned: options.dryRun ? toPrune : toPrune }
+  console.log(`[CONSOLIDATE] Pruned ${pruned} messages older than ${retentionDays} days${ids.length >= limit ? ' (more remain for the next run)' : ''}`)
+  return { pruned }
 }

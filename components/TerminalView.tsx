@@ -472,6 +472,25 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
     }
   }, [terminal, isConnected, sendMessage])
 
+  // The window you are using gets the terminal's size back (B001). Another browser on this agent may have
+  // resized it since; ours did not change, so onResize above stays quiet. A hidden tab (inactive terminal) does not claim.
+  useEffect(() => {
+    if (!terminal || !isConnected) return
+    const claim = () => {
+      if (!historyCompleteRef.current || document.visibilityState !== 'visible') return
+      const el = terminalRef.current
+      if (!el || getComputedStyle(el).visibility === 'hidden' || el.getBoundingClientRect().width === 0) return
+      lastSentSizeRef.current = { cols: terminal.cols, rows: terminal.rows }
+      sendMessage(createResizeMessage(terminal.cols, terminal.rows))
+    }
+    window.addEventListener('focus', claim)
+    document.addEventListener('visibilitychange', claim)
+    return () => {
+      window.removeEventListener('focus', claim)
+      document.removeEventListener('visibilitychange', claim)
+    }
+  }, [terminal, isConnected, sendMessage])
+
   // Mobile touch scroll handler - attach to document to capture all touches
   useEffect(() => {
     if (!isMobile || !terminal || !terminalRef.current) return

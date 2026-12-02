@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.34] - 2026-12-02
+
+### Fixed
+- Two browsers on one agent: the window you are using gets the terminal's size back (B001). A terminal that regains focus sends its size again, and the server makes tmux hear a size the PTY already has (one row and back, `lib/pty-size.mjs`); before, the other browser kept the window and this one rendered cut off. tmux session groups were tried and do not help: grouped sessions share their windows, so they share the size, and each viewer would add a session.
+
 ## [0.107.33] - 2026-12-02
 
 ### Fixed

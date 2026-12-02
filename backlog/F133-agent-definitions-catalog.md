@@ -1,6 +1,6 @@
 # F133 — Agent definitions: list them, add one from a repo URL
 
-**Status:** In Progress
+**Status:** Done (0.107.0-0.107.3: types from a manifest, add from a repo URL, update and remove, skills)
 **Type:** Feature
 **Created:** 2026-11-24
 

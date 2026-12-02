@@ -1,6 +1,6 @@
 # F132 — An agent acts only as itself (GHSA-mmf3-jr8g-c546)
 
-**Status:** In Progress
+**Status:** Done (0.106.284; advisory published 2026-11-29)
 **Type:** Feature (security hardening)
 **Created:** 2026-11-23
 

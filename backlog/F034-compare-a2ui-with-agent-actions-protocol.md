@@ -1,6 +1,6 @@
 # F034 - Compare Google's A2UI with the Agent Actions Protocol (AAP)
 
-**Status:** Todo (research)
+**Status:** Done (covered by F114's research and prototype)
 **Type:** Research / possible protocol alignment
 **Created:** 2026-10-09
 **Requested by:** Juan, 2026-10-09 ("save this to check against agent actions protocol")

@@ -74,3 +74,11 @@ Measured on this Mac: `~/.aimaestro/agents` is 67 GB; ai-maestro-app's `agent.db
 Fix (Juan chose "prune after nightly", 2026-12-02): the prune runs after every successful consolidation run. It keeps the rule it had (older than the retention, conversation already in `consolidated_conversations` for this agent) and is rewritten to scale: batched `:rm` through an inline id rule (the plan is `stored_prefix_join`), dependents before the message so a failure leaves it for the next run, at most 20,000 messages per run, and no more full orphan scans of `msg_terms`. Test: `tests/memory-prune-short-term.test.ts` (real Cozo, mem engine).
 
 Still to do: the file does not shrink without `VACUUM` (SQLite reuses the freed pages, so growth stops). Once the prune has caught up on a host, run it once per large `agent.db` with the server stopped and free disk at least the size of the file. Not automated on purpose.
+
+## Agent databases (2026-12-02, 0.107.45)
+
+- The 30-day prune (0.107.39) only removes messages from consolidated conversations. Memory consolidation is paused on this Mac, mac-mini and mini-lola (`~/.aimaestro/memory-settings.json`), so it removes almost nothing: 47,621 messages across 176 agents here. About 92% of old indexed messages exist only in the index (Claude Code deleted the transcripts), so deleting by age loses history. Decision (Juan, 2026-12-02): keep the history, shrink the search terms.
+- The size is not history. 97% of `msg_terms` rows (99M for 103k messages on the largest agent) belong to `api-request-blob` records: Claude Code's copy of the system prompt, tool list and history for every API request. They have not been indexed since 0.93.6, and `scripts/purge-non-conversation-memory.mjs` removes the old ones. It was run on 2026-10-21 and skipped the databases the server had open, including the 20 GB one.
+- Measured on a copy of that database: 57,838 non-conversation rows removed in 409 s, 20.1 GB down to 332 MB. User and assistant rows (5,233 and 40,683) and their vectors were unchanged, and a keyword search gave the same 59 hits.
+- New: `--drop-backups` deletes each backup once the kept rows match.
+- To do per host: stop the server, `node scripts/purge-non-conversation-memory.mjs --apply --drop-backups`, then start it again. Also delete the 21 GB of 2026-10-21 backups on this Mac (`agent.db.before-purge-2026-10-21*`).

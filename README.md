@@ -8,7 +8,7 @@
 
 **The OS for AI-first organizations — orchestrate any AI agent with persistent memory, agent-to-agent messaging, and multi-machine support.**
 
-[![Version](https://img.shields.io/badge/version-0.107.44-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
+[![Version](https://img.shields.io/badge/version-0.107.45-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/23blocks-OS/ai-maestro)
 [![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/23blocks-OS/ai-maestro?style=social)](https://github.com/23blocks-OS/ai-maestro)
@@ -49,7 +49,7 @@ AI Maestro is the container and orchestrator for agents. With the open protocols
 | **Lola** | Skills only. One session on the open [lolabot framework](https://github.com/23blocks-OS/lolabot): a brain folder, memory and working habits. |
 | **Jarvis** | Skills plus composition. The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. Its parts come from a private module. A host without the module runs Jarvis agents through their main session. |
 
-You set the type in the agent profile or the create wizard. Turn on Settings, Experiments, "Jarvis agent support" first. The type moves with the agent between hosts. Planned ([F133](./backlog/F133-agent-definitions-catalog.md)): your own types, defined in a git repo, and types that build on other types. [How types work](./docs/ARCHITECTURE.md#agent-types).
+You set the type in the agent profile or the create wizard. Turn on Settings, Experiments, "Jarvis agent support" first. The type moves with the agent between hosts. Your own types live in a git repo: add one by its URL, and a type can build on another type ([F133](./backlog/F133-agent-definitions-catalog.md)). [How types work](./docs/ARCHITECTURE.md#agent-types).
 
 ---
 

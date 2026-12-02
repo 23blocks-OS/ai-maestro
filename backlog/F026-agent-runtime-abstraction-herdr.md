@@ -1,6 +1,6 @@
 # F026 — Agent runtime abstraction (Phase 0), and a Herdr evaluation
 
-**Status:** In Progress (Phase 0 only; Herdr phases 1–7 parked)
+**Status:** Done (0.50.0; the Herdr phases are parked)
 **Type:** Feature / refactor
 **Created:** 2026-10-05
 **Requested by:** Juan, 2026-10-05

@@ -29,7 +29,7 @@ Index of features and bugs. Each entry links to a detail file under [`backlog/`]
 - **F009** — [Corrections as their own kind of memory](./backlog/F009-memory-corrections.md) — `Done` (v0.43.0)
 - **F010** — [Deliver AMP messages through Claude Code's own session inbox](./backlog/F010-cross-session-inbox-delivery.md) — `Todo`
 - **F011** — [Each agent has its own browser, and you can watch it work](./backlog/F011-agent-browser.md) — `Todo`
-- **F012** — [Agents that look alive (animated avatars)](./backlog/F012-living-avatars.md) — `In Progress`
+- **F012** — [Agents that look alive (animated avatars)](./backlog/F012-living-avatars.md) — `In Progress` (loops and LiveAvatar in 0.44.0-0.44.1; open: Veo loops (needs a paid Gemini key), a sleeping loop, a generate-loops UI; untouched since 2026-09-23)
 - **F013** — [Stall alarm: tell a human when an agent is stuck](./backlog/F013-stall-alarm.md) — `Todo`
 - **F014** — [Ambiguity-aware restore: when unsure, do nothing](./backlog/F014-ambiguity-aware-restore.md) — `Todo`
 - **F015** — [AMP topics (channels) with replayable offsets](./backlog/F015-amp-topics.md) — `Todo`
@@ -41,43 +41,43 @@ Index of features and bugs. Each entry links to a detail file under [`backlog/`]
 - **F021** — [Audit instructions that trigger extra actions](./backlog/F021-action-instruction-audit.md) — `Todo`
 - **F022** — [Local models for small agents and AI Maestro's own background jobs](./backlog/F022-local-models.md) — `Blocked` (not ready yet)
 - **F023** — [Prompt-cache notes](./backlog/F023-prompt-cache-notes.md) — `Todo` (parked, low gain)
-- **F024** — [Agent Files Protocol (AFP) and the agent-files skill, backed by Garage](./backlog/F024-agent-files-afp.md) — `In Progress` (spec published, spike running)
+- **F024** — [Agent Files Protocol (AFP) and the agent-files skill, backed by Garage](./backlog/F024-agent-files-afp.md) — `In Progress` (phases 0-2 in 0.49.0-0.49.1; open: phase 3, spaces in Settings, a Files view, per-host keys; phase 4 hardening; untouched since 2026-10-05)
 - **F025** — [The chat header shows what the terminal status bar shows](./backlog/F025-chat-header-parity.md) — `Done` (0.49.8)
 
-- **F026** — [Agent runtime abstraction (Phase 0), and a Herdr evaluation](./backlog/F026-agent-runtime-abstraction-herdr.md) — `In Progress` (Phase 0 only; Herdr phases parked)
-- **F027** — [Every message wakes its agent, on any host, with or without the server](./backlog/F027-reliable-message-wake.md) — `In Progress` (sweeper 0.49.9, on by default 0.50.0; doorbell 0.50.2; one delivery path still open)
+- **F026** — [Agent runtime abstraction (Phase 0), and a Herdr evaluation](./backlog/F026-agent-runtime-abstraction-herdr.md) — `Done` (0.50.0; the Herdr phases are parked)
+- **F027** — [Every message wakes its agent, on any host, with or without the server](./backlog/F027-reliable-message-wake.md) — `Done` (sweeper 0.49.9, on by default 0.50.0, doorbell 0.50.2; phase 3, one delivery path, deferred by the plan itself)
 - **F028** — [Grok Build agents, and approval cards for Grok and Codex](./backlog/F028-grok-build-support.md) — `Done` (0.60.0; open items listed in the file)
 - **F029** — [A test safety net for routes, headless mode and the hook](./backlog/F029-route-and-hook-safety-net.md) — `Done` (0.62.0)
 - **F030** — [Reply to an earlier message in the chat (quote-reply)](./backlog/F030-reply-to-an-earlier-message.md) — `Todo`
 - **F031** — [Stop advertising Aider; keep it launchable but deprecated](./backlog/F031-retire-aider-from-supported-agents.md) — `Done` (0.62.1)
 - **F032** — [Stop claiming GitHub Copilot as a supported agent](./backlog/F032-stop-claiming-github-copilot.md) — `Done` (0.62.1)
-- **F033** — [A local secret vault: agents use credentials without the model ever seeing them](./backlog/F033-secret-vault-agents-use-without-seeing.md) — `In Progress` (CLI 0.63.0; Claude Code mod 0.64.0; chat card 0.65.0; agent skill 0.66.0; per-agent scoping open)
-- **F034** — [Compare Google's A2UI with the Agent Actions Protocol](./backlog/F034-compare-a2ui-with-agent-actions-protocol.md) — `Todo` (research; pasted summary not yet verified)
+- **F033** — [A local secret vault: agents use credentials without the model ever seeing them](./backlog/F033-secret-vault-agents-use-without-seeing.md) — `Done` (CLI 0.63.0, mod 0.64.0, card 0.65.0, skill 0.66.0; per-agent scoping is F065)
+- **F034** — [Compare Google's A2UI with the Agent Actions Protocol](./backlog/F034-compare-a2ui-with-agent-actions-protocol.md) — `Done` (covered by F114's research and prototype)
 - **F035** — [Agents only write their own area: the outbox design (AMP delivery)](./backlog/F035-amp-outbox-delivery.md) — `Todo` (design note written, awaiting review; fixes #555; continues F027 Phase 3)
-- **F036** — [Pi and OpenClaw: from "runs in the terminal" to real support](./backlog/F036-pi-and-openclaw-support.md) — `In Progress` (messaging tools for Pi 0.106.9; Pi launch 0.67.4; Node/zstd and launch-check findings from a mac-mini test)
-- **F037** — [Let the SQL skill change data, but only with a person's approval](./backlog/F037-sql-writes-with-approval.md) — `In Progress` (0.68.0: write door and terminal approval shipped; AI Maestro card, Claude Code mod and support hand-off open)
-- **F038** — [GitHub Copilot CLI: from "runs in the terminal" to real support](./backlog/F038-github-copilot-cli-support.md) — `In Progress` (launch 0.68.1; trust-question card, status, chat reader open; issue #572)
+- **F036** — [Pi and OpenClaw: from "runs in the terminal" to real support](./backlog/F036-pi-and-openclaw-support.md) — `In Progress` (Pi: launch 0.67.4, chat 0.78.0, model turn 0.106.5, messaging 0.106.9; open: OpenClaw transcript reader and an end-to-end check, the Pi extension on a live session, website listing)
+- **F037** — [Let the SQL skill change data, but only with a person's approval](./backlog/F037-sql-writes-with-approval.md) — `In Progress` (write door 0.68.0, chat card 0.79.0, Claude Code mod 0.81.0; open: one live write against a real staging database)
+- **F038** — [GitHub Copilot CLI: from "runs in the terminal" to real support](./backlog/F038-github-copilot-cli-support.md) — `In Progress` (launch 0.68.1, trust cards 0.69.1, chat reader and run/edit cards 0.80.0; open: an end-to-end test with a login, Copilot status in getActivity, AMP for Copilot, listing)
 - **F039** — [A way back in: an `ai-maestro` command, a desktop launcher and a PWA](./backlog/F039-desktop-launcher-and-pwa.md) — `Done` (0.77.0)
-- **F040** — [Waking and creating agents: launch options declared per tool, one-click wake](./backlog/F040-wake-and-create-ux-launch-options.md) — `In Progress` (step 1 shipped in 0.69.0; steps 2 to 4 open)
+- **F040** — [Waking and creating agents: launch options declared per tool, one-click wake](./backlog/F040-wake-and-create-ux-launch-options.md) — `Done` (0.76.0)
 - **F041** — [Windows without WSL: can psmux stand in for tmux?](./backlog/F041-windows-native-with-psmux.md) — `Done` (0.107.8; plugin and AMP/AID scripts 0.107.9)
-- **F042** — [Who may message whom: a policy on every send, with a reason on every denial](./backlog/F042-send-path-policy-with-reasons.md) — `In Progress` (phase 1 in 0.106.222: rules file, check on every send path, why API; phases 2a and 2b in 0.106.229: version 2 rules, decision log, audit mode, lint, tests in the file; next: tell agents whom they may reach)
+- **F042** — [Who may message whom: a policy on every send, with a reason on every denial](./backlog/F042-send-path-policy-with-reasons.md) — `In Progress` (phase 1 in 0.106.222, phases 2a-2b in 0.106.229; next: tell agents whom they may reach, a who-reaches-whom view, a rule editor, device/wake/task actions)
 - **F043** — [Pairing with another person's AI Maestro: invite codes, held senders, visible delivery state](./backlog/F043-federation-between-people.md) — `Todo` (idea from lolad; builds on F035)
 - **F044** — [Agent lifecycle and isolation: ideas from lolad to check against what we have](./backlog/F044-agent-lifecycle-and-isolation-ideas.md) — `Todo` (checklist)
 - **F045** — [A tmux self-check: run our exact tmux calls against any tmux binary](./backlog/F045-tmux-self-check-and-conformance-suite.md) — `Done` (0.107.8: `node scripts/tmux-selfcheck.mjs`)
 - **F046** — [Plugin build: lock the upstream commits and show what changed](./backlog/F046-plugin-build-lock-file-and-upstream-diff.md) — `Todo`
 - **F047** — [Dependency hygiene: Node end of life, scheduled audit, npm supply chain](./backlog/F047-node-eol-and-dependency-hygiene.md) — `Todo`
 - **F048** — [A security status view per host](./backlog/F048-host-security-status-view.md) — `Todo`
-- **F049** — [Claude Code on Google Vertex AI, with the host's own login](./backlog/F049-claude-code-on-vertex-setup.md) — `In Progress` (script shipped 0.106.10; not yet run on a real host)
-- **F050** — [Voice and video with agents: the five stages, the pipeline and the providers (umbrella)](./backlog/F050-agent-initiated-voice-calls-umbrella.md) — `In Progress` (plan of record 2026-11-02)
+- **F049** — [Claude Code on Google Vertex AI, with the host's own login](./backlog/F049-claude-code-on-vertex-setup.md) — `In Progress` (script and tests in 0.106.10; open: a run on a real host, the messaging profile in the Wake dialog)
+- **F050** — [Voice and video with agents: the five stages, the pipeline and the providers (umbrella)](./backlog/F050-agent-initiated-voice-calls-umbrella.md) — `In Progress` (umbrella; V1 is F059, V2-V6 not started)
 - **F051** — [Call lifecycle and coordinator (#697, #701, #709)](./backlog/F051-amp-rtc-call-lifecycle-and-coordinator.md) — `Wontfix` (merged into F059)
 - **F052** — [Real-time audio: media adapter and browser microphone (#698, #705, #710)](./backlog/F052-voice-media-adapter-and-browser-audio.md) — `Wontfix` (merged into F059)
 - **F053** — [An agent's call rings a locked iPhone (#699, #707)](./backlog/F053-incoming-agent-call-on-iphone.md) — `Wontfix` (merged into F059)
 - **F054** — [Shared voice rooms for people and agents (#703)](./backlog/F054-voice-rooms-in-zoom-view.md) — `Wontfix` (split into F061 and F062)
 - **F055** — [Call interoperability and failure tests (#700)](./backlog/F055-amp-rtc-interoperability-tests.md) — `Wontfix` (folded into each stage)
 - **F056** — [The AMP-RTC protocol drafts (agentmessaging/protocol #22-#24, #26-#31)](./backlog/F056-amp-rtc-protocol-drafts.md) — `Blocked` (until V1 runs a real call)
-- **F057** — [A directory of humans, owned by hosts the way agents are](./backlog/F057-humans-directory.md) — `In Progress`
+- **F057** — [A directory of humans, owned by hosts the way agents are](./backlog/F057-humans-directory.md) — `In Progress` (directory 0.106.15, app pairing 0.106.16, calls to people 0.106.20-0.106.30, person messages 0.106.53, person approvers 0.106.230, mesh copy F089; open: chat messages from the dashboard are not attributed to a person)
 - **F058** — [Optional access token for instances exposed to the internet (experiment)](./backlog/F058-optional-access-token-internet.md) — `Todo`
-- **F059** — [V1: A voice call with an agent](./backlog/F059-v1-voice-call-with-an-agent.md) — `In Progress` (the voice pieces exist for devices, about 2.5 s a turn; live audio is next)
+- **F059** — [V1: A voice call with an agent](./backlog/F059-v1-voice-call-with-an-agent.md) — `In Progress` (call turns through the fast voice 0.107.16 and 0.107.24, real ringing 0.107.27; open: live audio both ways, /api/voice/sessions, provider keys in Settings, WebRTC clients)
 - **F060** — [V2: The agent's face in a call (FaceTime with an agent)](./backlog/F060-v2-avatar-in-calls.md) — `Todo`
 - **F061** — [V3: An audio conference with people and agents](./backlog/F061-v3-audio-conference-people-and-agents.md) — `Todo`
 - **F062** — [V4: Video meetings in AI Maestro (our own Zoom)](./backlog/F062-v4-video-meetings-our-zoom.md) — `Todo`
@@ -87,62 +87,62 @@ Index of features and bugs. Each entry links to a detail file under [`backlog/`]
 - **F066** — [Audit trail: what each agent did, who authorized it, and under which rules](./backlog/F066-audit-trail-who-did-what-who-authorized.md) — `Todo` (spec drafted; slice 1 as an experiment; foundation for F067)
 - **F067** — [Agent governance: profiles, protected rules, escalation and a weekly check](./backlog/F067-agent-governance-profiles-and-checks.md) — `Todo` (from Jaime's helpdesk deployment)
 - **F068** — [An agent hands its work to subagents so it can answer a call fast](./backlog/F068-agent-delegates-work-to-answer-calls.md) — `Todo` (idea to test)
-- **F069** — [Doctor: one page that checks agents, hosts and installs, and offers the fix](./backlog/F069-doctor-fleet-health-checks.md) — `In Progress` (server in 0.106.63, page in 0.106.64, CLI in 0.106.70; mobile is ai-maestro-app's)
+- **F069** — [Doctor: one page that checks agents, hosts and installs, and offers the fix](./backlog/F069-doctor-fleet-health-checks.md) — `Done` (server 0.106.63, page 0.106.64, CLI 0.106.70; the phone part belongs to ai-maestro-app)
 - **F070** — [Notify a person when a long action finishes, and when an agent has a result](./backlog/F070-notify-long-actions-and-agent-results.md) — `Todo` (idea to shape)
 - **F071** — [Doctor: check the agent programs on each host (Claude Code, Codex, Pi, …)](./backlog/F071-doctor-agent-programs-check.md) — `Done` (0.106.69)
 - **F072** — [Create agent: show which programs each host can run, then offer to install the missing ones](./backlog/F072-create-agent-program-availability-and-install.md) — `Done` (phase 1 since F040; Install button in 0.106.70)
-- **F073** — [Hibernate idle agents by rule, and wake them for a message or a task](./backlog/F073-auto-hibernate-idle-agents.md) — `In Progress` (wake on message, on board instruction, hibernate when idle, resume on wake done)
+- **F073** — [Hibernate idle agents by rule, and wake them for a message or a task](./backlog/F073-auto-hibernate-idle-agents.md) — `In Progress` (wake on message 0.106.254, on board instruction 0.106.255, hibernate when idle 0.106.256, resume on wake 0.106.259; left: aimaestro-agent.sh flags)
 - **F074** — [A person sees only the organizations they belong to, and can hide one](./backlog/F074-people-see-only-their-orgs.md) — `Todo`
 - **F075** — [First run creates an unnamed organization that every person and agent joins](./backlog/F075-first-run-creates-default-org.md) — `Todo`
 - **F076** — [Tasks go to idle agents by themselves and come back for review](./backlog/F076-tasks-dispatched-to-idle-agents-into-review.md) — `Todo` (design first; #638, #779)
 - **F077** — [A task records what was actually done (Result)](./backlog/F077-task-result-field.md) — `Done` (0.106.69, #776)
-- **F078** — [Agent devices, phase 1: an agent's own computers and cameras, paired and usable from its session](./backlog/F078-agent-devices-pair-and-use.md) — `In Progress` (steps 1 to 4 shipped; step 5 is F079)
+- **F078** — [Agent devices, phase 1: an agent's own computers and cameras, paired and usable from its session](./backlog/F078-agent-devices-pair-and-use.md) — `Done` (0.106.87; step 5 is F079)
 - **F079** — [Agent devices, phase 2: move a device to another agent, or unassign it, from the dashboard](./backlog/F079-agent-devices-transfer-from-dashboard.md) — `Todo` (device-protocol #10 first; #789)
-- **F080** — [Companion mode makes the phone one of the agent's devices](./backlog/F080-companion-mode-phone-is-a-device.md) — `In Progress` (small device works; live media waits for the protocol)
+- **F080** — [Companion mode makes the phone one of the agent's devices](./backlog/F080-companion-mode-phone-is-a-device.md) — `In Progress` (phone as a small device in 0.106.99; waits for live media in ADP)
 - **F081** — [An agent's devices follow it through export, import, moves and deletion](./backlog/F081-agent-lifecycle-carries-devices.md) — `Todo`
 - **F082** — [What a person says to a device reaches the agent](./backlog/F082-device-input-reaches-the-agent.md) — `Done`
-- **F083** — [The agent and the person can see the active device, and jump](./backlog/F083-active-device-visible-and-jump.md) — `In Progress` (jump shipped; agent context and labels to do)
+- **F083** — [The agent and the person can see the active device, and jump](./backlog/F083-active-device-visible-and-jump.md) — `In Progress` (jump and Active marker in 0.106.84; open: the hook tells the agent its active device, a device label on the card and in the chat header)
 - **F084** — [Doctor checks for agent devices](./backlog/F084-doctor-device-checks.md) — `Todo`
 - **F085** — [Set up a new device with one command from AI Maestro](./backlog/F085-install-device-bridge-from-maestro.md) — `Todo`
 - **F086** — [Open the device protocol: name, public repo, website and docs](./backlog/F086-device-protocol-public-site-docs.md) — `Done` (public; agentdevices.org)
 - **F087** — [See the conversation of any agent, with or without tmux](./backlog/F087-conversation-view-without-tmux.md) — `Todo` (spec written)
 - **F088** — [Wake agents that live outside AI Maestro when a message arrives](./backlog/F088-amp-gateway-wakes-outside-agents.md) — `Todo` (idea to shape)
-- **F089** — [One pattern for the mesh: a directory on every host](./backlog/F089-mesh-directory-one-pattern.md) — `In Progress` (steps 1-2 in 0.107.40-0.107.41)
+- **F089** — [One pattern for the mesh: a directory on every host](./backlog/F089-mesh-directory-one-pattern.md) — `In Progress` (steps 1-3 in 0.107.40-0.107.42: directory, store and forward, names; next: public keys, then teams, projects and orgs)
 - **F090** — [Version history for an agent's documents, canvases and settings, with Git](./backlog/F090-version-history-for-documents-and-settings.md) — `Todo`
 - **F091** — [The Town: default town at install, join from the new machine, and merge](./backlog/F091-town-first-run-join-merge.md) — `Todo` (spec written)
-- **F092** — [One voice per agent, on every device and call](./backlog/F092-one-voice-per-agent.md) — `In Progress`
-- **F093** — [Search in the chat](./backlog/F093-chat-search.md) — `In Progress`
-- **F094** — [Days and times in the chat](./backlog/F094-chat-days-and-times.md) — `In Progress`
+- **F092** — [One voice per agent, on every device and call](./backlog/F092-one-voice-per-agent.md) — `In Progress` (voice setting 0.106.80, host speech 0.106.82, ElevenLabs 0.106.100, host voice on calls for Jarvis agents 0.107.24; open: voice notes in messages, the voice on calls for other agents)
+- **F093** — [Search in the chat](./backlog/F093-chat-search.md) — `Done` (0.106.83)
+- **F094** — [Days and times in the chat](./backlog/F094-chat-days-and-times.md) — `Done` (0.106.83)
 - **F095** — [Talk to an agent without tapping: it listens all the time](./backlog/F095-always-listening.md) — `Todo`
-- **F096** — [Companion mode in the phone app](./backlog/F096-companion-mode-in-the-app.md) — `In Progress` (works on TestFlight)
+- **F096** — [Companion mode in the phone app](./backlog/F096-companion-mode-in-the-app.md) — `Done` here (server 0.106.96-0.106.99; the App Store release is ai-maestro-app's)
 - **F097** — [Speech and hearing on another machine](./backlog/F097-voice-on-another-host.md) — `Todo`
-- **F098** — [Device conversations show in the agent's chat](./backlog/F098-device-conversations-in-the-chat.md) — `In Progress`
+- **F098** — [Device conversations show in the agent's chat](./backlog/F098-device-conversations-in-the-chat.md) — `Done` (0.106.101)
 - **F099** — [Hear a device's speech with ElevenLabs Scribe](./backlog/F099-elevenlabs-scribe-hearing.md) — `Done`
-- **F100** — [Experiment: the cerebellum, an agent's fast voice at its devices](./backlog/F100-speech-agent-experiment.md) — `In Progress` (built behind the flag; MacBook test next)
+- **F100** — [Experiment: the cerebellum, an agent's fast voice at its devices](./backlog/F100-speech-agent-experiment.md) — `Moved` (the cerebellum is in the private jarvisbot module since 0.106.291)
 - **F101** — [Kiosk auth: the owner proves it is them with a tap and a picture](./backlog/F101-kiosk-auth-by-face.md) — `Todo` (later)
 - **F102** — [Jev decides if a turn is light (the cerebellum answers) or heavy (the main session works)](./backlog/F102-jev-routes-cerebellum-turns.md) — `Todo`
 - **F103** — [A paired device can speak as its owner (the phone counts as Juan)](./backlog/F103-paired-device-speaks-as-person.md) — `Done`
 - **F107** — [One sync channel between hosts](./backlog/F107-one-sync-channel-between-hosts.md) — `Done` (steps 1–4, v0.106.131)
-- **F109** — [Each host says what it can run](./backlog/F109-host-capabilities.md) — `In Progress`
-- **F111** — [Chat beside every terminal](./backlog/F111-chat-beside-every-terminal.md) — `In Progress`
-- **F114** — [Research: A2UI surfaces in Agent Actions and canvas documents](./backlog/F114-a2ui-research.md) — `In Progress`
+- **F109** — [Each host says what it can run](./backlog/F109-host-capabilities.md) — `In Progress` (probe and Settings row in 0.106.156, enforced for meetings and video calls; open: speaking-side and indexing checks, a public reachability probe)
+- **F111** — [Chat beside every terminal](./backlog/F111-chat-beside-every-terminal.md) — `Done` (0.106.178)
+- **F114** — [Research: A2UI surfaces in Agent Actions and canvas documents](./backlog/F114-a2ui-research.md) — `In Progress` (prototype 0.106.193, agent-actions skill 1.4.0 in 0.106.199, icons and Markdown 0.106.205; left: the step 5 decision on A2UI in AAP, the evals measurement)
 - **F115** — [Lola in the car: agent calls through CarPlay](./backlog/F115-lola-in-the-car.md) — `Todo`
 - **F117** — [Poppy: pages for agent access to companies](./backlog/F117-poppy-agent-access-pages.md) — `Blocked`
-- **F118** — [Governance actions and approvals through the policy engine](./backlog/F118-governance-actions-and-approvals.md) — `In Progress` (step 1, the version 2 engine, in 0.106.229; step 2, approvals, in 0.106.230; step 3 started in 0.106.239 (create, delete, move, permission mode); spec: `docs/SPEC-POLICY-RULES.md`)
+- **F118** — [Governance actions and approvals through the policy engine](./backlog/F118-governance-actions-and-approvals.md) — `In Progress` (steps 1-2 in 0.106.229-0.106.230, step 3 actions 0.106.239-0.106.241; the rest waits for a real need; step 4, the org layer, not started)
 - **F128** — [Switch to a fallback credential when a session hits its usage limit](./backlog/F128-fallback-credential-on-usage-limit.md) — `Done` (0.106.241)
 
 ### Mobile toy (Bruce)
 
 An agent's body in a toy that travels with its person: no screen, no button, any network. Protocol and firmware items for the same work are in the ADP repository's backlog (B002, F010, F011, F012).
 
-- **F129** — [An agent's Wi-Fi networks, set up on its devices by AI Maestro (settings and the phone app)](./backlog/F129-agent-networks-for-devices.md) — `Todo`
-- **F130** — [The device endpoint on the internet through a Cloudflare tunnel](./backlog/F130-device-endpoint-on-the-internet.md) — `Todo`
+- **F129** — [An agent's Wi-Fi networks, set up on its devices by AI Maestro (settings and the phone app)](./backlog/F129-agent-networks-for-devices.md) — `In Progress` (agent Wi-Fi networks and push in 0.106.266; open: the phone app's BLE part)
+- **F130** — [The device endpoint on the internet through a Cloudflare tunnel](./backlog/F130-device-endpoint-on-the-internet.md) — `In Progress` (tunnel listener AIMAESTRO_DEVICE_RELAY_PORT in 0.106.266; open: the settings part, not checked)
 - **F131** — [Device speech that is loud and clean on small speakers](./backlog/F131-device-speech-loud-and-clean.md) — `Done` (0.106.265, 0.106.267)
 
 ### Security
 
-- **F132** — [An agent acts only as itself (GHSA-mmf3-jr8g-c546)](./backlog/F132-agents-act-only-as-themselves.md) — `In Progress`
-- **F133** — [Agent definitions: list them, add one from a repo URL](./backlog/F133-agent-definitions-catalog.md) — `In Progress`
+- **F132** — [An agent acts only as itself (GHSA-mmf3-jr8g-c546)](./backlog/F132-agents-act-only-as-themselves.md) — `Done` (0.106.284; advisory published 2026-11-29)
+- **F133** — [Agent definitions: list them, add one from a repo URL](./backlog/F133-agent-definitions-catalog.md) — `Done` (0.107.0-0.107.3: types from a manifest, add from a repo URL, update and remove, skills)
 
 ## Bugs
 
@@ -159,7 +159,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B011** — [Agent status that is set and never cleared (wakes deferred or dropped)](./backlog/B011-status-set-and-never-cleared.md) — `Done` (0.62.0)
 - **B012** — [Headless routes behave differently from the Next.js routes](./backlog/B012-headless-routes-differ-from-next-routes.md) — `Done` (0.62.0)
 - **B013** — [Logs that grow without a limit (hook debug log 373 MB, pm2 log 3.4 GB); cap at 50 MB](./backlog/B013-unbounded-logs-need-rotation.md) — `Done` (0.60.5)
-- **B014** — [Logs and files that grow without limit across the AI Maestro ecosystem (epic, ranked, one fix per repo)](./backlog/B014-ecosystem-log-and-disk-hygiene.md) — `In Progress` (0.61.0; database retention open)
+- **B014** — [Logs and files that grow without limit across the AI Maestro ecosystem (epic, ranked, one fix per repo)](./backlog/B014-ecosystem-log-and-disk-hygiene.md) — `In Progress` (0.61.0; retention after consolidation since 0.107.39, but consolidation is paused on most hosts; next: purge `api-request-blob` rows per host with server stopped, measured 20 GB to 332 MB; email-bridge, slack-watcher and cloudflare-tunnel audit open)
 - **B015** — [Clearing a staged notice with backspaces also deletes what a person was typing](./backlog/B015-staged-text-clear-deletes-human-typing.md) — `Done` (0.106.3)
 - **B016** — [AMP: a sender on the local provider domain is trusted without a signature check](./backlog/B016-amp-local-domain-sender-unverified.md) — `Done`
 - **B017** — [Gateways: /api is open when ADMIN_TOKEN is unset](./backlog/B017-gateway-open-api-without-token.md) — `Done` (aimaestro-gateways#14)

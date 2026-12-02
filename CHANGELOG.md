@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.45] - 2026-12-02
+
+### Changed
+- `scripts/purge-non-conversation-memory.mjs --apply --drop-backups`: after the purge, the script counts the kept user, assistant and system rows again and deletes the backup only if they all match. Without the flag, every backup is kept, and a host's backups can need more disk than it has. Measured on a copy of the largest agent database on the meeting host: 20.1 GB down to 332 MB. All 45,916 conversation messages and their vectors were kept. The search-term table went from 99.1M rows to 1.38M (97% came from `api-request-blob` records, which have not been indexed since 0.93.6), and a keyword search gave the same hits.
+- Backlog brought in line with the code (B014 audit and an In Progress review): 14 items closed as Done or Moved, and every open item lists what is left. The README no longer calls custom agent types "planned" (F133 shipped them in 0.107.0-0.107.3).
+
 ## [0.107.44] - 2026-12-02
 
 ### Added

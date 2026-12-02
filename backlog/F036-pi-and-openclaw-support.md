@@ -47,7 +47,7 @@ F028 (Grok Build support, the template), F031/F032 (the lesson about claiming su
 - **[ ] Not done:** a run against a real Pi session (the extension's registration code, the `--tools` flag with these names, and a reply through a gateway have not been exercised); `ctx.cwd` in Pi's tool context is assumed (falls back to the process directory, which is the agent's directory in a tmux session).
 
 ## Still open after 2026-10-28
-- `aimaestro-agent.sh create --program` rejects `pi` (also `grok`, `openclaw`, `copilot`): the allowed list is in the plugin (`plugin/src/scripts/agent-commands.sh`), fixed through the plugin pipeline.
+- ~~`aimaestro-agent.sh create --program` rejects `pi` (also `grok`, `openclaw`, `copilot`)~~: fixed in the agents CLI (plugin 1.18.4, 2026-10-28).
 - Status wiring has not been watched across a Pi restart or crash on a live host.
 - OpenClaw (item 5) and the website listing (item 6).
 - Upstream: Pi's Vertex readiness check ignores cloud metadata credentials; worth a Pi issue or PR.

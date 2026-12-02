@@ -1,6 +1,6 @@
 # F130 — The device endpoint on the internet through a Cloudflare tunnel
 
-**Status:** Todo
+**Status:** In Progress (tunnel listener AIMAESTRO_DEVICE_RELAY_PORT in 0.106.266; open: the settings part, not checked)
 **Type:** Feature
 **Category:** Mobile toy (Bruce)
 **Created:** 2026-11-23

@@ -1,6 +1,6 @@
 # F012 — Agents that look alive (animated avatars)
 
-**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before: (free path shipped; Veo blocked on a paid key)
+**Status:** In Progress (free path shipped; Veo blocked on a paid key)
 **Type:** Feature
 **Created:** 2026-09-23
 

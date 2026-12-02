@@ -1,6 +1,6 @@
 # F078 — Agent devices, phase 1: an agent's own computers and cameras, paired and usable from its session
 
-**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before: (steps 1 to 4 shipped by 0.106.87 and checked with Lola; step 5, transfer and permission changes, is F079; spec: [docs/SPEC-AGENT-DEVICES.md](../docs/SPEC-AGENT-DEVICES.md))
+**Status:** In Progress (steps 1 to 4 shipped by 0.106.87 and checked with Lola; step 5, transfer and permission changes, is F079; spec: [docs/SPEC-AGENT-DEVICES.md](../docs/SPEC-AGENT-DEVICES.md))
 **Type:** Feature
 **Created:** 2026-11-05
 

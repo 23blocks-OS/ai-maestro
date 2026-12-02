@@ -1,6 +1,6 @@
 # F083 — The agent and the person can see the active device, and jump
 
-**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before: (jump and the Active marker work; the rest is below)
+**Status:** In Progress (jump and the Active marker work; the rest is below)
 **Type:** Feature
 **Created:** 2026-11-05
 

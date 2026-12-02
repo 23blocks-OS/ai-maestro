@@ -1,6 +1,6 @@
 # F098 — Device conversations show in the agent's chat
 
-**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before: (built in 0.106.101; the phone app shows it once it reads `device_message`)
+**Status:** In Progress (built in 0.106.101; the phone app shows it once it reads `device_message`)
 **Type:** Feature
 **Created:** 2026-11-07
 

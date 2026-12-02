@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.31] - 2026-12-02
+
+### Changed
+- Backlog: the stabilisation pause is lifted. The eleven items paused on 2026-12-01 (F012, F050, F059, F078, F080, F083, F092, F096, F098, F100, F114) are In Progress again.
+- B038 is closed: an agent on another host shows its own host's status, also with its chat or terminal open here (checked on v0.107.30).
+
 ## [0.107.30] - 2026-12-01
 
 ### Changed

@@ -1,6 +1,6 @@
 # B038 — Chat shows nothing while the agent works (web and app)
 
-**Status:** In Progress, reopened 2026-11-08 (spec: [docs/SPEC-CHAT-WORKING-STATE.md](../docs/SPEC-CHAT-WORKING-STATE.md))
+**Status:** Done (remote part: the fix of spec section 8 is in the code; checked 2026-12-02 on v0.107.30, see below)
 **Type:** Bug
 **Created:** 2026-11-08
 
@@ -30,6 +30,10 @@ The first fix shipped in v0.106.112 (PR #841) and was deployed to this Mac, mini
 - **Why it shows now:** the proxy code is old (the first cross-host version). Before v0.106.112 the dots came from `chat:activity`, which the remote host scraped from its own PTY. Since v0.106.112 the dots follow presence, so the wrong presence now shows as dots. The sidebar and the header were already wrong in this case.
 - **Affected:** every agent on another host, while its chat or terminal is open on this host. Agents on this host are not affected (their hook state file decides).
 - **Fix:** see section 8 of the spec.
+
+## Checked 2026-12-02 (v0.107.30)
+
+All six steps of spec section 8 are in the code: peer feeds merged with `localOnly`, the proxy tracks activity only for cloud agents (`handleRemoteWorker(..., trackActivity)`), the newest hook report wins in both branches, and the transcript's modified time is no longer used. With 3m-gm's terminal (on mac-mini) open from this Mac for 2 minutes, this Mac's feed said `idle/waiting_for_input` in 24 of 24 samples, and the feeds of the two hosts matched for all 12 mac-mini agents. Not done, kept as ideas: the hook detail from the snapshot (step 2.1) and keeping the detail between tools.
 
 ## Why It's Needed
 

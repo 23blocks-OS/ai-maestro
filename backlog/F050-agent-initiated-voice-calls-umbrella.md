@@ -1,6 +1,6 @@
 # F050 - Voice and video with agents: the five stages, the pipeline and the providers
 
-**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before: (plan of record 2026-11-02; V1 is next)
+**Status:** In Progress (plan of record 2026-11-02; V1 is next)
 **Type:** Feature
 **Created:** 2026-10-29 (rewritten 2026-11-02)
 

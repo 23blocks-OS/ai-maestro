@@ -1,6 +1,6 @@
 # F092 — One voice per agent, on every device and call
 
-**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before: (ElevenLabs on the host since 0.106.100, tested on Lola at the MacBook and the iPhone; the cerebellum speaks with the same voice; calls still use the phone's voice until F059 step 0)
+**Status:** In Progress (ElevenLabs on the host since 0.106.100, tested on Lola at the MacBook and the iPhone; the cerebellum speaks with the same voice; calls still use the phone's voice until F059 step 0)
 **Type:** Feature
 **Created:** 2026-11-06
 

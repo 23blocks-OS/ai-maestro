@@ -1,6 +1,6 @@
 # F114 — Research: A2UI surfaces in Agent Actions and canvas documents
 
-**Status:** Blocked (paused 2026-12-01: stabilisation first, no new work until the fixes from the architecture review ship). Before:
+**Status:** In Progress
 **Type:** Feature (research)
 **Created:** 2026-11-12
 

@@ -3,6 +3,17 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.38] - 2026-12-02
+
+### Fixed
+- `remote-install.sh` update: it decided whether agent tools were installed by looking for `check-aimaestro-messages.sh`, a script removed long ago, so every update skipped reinstalling the memory, graph, docs, hook and agent CLI tools. It now looks for `aimaestro-agent.sh` (B007).
+
+### Added
+- `aimaestro-agent.sh delete <agent> --confirm --hard`: backs the agent up, removes it from the registry and deletes its data folder; the project folder stays (CLI v1.0.10, plugin 1.19.39, B007).
+
+### Security
+- agent-identity v0.4.2 and agent-files v0.1.1 publish a release tarball and `SHA256SUMS`; their READMEs lead with download, verify, then run. A piped `install.sh` takes `INSTALL_REF` and warns when unpinned (B018).
+
 ## [0.107.37] - 2026-12-02
 
 ### Security

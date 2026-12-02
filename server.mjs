@@ -3071,6 +3071,16 @@ if (MAESTRO_MODE === 'headless') {
   const app = next({ dev, hostname, port })
   const handle = app.getRequestHandler()
 
+  // AI Maestro's own keys from the vault, and old plain copies moved there, before any route runs (B020)
+  try {
+    const { loadServiceSecrets } = await import('./lib/service-secrets.ts')
+    await loadServiceSecrets()
+    const [{ migrateClassifierKey }, { migrateAttachmentKey }] = await Promise.all([import('./lib/memory/settings.ts'), import('./lib/amp-attachments.ts')])
+    await migrateClassifierKey()
+    await migrateAttachmentKey()
+  } catch (err) {
+    console.warn('[Secrets] Service keys not loaded:', err.message)
+  }
   await app.prepare()
 
   startServer(async (req, res, parsedUrl) => {

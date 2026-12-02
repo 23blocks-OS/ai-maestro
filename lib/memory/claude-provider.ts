@@ -8,6 +8,7 @@
  * If the SDK is not available, the provider will gracefully report unavailable.
  */
 
+import { serviceSecret, ANTHROPIC_KEY } from '@/lib/service-secrets'
 import {
   LLMProvider,
   MemoryExtractionResult,
@@ -32,9 +33,10 @@ type AnthropicClient = {
 
 async function createAnthropicClient(): Promise<AnthropicClient | null> {
   try {
-    const apiKey = process.env.ANTHROPIC_API_KEY
+    // The vault first (aim-secret set ANTHROPIC_API_KEY), then the server's environment (B020)
+    const apiKey = serviceSecret(ANTHROPIC_KEY) || process.env.ANTHROPIC_API_KEY
     if (!apiKey) {
-      console.log('[CLAUDE] No ANTHROPIC_API_KEY set')
+      console.log('[CLAUDE] No ANTHROPIC_API_KEY in the vault or the environment')
       return null
     }
 

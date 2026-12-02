@@ -1,6 +1,6 @@
 # B020 - AI Maestro's own secrets are kept in plain files, outside the vault
 
-**Status:** Todo (fix is the first step of F065 phase 1)
+**Status:** Done (steps 1, 2, 4, 6; 0.107.37). Steps 3 and 5 go with F059
 **Type:** Bug
 **Created:** 2026-11-02
 
@@ -43,3 +43,13 @@ Effort: S to M. Part of F065 phase 1, done first.
 ## Update 2026-11-07
 
 The ElevenLabs key is the first server secret to go through the vault (`docs/SPEC-ELEVENLABS-VOICE.md`, section 3). The other secrets listed here stay as they are. The browser's TTS keys (step 5) are also unchanged by that work, and `lib/tts.ts` still uses an old model id.
+
+## Done 2026-12-02 (0.107.37)
+
+- `lib/service-secrets.ts`: the service's keys are read from the vault once at server start (before Next) into a cache on `globalThis`, shared by the custom server and the routes, so sync readers stay sync (step 1).
+- At start the memory classifier key (`AIM_MEMORY_CLASSIFIER_KEY`) and the attachment signing key (`AIM_ATTACHMENT_TOKEN_KEY`) move from their plain files into the vault: store, read back, then remove the plain copy. A vault that fails or reads back something else leaves the copy in place and in use; a different value already in the vault wins and the copy is left alone. A key saved later in Settings > Memory goes the same way (step 2).
+- `ANTHROPIC_API_KEY`: the vault first, then the environment (step 4). Settings does not say which one is in use yet.
+- **Not moved, on purpose: the Claude login token file.** `~/.aimaestro/claude-oauth-token` exists for a server that cannot reach the login Keychain (`services/doctor-checks.ts`), so the vault cannot hold it there. On hosts with the file backend it could; not done, because no host has the file today.
+- Only a server that loaded the vault at start deletes from it, so tests and scripts never touch a real Keychain.
+- Tests: `tests/service-secrets.test.ts` (step 6 as unit tests; the "no plain copy left" check is done on the hosts after deploy).
+- Steps 3 (Settings shows which store) and 5 (browser TTS keys to the host) go with F059.

@@ -1,6 +1,6 @@
 {
   "name": "ai-maestro",
-  "version": "0.107.34",
+  "version": "0.107.35",
   "description": "Web dashboard for orchestrating multiple AI coding agents with hierarchical organization and real-time terminals",
   "author": "Juan Peláez <juan@23blocks.com> (https://23blocks.com)",
   "license": "MIT",
@@ -101,7 +101,7 @@
     "ts-morph": "^27.0.2",
     "tsx": "~4.21.0",
     "uuid": "^13.0.1",
-    "ws": "^8.21.0",
+    "ws": "^8.23.1",
     "yauzl": "^3.2.1",
     "zod": "4.6.7"
   },

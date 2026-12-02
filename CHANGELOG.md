@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.35] - 2026-12-02
+
+### Changed
+- `ws` 8.21.0 → 8.23.1 (B002). The wterm packages stay: the wterm view is an experiment on hold and is not mounted.
+
 ## [0.107.34] - 2026-12-02
 
 ### Fixed

@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.44] - 2026-12-02
+
+### Added
+- The agent-actions skill 1.5.0 adds 3D pages (plugin 1.19.41). Agents can make opt-in explainers, presentations and simulations with three.js and cannon-es physics. Each page is one self-contained file, because a canvas page cannot load a CDN. The skill also covers a Blender pipeline for models and stills. The skill uses 3D only when a user asks for a 3D model or an animated explainer, never for reports, tables or approvals. See agentmessaging/agent-actions#6.
+
 ## [0.107.43] - 2026-12-02
 
 ### Fixed

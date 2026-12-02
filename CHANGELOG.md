@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.33] - 2026-12-02
+
+### Fixed
+- The hook's inbox bookkeeping (which messages it announced, which ones a Stop already delivered) is kept per agent, not per folder. An agent that moved to a subfolder started from an empty list and was told about old messages again; two agents in one folder shared one list. Memory recall is kept per session. Files written by folder are still read once (B022, plugin 1.19.38).
+
 ## [0.107.32] - 2026-12-02
 
 ### Security

@@ -31,4 +31,10 @@ Juan, 2026-11-10: "All hosts share the same code and the same set of features as
 - `lib/host-capabilities.ts`: probe (memory, CPUs, free disk, vault key names, local voice, Claude Code, agent faces), cached a minute. Capabilities: meetings, publicMeetings, lipSyncFace, agentVoice, localVoice, speakingSide, heavyWork, each with a reason.
 - Operator override in `~/.aimaestro/host-capabilities.json`, e.g. `{ "meetings": { "can": false, "why": "meetings run only on the MacBook Pro" } }`.
 - Shared over /mesh as the page feed `capabilities` (`GET /api/mesh/capabilities`); Settings → Hosts shows a row per host (hover for the reason).
-- Enforced so far: meeting invites refuse on a host that cannot host meetings. Still open: speaking side and indexing checks, public reachability probe.
+- Enforced so far: meeting invites refuse on a host that cannot host meetings.
+
+## Speaking side (v0.107.47)
+
+- `POST /api/calls`: when a party is a fast-voice agent on this host and the host cannot run `speakingSide`, the call starts anyway (the agent answers through its main session, slower) and the response carries `slowVoice` with the reason, next to `videoRefused`. Not refused: the slow path works.
+- The phone app reads a host's capabilities with `GET /api/mesh/capabilities?local=1` (this host) or without `local` (this host and its peers).
+- Still open: the indexing check (`heavyWork` is false on mini-lola, 3.7 GB, where indexing runs today: refusing would stop its agents' memory, so it needs a decision on what a small host should skip), and a public reachability probe.

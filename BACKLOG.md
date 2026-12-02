@@ -123,7 +123,7 @@ Index of features and bugs. Each entry links to a detail file under [`backlog/`]
 - **F102** — [Jev decides if a turn is light (the cerebellum answers) or heavy (the main session works)](./backlog/F102-jev-routes-cerebellum-turns.md) — `Todo`
 - **F103** — [A paired device can speak as its owner (the phone counts as Juan)](./backlog/F103-paired-device-speaks-as-person.md) — `Done`
 - **F107** — [One sync channel between hosts](./backlog/F107-one-sync-channel-between-hosts.md) — `Done` (steps 1–4, v0.106.131)
-- **F109** — [Each host says what it can run](./backlog/F109-host-capabilities.md) — `In Progress` (probe and Settings row in 0.106.156, enforced for meetings and video calls; open: speaking-side and indexing checks, a public reachability probe)
+- **F109** — [Each host says what it can run](./backlog/F109-host-capabilities.md) — `In Progress` (probe and Settings row in 0.106.156, enforced for meetings and video calls, calls say when the speaking side cannot run 0.107.47; open: indexing check (needs a decision for small hosts), a public reachability probe)
 - **F111** — [Chat beside every terminal](./backlog/F111-chat-beside-every-terminal.md) — `Done` (0.106.178)
 - **F114** — [Research: A2UI surfaces in Agent Actions and canvas documents](./backlog/F114-a2ui-research.md) — `In Progress` (prototype 0.106.193, agent-actions skill 1.4.0 in 0.106.199, icons and Markdown 0.106.205; left: the step 5 decision on A2UI in AAP, the evals measurement)
 - **F115** — [Lola in the car: agent calls through CarPlay](./backlog/F115-lola-in-the-car.md) — `Todo`

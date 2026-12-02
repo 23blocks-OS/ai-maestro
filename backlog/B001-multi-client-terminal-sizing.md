@@ -1,6 +1,6 @@
 # B001 — Two browsers on one agent fight over the terminal size
 
-**Status:** Todo
+**Status:** Done (0.107.34)
 **Type:** Bug
 **Created:** 2026-09-19
 
@@ -74,3 +74,13 @@ picking a setting, because the setting is a trade and the group is a fix.
 - Effort: **S** (setting) / **M** (session groups)
 - Open question: does a session group break our scrollback capture
   (`capture-pane -S -50000`) or the alternate-screen handling?
+
+## Fixed 2026-12-02 (0.107.34)
+
+A spike on a private tmux server (tmux 3.6a, its own socket) settled it:
+
+- A resize does take the window back, but only when the PTY's size actually changes. In the repro above, A "resized back" to the size its PTY already had, so tmux heard nothing. That was the bug.
+- Session groups do not fix it: two grouped sessions over one window both showed 200x49. The size belongs to the window, and groups share windows. Each viewer would also add a tmux session, which AI Maestro would discover as an agent.
+- Also: on one host every browser shares one PTY per agent (`terminalSessions`), so it is "last resize wins" there; across hosts each host is its own tmux client.
+
+The fix: a terminal that regains focus (window focus, tab visible) sends its size again, past the "unchanged" filter, unless it is a hidden tab; and the server's resize goes through `claimPtySize` (`lib/pty-size.mjs`), which nudges one row and back when the size is unchanged. Checked on the private server: B took 200x49; A at its unchanged 80x24 stayed 200x49 the old way and got 80x23 with the nudge. Test: `tests/pty-size.test.ts`. Not changed: the phone that stays attached after terminal → chat (above).

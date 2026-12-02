@@ -1,4 +1,5 @@
 import { createServer, request as httpRequest } from 'http'
+import { claimPtySize } from './lib/pty-size.mjs'
 import { parse } from 'url'
 import { WebSocketServer } from 'ws'
 import WebSocket from 'ws'
@@ -2538,7 +2539,7 @@ async function startServer(handleRequest) {
           }
 
           if (parsed.type === 'resize' && parsed.cols && parsed.rows) {
-            sessionState.ptyProcess.resize(parsed.cols, parsed.rows)
+            claimPtySize(sessionState.ptyProcess, parsed.cols, parsed.rows)
             return
           }
 

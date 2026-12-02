@@ -16,7 +16,7 @@ vi.mock('fs', () => ({
   },
 }))
 
-import { startCall, sendCallEvent, getCallById, getCalls } from '@/services/calls-service'
+import { startCall, startCallFromRequest, sendCallEvent, getCallById, getCalls } from '@/services/calls-service'
 
 const JUAN = 'person:juan-1'
 const LOLA = 'agent:lola'
@@ -32,6 +32,30 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-10-29T20:00:00Z'))
 })
 afterEach(() => vi.useRealTimers())
+
+describe('a video call from an agent', () => {
+  const host = (caps: Record<string, { can: boolean; why: string }>) => async (name: string) => caps[name] || { can: true, why: 'yes' }
+
+  it('rings as video only when this host can open the room and give the agent a voice', async () => {
+    const ok = await startCallFromRequest({ caller: LOLA, callee: JUAN, video: true }, host({}))
+    expect([call(ok).video, (ok.data as any).videoRefused]).toEqual([true, undefined])
+
+    const noRoom = await startCallFromRequest({ caller: LOLA, callee: JUAN, video: true }, host({ publicMeetings: { can: false, why: 'no MEETING_CODE in the vault' } }))
+    expect(noRoom.status).toBe(201)
+    expect(call(noRoom).video).toBeFalsy()
+    expect((noRoom.data as any).videoRefused).toBe('publicMeetings: no MEETING_CODE in the vault')
+
+    const noVoice = await startCallFromRequest({ caller: LOLA, callee: JUAN, video: true }, host({ agentVoice: { can: false, why: 'no voice' } }))
+    expect([!!call(noVoice).video, (noVoice.data as any).videoRefused]).toEqual([false, 'agentVoice: no voice'])
+  })
+
+  it('does not ask the host for a voice call or a call a person starts', async () => {
+    const can = vi.fn()
+    await startCallFromRequest({ caller: LOLA, callee: JUAN }, can)
+    await startCallFromRequest({ caller: JUAN, callee: LOLA, video: true }, can)
+    expect(can).not.toHaveBeenCalled()
+  })
+})
 
 describe('starting a call', () => {
   it('creates an inviting call that expires', () => {

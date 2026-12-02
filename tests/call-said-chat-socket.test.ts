@@ -38,4 +38,14 @@ describe('call:said on every socket the phone may use', () => {
   it('the chat-only socket logs a frame it does not know instead of dropping it silently', () => {
     expect(chatOnly).toContain("Dropping unknown frame")
   })
+
+  it('a turn that names its call is checked against the call record before the speaking side, and refused out loud (F033)', () => {
+    const call = server.slice(server.indexOf('async function handleCallSaid('), server.indexOf('async function sendChatMessage('))
+    expect(call.indexOf('callTurnRefusal(callId')).toBeGreaterThan(-1)
+    expect(call.indexOf('callTurnRefusal(callId')).toBeLessThan(call.indexOf('sides.handleReady'))
+    expect(call).toContain("type: 'call:refused', callId, reason: refusedCall")
+    expect(call).toContain('ws._legacyCallLogged')
+    const deps = fs.readFileSync(path.join(__dirname, '..', 'lib', 'jarvis-deps.mjs'), 'utf8')
+    expect(deps.match(/reply\.callId && \{ callId: reply\.callId \}/g)?.length).toBe(2)
+  })
 })

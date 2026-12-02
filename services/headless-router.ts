@@ -152,7 +152,7 @@ import { getWorldEvents } from '@/services/world-events-service'
 import { getSelfHostId } from '@/lib/hosts-config'
 import { listDevices, pairDevice, unpairDevice, setDeviceKey } from '@/services/person-devices-service'
 import { sendAsPerson, listPersonMessages, getPersonMessage, updatePersonMessage } from '@/services/person-messages-service'
-import { getCalls, getCallById, startCall, sendCallEvent } from '@/services/calls-service'
+import { getCalls, getCallById, startCallFromRequest, sendCallEvent } from '@/services/calls-service'
 import { getPolicy, explainPolicy, listPolicyQuarantine, getPolicyQuarantine, decidePolicyQuarantine } from '@/services/policy-service'
 import { linkAgentManagers } from '@/services/agents-manager-links-service'
 import { listPeople, getPersonById, createPerson, updatePerson, deletePerson } from '@/services/people-service'
@@ -1990,7 +1990,7 @@ const routes: Route[] = [
   }},
   { method: 'POST', pattern: /^\/api\/calls$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req).catch(() => ({}))
-    sendServiceResult(res, startCall(body))
+    sendServiceResult(res, await startCallFromRequest(body))
   }},
   { method: 'GET', pattern: /^\/api\/calls\/([^/]+)$/, paramNames: ['id'], handler: async (_req, res, params) => {
     sendServiceResult(res, getCallById(params.id))

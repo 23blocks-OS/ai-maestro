@@ -3,6 +3,38 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.28] - 2026-12-01
+
+### Fixed
+- Every restart ended with pm2 killing the server (SIGKILL) after 5 seconds: `server.close()` waited for open browser and mesh connections (keep-alive and WebSockets) that never closed, and the forced exit was timed the same as pm2's `kill_timeout`. Shutdown now closes those connections, runs once when the signal arrives twice, and forces its own exit after 3 seconds.
+
+## [0.107.27] - 2026-12-01
+
+### Added
+- Agents can start video calls: `aimaestro-call.sh person <who> --video` (call-a-person skill, plugin 1.19.36).
+- `POST /api/calls` with `video: true` from an agent rings as video only when this host can open the room (`publicMeetings`) and give the agent a voice (`agentVoice`). Otherwise it rings a voice call and returns `videoRefused` with the reason.
+
+## [0.107.26] - 2026-12-01
+
+### Changed
+- Optional modules: `lib/meetings-module.mjs` loads a meetings module from `~/.aimaestro/modules/meetings/index.mjs` (or `AIMAESTRO_MEETINGS_MODULE`) the same way `lib/jarvis-module.mjs` loads the Jarvis module (`loadOptionalModule`: `apiVersion` and `createParts`). Without one, nothing changes.
+- `update-aimaestro.sh` updates every module under `~/.aimaestro/modules/` and installs a module's own packages.
+- Host capabilities: `meetings` (and so `publicMeetings`) needs the meetings module on the host, not only the vault keys.
+
+## [0.107.25] - 2026-12-01
+
+### Fixed
+- Stopping a streaming session no longer logs `unhandledRejection: Query closed before response received`: the SDK query's `interrupt()` and `return()` answer with promises, which try/catch does not catch.
+
+## [0.107.24] - 2026-12-01
+
+### Added
+- Real ringing for agent calls. A paired phone can register how it rings: `apns-voip` (the host asks the ring relay, so iOS shows a real incoming call through CallKit) or `expo-data` (a data-only push; Android posts its own ringing notification). A dead iOS token (410) is dropped until the phone pairs again; any other relay failure falls back to the alert push. `POST /api/calls` takes `video: true`.
+- A person calling a fast-voice agent on its host is answered at once: the host accepts the call for the agent and returns it `accepted`.
+
+### Changed
+- One "call" for voice turns: `call:said` may name its `callId`; the host takes it only for a live call between that agent and the phone's verified person, and otherwise answers `call:refused`. Replies (`call:heard`, `call:text`, `call:clip`, `call:done`) carry the same `callId`. A turn without one still works for older app builds.
+
 ## [0.107.23] - 2026-12-01
 
 ### Fixed

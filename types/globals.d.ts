@@ -2,7 +2,7 @@
  * Every process-wide value AI Maestro keeps on globalThis, in one list. They live there because server.mjs (through
  * tsx) and Next load their own copies of the same modules in one process; a module-level variable would exist twice.
  * Three are declared next to their module (lib/agent.ts _agentRegistry, lib/host-hints.ts _hostHintBroadcaster,
- * services/shared-state.ts _sharedState). Add a new name here before using it; names only the private parts use are in types/private-globals.d.ts.
+ * services/shared-state.ts _sharedState). Add a new name here before using it; names only the meetings module uses stay in that module.
  *
  * `any` marks values whose type lives in a .mjs module or is cast at the point of use.
  */
@@ -19,7 +19,7 @@ interface OptionalSpeakingSides {
 interface PrivateParts {
   /** The private routes; false when the path is not one of them */
   handleRequest?(req: unknown, res: unknown, pathname: string): Promise<boolean>
-  /** Speech for a device key of the private parts; undefined for any other key */
+  /** Speech for a device key of the meetings module (a room); undefined for any other key */
   say?(agentId: string, key: string, text: string): Promise<{ played: boolean }> | { played: boolean } | undefined
   /** Extra device operations for the speaking side */
   deviceOps?(): Record<string, (...args: any[]) => unknown>

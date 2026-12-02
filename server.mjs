@@ -1054,6 +1054,20 @@ async function handleCallSaid(ws, sessionName, sessionState, parsed) {
     const person = verified ? device.personName : undefined
     // One socket per agent and phone: a reply of agent A never plays on a call to agent B
     const key = verified && agent ? `call:${agent.id}:${device.deviceId}` : null
+    // A turn that names its call (F033) must belong to it; one without is an older phone build
+    const callId = parsed.callId
+    if (callId !== undefined) {
+      const { callTurnRefusal } = await import('./lib/call-store.ts')
+      const refusedCall = callTurnRefusal(callId, agent, verified ? device.personId : null)
+      if (refusedCall) {
+        console.log(`[Call] ${sessionName}: call:said for call ${String(callId).slice(0, 64)} refused (${refusedCall})`)
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'call:refused', callId, reason: refusedCall }))
+        return
+      }
+    } else if (!ws._legacyCallLogged) {
+      ws._legacyCallLogged = true
+      console.log(`[Call] ${sessionName}: call:said without callId (an older phone build)`)
+    }
     const sides = globalThis._speakingSides
     if (!key) {
       why = agent ? 'the phone is not paired with an approved key on this host' : why
@@ -1064,7 +1078,7 @@ async function handleCallSaid(ws, sessionName, sessionState, parsed) {
       if (!ws._callKey) ws.on('close', () => { if (globalThis._callSockets?.get(ws._callKey) === ws) globalThis._callSockets.delete(ws._callKey) })
       ws._callKey = key
       // One reply per turn: its sentences are numbered, and call:done closes it
-      ws._callReply = { id: globalThis.crypto.randomUUID(), seq: 0 }
+      ws._callReply = { id: globalThis.crypto.randomUUID(), seq: 0, ...(callId !== undefined && { callId }) }
       taken = await sides.handleReady(agent, { deviceKey: key, deviceName: 'phone call', text, source: 'voice', person, fallback: viaPane })
       why = taken ? 'cerebellum on' : 'the speaking side declined it'
     } else if (agent) {
@@ -1076,7 +1090,7 @@ async function handleCallSaid(ws, sessionName, sessionState, parsed) {
   }
   // One line per turn, so a call that ended up in the chat says why (asked by the phone app team)
   console.log(`[Call] ${sessionName}: call:said -> ${taken ? 'speaking-side' : 'pane'} (${why})`)
-  if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'call:heard', via: taken ? 'speaking-side' : 'pane' }))
+  if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'call:heard', via: taken ? 'speaking-side' : 'pane', ...(parsed.callId !== undefined && { callId: parsed.callId }) }))
   if (!taken) await viaPane()
 }
 
@@ -1445,7 +1459,7 @@ async function startServer(handleRequest) {
         }
       }
 
-      // Routes of the private parts (lib/private-parts.mjs), outside Next and the headless router
+      // Routes of the meetings module (lib/meetings-module.mjs), outside Next and the headless router
       if (globalThis._privateParts?.handleRequest && await globalThis._privateParts.handleRequest(req, res, parsedUrl.pathname)) return
 
       await handleRequest(req, res, parsedUrl)
@@ -2634,13 +2648,14 @@ async function startServer(handleRequest) {
       }
     } catch { /* tmux not available or no sessions */ }
 
-    // Private parts of this installation (lib/private-parts.mjs, not in the public copy): loaded when the file is here
-    if (fs.existsSync(new URL('./lib/private-parts.mjs', import.meta.url))) {
-      try {
-        globalThis._privateParts = await import('./lib/private-parts.mjs')
-      } catch (err) {
-        console.error('[Private parts] Not loaded:', err.message)
-      }
+    // The meeting room, from the private meetings module when this host has it (lib/meetings-module.mjs)
+    try {
+      const { createMeetingsParts } = await import('./lib/meetings-module.mjs')
+      const { parts, why } = await createMeetingsParts()
+      if (parts) globalThis._privateParts = parts
+      else if (!why.startsWith('no meetings module')) console.error(`[Meetings] Not loaded: ${why}`)
+    } catch (err) {
+      console.error('[Meetings] Not loaded:', err.message)
     }
 
     // Device controller: one for the host (docs/SPEC-AGENT-DEVICES.md). An agent with no device costs nothing here
@@ -2715,7 +2730,7 @@ async function startServer(handleRequest) {
       } catch (err) {
         ;(err.quiet ? console.log : console.error)('[Speaking] Not available:', err.message)
       }
-      // Parts of this installation that are not in the public copy start here (lib/private-parts.mjs)
+      // The meetings module starts here, after the speaking sides (lib/meetings-module.mjs)
       try {
         await globalThis._privateParts?.start?.({ terminalSessions })
       } catch (err) {
@@ -2953,7 +2968,11 @@ async function startServer(handleRequest) {
   })
 
   // Graceful shutdown - kill PTYs FIRST before closing server
+  let shuttingDown = false
   const gracefulShutdown = async (signal) => {
+    // pm2 and tsx can both deliver the signal: one shutdown
+    if (shuttingDown) return
+    shuttingDown = true
     console.log(`[Server] Received ${signal}, shutting down gracefully...`)
 
     // Stop the scheduler
@@ -3000,17 +3019,22 @@ async function startServer(handleRequest) {
     terminalSessions.clear()
     console.log(`[Server] PTY cleanup complete`)
 
-    // Now close the server
+    // Now close the server. Open browser and mesh connections (keep-alive, WebSockets) would keep close() waiting
+    // until pm2's kill_timeout (5 s) sent SIGKILL on every restart, so they are closed too.
     server.close(() => {
       console.log('[Server] Shutdown complete')
       process.exit(0)
     })
+    for (const s of [wss, ampWss, statusWss, meetingChatWss, companionWss, streamChatWss]) {
+      try { s.clients.forEach((ws) => ws.terminate()) } catch { /* ignore */ }
+    }
+    server.closeAllConnections?.()
 
-    // Force exit after 5 seconds if server.close() hangs
+    // Force exit if something still holds the server open: before pm2's kill_timeout, so the exit stays ours
     setTimeout(() => {
       console.log('[Server] Forced exit after timeout')
       process.exit(0)
-    }, 5000)
+    }, 3000).unref()
   }
 
   // Handle both SIGTERM and SIGINT

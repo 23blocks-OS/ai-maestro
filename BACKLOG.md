@@ -183,7 +183,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B035** — [Agent directory sync is never started](./backlog/B035-agent-directory-sync-never-started.md) — `Done` (v0.106.125, reads /mesh)
 - **B036** — [Hearing on the host guesses the language, and can write English as Russian](./backlog/B036-hearing-guesses-the-wrong-language.md) — `Done`
 - **B037** — [Words from a device reached the agent 15 seconds after they were ready (to check)](./backlog/B037-device-words-reached-agent-late.md) — `Todo`
-- **B038** — [Chat shows nothing while the agent works (web and app)](./backlog/B038-chat-shows-no-working-state.md) — `In Progress` (reopened: remote agents)
+- **B038** — [Chat shows nothing while the agent works (web and app)](./backlog/B038-chat-shows-no-working-state.md) — `Done`
 - **B039** — [Wake started a new agent on the default model, not the record's (to check)](./backlog/B039-wake-model-not-applied.md) — `Done`
 - **B040** — [A new agent wakes blank: no first prompt, no identity](./backlog/B040-wake-sends-no-first-prompt.md) — `Done`
 - **B042** — [The registry and the trust flag are written in place; an unreadable registry reads as empty](./backlog/B042-registry-and-claude-json-writes-not-atomic.md) — `Done` (0.106.226)

@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.32] - 2026-12-02
+
+### Security
+- Plugin 1.19.37: `save_to_inbox` trusts a message only when its signature checks out against the key registered for the sender. Before, any address on the local provider domain was trusted without a check (B016).
+
 ## [0.107.31] - 2026-12-02
 
 ### Changed

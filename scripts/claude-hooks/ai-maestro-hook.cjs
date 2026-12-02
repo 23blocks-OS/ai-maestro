@@ -538,14 +538,14 @@ async function checkUnreadMessages(cwd, prompt) {
         // 2026-09-19: 39 injections against 3 Stop blocks, `count=1` on every
         // one of them, 17:57 through 19:46. Same message, twenty-odd identical
         // "you have a new message" announcements.
-        const announced = loadAnnounced(cwd);
+        const announced = loadAnnounced(cwd, agent.id);
         const decision = decideInboxAnnouncement({ messages, announced, now: Date.now(), prompt });
         if (!decision.notice) {
-            if (decision.carriedIds && decision.carriedIds.length) saveAnnounced(cwd, decision.announced);
+            if (decision.carriedIds && decision.carriedIds.length) saveAnnounced(cwd, decision.announced, agent.id);
             debugLog({ event: 'inbox_announce_suppressed', agentId: agent.id, count: messages.length });
             return null;
         }
-        saveAnnounced(cwd, decision.announced);
+        saveAnnounced(cwd, decision.announced, agent.id);
         debugLog({
             event: 'unread_messages_found',
             agentId: agent.id,
@@ -868,34 +868,42 @@ function decideInboxAnnouncement({ messages, announced, now, remindAfterMs, prom
     };
 }
 
-function announcedFile(cwd) {
-    return path.join(os.homedir(), '.aimaestro', 'chat-state', `${hashCwd(cwd)}.announced.json`);
+// What the inbox bookkeeping is keyed by (B022): the agent when the hook knows it, else the folder. Keyed by
+// folder, an agent that moved to a subfolder started from an empty file and was told about old messages again.
+// Still a 16-hex name, so pruneChatState keeps working.
+function chatStateKey(cwd, id) {
+    return id ? hashCwd(`agent:${id}`) : hashCwd(cwd);
 }
-function loadAnnounced(cwd) {
-    try {
-        const o = JSON.parse(fs.readFileSync(announcedFile(cwd), 'utf8'));
-        return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
-    } catch (e) { return {}; }
+function chatStateFile(key, suffix) {
+    return path.join(os.homedir(), '.aimaestro', 'chat-state', `${key}${suffix}.json`);
 }
-function saveAnnounced(cwd, announced) {
+// The keyed file, else the folder's (files written before B022; shortcut: drop this fallback after 0.108)
+function readChatState(cwd, id, suffix) {
+    try { return JSON.parse(fs.readFileSync(chatStateFile(chatStateKey(cwd, id), suffix), 'utf8')); } catch (e) { /* try the folder */ }
+    if (!id) return null;
+    try { return JSON.parse(fs.readFileSync(chatStateFile(hashCwd(cwd), suffix), 'utf8')); } catch (e) { return null; }
+}
+
+function loadAnnounced(cwd, agentId) {
+    const o = readChatState(cwd, agentId, '.announced');
+    return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+}
+function saveAnnounced(cwd, announced, agentId) {
     try {
         fs.mkdirSync(path.join(os.homedir(), '.aimaestro', 'chat-state'), { recursive: true });
-        fs.writeFileSync(announcedFile(cwd), JSON.stringify(announced));
+        fs.writeFileSync(chatStateFile(chatStateKey(cwd, agentId), '.announced'), JSON.stringify(announced));
     } catch (e) { debugLog({ event: 'save_announced_failed', error: e.message }); }
 }
 
-// Per-cwd dedup so each message triggers the Stop-hook block exactly once.
-function notifiedIdsFile(cwd) {
-    return path.join(os.homedir(), '.aimaestro', 'chat-state', `${hashCwd(cwd)}.notified.json`);
+// Per-agent dedup so each message triggers the Stop-hook block exactly once.
+function loadNotifiedIds(cwd, agentId) {
+    const a = readChatState(cwd, agentId, '.notified');
+    return Array.isArray(a) ? a : [];
 }
-function loadNotifiedIds(cwd) {
-    try { const a = JSON.parse(fs.readFileSync(notifiedIdsFile(cwd), 'utf8')); return Array.isArray(a) ? a : []; }
-    catch (e) { return []; }
-}
-function saveNotifiedIds(cwd, ids) {
+function saveNotifiedIds(cwd, ids, agentId) {
     try {
         fs.mkdirSync(path.join(os.homedir(), '.aimaestro', 'chat-state'), { recursive: true });
-        fs.writeFileSync(notifiedIdsFile(cwd), JSON.stringify(ids.slice(-200)));
+        fs.writeFileSync(chatStateFile(chatStateKey(cwd, agentId), '.notified'), JSON.stringify(ids.slice(-200)));
     } catch (e) { debugLog({ event: 'save_notified_ids_failed', error: e.message }); }
 }
 
@@ -908,19 +916,20 @@ const RECALL_PROMPT_LIMIT = 3;
 const RECALL_PRIMER_LIMIT = 6;
 const RECALL_MEMORY_CHARS = 500;
 
-function recalledFile(cwd) {
-    return path.join(os.homedir(), '.aimaestro', 'chat-state', `${hashCwd(cwd)}.recalled.json`);
+// Keyed by session: two sessions in one folder kept overwriting each other's list (B022)
+function recalledFile(cwd, sessionId) {
+    return chatStateFile(sessionId ? hashCwd(`session:${sessionId}`) : hashCwd(cwd), '.recalled');
 }
 function loadRecalled(cwd, sessionId) {
     try {
-        const o = JSON.parse(fs.readFileSync(recalledFile(cwd), 'utf8'));
+        const o = JSON.parse(fs.readFileSync(recalledFile(cwd, sessionId), 'utf8'));
         return (o && o.sessionId === sessionId && Array.isArray(o.ids)) ? o.ids : [];
     } catch (e) { return []; }
 }
 function saveRecalled(cwd, sessionId, ids) {
     try {
         fs.mkdirSync(path.join(os.homedir(), '.aimaestro', 'chat-state'), { recursive: true });
-        fs.writeFileSync(recalledFile(cwd), JSON.stringify({ sessionId, ids: ids.slice(-300) }));
+        fs.writeFileSync(recalledFile(cwd, sessionId), JSON.stringify({ sessionId, ids: ids.slice(-300) }));
     } catch (e) { debugLog({ event: 'save_recalled_failed', error: e.message }); }
 }
 
@@ -1471,7 +1480,7 @@ async function handleEvent(input) {
             if (supportsStopBlock(agent) && !isStopHookActive(input) && input.reason !== 'shutdown') {
                 try {
                     const unread = await fetchUnreadMessages(cwd);
-                    const alreadyIds = loadNotifiedIds(cwd);
+                    const alreadyIds = loadNotifiedIds(cwd, agent.id);
                     const decision = decideStopDelivery({
                         agent,
                         stopHookActive: isStopHookActive(input),
@@ -1479,7 +1488,7 @@ async function handleEvent(input) {
                         alreadyIds,
                     });
                     if (decision.block) {
-                        saveNotifiedIds(cwd, [...alreadyIds, ...decision.freshIds]);
+                        saveNotifiedIds(cwd, [...alreadyIds, ...decision.freshIds], agent.id);
                         debugLog({ event: 'stop_block_delivery', cwd, count: decision.freshIds.length });
                         hookResponse = decision.response;
                         blocked = true;
@@ -1593,6 +1602,11 @@ if (require.main === module) {
 }
 
 module.exports = {
+    chatStateKey,
+    loadAnnounced,
+    saveAnnounced,
+    loadNotifiedIds,
+    saveNotifiedIds,
     aimBase,
     carriesMessageNotice,
     isDeviceTurn,

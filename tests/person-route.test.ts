@@ -15,6 +15,10 @@ const bob = vi.hoisted(() => ({ id: 'bob-uuid', name: 'bob', sessions: [] as unk
 const people = vi.hoisted(() => new Set<string>())
 // F042: this host's rules; empty (today's behaviour) unless a test sets them
 const policyRules = vi.hoisted(() => [] as { from: string; to: string; allow: boolean; note?: string }[])
+// F089: the outbox never writes under the real HOME here, and the directory starts empty (never the real file)
+const enqueueMock = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/mesh-outbox', () => ({ enqueue: (i: unknown) => enqueueMock(i) }))
+;(globalThis as any).__aimDirectory = {}
 vi.mock('@/lib/policy', async (orig) => {
   const real = await orig<typeof import('@/lib/policy')>()
   return { ...real, loadPolicy: () => { const policy = real.compileV1(policyRules); return { file: 'policy.json', rules: policy.rules, policy } } }
@@ -154,6 +158,21 @@ describe('a message to a person', () => {
     expect((await agentToPerson(ANA)).status).toBe(404)
     expect(homeMock).not.toHaveBeenCalled()
     expect(saveMock).not.toHaveBeenCalled()
+  })
+
+  it('when no host answers, the directory names the home; a home that is down gets it queued, not refused (B034)', async () => {
+    const { syncLocal } = await import('@/lib/mesh-directory')
+    const dir = (globalThis as any).__aimDirectory = {}
+    syncLocal(dir, [{ type: 'person', id: ANA, values: { name: 'Ana', addresses: [`p-${ANA}@acme.aimaestro.local`] } }], 'mini')
+    fetchMock.mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
+    enqueueMock.mockClear()
+    const toAna = { from: FROM, to: `p-${ANA}@acme.aimaestro.local`, subject: 'hi', priority: 'normal' as const, payload: { type: 'request', message: 'hi', context: { sent_at: new Date().toISOString(), nonce: crypto.randomBytes(16).toString('hex') } } }
+    const signature = crypto.sign(null, Buffer.from(signingString({ ...toAna, in_reply_to: '' })), privateKey).toString('base64')
+    const r = await routeMessage({ ...toAna, signature, key_id: 'k_phone', sender_kind: 'person' } as any, null, 'mac', null, signature, null)
+    ;(globalThis as any).__aimDirectory = {}
+    expect(r).toMatchObject({ status: 200, data: { status: 'queued', method: 'mesh' } })
+    expect((fetchMock.mock.calls[0] as any[])[0]).toBe('http://mini:23000/api/v1/route')
+    expect(enqueueMock).toHaveBeenCalledWith(expect.objectContaining({ hostId: 'mini', recipient: `p-${ANA}` }))
   })
 
   it('from this host\'s own person traffic, goes to the peer that holds the person', async () => {

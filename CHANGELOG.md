@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.41] - 2026-12-02
+
+### Fixed
+- A message to an agent or a person whose host is asleep is kept and delivered when the host returns, instead of refused (B034, F089 step 2). When no host answers the lookup, routing takes the recipient's home host from the mesh directory. When that host does not answer the forward (network error, timeout or 5xx), the sender's host keeps the signed message in `~/.aimaestro/outbox/` and reports it as `queued`, never as delivered. It retries every minute with backoff (1, 2, 4 ... up to 30 minutes). A host that refuses the message (4xx) ends the attempt in `outbox/failed/`. After `AMP_RELAY_TTL_DAYS` (7 days) the message moves to `outbox/expired/`. Before this fix, a failed forward to an agent went to the relay queue, which is pull-only, so an agent on another AI Maestro host never got it.
+
 ## [0.107.40] - 2026-12-02
 
 ### Added

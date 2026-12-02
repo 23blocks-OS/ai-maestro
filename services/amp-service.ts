@@ -29,6 +29,8 @@
  *   POST   /api/v1/federation/deliver         -> deliverFederated
  */
 
+import { lookupAddress, lookupAgentName, lookupEntity } from '@/lib/mesh-directory'
+import { enqueue as enqueueOutbox, type OutboxItem } from '@/lib/mesh-outbox'
 import { recordAmpRefusal } from '@/lib/amp-refusals'
 import { agentParty, askNotPossible, checkPolicy, holdForApproval, resolveParty } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
@@ -350,6 +352,15 @@ function generateMessageId(): string {
   return `msg_${timestamp}_${random}`
 }
 
+/** The outbox's forward (lib/mesh-outbox.ts): the same forward as the route, to the host the message waits for */
+export async function forwardOutboxItem(item: OutboxItem): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const host = getHostById(item.hostId)
+  if (!host) return { ok: false, status: 404, error: `host ${item.hostId} is no longer configured` }
+  const r = await forwardToHost({ id: host.id, url: host.url }, item.recipient, item.envelope as any, item.body as any, getSelfHostId(), item.senderPublicPem)
+  if (r.denied) return { ok: false, status: r.status || 403, error: r.denied.message }
+  return { ok: r.ok, status: r.status, error: r.error }
+}
+
 /**
  * Forward a message to a remote mesh host via HTTP.
  */
@@ -360,7 +371,7 @@ async function forwardToHost(
   body: AMPRouteRequest,
   selfHostId: string,
   senderPublicPem?: string
-): Promise<{ ok: boolean; result?: Record<string, unknown>; error?: string; denied?: { error: string; message: string }; held?: Record<string, unknown> }> {
+): Promise<{ ok: boolean; result?: Record<string, unknown>; error?: string; status?: number; denied?: { error: string; message: string }; held?: Record<string, unknown> }> {
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS)
 
@@ -397,7 +408,7 @@ async function forwardToHost(
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => 'unknown')
-      return { ok: false, error: `Remote host returned ${response.status}: ${errorText}`, denied: policyDenial(response.status, errorText) }
+      return { ok: false, error: `Remote host returned ${response.status}: ${errorText}`, status: response.status, denied: policyDenial(response.status, errorText) }
     }
 
     const result = await response.json()
@@ -1480,6 +1491,15 @@ async function routeMessageUnrecorded(
           resolvedHostId = selfHostIdValue
         }
       }
+
+      // No host answered and it is not here: the directory knows its home even while that host sleeps (F089, B034)
+      if (!resolvedAgentId) {
+        const known = lookupAddress(body.to) || lookupAgentName(recipientName)
+        if (known?.type === 'agent' && typeof known.home === 'string' && !isSelf(known.home)) {
+          resolvedHostId = known.home
+          resolvedAgentId = known.id
+        }
+      }
     }
 
     const recipientAgent = resolvedAgentId ? getAgent(resolvedAgentId) : null
@@ -1529,14 +1549,23 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
         return { data: { id: messageId, status: 'delivered', method: 'local', delivered_at: now } as AMPRouteResponse, status: 200, headers: rateLimitHeaders }
       }
       // A forwarded message stops here: the host that forwarded it already asked every peer
-      const home = isMeshForwarded && !fromThisHost ? null : await personHostFor(personRecipient)
+      const forwarded = isMeshForwarded && !fromThisHost
+      let home = forwarded ? null : await personHostFor(personRecipient)
+      // No host answered: the directory knows the person's home while it sleeps (F089, B034)
+      if (!home && !forwarded) {
+        const known = lookupEntity('person', personRecipient)
+        const host = typeof known?.home === 'string' && !isSelf(known.home) ? getHostById(known.home) : null
+        if (host) home = { id: host.id, url: host.url }
+      }
       if (!home) {
         return { data: { error: 'not_found', message: `No host holds the person ${personRecipient}` }, status: 404 }
       }
       const fwd = await forwardToHost(home, `p-${personRecipient}`, envelope, body, getSelfHostId(), senderKeyPair?.publicPem)
       if (fwd.denied) return { data: fwd.denied as any, status: 403 }
       if (!fwd.ok) {
-        return { data: { error: 'internal_error', message: `Delivery to ${home.id} failed: ${fwd.error}` }, status: 502 }
+        if (fwd.status && fwd.status < 500) return { data: { error: 'internal_error', message: `Delivery to ${home.id} failed: ${fwd.error}` }, status: 502 }
+        enqueueOutbox({ id: messageId, hostId: home.id, recipient: `p-${personRecipient}`, envelope: envelope as any, body: body as any, senderPublicPem: senderKeyPair?.publicPem })
+        return { data: { id: messageId, status: 'queued', method: 'mesh', queued_at: now, error: `${home.id} did not answer (${fwd.error}); kept and retried` } as AMPRouteResponse, status: 200, headers: rateLimitHeaders }
       }
       if (fwd.held) return { data: fwd.held as any, status: 202 }
       return { data: { id: (fwd.result?.id as string) || messageId, status: 'delivered', method: 'mesh', delivered_at: now, remote_host: home.id } as AMPRouteResponse, status: 200, headers: rateLimitHeaders }
@@ -1583,6 +1612,16 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
       }
 
       console.error(`[AMP Route] Mesh delivery to ${resolvedHostId} failed: ${fwd.error}`)
+      // The host is there but did not answer: keep the signed message and forward it when it does (B034).
+      // The relay queue is pull-only, so a remote agent would never get it from there.
+      if (!fwd.status || fwd.status >= 500) {
+        enqueueOutbox({ id: messageId, hostId: remoteHost.id, recipient: recipientName, envelope: envelope as any, body: body as any, senderPublicPem: senderKeyPair?.publicPem })
+        return {
+          data: { id: messageId, status: 'queued', method: 'mesh', queued_at: now, error: `${resolvedHostId} did not answer (${fwd.error}); kept and retried` } as AMPRouteResponse,
+          status: 200,
+          headers: rateLimitHeaders
+        }
+      }
       if (!resolvedAgentId) {
         return {
           data: { error: 'internal_error', message: `Mesh delivery to ${resolvedHostId} failed and no UUID to queue: ${fwd.error}` },

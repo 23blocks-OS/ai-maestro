@@ -144,6 +144,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F132** — [An agent acts only as itself (GHSA-mmf3-jr8g-c546)](./backlog/F132-agents-act-only-as-themselves.md) — `Done` (0.106.284; advisory published 2026-11-29)
 - **F133** — [Agent definitions: list them, add one from a repo URL](./backlog/F133-agent-definitions-catalog.md) — `Done` (0.107.0-0.107.3: types from a manifest, add from a repo URL, update and remove, skills)
 - **F134** — [AI Maestro Modules: one contract for features that plug in](./backlog/F134-ai-maestro-modules.md) — `Done` (0.107.50: loader, host API v1, our three modules, Settings, CLI, public example)
+- **F135** — [Build once, ship the build to every host](./backlog/F135-build-once-ship-the-build.md) — `Proposed` (deploys take 5–10 min per host, 3 of them building)
 
 ## Bugs
 

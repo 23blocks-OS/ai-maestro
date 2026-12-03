@@ -2007,6 +2007,18 @@ const routes: Route[] = [
     const { addModule } = await import('@/services/modules-service')
     sendServiceResult(res, await addModule(await readJsonBody(req).catch(() => ({}))))
   }},
+  { method: 'GET', pattern: /^\/api\/modules\/([^/]+)\/update$/, paramNames: ['name'], handler: async (_req, res, params) => {
+    const { checkModule } = await import('@/services/modules-service')
+    sendServiceResult(res, await checkModule(params.name))
+  }},
+  { method: 'PATCH', pattern: /^\/api\/modules\/([^/]+)$/, paramNames: ['name'], handler: async (req, res, params) => {
+    const { updateModule } = await import('@/services/modules-service')
+    sendServiceResult(res, await updateModule(params.name, await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'DELETE', pattern: /^\/api\/modules\/([^/]+)$/, paramNames: ['name'], handler: async (_req, res, params) => {
+    const { deleteModule } = await import('@/services/modules-service')
+    sendServiceResult(res, await deleteModule(params.name))
+  }},
   { method: 'GET', pattern: /^\/api\/mesh\/([^/]+)$/, paramNames: ['feed'], handler: async (req, res, params) => {
     const { meshFeedView } = await import('@/services/mesh-feeds-service')
     sendServiceResult(res, await meshFeedView(params.feed, { local: new URL(req.url || '', 'http://localhost').searchParams.get('local') === '1' }))

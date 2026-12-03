@@ -6,7 +6,8 @@ import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { checkManifest, discoverModules, orderModules, loadModules, combineParts, agentTypeParts, describeModules } from '@/lib/modules.mjs'
+import { execFileSync } from 'child_process'
+import { checkManifest, discoverModules, orderModules, loadModules, combineParts, agentTypeParts, describeModules, addModuleFromRepo, checkModuleUpdate, updateModuleTo, removeModule } from '@/lib/modules.mjs'
 
 const mk = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aim-modules-'))
 const manifest = (name: string, extra: Record<string, unknown> = {}) => ({ module: 1, name, version: '1.0.0', entry: 'index.mjs', requires: { hostApi: 1 }, ...extra })
@@ -96,5 +97,50 @@ describe('loading', () => {
     const records = await loadModules({ dir, hostFor: host, legacyArg: async (r: any) => r.name === 'jarvisbot' ? 'jarvis-deps' : { appDir: '/app' } })
     expect(records.map((r: any) => [r.name, r.legacy, r.error || null])).toEqual([['jarvisbot', true, null], ['meetings', true, null]])
     expect(agentTypeParts(records, 'jarvis')).toEqual({ deps: 'jarvis-deps' })
+  })
+})
+
+describe('add, update and remove', () => {
+  const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim()
+  function commit(repo: string, m: unknown, msg: string) {
+    fs.writeFileSync(path.join(repo, 'aimaestro-module.json'), JSON.stringify(m))
+    fs.writeFileSync(path.join(repo, 'index.mjs'), 'export async function createParts() { return {} }')
+    g(repo, 'add', '-A'); g(repo, 'commit', '-qm', msg)
+    return g(repo, 'rev-parse', 'HEAD')
+  }
+
+  it('pins an added module, checks the manifest before it moves, and removes it', async () => {
+    const repo = mk(); g(repo, 'init', '-q', '-b', 'main')
+    const first = commit(repo, manifest('acme'), 'first')
+    const dir = mk()
+    const added = await addModuleFromRepo({ repo: `file://${repo}` }, { dir, allowFileUrl: true })
+    expect(added.commit).toBe(first)
+    expect(() => g(path.join(dir, 'acme'), 'symbolic-ref', '-q', 'HEAD')).toThrow() // detached: the update script leaves it alone
+
+    const second = commit(repo, { ...manifest('acme'), version: '1.1.0' }, 'second')
+    const check = await checkModuleUpdate('acme', { dir })
+    expect(check).toMatchObject({ commit: first, latest: second, updateAvailable: true, follows: null })
+    expect(check.changes[0]).toMatch(/second/)
+
+    const renamed = commit(repo, manifest('other'), 'renamed')
+    await expect(updateModuleTo('acme', renamed, { dir })).rejects.toThrow(/"name" is other/)
+    expect(g(path.join(dir, 'acme'), 'rev-parse', 'HEAD')).toBe(first)
+    expect(await updateModuleTo('acme', second, { dir })).toMatchObject({ version: '1.1.0', commit: second })
+    expect(g(path.join(dir, 'acme'), 'rev-parse', 'HEAD')).toBe(second)
+
+    await expect(updateModuleTo('../x', second, { dir })).rejects.toThrow(/no such module/)
+    expect(removeModule('acme', { dir })).toMatchObject({ removed: true })
+    expect(fs.existsSync(path.join(dir, 'acme'))).toBe(false)
+  })
+
+  it('fast-forwards a module that follows a branch, so it stays on it', async () => {
+    const repo = mk(); g(repo, 'init', '-q', '-b', 'main')
+    commit(repo, manifest('ours'), 'first')
+    const dir = mk()
+    g(dir, 'clone', '-q', `file://${repo}`, 'ours')
+    const next = commit(repo, { ...manifest('ours'), version: '2.0.0' }, 'next')
+    expect(await checkModuleUpdate('ours', { dir })).toMatchObject({ updateAvailable: true, follows: 'main' })
+    await updateModuleTo('ours', next, { dir })
+    expect(g(path.join(dir, 'ours'), 'symbolic-ref', '--short', 'HEAD')).toBe('main')
   })
 })

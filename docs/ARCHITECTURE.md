@@ -358,7 +358,7 @@ Custom types (backlog F133, in progress) build on these: a folder or git repo wi
 
 ### Modules (meetings, the Jarvis cerebellum, company brains)
 
-Features that are not in this repo plug in as **AI Maestro Modules** (`docs/SPEC-MODULES.md`, F134). A module is a folder in `~/.aimaestro/modules/<name>/` (or `AIMAESTRO_MODULES_DIR`) with `aimaestro-module.json`. `lib/modules.mjs` reads every manifest before it runs any code, orders the modules, and calls `createParts(host)` with the host API (`lib/module-host.mjs`). A module that fails is listed with the reason (Settings → Modules, `GET /api/modules`, the doctor) and the rest run. `update-aimaestro.sh` updates each module folder and installs its packages.
+Features that are not in this repo plug in as **AI Maestro Modules** (`docs/SPEC-MODULES.md`, F134). A module is a folder in `~/.aimaestro/modules/<name>/` (or `AIMAESTRO_MODULES_DIR`) with `aimaestro-module.json`. `lib/modules.mjs` reads every manifest before it runs any code, orders the modules, and calls `createParts(host)` with the host API (`lib/module-host.mjs`). A module that fails is listed with the reason (Settings → Modules, `GET /api/modules`, the doctor) and the rest run. `update-aimaestro.sh` fast-forwards each module checkout that is on a branch (our modules follow `main`) and installs its packages; a module added from a repo is pinned to a commit and moves only when the operator updates it (Settings → Modules, `GET /api/modules/<name>/update`, `PATCH { commit }`, `DELETE`).
 
 `server.mjs` loads the modules at startup, after the device host, and keeps one combined view of them in `globalThis._privateParts` (routes, device speech and operations, start, stop) and the Jarvis parts in `globalThis._speakingSides`:
 

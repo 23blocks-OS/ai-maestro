@@ -308,7 +308,10 @@ for MODULE_DIR in "$HOME"/.aimaestro/modules/*/; do
     MODULE_DIR="${MODULE_DIR%/}"
     [ -d "$MODULE_DIR" ] || continue
     MODULE_NAME="$(basename "$MODULE_DIR")"
-    if [ -d "$MODULE_DIR/.git" ]; then
+    if [ -d "$MODULE_DIR/.git" ] && ! git -C "$MODULE_DIR" symbolic-ref -q HEAD >/dev/null 2>&1; then
+        # Pinned to a commit (added with module add): only the operator moves it, in Settings or with module update
+        print_info "Module $MODULE_NAME pinned at $(git -C "$MODULE_DIR" rev-parse --short HEAD)"
+    elif [ -d "$MODULE_DIR/.git" ]; then
         if git -C "$MODULE_DIR" pull -q --ff-only origin main >/dev/null 2>&1; then
             print_success "Module $MODULE_NAME at $(git -C "$MODULE_DIR" rev-parse --short HEAD)"
         else

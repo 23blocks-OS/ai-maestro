@@ -201,8 +201,10 @@ export async function sendChatMessage(
     return invalidRequest('Agent has no session name')
   }
 
-  const hasOnlineSession = agent.sessions?.some(s => s.status === 'online')
-  if (!hasOnlineSession) {
+  // The live tmux session decides, not the registry's stored list: that list is not refreshed for an existing agent,
+  // so a running agent whose record had no sessions refused every message (and every file upload)
+  const runtime = getRuntime()
+  if (!(await runtime.sessionExists(sessionName))) {
     return invalidRequest('Agent session is not online')
   }
 
@@ -211,7 +213,6 @@ export async function sendChatMessage(
   // bash executes it — reported on a fresh install (#426) as
   // "Steve: command not found".
   // and Enter on a live permission menu answers it: the same check the dashboard chat makes (lib/chat-verify)
-  const runtime = getRuntime()
   const paneText = (await Promise.resolve(runtime.capturePane?.(sessionName, 200)).catch(() => '')) || ''
   const refusal = chatPreflight({ atShell: await isPaneAtBareShell(sessionName), paneText, program: agent.program })
   if (refusal) {

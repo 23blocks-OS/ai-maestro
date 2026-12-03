@@ -1,6 +1,6 @@
 import { createServer, request as httpRequest } from 'http'
 import { claimPtySize } from './lib/pty-size.mjs'
-import { parse, pathToFileURL } from 'url'
+import { parse } from 'url'
 import { WebSocketServer } from 'ws'
 import WebSocket from 'ws'
 import pty from 'node-pty'
@@ -2722,17 +2722,13 @@ async function startServer(handleRequest) {
       // other module this host has, each created with the host API. Modules with agent-type parts come last: their
       // parts take the device operations the others add (a meeting room)
       try {
-        const [{ loadModules, combineParts, agentTypeParts }, { buildHostApi }, { buildJarvisDeps }] = await Promise.all([
-          import('./lib/modules.mjs'), import('./lib/module-host.mjs'), import('./lib/jarvis-deps.mjs')])
+        const [{ loadModules, combineParts, agentTypeParts }, { buildHostApi }] = await Promise.all([
+          import('./lib/modules.mjs'), import('./lib/module-host.mjs')])
         const records = await loadModules({
           hostFor: (record, loaded) => {
             globalThis._privateParts = combineParts([...loaded.values()])
             return buildHostApi(record, { getAgent, resolveJsonlPath, terminalSessions, modules: loaded })
           },
-          // Before the manifest (0.107.49 and older checkouts): Jarvis took its services, meetings took app(rel)
-          legacyArg: async (record, host) => record.name === 'jarvisbot'
-            ? buildJarvisDeps({ getAgent, resolveJsonlPath, terminalSessions })
-            : { app: (rel) => import(pathToFileURL(path.join(host.appDir, rel)).href), appDir: host.appDir },
         })
         globalThis._modules = records
         globalThis._privateParts = combineParts(records)

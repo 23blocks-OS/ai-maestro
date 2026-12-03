@@ -640,13 +640,12 @@ export function checkPolicyApprovals(h: { file: string; pending: number; overdue
 // modules (F134): every AI Maestro Module on this host loaded, or why not
 // ---------------------------------------------------------------------------
 
-export function checkModules(modules: Array<{ name: string; version: string | null; loaded: boolean; error: string | null; legacy: boolean }> | null): DiagnosticCheck {
+export function checkModules(modules: Array<{ name: string; version: string | null; loaded: boolean; error: string | null }> | null): DiagnosticCheck {
   const items: DiagnosticItem[] = []
   if (modules) for (const m of modules) {
     if (!m.loaded) items.push({ key: `module:${m.name}`, status: 'fail', message: `The module ${m.name} did not load: ${m.error || 'unknown reason'}` })
-    else if (m.legacy) items.push({ key: `module:${m.name}`, status: 'warn', message: `The module ${m.name} has no aimaestro-module.json and loads the old way, which the next release drops: update its checkout` })
   }
-  const loaded = modules?.filter(m => m.loaded).map(m => `${m.name}${m.version && m.version !== 'legacy' ? ` ${m.version}` : ''}`) || []
+  const loaded = modules?.filter(m => m.loaded).map(m => `${m.name}${m.version ? ` ${m.version}` : ''}`) || []
   return check('modules', 'host', items, modules ? (loaded.length ? `Modules loaded: ${loaded.join(', ')}` : 'No modules on this host') : 'Modules load with the server (not this process)',
     `${items.length} module problem(s)`, 'Modules live in ~/.aimaestro/modules/<name> with an aimaestro-module.json (docs/SPEC-MODULES.md). Settings, Modules and GET /api/modules show each one; a module loads at server start.')
 }

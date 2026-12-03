@@ -55,5 +55,6 @@ agent type plus its module is named a "framework".
   https://github.com/23blocks-OS/aimaestro-module-example (installed from GitHub and loaded in a test).
 - 0.107.51: modules added from a repo stay pinned (update-aimaestro.sh pulls only branch checkouts); check, update and
   remove in Settings, the API and the CLI (plugin 1.19.44).
+- 0.107.52: the old-contract loader for folders without a manifest is gone (every host had the manifests).
 - Left open (spec section 11): UI from modules (the meeting face still bundles AI Maestro's component), the `feeds`
   and `programs` points (no module needs them yet), a public list of modules.

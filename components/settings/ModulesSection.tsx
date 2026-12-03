@@ -9,7 +9,7 @@ import { Puzzle, Plus, CheckCircle2, XCircle, RefreshCw, Trash2 } from 'lucide-r
 
 interface ModuleInfo {
   name: string; label: string; version: string | null; description: string
-  loaded: boolean; error: string | null; note: string | null; legacy: boolean; commit: string | null
+  loaded: boolean; error: string | null; note: string | null; commit: string | null
   requires: { hostApi?: number; modules?: Record<string, number>; secrets?: string[] }
   optional: { modules?: Record<string, number>; secrets?: string[] }
   provides: Record<string, unknown>
@@ -102,7 +102,6 @@ export default function ModulesSection() {
                 {m.description && <p className="text-xs text-gray-400">{m.description}</p>}
                 {m.error && <p className="text-xs text-red-300">Not loaded: {m.error}</p>}
                 {m.note && <p className="text-xs text-gray-400">Loaded {m.note}</p>}
-                {m.legacy && <p className="text-xs text-amber-300">Loaded the old way (no aimaestro-module.json yet): update this module.</p>}
               </div>
             </div>
             <div className="flex gap-2">

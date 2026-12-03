@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.52] - 2026-12-02
+
+### Removed
+- The old way of loading our jarvisbot and meetings folders without `aimaestro-module.json` (kept in 0.107.50 for one release). Every host has the manifests now; a folder without one is not a module.
+
 ## [0.107.51] - 2026-12-02
 
 ### Added

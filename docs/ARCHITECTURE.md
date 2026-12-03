@@ -366,8 +366,6 @@ Features that are not in this repo plug in as **AI Maestro Modules** (`docs/SPEC
 - **meetings** (private) provides `/meet` and `/api/meetings/*`, the `room:` and `roomchat:` device keys, a start after the speaking sides, and the `meetings`, `publicMeetings` and `lipSyncFace` capabilities. Presence uses `lib/agent-holds.ts` through `host.agents.registerHolds`. Without it there is no `/meet` page and nothing is held.
 - **org-brain** (private) provides `services` (company brains), which meetings reaches with `host.modules.get('org-brain')`.
 
-For one release, a `jarvisbot` or `meetings` folder without a manifest still loads with its old contract.
-
 ### Custom types
 
 A custom type is a folder, usually a git repo checkout, with `agent-type.json` at its root. `lib/agent-types.mjs` reads it.

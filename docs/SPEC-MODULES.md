@@ -160,9 +160,8 @@ Rules:
 A module that fails never stops the server. The failure and its reason show in Settings → Modules, in
 `GET /api/modules`, in `aimaestro-agent.sh module list`, and in the doctor.
 
-**Before the manifest.** For one release, a `jarvisbot` or `meetings` folder without `aimaestro-module.json` still loads
-with its old contract (`createParts(deps)` and `createParts({ app, appDir })`), so a host whose module checkout is behind
-keeps working. The doctor warns about it. This goes in the release after every host has the manifests.
+A folder without `aimaestro-module.json` is not a module. (0.107.50 also loaded our jarvisbot and meetings folders from
+before the manifest, the old way; 0.107.52 dropped that, once every host had the manifests.)
 
 ## 8. Trust
 
@@ -180,7 +179,7 @@ needed later, the host API can be served over HTTP or AMP to an out-of-process m
 ## 9. Checks
 
 - **Contract tests in AI Maestro.** `tests/modules.test.ts` covers the manifest check, ordering, clashes, cycles,
-  timeouts, every extension point and the old contract. `tests/module-host.test.ts` holds the shape of host API v1.
+  timeouts, every extension point, and pin, update and remove. `tests/module-host.test.ts` holds the shape of host API v1.
 - **A fake host for modules.** `module-kit/fake-host.mjs` has the same shape as the real one (a test checks it). Module
   repos import it from an AI Maestro checkout (`AIMAESTRO_DIR`), as the example module does.
 - **No reaching in.** The meetings module's `tests/module-contract.test.ts` fails when a server file imports AI Maestro

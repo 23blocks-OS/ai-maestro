@@ -1,2 +1,0 @@
-### Fixed
-- A file attached in the chat reached a running agent but said "the agent was not told: Agent session is not online", and new-message pushes into its pane were skipped ("has no sessions configured"). The registry's stored session list was never refreshed for an existing agent. The agent listing now records a live tmux session the list lacks, and the chat send asks whether the tmux session is running.

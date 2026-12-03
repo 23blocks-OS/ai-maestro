@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.53] - 2026-12-02
+
+### Fixed
+- **A person's call to a fast-voice agent timed out after 15 seconds, in the middle of the conversation.** The host answered for the agent (`rtc:accept`, device `agent:<id>`), but only that device may report `rtc:connected`, and nothing did, so the call stayed `accepted` and the accept-to-connect limit ended it. The phone then showed "the call is timed_out" and later turns were refused. The host now connects the call when it answers: the agent's media end is its own speaking side. The app already takes `accepted` or `connected`.
+
 ## [0.107.52] - 2026-12-02
 
 ### Removed

@@ -111,13 +111,18 @@ export function startCall(params: Record<string, unknown>): ServiceResult<{ call
   try {
     const call = createCall(params.caller as string, params.callee as string, ttl * 1000, Date.now(), params.video === true)
     // A person calling a fast-voice agent here: the agent answers now, through the same state machine as any answer,
-    // so the phone has an accepted call whose callId its voice turns name. Nothing to ring: the callee is an agent.
+    // so the phone has a live call whose callId its voice turns name. Nothing to ring: the callee is an agent.
+    // Its media end is this server (the speaking side), already up, so it connects too: only the answering device may
+    // send rtc:connected, and that is agent:<id>, which nothing else speaks for. Left accepted, the call timed out
+    // 15 s later in the middle of the conversation (2026-12-02, call eac4b22a).
     const agent = isPerson(call.caller) ? answeringAgent(call.callee) : null
     if (agent) {
-      const r = applyCallEvent(call.callId, { type: 'rtc:accept', callId: call.callId, eventId: `auto-accept-${call.callId}`, actor: call.callee, deviceId: `agent:${agent.id}` })
+      const deviceId = `agent:${agent.id}`
+      const accepted = applyCallEvent(call.callId, { type: 'rtc:accept', callId: call.callId, eventId: `auto-accept-${call.callId}`, actor: call.callee, deviceId })
+      const r = accepted.ok ? applyCallEvent(call.callId, { type: 'rtc:connected', callId: call.callId, eventId: `auto-connect-${call.callId}`, actor: call.callee, deviceId }) : accepted
       if (r.ok) return { data: { call: r.call }, status: 201 }
       console.warn(`[Calls] ${agent.name} could not answer call ${call.callId}: ${r.reason}`)
-      return { data: { call }, status: 201 }
+      return { data: { call: accepted.ok ? accepted.call : call }, status: 201 }
     }
     // Ring the callee's phone. Fire-and-forget: a push must never delay or fail starting the call.
     pushCall(call).catch(err => console.warn('[Push] call push failed:', err))

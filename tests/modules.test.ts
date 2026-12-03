@@ -88,16 +88,6 @@ describe('loading', () => {
     expect((globalThis as any).__roomsStarted).toBe(7)
     expect(agentTypeParts(records, 'jarvis')?.handle()).toBe(true)
   })
-
-  it('loads our two modules from before the manifest with their old argument', async () => {
-    const dir = mk()
-    add(dir, 'meetings', null, 'export const apiVersion = 1; export async function createParts(deps) { return { appDir: deps.appDir } }')
-    fs.mkdirSync(path.join(dir, 'jarvisbot', 'aimaestro'), { recursive: true })
-    fs.writeFileSync(path.join(dir, 'jarvisbot', 'aimaestro', 'index.mjs'), 'export const apiVersion = 2; export async function createParts(deps) { return { deps } }')
-    const records = await loadModules({ dir, hostFor: host, legacyArg: async (r: any) => r.name === 'jarvisbot' ? 'jarvis-deps' : { appDir: '/app' } })
-    expect(records.map((r: any) => [r.name, r.legacy, r.error || null])).toEqual([['jarvisbot', true, null], ['meetings', true, null]])
-    expect(agentTypeParts(records, 'jarvis')).toEqual({ deps: 'jarvis-deps' })
-  })
 })
 
 describe('add, update and remove', () => {

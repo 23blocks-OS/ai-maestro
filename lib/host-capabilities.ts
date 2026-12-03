@@ -126,7 +126,6 @@ function defaultDeps(): ProbeDeps {
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const loadedModules = (): any[] => ((globalThis as any)._modules || []).filter((r: any) => r.parts && !r.error)
 
 /** This host's capabilities, probed at most once a minute (not cached before the modules have loaded) */

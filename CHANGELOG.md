@@ -3,6 +3,15 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.58] - 2026-12-03
+
+### Changed
+- The server log has a line for every call event (rtc:ringing, accept, connected, end, with who sent it and the state change) and for every reply sent to the phone (call:text, its clips and size). With the ring push line, the log now shows the ring's delivery delay, the time to answer, and who ended a call.
+- **Versions move per release, not per pull request.** A PR adds a note in `changes/` instead of bumping the version and editing `CHANGELOG.md`, so PRs no longer conflict and can merge in parallel. `node scripts/release.mjs patch` bumps once and moves the notes into the changelog.
+
+### Fixed
+- A file attached in the chat reached a running agent but said "the agent was not told: Agent session is not online", and new-message pushes into its pane were skipped ("has no sessions configured"). The registry's stored session list was never refreshed for an existing agent. The agent listing now records a live tmux session the list lacks, and the chat send asks whether the tmux session is running.
+
 ## [0.107.57] - 2026-12-02
 
 ### Added

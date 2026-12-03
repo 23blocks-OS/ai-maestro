@@ -91,6 +91,10 @@ export function applyCallEvent(id: string, event: RTCEvent, now = Date.now()): R
   const call = readRaw(id)
   if (!call) return { ok: false, reason: 'not_found' }
   const result = transitionRTCCall(call, { ...event, callId: id }, now)
+  // One line per call event: with the [Push] line, "ring sent -> rtc:ringing -> rtc:accept" gives the delivery delay
+  // and the answer time, and rtc:end names who ended the call
+  console.log(`[Call] ${id} ${event.type} by ${event.actor}${event.deviceId ? ` on ${event.deviceId}` : ''}: ${
+    result.ok ? (result.duplicate ? 'duplicate' : `${call.state} -> ${result.call.state}`) : `refused (${result.reason})`}`)
   if (result.ok && !result.duplicate) save(result.call)
   else if (!result.ok && result.reason === 'expired') save(expireRTCCall(call, now))
   // Already recorded as timed out by an earlier read: to the sender it is still "too late"

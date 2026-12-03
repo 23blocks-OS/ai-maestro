@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.49] - 2026-12-02
+
+### Added
+- `docs/SPEC-MODULES.md` (draft for review) and backlog F134 describe AI Maestro Modules: one contract for code that adds features to AI Maestro, with a manifest, one loader, a versioned host API passed in by dependency injection, and named extension points. Meetings, the Jarvis cerebellum and org-brain move to it first.
+
 ## [0.107.48] - 2026-12-02
 
 ### Added

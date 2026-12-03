@@ -358,6 +358,8 @@ Custom types (backlog F133, in progress) build on these: a folder or git repo wi
 
 ### The Jarvis module
 
+Planned: one contract for every module (manifest, one loader, a host API passed in, extension points), in `docs/SPEC-MODULES.md` (F134). The two sections below describe the loaders as they are today.
+
 The Jarvis parts are not in this repo. They come from a private module that a host may have. `lib/jarvis-module.mjs` finds and checks it:
 
 - Path: `~/.aimaestro/modules/jarvisbot/aimaestro/index.mjs`, or the file that `AIMAESTRO_JARVIS_MODULE` names.

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Puzzle, Plus, CheckCircle2, XCircle, RefreshCw, Trash2, SlidersHorizontal } from 'lucide-react'
 
 interface ModuleInfo {
-  name: string; label: string; version: string | null; description: string
+  name: string; label: string; version: string | null; description: string; license: string | null
   loaded: boolean; error: string | null; note: string | null; commit: string | null
   requires: { hostApi?: number; modules?: Record<string, number>; secrets?: string[] }
   optional: { modules?: Record<string, number>; secrets?: string[] }
@@ -101,6 +101,7 @@ export default function ModulesSection() {
               <div className="min-w-0">
                 <p className="text-sm text-gray-100">{m.label} <span className="text-gray-500">({m.name}{m.version ? ` ${m.version}` : ''}{m.commit ? ` at ${m.commit.slice(0, 7)}` : ''})</span></p>
                 {m.description && <p className="text-xs text-gray-400">{m.description}</p>}
+                {m.license && <p className="text-xs text-gray-500">Licence: {m.license}</p>}
                 {m.error && <p className="text-xs text-red-300">Not loaded: {m.error}</p>}
                 {m.note && <p className="text-xs text-gray-400">Loaded {m.note}</p>}
               </div>
@@ -160,7 +161,7 @@ export default function ModulesSection() {
 
       <section className="space-y-2">
         <h2 className="text-sm font-medium text-gray-300">Add a module</h2>
-        <p className="text-xs text-gray-500">From a git repo with aimaestro-module.json at its root. It is pinned to the commit it was added at (updating AI Maestro does not move it; Check for update does), its packages are installed without install scripts, and it loads when AI Maestro restarts.</p>
+        <p className="text-xs text-gray-500">The public list of modules: <a href="https://github.com/23blocks-OS/aimaestro-modules" target="_blank" rel="noreferrer" className="text-blue-400 hover:underline">23blocks-OS/aimaestro-modules</a> (listed is not a security review). From a git repo with aimaestro-module.json at its root. It is pinned to the commit it was added at (updating AI Maestro does not move it; Check for update does), its packages are installed without install scripts, and it loads when AI Maestro restarts.</p>
         <div className="flex flex-wrap gap-2">
           <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/acme/acme-module" aria-label="Module repo" className="flex-1 min-w-[16rem] px-3 py-1.5 text-sm rounded bg-gray-950 border border-gray-700 text-gray-100" />
           <input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="branch, tag or commit (optional)" aria-label="Ref" className="w-56 px-3 py-1.5 text-sm rounded bg-gray-950 border border-gray-700 text-gray-100" />

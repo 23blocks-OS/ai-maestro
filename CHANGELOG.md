@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.57] - 2026-12-02
+
+### Added
+- **The public list of modules** (F134 decision, 2026-12-02): https://github.com/23blocks-OS/aimaestro-modules, one JSON file that authors add to by pull request. CI checks each entry (a public repo with a licence, the manifest at the listed commit, `createParts` against the fake host). Settings → Modules links to it. Listed is not a security review.
+- **`license` in `aimaestro-module.json`** (an SPDX name, optional; the public list requires it). Settings shows each module's licence. Any licence may run; we recommend MIT.
+
 ## [0.107.56] - 2026-12-02
 
 ### Fixed

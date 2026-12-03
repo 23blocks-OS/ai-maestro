@@ -93,6 +93,7 @@ Each module has `aimaestro-module.json` at its root:
 - `requires.secrets` and `optional.secrets`: vault names it reads. `host.secrets.get` refuses any other name. It is a
   declaration for people (Settings shows it), not a sandbox (section 8).
 - `entry`: the file AI Maestro imports, inside the module (jarvisbot's is `aimaestro/index.mjs`).
+- `license` (optional): an SPDX name, as `MIT`. Settings shows it; the public list requires it.
 - `lifecycle` and `services` are `true`; the other points are lists.
 - `provides`: what the module adds, by extension point (section 5). The core refuses a contribution the manifest did not
   declare, and refuses two modules that claim the same route or capability.
@@ -216,8 +217,14 @@ Each release is announced. Our own modules come first, as the proof that the con
 
 - ~~Settings panels and other UI~~ (decided 2026-12-02): pages a module serves, framed in Settings; AI Maestro's own
   pieces through `host.ui` (section 5).
-- **A public list of modules** on the website, and who may be listed.
-- **Licence guidance** for other people's modules. Our public modules would be MIT, like the protocols.
+- ~~A public list of modules~~ (decided 2026-12-02): a curated list,
+  [23blocks-OS/aimaestro-modules](https://github.com/23blocks-OS/aimaestro-modules), one JSON file; authors add a
+  module by pull request. CI checks each entry: a public repo with a LICENSE file, the manifest passes `checkManifest`
+  at the listed commit, and `createParts` returns against the fake host. Listed is not a security review, and the list
+  says so. A page on the website can read the same file later.
+- ~~Licence guidance~~ (decided 2026-12-02): any licence may run; a listed module declares one (`license`). AI Maestro is
+  MIT and a module reaches it only through the host API, so authors choose freely, commercial included. We recommend MIT;
+  our public modules use it.
 - ~~Naming an agent type plus its module a "framework"~~ (decided 2026-12-02): no new word, because "framework" already
   means AI Maestro with its protocols, and lolabot. An agent type names the modules it needs instead:
   `"requires": { "modules": { "jarvisbot": 1 } }` in `agent-type.json` (the built-in Jarvis type has it too), and Settings

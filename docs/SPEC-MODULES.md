@@ -213,5 +213,7 @@ Each release is announced. Our own modules come first, as the proof that the con
   styles). This also decides how the meeting face stops bundling AI Maestro's component.
 - **A public list of modules** on the website, and who may be listed.
 - **Licence guidance** for other people's modules. Our public modules would be MIT, like the protocols.
-- **Agent frameworks** (lolabot, jarvisbot) are an agent type (data) plus a module (code). Do we name that pair, for
-  example a "framework", in the docs?
+- ~~Naming an agent type plus its module a "framework"~~ (decided 2026-12-02): no new word, because "framework" already
+  means AI Maestro with its protocols, and lolabot. An agent type names the modules it needs instead:
+  `"requires": { "modules": { "jarvisbot": 1 } }` in `agent-type.json` (the built-in Jarvis type has it too), and Settings
+  shows the ones a host lacks (0.107.54).

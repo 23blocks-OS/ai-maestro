@@ -201,3 +201,17 @@ describe('skills a type ships', () => {
     expect(problems.join(' ')).toMatch(/ok is listed twice/)
   })
 })
+
+describe('the modules a type needs (F134)', () => {
+  it('checks requires.modules, merges the chain over the base, and names what this host lacks', () => {
+    expect(manifestProblems({ agentType: 1, name: 'x-type', extends: 'jarvis', requires: { modules: { 'Bad Name': 1 } } }, os.tmpdir()).join()).toMatch(/requires.modules/)
+    expect(manifestProblems({ agentType: 1, name: 'x-type', extends: 'jarvis', requires: { modules: { 'acme-tools': 2 } } }, os.tmpdir())).toEqual([])
+    const types = { 'acme-voice': { name: 'acme-voice', label: 'Acme', description: '', base: 'jarvis', extends: 'jarvis', modules: { 'acme-tools': 2 } } }
+    const list = typeList(types as any, { jarvisbot: 1 })
+    expect(list.find((t: any) => t.name === 'jarvis')).toMatchObject({ requiresModules: { jarvisbot: 1 }, missingModules: [] })
+    expect(list.find((t: any) => t.name === 'simple')?.missingModules).toEqual([])
+    expect(list.find((t: any) => t.name === 'acme-voice')).toMatchObject({ requiresModules: { jarvisbot: 1, 'acme-tools': 2 }, missingModules: ['acme-tools 2 (not on this host)'] })
+    expect(typeList({}, { jarvisbot: 2 }).find((t: any) => t.name === 'jarvis').missingModules).toEqual(['jarvisbot 1 (this host has 2)'])
+    expect(typeList({}, null).find((t: any) => t.name === 'jarvis').missingModules).toBeUndefined()
+  })
+})

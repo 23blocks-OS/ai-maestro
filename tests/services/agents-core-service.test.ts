@@ -353,6 +353,18 @@ describe('listAgents', () => {
     expect((result.data as any)?.agents[0].session?.status).toBe('online')
   })
 
+  it('records a live tmux session the stored list lacks, once (a running agent was refused uploads and pane pushes)', async () => {
+    mockAgentRegistry.loadAgents.mockReturnValue([makeAgent({ id: 'live-id', name: 'live', sessions: [] })])
+    mockRuntime.listSessions.mockResolvedValue([{ name: 'live', workingDirectory: '/w', createdAt: '2025-01-01T00:00:00Z', windows: 1 }])
+    await listAgents()
+    expect(mockAgentRegistry.linkSession).toHaveBeenCalledWith('live-id', 'live', '/w')
+
+    mockAgentRegistry.linkSession.mockClear()
+    mockAgentRegistry.loadAgents.mockReturnValue([makeAgent({ id: 'live-id', name: 'live', sessions: [makeAgentSession({ status: 'online' })] })])
+    await listAgents()
+    expect(mockAgentRegistry.linkSession).not.toHaveBeenCalled()
+  })
+
   it('sorts online agents before offline', async () => {
     const offlineAgent = makeAgent({ name: 'aaa-offline' })
     const onlineAgent = makeAgent({ name: 'zzz-online' })

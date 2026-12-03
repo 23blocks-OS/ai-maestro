@@ -345,7 +345,7 @@ Every agent has a type. A type is skills plus composition. Skills shape how the 
 
 A Jarvis agent is still one agent. Its parts have no identity of their own.
 
-Custom types (backlog F133, in progress) build on these: a folder or git repo with an `agent-type.json`, for example an "Acme Voice" type that builds on Jarvis with its own way of talking. See "Custom types" below.
+Custom types (F133, since 0.107.0) build on these: a folder or git repo with an `agent-type.json`, for example an "Acme Voice" type that builds on Jarvis with its own way of talking. See "Custom types" below.
 
 ### Where the type is stored and read
 

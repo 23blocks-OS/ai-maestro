@@ -107,9 +107,14 @@ Each module has `aimaestro-module.json` at its root:
 | `agentTypeParts` | the parts object (`handle`, `keepWarm`, ...) | The parts of an agent type (the Jarvis cerebellum) | jarvisbot |
 | `capabilities` | `capabilities()` → `{ name: { can, why } }` | Host capabilities, which replace the core's own probe for those names | meetings, the example |
 | `services` | `services: { ... }` | Functions other modules call through `host.modules.get(name)` | org-brain |
+| `settings` | (a page under one of its `routes`) | A Settings panel: Settings → Modules shows that page in a frame, with `?theme=dark` | the example |
 
-Not added yet, because no module needs them: `feeds` (mesh feeds), `programs` (a new agent program) and `settings` (a
-Settings panel, see section 11). A point is added only when a real module needs it.
+Not added yet, because no module needs them: `feeds` (mesh feeds) and `programs` (a new agent program). A point is
+added only when a real module needs it.
+
+**UI from modules** (decided 2026-12-02): a module's UI is always one of its own pages. AI Maestro never loads a module's
+UI code into its own app, so a module keeps its own UI tools and versions and never needs AI Maestro rebuilt. Where a
+module needs a piece of AI Maestro's UI, AI Maestro builds it and hands it over through `host.ui` (the live face today).
 
 ## 6. The host API
 
@@ -129,9 +134,10 @@ Settings panel, see section 11). A point is added only when a real module needs 
 | `host.capabilities` | `canRun(name)` → `{ can, why }` |
 | `host.mesh` | `feed(name)`: this host's answer and the peers' copies |
 | `host.modules` | `get(name)`: another loaded module's `services`, or null |
+| `host.ui` | `faceScript()`: the live agent face as one browser script (`window.AIMaestroFace.mountFace(el, { src, readLevel, activity, alt })`, React from the page), built by AI Maestro |
 | `host.log` | `info`, `warn`, `error`, tagged with the module's name |
 | `host.dataDir()` | `~/.aimaestro/modules/<name>/data/`, made on first use |
-| `host.appDir` | AI Maestro's checkout, read only, for page assets a module bundles |
+| `host.appDir` | AI Maestro's checkout, read only. Prefer `host.ui`: a module that builds AI Maestro's files breaks when they move |
 | `host.agentParts` | Only for a module that provides `agentTypeParts`: devices, voice and the agent's own environment (`lib/jarvis-deps.mjs`) |
 
 Lookups are plain calls (a module uses them in hot paths); the rest return promises.
@@ -183,9 +189,8 @@ needed later, the host API can be served over HTTP or AMP to an out-of-process m
 - **A fake host for modules.** `module-kit/fake-host.mjs` has the same shape as the real one (a test checks it). Module
   repos import it from an AI Maestro checkout (`AIMAESTRO_DIR`), as the example module does.
 - **No reaching in.** The meetings module's `tests/module-contract.test.ts` fails when a server file imports AI Maestro
-  by path, and when the code reads a secret the manifest does not declare. One exception remains: the meeting page's
-  live face bundles AI Maestro's `AgentFace` component from `host.appDir` with esbuild. That is a page asset, not server
-  code, and it moves when there is a decision on UI from modules (section 11).
+  by path, and when the code reads a secret the manifest does not declare. The meeting page's live face comes from
+  `host.ui.faceScript()` (0.107.55); before, the module bundled AI Maestro's `AgentFace` source from `host.appDir`.
 - **The doctor** has a `modules` check: each module loaded or not, and why.
 
 ## 10. Phases (all done in 0.107.50)
@@ -209,8 +214,8 @@ Each release is announced. Our own modules come first, as the proof that the con
 
 ## 11. Open decisions
 
-- **Settings panels and other UI.** UI code from a module is harder to keep stable than server code (React versions,
-  styles). This also decides how the meeting face stops bundling AI Maestro's component.
+- ~~Settings panels and other UI~~ (decided 2026-12-02): pages a module serves, framed in Settings; AI Maestro's own
+  pieces through `host.ui` (section 5).
 - **A public list of modules** on the website, and who may be listed.
 - **Licence guidance** for other people's modules. Our public modules would be MIT, like the protocols.
 - ~~Naming an agent type plus its module a "framework"~~ (decided 2026-12-02): no new word, because "framework" already

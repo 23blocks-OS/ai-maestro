@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.55] - 2026-12-02
+
+### Added
+- **Module Settings panels** (F134 decision, 2026-12-02): a module may declare `"provides": { "settings": "/api/<module>/settings" }`, a page under one of its own routes, and Settings → Modules shows it in a frame. A module's UI is always its own page; AI Maestro never loads module UI code into its app.
+- **`host.ui.faceScript()`** (host API 1, an addition): AI Maestro builds its live agent face (`components/AgentFace.tsx`) into one browser script, `window.AIMaestroFace.mountFace(el, { src, readLevel, activity, alt })`, using the page's own React. The meetings module uses it instead of bundling AI Maestro's source from `host.appDir`. `esbuild` is now a declared dependency (it was installed already, through `tsx`).
+
 ## [0.107.54] - 2026-12-02
 
 ### Added

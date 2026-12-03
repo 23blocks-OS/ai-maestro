@@ -68,6 +68,7 @@ export function fakeHost(opts = {}) {
     capabilities: { canRun: async (c) => capabilities[c] || { can: true, why: 'fake host' } },
     mesh: { feed: async (f) => ({ data: { self: feeds[f] ?? null, peers: [], unreachable: [], absent: [] }, status: 200 }) },
     modules: { get: (other) => modules[other] ?? null },
+    ui: { faceScript: async () => Buffer.from(opts.faceScript ?? 'window.AIMaestroFace={mountFace(){return{unmount(){}}}}') },
     logged,
     said,
   }

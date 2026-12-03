@@ -13,7 +13,7 @@ describe('host API v1', () => {
   it('has the documented groups, and agent-type parts only for a module that provides them', async () => {
     const host = await buildHostApi(record(), { modules: new Map() })
     expect(HOST_API).toBe(1)
-    expect(Object.keys(host).sort()).toEqual(['agents', 'apiVersion', 'appDir', 'canvas', 'capabilities', 'chat', 'dataDir', 'hosts', 'log', 'memory', 'mesh', 'modules', 'name', 'secrets', 'speaking', 'voice'])
+    expect(Object.keys(host).sort()).toEqual(['agents', 'apiVersion', 'appDir', 'canvas', 'capabilities', 'chat', 'dataDir', 'hosts', 'log', 'memory', 'mesh', 'modules', 'name', 'secrets', 'speaking', 'ui', 'voice'])
     const parts = await buildHostApi(record({ agentTypeParts: ['jarvis'] }), { modules: new Map(), getAgent: () => null, resolveJsonlPath: () => null, terminalSessions: new Map() })
     expect(typeof parts.agentParts.say).toBe('function')
   })

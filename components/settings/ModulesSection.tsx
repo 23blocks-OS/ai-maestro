@@ -5,7 +5,7 @@
  * provides and needs. Add one from its repo, check it for an update, or remove it; each takes effect at the next restart.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Puzzle, Plus, CheckCircle2, XCircle, RefreshCw, Trash2 } from 'lucide-react'
+import { Puzzle, Plus, CheckCircle2, XCircle, RefreshCw, Trash2, SlidersHorizontal } from 'lucide-react'
 
 interface ModuleInfo {
   name: string; label: string; version: string | null; description: string
@@ -37,6 +37,7 @@ export default function ModulesSection() {
   const [checks, setChecks] = useState<Record<string, UpdateCheck>>({})
   const [working, setWorking] = useState<string | null>(null)
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
+  const [panel, setPanel] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try { setModules((await call('/api/modules')).modules || []) } catch (e) { setError((e as Error).message) }
@@ -105,6 +106,11 @@ export default function ModulesSection() {
               </div>
             </div>
             <div className="flex gap-2">
+              {m.loaded && typeof m.provides.settings === 'string' && (
+                <button type="button" onClick={() => setPanel(panel === m.name ? null : m.name)} aria-expanded={panel === m.name} className="flex items-center gap-1 px-2 py-1 text-xs rounded border border-gray-700 text-gray-300 hover:border-gray-500">
+                  <SlidersHorizontal className="w-3 h-3" /> Settings
+                </button>
+              )}
               {m.commit && (
                 <button type="button" onClick={() => check(m.name)} disabled={!!working} className="flex items-center gap-1 px-2 py-1 text-xs rounded border border-gray-700 text-gray-300 hover:border-gray-500 disabled:opacity-50">
                   <RefreshCw className={`w-3 h-3 ${working === `check:${m.name}` ? 'animate-spin' : ''}`} /> Check for update
@@ -122,6 +128,10 @@ export default function ModulesSection() {
               )}
             </div>
             </div>
+            {panel === m.name && typeof m.provides.settings === 'string' && (
+              // The module's own page (docs/SPEC-MODULES.md, the settings point): it keeps its own UI code and versions
+              <iframe src={`${m.provides.settings}?theme=dark`} title={`${m.label} settings`} className="w-full h-[32rem] rounded border border-gray-800 bg-gray-950" />
+            )}
             {confirmRemove === m.name && <p className="text-xs text-amber-300">This deletes ~/.aimaestro/modules/{m.name}, with what the module keeps there. Modules that need it stop loading.</p>}
             {c && (
               <div className="text-xs space-y-1">
@@ -136,7 +146,7 @@ export default function ModulesSection() {
               </div>
             )}
             <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-xs">
-              {Object.entries(m.provides).filter(([, v]) => list(v)).map(([k, v]) => (
+              {Object.entries(m.provides).filter(([k, v]) => k !== 'settings' && list(v)).map(([k, v]) => (
                 <div key={k} className="contents"><dt className="text-gray-500">Provides {k}</dt><dd className="text-gray-300 break-all">{list(v)}</dd></div>
               ))}
               {!!Object.keys(m.requires.modules || {}).length && <><dt className="text-gray-500">Needs modules</dt><dd className="text-gray-300">{Object.keys(m.requires.modules || {}).join(', ')}</dd></>}

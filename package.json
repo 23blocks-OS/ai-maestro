@@ -1,6 +1,6 @@
 {
   "name": "ai-maestro",
-  "version": "0.107.54",
+  "version": "0.107.55",
   "description": "Web dashboard for orchestrating multiple AI coding agents with hierarchical organization and real-time terminals",
   "author": "Juan Peláez <juan@23blocks.com> (https://23blocks.com)",
   "license": "MIT",
@@ -80,6 +80,7 @@
     "cross-env": "^7.0.3",
     "cytoscape": "^3.33.1",
     "cytoscape-dagre": "^2.5.0",
+    "esbuild": "~0.27.0",
     "form-data": "^4.0.6",
     "framer-motion": "^12.23.25",
     "gray-matter": "^4.0.3",

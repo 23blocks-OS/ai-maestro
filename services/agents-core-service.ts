@@ -898,6 +898,12 @@ export async function listAgents(): Promise<ServiceResult<{
       processedAgentNames.add(normalizedAgentName)
 
       const agentSessions = sessionsByAgentName.get(normalizedAgentName) || []
+      // Record a live session the stored list lacks (or holds as offline): readers of agent.sessions (a chat send,
+      // a pane notification) otherwise refuse a running agent. Writes only on that change, so rarely
+      for (const session of agentSessions) {
+        const { index } = parseSessionName(session.name)
+        if (!(agent.sessions || []).some(s => s.index === index && s.status === 'online')) linkSession(agent.id, session.name, session.workingDirectory)
+      }
 
       // Build updated sessions array from discovered tmux sessions
       const updatedSessions: AgentSession[] = []
@@ -1056,8 +1062,8 @@ export async function listAgents(): Promise<ServiceResult<{
 
     // 6. Save registry updates (orphan agents)
     if (newOrphanAgents.length > 0) {
-      const updatedAgents = [...agents, ...newOrphanAgents]
-      saveAgents(updatedAgents)
+      // Read again: the sessions linked above were saved after `agents` was loaded
+      saveAgents([...loadAgents(), ...newOrphanAgents])
       console.log(`[Agents] Auto-registered ${newOrphanAgents.length} orphan session(s) as agents`)
     }
 

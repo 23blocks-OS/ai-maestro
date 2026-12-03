@@ -1,0 +1,100 @@
+/**
+ * AI Maestro Modules (lib/modules.mjs, docs/SPEC-MODULES.md): the loader reads manifests before any code, orders by
+ * requirement, refuses clashes, isolates a failing module, and combines what loaded modules provide.
+ */
+import { describe, it, expect } from 'vitest'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { checkManifest, discoverModules, orderModules, loadModules, combineParts, agentTypeParts, describeModules } from '@/lib/modules.mjs'
+
+const mk = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aim-modules-'))
+const manifest = (name: string, extra: Record<string, unknown> = {}) => ({ module: 1, name, version: '1.0.0', entry: 'index.mjs', requires: { hostApi: 1 }, ...extra })
+function add(dir: string, name: string, m: unknown, code = 'export async function createParts(host) { return { hello: host.name } }') {
+  fs.mkdirSync(path.join(dir, name), { recursive: true })
+  if (m !== null) fs.writeFileSync(path.join(dir, name, 'aimaestro-module.json'), typeof m === 'string' ? m : JSON.stringify(m))
+  fs.writeFileSync(path.join(dir, name, 'index.mjs'), code)
+}
+const host = async (r: any) => ({ name: r.name })
+
+describe('the manifest', () => {
+  it('accepts a good one and names every problem of a bad one', () => {
+    expect(checkManifest(manifest('acme-notes'), 'acme-notes')).toEqual([])
+    const bad = checkManifest({ module: 2, name: 'Bad Name', entry: '../x.mjs', provides: { widgets: [] } }, 'x')
+    expect(bad.join(' | ')).toMatch(/"module" must be 1.*"name".*"version".*"entry".*hostApi.*widgets/)
+    expect(checkManifest(manifest('a1', { name: 'other' }), 'a1')[0]).toMatch(/folder is a1/)
+  })
+})
+
+describe('discover and order', () => {
+  it('lists modules with the reason one cannot load, without running code', () => {
+    const dir = mk()
+    add(dir, 'good', manifest('good'))
+    add(dir, 'broken-json', '{ nope')
+    add(dir, 'future', manifest('future', { requires: { hostApi: 9 } }))
+    add(dir, 'not-a-module', null)
+    const found = discoverModules(dir)
+    expect(found.map((r: any) => [r.name, r.error ? r.error.split(' ').slice(0, 3).join(' ') : null])).toEqual([
+      ['broken-json', 'aimaestro-module.json does not'], ['future', 'needs host API'], ['good', null]])
+  })
+
+  it('creates what a module requires first, puts agent-type parts last, and fails what is missing, clashing or cyclic', () => {
+    const r = (name: string, extra: Record<string, unknown> = {}) => ({ name, manifest: manifest(name, extra) })
+    const parts = r('jarvis-like', { provides: { agentTypeParts: ['jarvis'] } })
+    const brain = r('brain', { provides: { services: true } })
+    const meet = r('meet', { requires: { hostApi: 1, modules: { brain: 1 } }, provides: { routes: ['/meet'] } })
+    const clash = r('clash', { provides: { routes: ['/meet'] } })
+    const orphan = r('orphan', { requires: { hostApi: 1, modules: { nothere: 1 } } })
+    const a = r('cyc-a', { requires: { hostApi: 1, modules: { 'cyc-b': 1 } } })
+    const b = r('cyc-b', { requires: { hostApi: 1, modules: { 'cyc-a': 1 } } })
+    const order = orderModules([parts, meet, brain, clash, orphan, a, b]).map((x: any) => x.name)
+    expect(order.indexOf('brain')).toBeLessThan(order.indexOf('meet'))
+    expect(order[order.length - 1]).toBe('jarvis-like')
+    expect(clash).toMatchObject({ error: 'routes "/meet" is already provided by meet' })
+    expect((orphan as any).error).toMatch(/requires the module nothere/)
+    expect([(a as any).error, (b as any).error].some(e => /a cycle/.test(e || ''))).toBe(true)
+  })
+})
+
+describe('loading', () => {
+  it('gives each module its host, keeps a failing one from stopping the rest, and passes services along', async () => {
+    const dir = mk()
+    add(dir, 'brain', manifest('brain', { provides: { services: true } }), 'export async function createParts() { return { services: { search: (q) => [`hit:${q}`] } } }')
+    add(dir, 'meet', manifest('meet', { optional: { modules: { brain: 1 } }, provides: { routes: ['/meet'] } }),
+      'export async function createParts(host) { return { handleRequest: async (req, res, p) => { res.got = host.brain.search(p); return true } } }')
+    add(dir, 'throws', manifest('throws'), 'export async function createParts() { throw new Error("no keys") }')
+    add(dir, 'slow', manifest('slow'), 'export async function createParts() { await new Promise(r => setTimeout(r, 500)) }')
+    const records = await loadModules({ dir, createMs: 100, hostFor: async (r: any, loaded: Map<string, any>) => ({ name: r.name, brain: loaded.get('brain')?.services }) })
+    expect(Object.fromEntries(records.map((r: any) => [r.name, r.error || 'ok']))).toEqual({ brain: 'ok', meet: 'ok', throws: 'no keys', slow: 'createParts took longer than 0.1 s' })
+    const res: any = {}
+    expect(await combineParts(records).handleRequest({}, res, '/meet/room')).toBe(true)
+    expect(res.got).toEqual(['hit:/meet/room'])
+    expect(await combineParts(records).handleRequest({}, {}, '/other')).toBe(false)
+    expect(describeModules(records).find((m: any) => m.name === 'throws')).toMatchObject({ loaded: false, error: 'no keys' })
+  })
+
+  it('routes speech by declared device key, merges device operations, and finds agent-type parts', async () => {
+    const dir = mk()
+    add(dir, 'rooms', manifest('rooms', { provides: { deviceKeys: ['room:'], lifecycle: true } }),
+      'export async function createParts() { return { say: (a, k, t) => ({ played: true, k }), deviceOps: () => ({ boardOp: () => 1 }), start: async (ctx) => { globalThis.__roomsStarted = ctx.x } } }')
+    add(dir, 'sides', manifest('sides', { provides: { agentTypeParts: ['jarvis'] } }), 'export async function createParts() { return { handle: () => true } }')
+    const records = await loadModules({ dir, hostFor: host })
+    const parts = combineParts(records)
+    expect(parts.say('a1', 'room:r1', 'hi')).toEqual({ played: true, k: 'room:r1' })
+    expect(parts.say('a1', 'call:x', 'hi')).toBeUndefined()
+    expect(Object.keys(parts.deviceOps())).toEqual(['boardOp'])
+    await parts.start({ x: 7 })
+    expect((globalThis as any).__roomsStarted).toBe(7)
+    expect(agentTypeParts(records, 'jarvis')?.handle()).toBe(true)
+  })
+
+  it('loads our two modules from before the manifest with their old argument', async () => {
+    const dir = mk()
+    add(dir, 'meetings', null, 'export const apiVersion = 1; export async function createParts(deps) { return { appDir: deps.appDir } }')
+    fs.mkdirSync(path.join(dir, 'jarvisbot', 'aimaestro'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'jarvisbot', 'aimaestro', 'index.mjs'), 'export const apiVersion = 2; export async function createParts(deps) { return { deps } }')
+    const records = await loadModules({ dir, hostFor: host, legacyArg: async (r: any) => r.name === 'jarvisbot' ? 'jarvis-deps' : { appDir: '/app' } })
+    expect(records.map((r: any) => [r.name, r.legacy, r.error || null])).toEqual([['jarvisbot', true, null], ['meetings', true, null]])
+    expect(agentTypeParts(records, 'jarvis')).toEqual({ deps: 'jarvis-deps' })
+  })
+})

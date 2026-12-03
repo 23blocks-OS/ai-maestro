@@ -1,6 +1,6 @@
 /**
  * The object AI Maestro hands the private Jarvis module is built in one place (lib/jarvis-deps.mjs). Its keys are the
- * contract with the module: a change here goes with a JARVIS_API bump in lib/jarvis-module.mjs.
+ * contract with the module (host.agentParts): a change here goes with a HOST_API bump in lib/module-host.mjs.
  */
 import { describe, it, expect } from 'vitest'
 // @ts-expect-error plain .mjs module, no types

@@ -1,6 +1,6 @@
 # F134 — AI Maestro Modules: one contract for features that plug in
 
-**Status:** Todo (spec drafted for review: docs/SPEC-MODULES.md)
+**Status:** Done (0.107.50: all three phases; spec docs/SPEC-MODULES.md)
 **Type:** Feature
 **Created:** 2026-12-02
 
@@ -42,3 +42,16 @@ without reading the core.
 
 Open decisions (spec section 11): Settings panels from modules, a public module list, licence guidance, and whether an
 agent type plus its module is named a "framework".
+
+## Shipped (0.107.50, 2026-12-02)
+
+- One loader (`lib/modules.mjs`) and host API v1 (`lib/module-host.mjs`) replace `lib/jarvis-module.mjs` and
+  `lib/meetings-module.mjs`. Extension points: routes, lifecycle, deviceKeys, agentTypeParts, capabilities, services.
+- Our modules: jarvisbot 1.5.0 (`host.agentParts`), meetings 1.0.0 (off `app(rel)`, reports its capabilities),
+  org-brain 1.0.0 (`services`). An end-to-end load with the real loader and host API passed; so did the old contract
+  for folders without a manifest (kept for one release).
+- Settings → Modules, `GET/POST /api/modules`, the doctor's `modules` check, `aimaestro-agent.sh module list|add`
+  (plugin 1.19.43), `module-kit/fake-host.mjs`, and the public MIT example
+  https://github.com/23blocks-OS/aimaestro-module-example (installed from GitHub and loaded in a test).
+- Left open (spec section 11): UI from modules (the meeting face still bundles AI Maestro's component), remove and
+  update from Settings, the `feeds` and `programs` points (no module needs them yet), a public list of modules.

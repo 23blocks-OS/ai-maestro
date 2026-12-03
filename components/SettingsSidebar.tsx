@@ -1,10 +1,10 @@
 'use client'
 
-import { ShieldCheck, Server, KeyRound, Stethoscope, HelpCircle, Info, Compass, FlaskConical, Webhook, Globe, Store, Brain, SquareTerminal, AudioLines, Shapes } from 'lucide-react'
+import { ShieldCheck, Server, KeyRound, Stethoscope, HelpCircle, Info, Compass, FlaskConical, Webhook, Globe, Store, Brain, SquareTerminal, AudioLines, Shapes, Puzzle } from 'lucide-react'
 
 interface SettingsSidebarProps {
-  activeSection: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types'
-  onSectionChange: (section: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types') => void
+  activeSection: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules'
+  onSectionChange: (section: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules') => void
 }
 
 export default function SettingsSidebar({ activeSection, onSectionChange }: SettingsSidebarProps) {
@@ -68,6 +68,12 @@ export default function SettingsSidebar({ activeSection, onSectionChange }: Sett
       label: 'Agent types',
       icon: Shapes,
       description: 'Add types from a repo',
+    },
+    {
+      id: 'modules' as const,
+      label: 'Modules',
+      icon: Puzzle,
+      description: 'Features that plug in',
     },
     {
       id: 'marketplace' as const,

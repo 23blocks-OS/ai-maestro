@@ -1,6 +1,6 @@
 import { createServer, request as httpRequest } from 'http'
 import { claimPtySize } from './lib/pty-size.mjs'
-import { parse } from 'url'
+import { parse, pathToFileURL } from 'url'
 import { WebSocketServer } from 'ws'
 import WebSocket from 'ws'
 import pty from 'node-pty'
@@ -1460,7 +1460,7 @@ async function startServer(handleRequest) {
         }
       }
 
-      // Routes of the meetings module (lib/meetings-module.mjs), outside Next and the headless router
+      // Routes of modules (lib/modules.mjs, extension point `routes`), outside Next and the headless router
       if (globalThis._privateParts?.handleRequest && await globalThis._privateParts.handleRequest(req, res, parsedUrl.pathname)) return
 
       await handleRequest(req, res, parsedUrl)
@@ -2665,16 +2665,6 @@ async function startServer(handleRequest) {
       }
     } catch { /* tmux not available or no sessions */ }
 
-    // The meeting room, from the private meetings module when this host has it (lib/meetings-module.mjs)
-    try {
-      const { createMeetingsParts } = await import('./lib/meetings-module.mjs')
-      const { parts, why } = await createMeetingsParts()
-      if (parts) globalThis._privateParts = parts
-      else if (!why.startsWith('no meetings module')) console.error(`[Meetings] Not loaded: ${why}`)
-    } catch (err) {
-      console.error('[Meetings] Not loaded:', err.message)
-    }
-
     // Device controller: one for the host (docs/SPEC-AGENT-DEVICES.md). An agent with no device costs nothing here
     try {
       const [{ createDeviceHost }, { loadAgents, getAgent }, { homeAddress: isHomeAddress }] = await Promise.all([import('./lib/device-host.mjs'), import('./lib/agent-registry.ts'), import('./lib/device-sdk/reverse.mjs')])
@@ -2728,13 +2718,26 @@ async function startServer(handleRequest) {
           await deliverDeviceEvent(event, (address) => globalThis._deviceHost.agentIdOf(address))
         },
       })
-      // The cerebellum of Jarvis agents, from the private Jarvis module when this host has it (lib/jarvis-module.mjs):
-      // created now, started on the first tap or words. Without it, Jarvis agents answer through their main session
+      // AI Maestro Modules (lib/modules.mjs, docs/SPEC-MODULES.md): meetings, the Jarvis cerebellum, org-brain and any
+      // other module this host has, each created with the host API. Modules with agent-type parts come last: their
+      // parts take the device operations the others add (a meeting room)
       try {
-        const [{ loadJarvisModule }, { buildJarvisDeps }] = await Promise.all([import('./lib/jarvis-module.mjs'), import('./lib/jarvis-deps.mjs')])
-        const jarvis = await loadJarvisModule()
-        if (!jarvis.module) throw Object.assign(new Error(`${jarvis.why}: Jarvis agents answer through their main session`), { quiet: true })
-        globalThis._speakingSides = await jarvis.module.createParts(buildJarvisDeps({ getAgent, resolveJsonlPath, terminalSessions }))
+        const [{ loadModules, combineParts, agentTypeParts }, { buildHostApi }, { buildJarvisDeps }] = await Promise.all([
+          import('./lib/modules.mjs'), import('./lib/module-host.mjs'), import('./lib/jarvis-deps.mjs')])
+        const records = await loadModules({
+          hostFor: (record, loaded) => {
+            globalThis._privateParts = combineParts([...loaded.values()])
+            return buildHostApi(record, { getAgent, resolveJsonlPath, terminalSessions, modules: loaded })
+          },
+          // Before the manifest (0.107.49 and older checkouts): Jarvis took its services, meetings took app(rel)
+          legacyArg: async (record, host) => record.name === 'jarvisbot'
+            ? buildJarvisDeps({ getAgent, resolveJsonlPath, terminalSessions })
+            : { app: (rel) => import(pathToFileURL(path.join(host.appDir, rel)).href), appDir: host.appDir },
+        })
+        globalThis._modules = records
+        globalThis._privateParts = combineParts(records)
+        globalThis._speakingSides = agentTypeParts(records, 'jarvis') || undefined
+        if (!globalThis._speakingSides) throw Object.assign(new Error('no module provides the Jarvis parts: Jarvis agents answer through their main session'), { quiet: true })
         // 'always' agents (a host with memory to spare): their speaking side runs whenever their main session does
         const keepWarm = async () => {
           try {
@@ -2747,12 +2750,8 @@ async function startServer(handleRequest) {
       } catch (err) {
         ;(err.quiet ? console.log : console.error)('[Speaking] Not available:', err.message)
       }
-      // The meetings module starts here, after the speaking sides (lib/meetings-module.mjs)
-      try {
-        await globalThis._privateParts?.start?.({ terminalSessions })
-      } catch (err) {
-        console.error('[Private parts] Not started:', err.message)
-      }
+      // Modules start here, after the speaking sides; one that fails to start is marked, the rest go on
+      await globalThis._privateParts?.start?.({ terminalSessions })
       // Not awaited: a dead device takes 15 s to time out, and the startup tasks below must not wait for it
       globalThis._deviceHost.restore(loadAgents().filter((a) => !a.deletedAt && (!a.hostId || isSelf(a.hostId)))).catch((err) => console.error('[Devices] Restore failed:', err.message))
     } catch (err) {
@@ -2991,6 +2990,9 @@ async function startServer(handleRequest) {
     if (shuttingDown) return
     shuttingDown = true
     console.log(`[Server] Received ${signal}, shutting down gracefully...`)
+
+    // Modules stop first, each within 10 s (lib/modules.mjs)
+    try { await globalThis._privateParts?.stop?.() } catch { /* ignore */ }
 
     // Stop the scheduler
     try {

@@ -22,6 +22,7 @@
 
 import { liveClaudeSessions } from '@/lib/agent-runtime-kind.mjs'
 import { startupBlockedReason } from '@/lib/startup-watch'
+import { describeModules } from '@/lib/modules.mjs'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import fs from 'fs'
@@ -40,7 +41,7 @@ import { quarantineHealth } from '@/lib/policy-approvals'
 import {
   type DiagnosticStatus, type DiagnosticCheck, type DiagnosticCategory,
   checkAgentFolders, checkNameHints, checkAmpMailboxes, checkGhostAgents, checkOutsideAgents,
-  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkLegacyBootEntry, checkHeadlessTokenFile, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, readAppVersion, runningAppVersion,
+  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkLegacyBootEntry, checkHeadlessTokenFile, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, checkModules, readAppVersion, runningAppVersion,
   liveTmuxNames, ghostSavers, listDeletedAgentBackups, dirBytes, formatBytes,
 } from '@/services/doctor-checks'
 
@@ -487,6 +488,7 @@ async function buildReport(): Promise<ServiceResult<DiagnosticReport>> {
     ['cross-origin', () => checkCrossOrigin()],
     ['policy', () => checkPolicyRules(getPolicy().data as PolicyReport)],
     ['policy-approvals', () => checkPolicyApprovals(quarantineHealth())],
+    ['modules', () => { const r = (globalThis as { _modules?: unknown[] })._modules; return checkModules(r ? describeModules(r) : null) }],
   ] as [string, () => DiagnosticCheck | Promise<DiagnosticCheck>][]).map(async ([name, run]): Promise<DiagnosticCheck> => {
     // One broken check must not take the report down
     try { return await run() } catch (error: any) {

@@ -5,8 +5,6 @@
  * them in ~/.aimaestro/host-capabilities.json: { "meetings": false } or { "meetings": { "can": false, "why": "..." } }.
  * Shared over /mesh as the page feed `capabilities` (services/mesh-feeds-service.ts).
  */
-import { jarvisModulePresent } from '@/lib/jarvis-module.mjs'
-import { meetingsModulePath } from '@/lib/meetings-module.mjs'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -34,8 +32,10 @@ export interface ProbeDeps {
   hasSecret: (name: string) => Promise<boolean>
   localVoiceReady: () => boolean
   claudeInstalled: () => boolean
-  jarvisModule: () => boolean   // the private Jarvis module (lib/jarvis-module.mjs)
-  meetingsModule: () => boolean // the private meetings module (lib/meetings-module.mjs)
+  jarvisModule: () => boolean   // a loaded module provides the Jarvis parts (lib/modules.mjs)
+  meetingsModule: () => boolean // the meetings module is loaded
+  /** Capabilities that loaded modules report themselves (extension point `capabilities`): they replace the core's */
+  moduleCapabilities?: () => Promise<Record<string, Capability>>
   diskFreeGB: () => number | null
   overrides: () => Record<string, boolean | { can: boolean; why?: string }>
   home?: string
@@ -80,6 +80,12 @@ export async function probeCapabilities(deps: ProbeDeps): Promise<HostCapabiliti
         : { can: true, why: `${facts.memoryGB} GB of memory${facts.diskFreeGB !== null ? `, ${facts.diskFreeGB} GB free on disk` : ''}` },
   }
 
+  // A module reports the capabilities it declared; it knows its own needs better than the core does
+  const fromModules: Record<string, Capability> = (await deps.moduleCapabilities?.().catch(() => ({}))) ?? {}
+  for (const [name, c] of Object.entries(fromModules)) {
+    if (c && typeof c.can === 'boolean' && typeof c.why === 'string') capabilities[name] = { can: c.can, why: c.why }
+  }
+
   // The operator decides last: a host that has the keys may still be told not to run something
   for (const [name, o] of Object.entries(deps.overrides())) {
     if (!(name in capabilities)) continue
@@ -102,19 +108,31 @@ function defaultDeps(): ProbeDeps {
     // Anywhere on the server's PATH (mini-lola has it in /usr/bin and ~/.npm-global/bin), plus the usual install places
     claudeInstalled: () => [...(process.env.PATH || '').split(path.delimiter).filter(Boolean), path.join(home, '.local', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']
       .some(dir => fs.existsSync(path.join(dir, 'claude')) || (process.platform === 'win32' && fs.existsSync(path.join(dir, 'claude.exe')))),
-    jarvisModule: () => jarvisModulePresent(),
-    meetingsModule: () => fs.existsSync(meetingsModulePath()),
+    jarvisModule: () => loadedModules().some(r => r.manifest?.provides?.agentTypeParts?.includes('jarvis')),
+    meetingsModule: () => loadedModules().some(r => r.name === 'meetings'),
+    moduleCapabilities: async () => {
+      const out: Record<string, Capability> = {}
+      for (const r of loadedModules()) {
+        const declared: string[] = r.manifest?.provides?.capabilities || []
+        if (!declared.length || typeof r.parts?.capabilities !== 'function') continue
+        const got = await Promise.resolve(r.parts.capabilities()).catch((err: Error) => Object.fromEntries(declared.map(n => [n, { can: false, why: `${r.name} could not check: ${err.message}` }])))
+        for (const n of declared) if (got?.[n]) out[n] = got[n]
+      }
+      return out
+    },
     diskFreeGB: () => { try { const st = fs.statfsSync(home); return gb(st.bavail * st.bsize) } catch { return null } },
     overrides: () => { try { return JSON.parse(fs.readFileSync(path.join(home, '.aimaestro', 'host-capabilities.json'), 'utf8')) } catch { return {} } },
     home,
   }
 }
 
-/** This host's capabilities, probed at most once a minute */
+const loadedModules = (): any[] => ((globalThis as any)._modules || []).filter((r: any) => r.parts && !r.error)
+
+/** This host's capabilities, probed at most once a minute (not cached before the modules have loaded) */
 export async function hostCapabilities(deps?: ProbeDeps): Promise<HostCapabilities> {
   if (!deps && cached && Date.now() - cached.at < TTL_MS) return cached.value
   const value = await probeCapabilities(deps || defaultDeps())
-  if (!deps) cached = { at: Date.now(), value }
+  if (!deps && (globalThis as { _modules?: unknown })._modules) cached = { at: Date.now(), value }
   return value
 }
 

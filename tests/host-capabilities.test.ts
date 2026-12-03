@@ -38,6 +38,15 @@ describe('what a host can run (F109)', () => {
     expect(noRoom.meetings.why).toMatch(/meetings module/)
   })
 
+  it('a module reports the capabilities it declared, and they replace the core\'s; the operator still decides last', async () => {
+    const fromModule = { meetings: { can: false, why: 'the room server is not reachable' }, junk: { can: 'yes' } as any }
+    const c = (await probeCapabilities(deps(['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET', 'ASSEMBLYAI_API_KEY'], { moduleCapabilities: async () => fromModule }))).capabilities
+    expect(c.meetings).toEqual({ can: false, why: 'the room server is not reachable' })
+    expect(c.junk).toBeUndefined()
+    const op = (await probeCapabilities(deps([], { moduleCapabilities: async () => fromModule, overrides: () => ({ meetings: true }) }))).capabilities
+    expect(op.meetings.byOperator).toBe(true)
+  })
+
   it('heavy work needs memory and disk; the operator decides last', async () => {
     const low = await probeCapabilities(deps([], { diskFreeGB: () => 3 }))
     if (low.facts.memoryGB >= 8) expect(low.capabilities.heavyWork).toMatchObject({ can: false, why: '3 GB free on disk (10 GB or more needed)' })

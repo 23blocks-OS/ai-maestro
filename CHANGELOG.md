@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.54] - 2026-12-02
+
+### Added
+- **An agent type names the modules it needs** (F134 decision, 2026-12-02). `agent-type.json` takes `"requires": { "modules": { "<module>": <major> } }`, and the built-in Jarvis type needs `jarvisbot 1`. `GET /api/agent-types` returns `requiresModules` and `missingModules`, and Settings, Agent types says which modules a host lacks. A missing module never blocks the type. We did not add the word "framework" for a type plus its module: it already means AI Maestro with its protocols.
+
 ## [0.107.53] - 2026-12-02
 
 ### Fixed

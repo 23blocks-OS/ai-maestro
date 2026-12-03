@@ -12,6 +12,10 @@ export interface AgentTypeInfo {
   builtIn: boolean
   allowSafety?: boolean
   overridesSafety?: boolean
+  /** AI Maestro Modules the type's code lives in, name to major version */
+  requiresModules?: Record<string, number>
+  /** The ones this host has not loaded; absent when unknown */
+  missingModules?: string[]
   repo?: string
   commit?: string
   /** How many agents on this host use it */

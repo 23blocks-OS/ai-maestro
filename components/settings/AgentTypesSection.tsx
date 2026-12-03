@@ -19,6 +19,15 @@ async function call(url: string, init?: RequestInit) {
   return d
 }
 
+/** Which AI Maestro Modules the type needs, and the ones this host lacks (its agents then run without that code) */
+function ModuleNeeds({ t }: { t: AgentTypeInfo }) {
+  const needed = Object.keys(t.requiresModules || {})
+  if (!needed.length) return null
+  return t.missingModules?.length
+    ? <p className="text-xs text-amber-300">Needs the module {t.missingModules.join(', ')}. Its agents run here without it (Settings, Modules).</p>
+    : <p className="text-xs text-gray-500">Uses the module {needed.join(', ')}.</p>
+}
+
 export default function AgentTypesSection() {
   const [types, setTypes] = useState<AgentTypeInfo[]>([])
   const [problems, setProblems] = useState<string[]>([])
@@ -89,6 +98,7 @@ export default function AgentTypesSection() {
             <div key={t.name} className="px-3 py-2 rounded-lg border border-gray-800 bg-gray-900">
               <p className="text-sm text-gray-100">{t.label}</p>
               <p className="text-xs text-gray-500">{t.description}</p>
+              <ModuleNeeds t={t} />
             </div>
           ))}
         </div>
@@ -106,6 +116,7 @@ export default function AgentTypesSection() {
                   <p className="text-sm text-gray-100">{t.label} <span className="text-gray-500">({t.name}), built on {t.extends}</span></p>
                   {t.description && <p className="text-xs text-gray-400">{t.description}</p>}
                   <p className="text-xs text-gray-500 break-all">{t.repo ? `${t.repo} at ${short(t.commit)}` : 'Added by hand'}. Used by {t.agents ?? 0} agent{t.agents === 1 ? '' : 's'}.</p>
+                  <ModuleNeeds t={t} />
                 </div>
                 <div className="flex gap-2">
                   {t.repo && (

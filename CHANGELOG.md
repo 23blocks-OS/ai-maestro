@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.56] - 2026-12-02
+
+### Fixed
+- **Every other host showed "offline" in the hosts list** while it answered. The status came only from `lastSyncSuccess`, which only an old one-off sync path sets; hosts now stay in sync through live mesh connections, so every peer aged into "offline". A peer whose mesh connection is up is now online; the old time is the fallback.
+
 ## [0.107.55] - 2026-12-02
 
 ### Added

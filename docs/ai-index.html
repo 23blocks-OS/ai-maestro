@@ -241,6 +241,17 @@
         </section>
 
         <section>
+            <h2>Modules (extending AI Maestro)</h2>
+            <p>A module adds a feature to AI Maestro without changing it: a repo with <code>aimaestro-module.json</code> and an entry file that exports <code>createParts(host)</code>. Full page: https://aimaestro.sh/modules.html</p>
+            <ul>
+                <li>Extension points: routes, lifecycle, deviceKeys, agentTypeParts, capabilities, services, settings (a Settings panel).</li>
+                <li>Modules use only the host API (agents, hosts, chat, voice, canvas, memory, declared secrets, capabilities, mesh, other modules, ui, dataDir, log), never AI Maestro's files.</li>
+                <li>Install: Settings, Modules, or <code>aimaestro-agent.sh module add &lt;repo&gt;</code>, then restart. Pinned to a commit; check, update and remove in Settings or with the CLI.</li>
+                <li>A module runs with the server's rights: install only modules you trust. Public list: https://github.com/23blocks-OS/aimaestro-modules. Example (MIT): https://github.com/23blocks-OS/aimaestro-module-example</li>
+                <li>Use a skill to teach agents; an agent type for a kind of agent; a module for server features (pages, APIs, jobs, devices, capabilities, settings).</li>
+            </ul>
+        </section>
+        <section>
             <h2>Rules and Approvals (Governance)</h2>
             <p>One rules file per host, <code>~/.aimaestro/policy.json</code>, decides who may message or call whom, and which changes to an agent need a person's approval. Full page: https://aimaestro.sh/rules.html</p>
             <ul>
@@ -472,6 +483,7 @@ cd ai-maestro && yarn install && yarn dev
                 <li><strong>Skills (14):</strong> https://aimaestro.sh/skills.html</li>
                 <li><strong>Open protocols (AMP, AID, AAP, AFP):</strong> https://aimaestro.sh/protocols.html</li>
                 <li><strong>Rules and approvals (governance):</strong> https://aimaestro.sh/rules.html</li>
+                <li><strong>Modules (extend AI Maestro):</strong> https://aimaestro.sh/modules.html</li>
                 <li><strong>Agent Actions and canvases:</strong> https://aimaestro.sh/agent-actions.html</li>
                 <li><strong>Ecosystem:</strong> https://getaimaestro.com/ecosystem.html</li>
                 <li><strong>Secrets:</strong> https://github.com/23blocks-OS/ai-maestro/blob/main/docs/SECRETS.md</li>

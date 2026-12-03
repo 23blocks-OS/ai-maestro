@@ -24,6 +24,11 @@ describe('the manifest', () => {
     const bad = checkManifest({ module: 2, name: 'Bad Name', entry: '../x.mjs', provides: { widgets: [] } }, 'x')
     expect(bad.join(' | ')).toMatch(/"module" must be 1.*"name".*"version".*"entry".*hostApi.*widgets/)
     expect(checkManifest(manifest('a1', { name: 'other' }), 'a1')[0]).toMatch(/folder is a1/)
+    // A Settings panel is one of the module's own pages
+    expect(checkManifest(manifest('acme', { provides: { routes: ['/api/acme/'], settings: '/api/acme/settings' } }))).toEqual([])
+    for (const settings of ['/api/other/settings', '/api/acme/../agents', 'https://example.com/x', 7]) {
+      expect(checkManifest(manifest('acme', { provides: { routes: ['/api/acme/'], settings } })).join()).toMatch(/provides.settings/)
+    }
   })
 })
 

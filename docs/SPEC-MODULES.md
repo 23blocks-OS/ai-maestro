@@ -1,0 +1,190 @@
+# AI Maestro Modules: how features plug into AI Maestro
+
+**Status:** Draft for review (2026-12-02). Backlog: [F134](../backlog/F134-ai-maestro-modules.md).
+
+A **module** is code that adds a feature to a running AI Maestro without changing AI Maestro's own code. Meetings and
+the Jarvis cerebellum are modules today, but each one plugs in its own way. This spec makes one contract for all of
+them, so our own teams and other people build features the same way, and a host owner can see what is installed and
+why it works or does not.
+
+## 1. Words
+
+AI Maestro already has five ways to be extended. Each one has one job. This spec is about the fourth.
+
+| Word | What it is | Runs where | Example |
+|---|---|---|---|
+| **Protocol** | An open wire format between systems | Anywhere | AMP (messages), AID (identity), ADP (devices), AFP (files), Agent Actions |
+| **Agent program** | The coding agent that runs in a session | In the agent's tmux session | Claude Code, Codex, Pi |
+| **Claude Code plugin** | Skills, hooks and scripts for the agent program | Inside the agent's program | `plugin/` (ai-maestro-plugins) |
+| **Module** | Code that adds a feature to AI Maestro itself | In the AI Maestro server | meetings, jarvisbot, org-brain |
+| **Agent type** | Data that says how an agent is made (prompts, skills, which parts it uses) | Read by the server; no code | `agent-type.json`, F133 |
+
+We use **module**, not plugin, because "plugin" already means the Claude Code plugin in this repo, and modules already
+live in `~/.aimaestro/modules/`.
+
+## 2. What exists today (0.107.48)
+
+| Module | Loaded by | Contract | Problem |
+|---|---|---|---|
+| jarvisbot | `lib/jarvis-module.mjs` | `apiVersion` 2, `createParts(deps)`; `deps` is a set of host services (`lib/jarvis-deps.mjs`) | Good shape, but its own deps, its own path rule and its own global (`_speakingSides`) |
+| meetings | `lib/meetings-module.mjs` | `apiVersion` 1, `createParts({ app, appDir })` returns `{ handleRequest, say, deviceOps, start }` | `app(rel)` imports **any** file of AI Maestro. The module imports 17 internal files (`lib/agent-registry.ts`, `lib/wake-chain.ts`, `services/mesh-feeds-service.ts`, ...). Renaming one of them breaks meetings, and nothing tells us. |
+| org-brain | The meetings module, by path | Its own | AI Maestro does not know it is there |
+
+Also hard-coded in the core, where a module cannot add to them: host capabilities (`lib/host-capabilities.ts`), mesh
+feeds (`services/mesh-feeds-service.ts`), agent programs (`lib/program-names.ts`), and Settings panels.
+
+## 3. The architecture
+
+The design is a **microkernel**, which is also called a plugin architecture. AI Maestro is the core. Modules add
+features through named **extension points**. Three well-known patterns make it work:
+
+1. **Dependency injection.** A module does not import AI Maestro's files. It gets one object, the **host API**, as the
+   argument of `createParts(host)`, and uses only that. This is constructor injection, without a container: the core
+   builds the object once and passes it in. Tests pass a fake host. The Jarvis module already works like this.
+   `app(rel)` in the meetings module is the opposite, a service locator: the module finds what it needs by path, so its
+   real dependencies are hidden.
+2. **Ports and adapters (hexagonal).** The host API is the port: a small, versioned set of functions (agents,
+   messaging, devices, voice, secrets, mesh, log). Behind it, the core keeps its own files and can change them freely.
+   When the inside changes, only the adapter changes, and the port stays the same.
+3. **Declared contributions.** A module says what it adds in a manifest, as VS Code extensions do with their
+   "contribution points". The core reads the manifest before it runs any code, so Settings and the doctor can show
+   what a module provides and needs, even when the module fails to load.
+
+In short: the module is given what it needs (injection), it can only reach the core through a stable surface (ports),
+and it says up front what it adds (contributions).
+
+## 4. The manifest
+
+Each module has `aimaestro-module.json` at its root:
+
+```json
+{
+  "module": 1,
+  "name": "meetings",
+  "version": "1.4.0",
+  "label": "Meetings",
+  "description": "Live meeting room with transcription, a coach and agents in the room",
+  "entry": "index.mjs",
+  "requires": {
+    "hostApi": 1,
+    "modules": {},
+    "secrets": ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "ASSEMBLYAI_API_KEY"]
+  },
+  "optional": { "modules": { "org-brain": 1 } },
+  "provides": {
+    "routes": ["/meet", "/api/meetings/"],
+    "capabilities": ["meetings", "publicMeetings"],
+    "feeds": [],
+    "deviceKeys": ["room:", "roomchat:"],
+    "agentTypeParts": []
+  }
+}
+```
+
+- `name`: lower case, letters, digits and `-`. It is also the folder name in `~/.aimaestro/modules/`.
+- `requires.hostApi`: the major version of the host API it was built for (section 6).
+- `requires.modules`: other modules it cannot run without, with their major version. `optional.modules`: ones it uses
+  when present (meetings works without org-brain; its coach then has no company brains).
+- `requires.secrets`: vault names it reads. It is a declaration for people (Settings shows it), not a sandbox
+  (section 8).
+- `provides`: what the module adds, by extension point (section 5). The core refuses a contribution the manifest did not
+  declare, and refuses two modules that claim the same route or capability.
+
+## 5. Extension points
+
+| Point | What a module adds | Today | Phase |
+|---|---|---|---|
+| `routes` | HTTP routes under declared prefixes | `PrivateParts.handleRequest` | 1 |
+| `lifecycle` | `start(ctx)` after the server is up, `stop()` on shutdown | `start` only | 1 |
+| `deviceKeys` | Speech and operations for device keys it owns (a meeting room) | `say`, `deviceOps` | 1 |
+| `agentTypeParts` | The parts of an agent type (the Jarvis cerebellum) | `_speakingSides` | 1 |
+| `capabilities` | Host capabilities, each with a probe that returns `{ can, why }` | Hard-coded | 2 |
+| `feeds` | Mesh feeds, so every host sees the module's data | Hard-coded | 2 |
+| `programs` | A new agent program (launch, readiness, approvals) | Hard-coded | 3 |
+| `settings` | A Settings panel | None | 3, after a decision |
+| `services` | Functions other modules call (org-brain's search for meetings) | By path | 2 |
+
+A point is added only when a real module needs it. We do not add speculative points.
+
+## 6. The host API
+
+`createParts(host)` receives one object. Version 1 holds what jarvisbot and meetings use today, grouped:
+
+| Group | For example |
+|---|---|
+| `host.agents` | get, list, find by name, hold or release for a meeting, wake |
+| `host.messages` | send an AMP message as an agent |
+| `host.devices` | invoke a device capability, look, show, listen |
+| `host.voice` | say, the agent's voice, the speaking log |
+| `host.secrets` | `get(name)` for names the manifest declared |
+| `host.mesh` | publish this module's feed, read peers' copies, this host's id |
+| `host.capabilities` | read this host's capabilities |
+| `host.modules` | `get(name)`: another module's `services` |
+| `host.log` | lines tagged with the module's name |
+| `host.dataDir` | `~/.aimaestro/modules/<name>/data/`, which the module owns |
+
+Rules:
+
+- **Additive changes keep the version.** A new function or a new optional field is fine within version 1.
+- **A removed or changed function bumps the major version.** For one minor release of AI Maestro after the bump, the core
+  serves the old version too, so modules have time to move.
+- **The host API is the only way in.** A module that imports AI Maestro files directly is not supported, and the
+  checks in section 9 find it.
+
+## 7. Lifecycle
+
+1. **Discover.** Every folder in `~/.aimaestro/modules/` that has `aimaestro-module.json`.
+2. **Check.** Read and validate the manifest. Check `hostApi`, required modules and their versions. A missing secret is
+   not an error: it is a capability that says "cannot", with why.
+3. **Order.** Load required modules first. A cycle is refused, with the names.
+4. **Create.** `createParts(host)`, with a time limit. A throw or a timeout fails this module only.
+5. **Register.** The core registers only what the manifest declared.
+6. **Start.** `start(ctx)` after the server listens. **Stop.** `stop()` on shutdown, with a time limit.
+
+A module that fails never stops the server. The failure and its reason show in Settings → Modules, in
+`GET /api/modules`, and in the doctor. This is what the Jarvis and meetings loaders do now, made general.
+
+## 8. Trust
+
+A module runs inside the AI Maestro server with the same rights as the server. That fits the security model
+(`CLAUDE.md`): the host's owner chooses what to install, as they choose what to run on their computer, and the network
+is the trust boundary.
+
+So the manifest is a declaration, not a sandbox. Settings shows each module's source (repo and commit), what it
+declares, and whether it loaded. Installing a module from a repo works like adding an agent type (F133): the owner adds
+it on purpose, and it is pinned to a commit.
+
+Out of scope for now: modules run in a separate process, or modules from people the owner does not trust. If that is
+needed later, the host API can be served over HTTP or AMP to an out-of-process module without changing its shape.
+
+## 9. Checks
+
+- **Contract tests in AI Maestro.** A fake module exercises every extension point and the host API v1, so a change to
+  the core that breaks the contract fails CI here, not in a module later.
+- **A fake host for modules.** AI Maestro publishes a fake `host` object that module repos use in their own tests.
+- **No reaching in.** A test in each of our module repos fails when the module imports an AI Maestro file by path.
+- **The doctor** lists each module: loaded or not, why, version, commit, declared secrets present or not.
+
+## 10. Phases
+
+1. **One loader.** Write manifests for jarvisbot, meetings and org-brain. One loader replaces the two current ones and
+   still runs their present `createParts`. Add Settings → Modules, `GET /api/modules` and the doctor check. Behaviour is
+   unchanged.
+2. **Host API v1.** Build the `host` object. Move the meetings module off `app(rel)` (its 17 internal imports), and move
+   org-brain to `services` through `host.modules`. Add the `capabilities` and `feeds` points, and the meetings module
+   declares its capabilities instead of `lib/host-capabilities.ts` knowing them.
+3. **Public.** Publish the contract and the fake host, a small example module (MIT) and an install command
+   (`aimaestro-agent.sh module add <repo>`, like agent types). Then add `programs` and, after the open decision below,
+   `settings`.
+
+Each phase is a release, and each release is announced. Our own modules are announced first, as the proof that the
+contract carries real features.
+
+## 11. Open decisions
+
+- **Settings panels.** UI code from a module is harder to keep stable than server code (React versions, styles). Phase 3
+  or later?
+- **A public list of modules** on the website, and who may be listed.
+- **Licence guidance** for other people's modules. Our public modules would be MIT, like the protocols.
+- **Agent frameworks** (lolabot, jarvisbot) are an agent type (data) plus a module (code). Do we name that pair, for
+  example a "framework", in the docs?

@@ -3,6 +3,15 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.51] - 2026-12-02
+
+### Added
+- **Update and remove AI Maestro Modules** (F134): Settings → Modules has Check for update (the newer commit and what changed), Update, and Remove. API: `GET /api/modules/<name>/update`, `PATCH /api/modules/<name> { commit }`, `DELETE /api/modules/<name>`. The manifest at the new commit is checked before anything moves. Plugin 1.19.44 adds `aimaestro-agent.sh module update|remove`.
+
+### Fixed
+- A module added from a repo is now really pinned. It was cloned on its default branch, and `update-aimaestro.sh` pulled every module checkout, so each AI Maestro update moved someone else's module to its newest code. Added modules are now detached at a commit, and the update script pulls only checkouts on a branch (our own modules).
+- Settings → Modules shows the secrets of a module whose secrets are all optional.
+
 ## [0.107.50] - 2026-12-02
 
 ### Added

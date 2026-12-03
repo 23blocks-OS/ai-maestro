@@ -53,5 +53,7 @@ agent type plus its module is named a "framework".
 - Settings → Modules, `GET/POST /api/modules`, the doctor's `modules` check, `aimaestro-agent.sh module list|add`
   (plugin 1.19.43), `module-kit/fake-host.mjs`, and the public MIT example
   https://github.com/23blocks-OS/aimaestro-module-example (installed from GitHub and loaded in a test).
-- Left open (spec section 11): UI from modules (the meeting face still bundles AI Maestro's component), remove and
-  update from Settings, the `feeds` and `programs` points (no module needs them yet), a public list of modules.
+- 0.107.51: modules added from a repo stay pinned (update-aimaestro.sh pulls only branch checkouts); check, update and
+  remove in Settings, the API and the CLI (plugin 1.19.44).
+- Left open (spec section 11): UI from modules (the meeting face still bundles AI Maestro's component), the `feeds`
+  and `programs` points (no module needs them yet), a public list of modules.

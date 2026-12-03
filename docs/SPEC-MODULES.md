@@ -172,7 +172,7 @@ is the trust boundary.
 
 So the manifest is a declaration, not a sandbox. Settings shows each module's source (repo and commit), what it
 declares, and whether it loaded. Installing a module from a repo works like adding an agent type (F133): the owner adds
-it on purpose, and it is pinned to a commit.
+it on purpose, and it is pinned to a commit. Updating AI Maestro never moves a pinned module; only the owner does.
 
 Out of scope for now: modules run in a separate process, or modules from people the owner does not trust. If that is
 needed later, the host API can be served over HTTP or AMP to an out-of-process module without changing its shape.
@@ -199,6 +199,12 @@ needed later, the host API can be served over HTTP or AMP to an out-of-process m
 3. **Public.** The contract (this document), the fake host, the MIT example module, `POST /api/modules { repo, ref? }`
    (clone, check the manifest, install packages without install scripts, load at the next restart), and
    `aimaestro-agent.sh module list|add` (plugin 1.19.43).
+4. **Update and remove** (0.107.51). A module added from a repo is pinned (a detached checkout at a commit), and
+   `update-aimaestro.sh` pulls only module checkouts on a branch (our own modules follow `main`). The operator moves a
+   pinned module: `GET /api/modules/<name>/update` shows the newer commit and what changed, `PATCH { commit }` applies
+   it after checking the manifest at that commit (a branch checkout only fast-forwards), `DELETE` removes the folder.
+   In Settings → Modules and with `aimaestro-agent.sh module update|remove` (plugin 1.19.44). Each takes effect at the
+   next restart.
 
 Each release is announced. Our own modules come first, as the proof that the contract carries real features.
 
@@ -206,7 +212,6 @@ Each release is announced. Our own modules come first, as the proof that the con
 
 - **Settings panels and other UI.** UI code from a module is harder to keep stable than server code (React versions,
   styles). This also decides how the meeting face stops bundling AI Maestro's component.
-- **Removing a module and checking it for updates** from Settings, as agent types do. Today: delete its folder.
 - **A public list of modules** on the website, and who may be listed.
 - **Licence guidance** for other people's modules. Our public modules would be MIT, like the protocols.
 - **Agent frameworks** (lolabot, jarvisbot) are an agent type (data) plus a module (code). Do we name that pair, for

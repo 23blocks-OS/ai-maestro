@@ -33,13 +33,20 @@ const P = 'f3b1c2d4-0000-4000-8000-000000000001'
 beforeEach(() => { pushCall.mockClear(); fs.rmSync(path.join(home, '.aimaestro'), { recursive: true, force: true }) })
 
 describe('a fast-voice agent answers a person\'s call at once', () => {
-  it('returns the call accepted by the agent, stores it so, rings nothing, and voice turns on it pass', () => {
+  it('returns the call answered and connected by the agent, stores it so, rings nothing, and voice turns on it pass', () => {
     const r = startCall({ caller: `person:${P}`, callee: 'agent:voice' }) as any
     expect(r.status).toBe(201)
-    expect(r.data.call).toMatchObject({ state: 'accepted', acceptedBy: 'agent:a1' })
-    expect(getCall(r.data.call.callId)).toMatchObject({ state: 'accepted' })
+    expect(r.data.call).toMatchObject({ state: 'connected', acceptedBy: 'agent:a1' })
+    expect(getCall(r.data.call.callId)).toMatchObject({ state: 'connected' })
     expect(pushCall).not.toHaveBeenCalled()
     expect(callTurnRefusal(r.data.call.callId, agents.voice, P)).toBeNull()
+  })
+
+  it('is still live minutes into the conversation (it timed out 15 s after the answer, 2026-12-02)', () => {
+    const r = startCall({ caller: `person:${P}`, callee: 'agent:voice' }) as any
+    const later = Date.now() + 5 * 60_000
+    expect(getCall(r.data.call.callId, later)).toMatchObject({ state: 'connected' })
+    expect(callTurnRefusal(r.data.call.callId, agents.voice, P, later)).toBeNull()
   })
 
   it('leaves an agent of another host to that host, and a call from an agent rings the person as before', () => {

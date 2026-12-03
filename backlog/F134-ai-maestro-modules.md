@@ -56,5 +56,7 @@ agent type plus its module is named a "framework".
 - 0.107.51: modules added from a repo stay pinned (update-aimaestro.sh pulls only branch checkouts); check, update and
   remove in Settings, the API and the CLI (plugin 1.19.44).
 - 0.107.52: the old-contract loader for folders without a manifest is gone (every host had the manifests).
-- Left open (spec section 11): UI from modules (the meeting face still bundles AI Maestro's component), the `feeds`
-  and `programs` points (no module needs them yet), a public list of modules.
+- Decisions of 2026-12-02 (spec section 11), all shipped: agent types name the modules they need (0.107.54); module UI
+  is the module's own page, framed in Settings, and AI Maestro's face comes through `host.ui.faceScript()` (0.107.55,
+  meetings 1.1.0); `license` in the manifest and the public list 23blocks-OS/aimaestro-modules (0.107.57).
+- Left open: the `feeds` and `programs` points (no module needs them yet), a website page for the list.

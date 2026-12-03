@@ -14,6 +14,7 @@ import OnboardingSection from '@/components/settings/OnboardingSection'
 import ExperimentsSection from '@/components/settings/ExperimentsSection'
 import MarketplaceSection from '@/components/settings/MarketplaceSection'
 import AgentTypesSection from '@/components/settings/AgentTypesSection'
+import ModulesSection from '@/components/settings/ModulesSection'
 import MemorySection from '@/components/settings/MemorySection'
 import TerminalSection from '@/components/settings/TerminalSection'
 import VoiceSection from '@/components/settings/VoiceSection'
@@ -21,7 +22,7 @@ import { VersionChecker } from '@/components/VersionChecker'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 
-const SECTIONS = ['hosts', 'accounts', 'doctor', 'approvals', 'domains', 'webhooks', 'memory', 'terminal', 'voice', 'help', 'about', 'onboarding', 'experiments', 'marketplace', 'agent-types'] as const
+const SECTIONS = ['hosts', 'accounts', 'doctor', 'approvals', 'domains', 'webhooks', 'memory', 'terminal', 'voice', 'help', 'about', 'onboarding', 'experiments', 'marketplace', 'agent-types', 'modules'] as const
 type Section = typeof SECTIONS[number]
 
 export default function SettingsPage() {
@@ -65,6 +66,7 @@ export default function SettingsPage() {
           {activeSection === 'terminal' && <TerminalSection />}
           {activeSection === 'voice' && <VoiceSection />}
           {activeSection === 'agent-types' && <AgentTypesSection />}
+          {activeSection === 'modules' && <ModulesSection />}
           {activeSection === 'marketplace' && <MarketplaceSection />}
           {activeSection === 'experiments' && <ExperimentsSection />}
           {activeSection === 'onboarding' && <OnboardingSection />}

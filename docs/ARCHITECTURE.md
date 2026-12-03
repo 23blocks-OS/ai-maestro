@@ -4,7 +4,7 @@ Detail for working on specific subsystems. `CLAUDE.md` holds the rules every
 session needs; this file holds how things work. Read the section you need.
 
 Other deep dives: `docs/CHAT-ARCHITECTURE.md` (chat send paths and question
-renderers), [Agent types](#agent-types) below (`lib/agent-brain.mjs`, `lib/jarvis-module.mjs`; a Jarvis agent's parts come from a private module), `docs/LONG-TERM-MEMORY.md`
+renderers), [Agent types](#agent-types) below (`lib/agent-brain.mjs`; a Jarvis agent's parts come from a module, `lib/modules.mjs`), `docs/LONG-TERM-MEMORY.md`
 (memory), `docs/SKILLS-QUALITY.md` (skills and evals),
 `docs/COST-OPTIMIZATION.md` (where an agent's money goes).
 
@@ -356,29 +356,17 @@ Custom types (backlog F133, in progress) build on these: a folder or git repo wi
 - **Moves with the agent**: export and import (`services/agents-transfer-service.ts`) copy the whole registry record, so the type and brain go to the new host.
 - **UI**: the agent profile (`components/AgentProfile.tsx`) and the create wizard (`components/AgentCreationWizard.tsx`) show the type behind the browser experiment `jarvis-agents` (Settings, Experiments, "Jarvis agent support"). The profile also shows it when the agent already has a type other than simple. The wizard offers it for local tmux agents only.
 
-### The Jarvis module
+### Modules (meetings, the Jarvis cerebellum, company brains)
 
-Planned: one contract for every module (manifest, one loader, a host API passed in, extension points), in `docs/SPEC-MODULES.md` (F134). The two sections below describe the loaders as they are today.
+Features that are not in this repo plug in as **AI Maestro Modules** (`docs/SPEC-MODULES.md`, F134). A module is a folder in `~/.aimaestro/modules/<name>/` (or `AIMAESTRO_MODULES_DIR`) with `aimaestro-module.json`. `lib/modules.mjs` reads every manifest before it runs any code, orders the modules, and calls `createParts(host)` with the host API (`lib/module-host.mjs`). A module that fails is listed with the reason (Settings → Modules, `GET /api/modules`, the doctor) and the rest run. `update-aimaestro.sh` updates each module folder and installs its packages.
 
-The Jarvis parts are not in this repo. They come from a private module that a host may have. `lib/jarvis-module.mjs` finds and checks it:
+`server.mjs` loads the modules at startup, after the device host, and keeps one combined view of them in `globalThis._privateParts` (routes, device speech and operations, start, stop) and the Jarvis parts in `globalThis._speakingSides`:
 
-- Path: `~/.aimaestro/modules/jarvisbot/aimaestro/index.mjs`, or the file that `AIMAESTRO_JARVIS_MODULE` names.
-- Contract: the module exports `apiVersion`, equal to `JARVIS_API` (now `2`), and `async createParts(deps)`. `deps` holds AI Maestro's general services only: `importPackage(name)` (a package from this installation), `agentEnv` (`ready`, `prepare`, `env`: the environment to run a model process as the agent, on its own account when it has one), `configFor(agent)` (custom types), and the voice, device and meeting functions. Which packages the parts use, and how, stays in the module.
-- `loadJarvisModule()` returns `{ module, why }`. `module` is `null` when the file is missing, the `apiVersion` is wrong, `createParts` is missing, or the import fails. `why` says which.
+- **jarvisbot** (private) provides the `jarvis` agent-type parts, the cerebellum. It gets `host.agentParts` (`lib/jarvis-deps.mjs`): `importPackage(name)`, `agentEnv` (`ready`, `prepare`, `env`: the environment to run a model process as the agent, on its own account when it has one), `configFor(agent)` (custom types), and the voice and device functions, the meeting room's operations included. Device events and the device host check `cerebellumOf(agent)` before they hand an event to it. **Without it**, Jarvis agents work through their main session, as a Lola agent does; the type and brain stay on the agent. How the parts work inside lives in the module.
+- **meetings** (private) provides `/meet` and `/api/meetings/*`, the `room:` and `roomchat:` device keys, a start after the speaking sides, and the `meetings`, `publicMeetings` and `lipSyncFace` capabilities. Presence uses `lib/agent-holds.ts` through `host.agents.registerHolds`. Without it there is no `/meet` page and nothing is held.
+- **org-brain** (private) provides `services` (company brains), which meetings reaches with `host.modules.get('org-brain')`.
 
-`server.mjs` loads the module at startup, next to the device host, and awaits `createParts` with the host services the parts need. The result is `globalThis._speakingSides`. Device events and the device host check `cerebellumOf(agent)` before they hand an event to it.
-
-**Without the module** (or with a module that does not load), the server logs the reason and Jarvis agents work through their main session, as a Lola agent does. Nothing else changes: the type and brain stay on the agent, and the parts start on a host that has the module.
-
-How the parts work inside is not described here. That lives in the private module.
-
-### The meetings module
-
-The live meeting room (its coach, and presence: an agent in a room does no other work) is a second private module, loaded the same way by `lib/meetings-module.mjs` (`loadOptionalModule` in `lib/jarvis-module.mjs` checks both):
-
-- Path: `~/.aimaestro/modules/meetings/index.mjs`, or the file that `AIMAESTRO_MEETINGS_MODULE` names. It has its own packages (LiveKit, esbuild); `update-aimaestro.sh` updates each module under `~/.aimaestro/modules/` and installs its packages.
-- Contract: `apiVersion` equal to `MEETINGS_API` (now `1`) and `async createParts({ app, appDir })`. `app(rel)` imports a file of this checkout by its path, so the module's tests check those paths against a checkout. The result (`handleRequest`, `say`, `deviceOps`, `start`) is `globalThis._privateParts`: `server.mjs` routes `/meet` and `/api/meetings/*` to it, the speaking side speaks into a room through it, and it starts after the speaking sides.
-- Presence uses `lib/agent-holds.ts`: the module registers its holds when it is created. Without the module nothing is ever held and there is no `/meet` page.
+For one release, a `jarvisbot` or `meetings` folder without a manifest still loads with its old contract.
 
 ### Custom types
 
@@ -392,7 +380,7 @@ A custom type is a folder, usually a git repo checkout, with `agent-type.json` a
 - `extends` names a built-in type or another custom type; the chain must end at a built-in (its **base**). `name` is 2 to 32 lowercase letters, digits and dashes, and cannot be a built-in name. Every `prompts` file must be inside the folder (links are followed and checked).
 - **The host's list** is `~/.aimaestro/agent-types.json`: `[{ name, dir, repo?, commit?, allowSafety? }]`. A type that fails a check is left out with a warning in the server log. `GET /api/agent-types` returns the built-ins and the installed types; the profile and the wizard read it from the agent's host.
 - **Stored on the agent** as its base plus the custom name: `type: 'jarvis', customType: 'acme-voice'`. Everything that checks the type sees the base, and a host without that type runs the agent as a Jarvis agent. Requests may name a custom type (`type: 'acme-voice'`, `agentType: 'acme-voice'`); `lib/agent-brain.mjs` (`typeProblem`, `typeFields`) resolves it with the host's installed bases. Import keeps `customType` even when the host does not have the type.
-- **Jarvis-based types** reach the Jarvis module through `deps.configFor(agent)` (`typeConfigFor`): the prompt parts, start phrases and model the type sets, the type closest to the agent winning. The module decides what a type may replace. Its prompt parts are **voice** parts (a type may replace them), **safety** parts (only when the type's manifest says `overridesSafety: true` and the host's operator set `allowSafety: true` for it in the list) and **protocol** parts (never: the hand-off to the main session and the quiet answer in a meeting).
+- **Jarvis-based types** reach the Jarvis module through `host.agentParts.configFor(agent)` (`typeConfigFor`): the prompt parts, start phrases and model the type sets, the type closest to the agent winning. The module decides what a type may replace. Its prompt parts are **voice** parts (a type may replace them), **safety** parts (only when the type's manifest says `overridesSafety: true` and the host's operator set `allowSafety: true` for it in the list) and **protocol** parts (never: the hand-off to the main session and the quiet answer in a meeting).
 - **Adding one**: Settings, Agent types, "Add type" (`POST /api/agent-types { repo, ref? }`) clones the repo into `~/.aimaestro/agent-types/<name>/` with git (argv, no prompts; a private repo works when the host's git can read it), checks the manifest and lists it pinned to that commit. "Check for update" (`GET /api/agent-types/<name>/update`) fetches and shows the newer commit and what changed; nothing changes until the operator applies it (`PATCH { commit }`), and a commit whose manifest fails is not applied. `PATCH { allowSafety }` is the operator's safety switch; `DELETE` takes the type off the host (its agents run as their base). Types are per host.
 - **Skills**: `"skills": ["skills/<name>"]` lists folders with a `SKILL.md` inside the type's folder. When an agent gets the type (created with it, or changed to it), each is copied to `<agent folder>/.claude/skills/<name>/` (where Claude Code reads project skills) with a marker file, `.aimaestro-agent-type`; links are not copied. A type update re-copies them to every agent using the type. Only folders with the marker are replaced or removed: a skill the agent already has with the same name is kept and the type's copy is skipped, and when the agent leaves the type its marked skills are removed.
 

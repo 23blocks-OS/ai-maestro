@@ -1999,6 +1999,14 @@ const routes: Route[] = [
     const body = await readJsonBody(req).catch(() => ({}))
     sendServiceResult(res, sendCallEvent(params.id, body))
   }},
+  { method: 'GET', pattern: /^\/api\/modules$/, paramNames: [], handler: async (_req, res) => {
+    const { listModules } = await import('@/services/modules-service')
+    sendServiceResult(res, listModules())
+  }},
+  { method: 'POST', pattern: /^\/api\/modules$/, paramNames: [], handler: async (req, res) => {
+    const { addModule } = await import('@/services/modules-service')
+    sendServiceResult(res, await addModule(await readJsonBody(req).catch(() => ({}))))
+  }},
   { method: 'GET', pattern: /^\/api\/mesh\/([^/]+)$/, paramNames: ['feed'], handler: async (req, res, params) => {
     const { meshFeedView } = await import('@/services/mesh-feeds-service')
     sendServiceResult(res, await meshFeedView(params.feed, { local: new URL(req.url || '', 'http://localhost').searchParams.get('local') === '1' }))

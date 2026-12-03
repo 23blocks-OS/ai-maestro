@@ -3,6 +3,20 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.50] - 2026-12-02
+
+### Added
+- **AI Maestro Modules** (F134, `docs/SPEC-MODULES.md`): one contract for code that adds features to AI Maestro. A module is a folder in `~/.aimaestro/modules/` with `aimaestro-module.json`. `lib/modules.mjs` reads every manifest before running any code, orders modules by what they need, refuses clashes and cycles, and calls `createParts(host)` with the host API v1 (`lib/module-host.mjs`): dependency injection, so a module never imports AI Maestro's files. Extension points: routes, lifecycle, device keys, agent-type parts, capabilities and services. A module that fails is listed with the reason, and the rest run.
+- Settings → Modules, `GET /api/modules`, `POST /api/modules { repo, ref? }` (clone pinned to a commit, packages installed without install scripts, loaded at the next restart), and the doctor's `modules` check.
+- `module-kit/fake-host.mjs`: a fake host API with the same shape as the real one, for modules' own tests. The MIT example module is public at https://github.com/23blocks-OS/aimaestro-module-example.
+- Plugin 1.19.43: `aimaestro-agent.sh module list|add`.
+
+### Changed
+- Our three modules use the contract: jarvisbot 1.5.0 (`host.agentParts`), meetings 1.0.0 (its 17 imports of AI Maestro files by path replaced by the host API; it reports its own capabilities) and org-brain 1.0.0 (services that meetings reaches through `host.modules`). For one release, a jarvisbot or meetings folder without a manifest still loads the old way.
+
+### Removed
+- `lib/jarvis-module.mjs` and `lib/meetings-module.mjs`, with the `AIMAESTRO_JARVIS_MODULE` and `AIMAESTRO_MEETINGS_MODULE` overrides (use `AIMAESTRO_MODULES_DIR`).
+
 ## [0.107.49] - 2026-12-02
 
 ### Added

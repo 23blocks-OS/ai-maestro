@@ -54,6 +54,7 @@ import type {
   HostIdentityResponse,
 } from '@/types/host-sync'
 import { loadAgents } from '@/lib/agent-registry'
+import { peerAgents } from '@/services/shared-state'
 import { buildConnectInfo, type ConnectInfo } from '@/lib/connect-info'
 import { resolveBindHost } from '@/lib/bind-host.mjs'
 import { readHostLoad, type HostLoad } from '@/lib/host-load'
@@ -373,8 +374,9 @@ export async function listHosts(): Promise<ServiceResult<{ hosts: any[] }>> {
         }
       }
 
-      // Add online/offline/unknown status based on cached sync data
-      if (host.isSelf) {
+      // Online when its live mesh connection is up (how hosts stay in sync now); else from the last one-off sync.
+      // lastSyncSuccess alone aged every live peer into "offline" (2026-12-02)
+      if (host.isSelf || peerAgents.get(host.id)?.connected) {
         (host as any).status = 'online'
       } else if (host.lastSyncSuccess) {
         const syncAge = Date.now() - new Date(host.lastSyncSuccess).getTime();

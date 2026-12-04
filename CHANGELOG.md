@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.60] - 2026-12-04
+
+### Fixed
+- Devices: a video clip (S010 `display.video`) reaches a device that connects to AI Maestro. The device SDK's reverse hub refused any request over 800,000 bytes with 413; it now takes up to one packet (2,200,000 bytes). Copied from agent-device-protocol #78.
+
 ## [0.107.59] - 2026-12-04
 
 ### Added

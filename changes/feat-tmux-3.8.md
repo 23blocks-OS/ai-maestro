@@ -1,2 +1,0 @@
-### Changed
-- tmux 3.8 or newer: `scripts/install-tmux.sh` installs it (Homebrew on macOS; on Linux the package when new enough, otherwise the 3.8 release built into /usr/local). The installer and `update-aimaestro.sh` run it when tmux is older. It is safe with sessions running: the running tmux server keeps its program, and newer clients work with it. tmux 3.9 will add OSC 7501 status reports (F136); they start when a new tmux server starts.

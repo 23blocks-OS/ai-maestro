@@ -181,9 +181,16 @@ export function jumpAgentDevice(agentId: string, key: string | null) {
 
 export async function invokeAgentDevice(agentId: string, key: string, body: { capability?: unknown; args?: unknown }): Promise<ServiceResult<any>> {
   return withAgent(agentId, async (h, agent) => {
-    const { capability, args = {} } = body || {}
+    const { capability } = body || {}
+    let { args = {} } = body || {}
     if (typeof capability !== 'string') return fail(400, 'invalid_request', 'capability is required')
     if (typeof args !== 'object' || args === null || Array.isArray(args)) return fail(400, 'invalid_request', 'args must be an object')
+    // A plain screen (a phone, a Linux screen) offers fewer display options than a face. The ones it did not declare,
+    // such as a style or how long it stays, are left out rather than failing the call: the words still show
+    const declared = h.inventory(agent).find((d) => d.key === key)?.definitions?.[capability]?.args
+    if (capability.startsWith('display.') && declared?.additionalProperties === false && declared.properties) {
+      args = Object.fromEntries(Object.entries(args as Record<string, unknown>).filter(([k]) => Object.hasOwn(declared.properties, k)))
+    }
     // The agent's own voice when it can be used here; otherwise the device speaks, with the device's voice
     const text = (args as { text?: unknown }).text
     // What the agent says also shows on the device's screen, but not on a face: words there are the agent's choice.

@@ -1,16 +1,17 @@
 # Copied unchanged from agentmessaging/agent-device-protocol (MIT, see LICENSE here). Do not edit: fix it there, then copy again.
-commit 3a3c1f96c21316d4ecb92ea3c42eed690de313af
+commit 2f40af203c1f69373cb659836ffc1a8b2efcd6fa
 1a74bc22c3301c7ee79bb41e5b5a2befec7ce21304d82e2959c443f457154ec1  lib/device-sdk/capabilities.mjs
 d5aed1e3723202f012350027a4a67ca1967ad069055e75fa75e61fe16438f701  lib/device-sdk/changes.mjs
 51f5688e2c167c03a2adbb70478d7e4e7755abd9db3d4efd56edae311085a276  lib/device-sdk/controller-state.mjs
-1bebf8bf71b277ac02610b5622bc7df6679073183627d84a962f14c2c97cb525  lib/device-sdk/controller.mjs
-2bfaee3531eb25176b6cc083b1abd05065b4dd69e845fad4e68b0f0b6ecaa374  lib/device-sdk/index.mjs
+c2078e1eaaa95c28ce89be3113ac586594ada33c62b4acd7ec3f8fcb2a516360  lib/device-sdk/controller.mjs
+e85eaf690a7a2e0850209657e526fb4c291a0fde7dba9085bb58896aabb26229  lib/device-sdk/index.mjs
+adb2f9a93432c4f3b34d1416ecb371f87c3b27dc92e9643b9a4826d64d4e61f6  lib/device-sdk/identity.mjs
 1a5d60a2922af0603523476f588758435156acd906977bef60007fe2b8cad0bc  lib/device-sdk/media.mjs
 1ba03aac094af0e57d275f0182811fbb1d15a93bacc80d59c8f5e541362419f6  lib/device-sdk/reverse.mjs
 4559c4e85eb7948bc6644146e2846c0e9ab4c9aa0dde44b1c4a21901adf5fa77  lib/device-sdk/secure.mjs
 d104ab12cf0215c618ee25728807a45b8ebfa8c237dc7025f9c91004f929bb48  lib/device-sdk/state.mjs
-3015abaeb1a028b469755783d7e37c8fd7cc7fa324167ffeba79621bb57e7883  lib/device-sdk/controller.d.mts
-e45cc7cf94da5e03b6b652137390c68cf0b7b2e17d3489087069d9b524d3dfec  lib/device-sdk/index.d.mts
+8d38ab8907d90178c1a4ae606d27b6f2429cb02956a178c88e3426dad46128be  lib/device-sdk/controller.d.mts
+26f6157305e2693c1c26313155aaf2ba8ead76217e2130231223f2a45aa2bc22  lib/device-sdk/index.d.mts
 f6e2f03ab890bcb0e3614554553fa551077b42ee4cbdb7db56d6e6ea62b4bf7c  lib/device-sdk/media.d.mts
 f10a3678da3145a0e6d55c129d8ece0eee10ff602758af3225d9f858b625cf68  lib/device-sdk/reverse.d.mts
 2cbdc7c561d94e596cce0028e479d2f8f923de5b9b43fd33a345a07887fddd31  tests/fixtures/device-protocol/clients/linux/hardware.mjs

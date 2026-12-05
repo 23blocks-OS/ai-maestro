@@ -1,0 +1,2 @@
+### Added
+- Devices say what they are and can prove they are genuine (ADP S011). The device panel shows "Genuine maker model", "Says it is maker model", or "not verified" with the reason, plus hardware, firmware and the serial number when the owner shares it. Trusted makers and revoked batches go in `~/.aimaestro/device-makers.json` (`{ "makers": [{ "name", "key" }], "revoked": [] }`), read when the server starts. The device SDK is copied from protocol main.

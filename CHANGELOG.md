@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.64] - 2026-12-05
+
+### Added
+- One agent, several parts: an agent's status now combines every part of it, not only its main session. A part such as a Jarvis agent's voice part reports Working while it talks (`reportPartStatus`, `agentParts.partStatus` for modules), so the agent no longer shows Ready while it speaks. The agent shows the most pressing state of any part: Needs you, then Working, then Ready. Documented in docs/AGENT-STATUS.md.
+
 ## [0.107.63] - 2026-12-05
 
 ### Added

@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.66] - 2026-12-05
+
+### Fixed
+- Showing text on a plain screen (a phone, the Linux client) no longer fails when the call also asks for a face's options, such as a style or how long it stays: options the device did not declare are left out and the words show. Before, a Jarvis voice's "show" failed on these devices and it told the person the screen was unreachable. Found by the Jarvis testbed.
+- Local voice: a person who talks over the agent is heard before the rest of the agent's reply is made. Hearing waited behind every sentence the reply had queued for speech (10 s instead of 0.3 s in the Jarvis testbed). The request that is running is never stopped.
+
 ## [0.107.65] - 2026-12-05
 
 ### Added

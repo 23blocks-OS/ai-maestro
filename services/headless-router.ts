@@ -148,6 +148,7 @@ import {
   listProjects, createProject, getProjectById, updateProject, deleteProject, listProjectTasks, createProjectTask,
   updateProjectTask, deleteProjectTask, addProjectTaskComment, retryProjectTaskComment,
 } from '@/services/projects-service'
+import { getAgentSignals } from '@/services/agent-signals-service'
 import { getWorldEvents } from '@/services/world-events-service'
 import { getSelfHostId } from '@/lib/hosts-config'
 import { listDevices, pairDevice, unpairDevice, setDeviceKey } from '@/services/person-devices-service'
@@ -786,6 +787,9 @@ const routes: Route[] = [
       history: query.history === '1',
       selfHostId: getSelfHostId(),
     }))
+  }},
+  { method: 'GET', pattern: /^\/api\/agents\/signals$/, paramNames: [], handler: async (_req, res) => {
+    sendServiceResult(res, await getAgentSignals())
   }},
   { method: 'GET', pattern: /^\/api\/agents\/unified$/, paramNames: [], handler: async (req, res, _params, query) => {
     sendEtagResult(req, res, await getUnifiedAgents({

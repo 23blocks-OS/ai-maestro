@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.63] - 2026-12-05
+
+### Added
+- Agent status from OSC 7501, the Program Status Protocol (F136 steps 1–2). Agents whose program prints status reports by itself (Codex today) get a small reader on their tmux pane (`tmux pipe-pane -o`). It keeps only the reports and passes them into the existing status path: working is Working, blocked is Needs you, idle/done/error is Ready, clear ends the session. Claude Code does not report under tmux yet (it waits for a terminal answer tmux never gives; step 3).
+
+### Fixed
+- Hosts: adding, changing or deleting a host no longer erases disabled hosts from `hosts.json`. The write started from the list of enabled hosts only, so a disabled host (such as one kept offline on purpose) vanished at the next change.
+
 ## [0.107.62] - 2026-12-05
 
 ### Added

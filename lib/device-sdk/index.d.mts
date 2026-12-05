@@ -76,3 +76,13 @@ export function exchange(
   responseType: string,
   fetcher?: typeof fetch,
 ): Promise<Record<string, unknown>>;
+
+import type { DeviceAbout, GenuineResult, TrustedMaker } from "./controller.mjs";
+export function checkAbout(about: unknown): DeviceAbout | null;
+export function checkSerial(serial: unknown): string | null;
+export function makerBatch(rootSecret: string, batch: { maker: string; model: string; batchKey: string; notAfter: string }): Packet;
+export function genuineProof(batchSecret: string, bound: { deviceKey: string; controllerKey: string; challenge: string }): Packet;
+export function verifyGenuine(
+  genuine: unknown,
+  check: { deviceKey: string; controllerKey: string; challenge: string; about: DeviceAbout | null; makers?: TrustedMaker[]; revoked?: string[]; now?: number },
+): GenuineResult;

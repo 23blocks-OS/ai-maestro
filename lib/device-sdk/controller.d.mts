@@ -13,7 +13,18 @@ export interface DeviceRecord {
   streams?: string[];
   permissions?: Record<string, boolean>;
   lastSeen?: number;
+  /** S011: what the device says it is */
+  about?: DeviceAbout | null;
+  /** S011: whether a trusted maker vouches for it */
+  genuine?: GenuineResult;
+  /** S011: present only while the owner shares it */
+  serial?: string | null;
 }
+export interface DeviceAbout { maker: string; model: string; hardware?: string; firmware?: string }
+export type GenuineResult =
+  | { state: "genuine"; maker: string; model: string }
+  | { state: "says" | "not-verified"; reason: string };
+export interface TrustedMaker { name: string; key: string }
 export interface ControllerEvent {
   id: string;
   type: string;
@@ -46,6 +57,8 @@ export class Controller {
   constructor(options?: {
     onEvent?: (event: ControllerEvent) => void | Promise<void>;
     onStateChange?: (snapshot: ControllerSnapshot) => void;
+    makers?: TrustedMaker[];
+    revoked?: string[];
     transport?: {
       call: typeof import("./index.mjs").call;
       exchange: typeof import("./index.mjs").exchange;

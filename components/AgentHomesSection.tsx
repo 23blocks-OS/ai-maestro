@@ -17,6 +17,21 @@ export interface AgentHome {
   lastSeen?: number
   /** F103: the person this device speaks for, set by the operator */
   speaksAs?: { personId: string; name: string } | null
+  /** S011: what the device says it is, whether a trusted maker vouches for it, and the serial its owner shares */
+  about?: { maker: string; model: string; hardware?: string; firmware?: string } | null
+  genuine?: { state: 'genuine'; maker: string; model: string } | { state: 'says' | 'not-verified'; reason: string }
+  serial?: string | null
+}
+
+/** S011, one line: genuine, what it says it is, or why the maker's proof failed */
+export function identityLine(home: AgentHome): { text: string; tone: string } | null {
+  const g = home.genuine, a = home.about
+  const details = [a?.hardware, a?.firmware && `firmware ${a.firmware}`, home.serial && `serial ${home.serial}`].filter(Boolean).join(' · ')
+  const tail = details ? ` · ${details}` : ''
+  if (g?.state === 'genuine') return { text: `Genuine ${g.maker} ${g.model}${tail}`, tone: 'text-green-400' }
+  if (!a) return null
+  if (g?.state === 'not-verified') return { text: `Says it is ${a.maker} ${a.model} · not verified: ${g.reason}${tail}`, tone: 'text-amber-400' }
+  return { text: `Says it is ${a.maker} ${a.model}${tail}`, tone: 'text-gray-500' }
 }
 
 const STATE: Record<AgentHome['state'], { label: string; tone: string }> = {
@@ -231,6 +246,7 @@ export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: 
               <span className="text-sm text-gray-100 truncate">{home.name}{home.active && <span className="ml-2 text-xs text-green-400">Active</span>}</span>
               <span className={`text-xs ${homeState(home).tone}`}>{homeState(home).label}</span>
             </div>
+            {identityLine(home) && <p data-testid="device-identity" className={`mt-1 text-xs break-words ${identityLine(home)!.tone}`}>{identityLine(home)!.text}</p>}
             <p className="mt-1 text-xs text-gray-500 break-words">{home.capabilities.join(' · ') || 'No capabilities yet'}</p>
             {(people.length > 0 || home.speaksAs) && (
               <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-400">

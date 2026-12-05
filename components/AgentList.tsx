@@ -2,7 +2,7 @@
 
 import { rememberedLaunchOptions } from '@/lib/launch-options'
 import { agentRoleLine } from '@/lib/agent-role-line'
-import PresenceLegend from './PresenceLegend'
+import PresenceLegend, { PRESENCE_FILTERS } from './PresenceLegend'
 import { PRESENCE_STYLE, isRunning, isHibernated as isHibernatedAgent, statusRank, type AgentPresence } from '@/lib/agent-presence'
 import LiveAvatar from './LiveAvatar'
 import { useMemo, useState, useEffect, useRef } from 'react'
@@ -161,6 +161,12 @@ export default function AgentList({
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('')
+  // Status filter (the legend under the search): one status, or all
+  const [statusFilter, setStatusFilter] = useState<AgentPresence | null>(() => {
+    if (typeof window === 'undefined') return null
+    const saved = localStorage.getItem('agent-sidebar-status-filter') as AgentPresence | null
+    return saved && PRESENCE_FILTERS.includes(saved) ? saved : null
+  })
 
   // Favorites state (persisted in localStorage)
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => {
@@ -218,8 +224,8 @@ export default function AgentList({
     return new Set()
   })
 
-  // Filter agents by selected host and search query
-  const filteredAgents = useMemo(() => {
+  // Filter agents by selected host and search query, then by status
+  const searchedAgents = useMemo(() => {
     let result = selectedHostFilter === 'all'
       ? agents
       : agents.filter((a) => a.hostId === selectedHostFilter)
@@ -237,6 +243,22 @@ export default function AgentList({
 
     return result
   }, [agents, selectedHostFilter, searchQuery])
+
+  const statusCounts = useMemo(() => {
+    const counts: Partial<Record<AgentPresence, number>> = {}
+    for (const a of searchedAgents) { const p = presenceOf(a); counts[p] = (counts[p] ?? 0) + 1 }
+    return counts
+  }, [searchedAgents, presenceOf])
+
+  const filteredAgents = useMemo(
+    () => statusFilter ? searchedAgents.filter((a) => presenceOf(a) === statusFilter) : searchedAgents,
+    [searchedAgents, statusFilter, presenceOf],
+  )
+
+  useEffect(() => {
+    if (statusFilter) localStorage.setItem('agent-sidebar-status-filter', statusFilter)
+    else localStorage.removeItem('agent-sidebar-status-filter')
+  }, [statusFilter])
 
   // Group agents by tags (level1 = first tag, level2 = second tag)
   const groupedAgents = useMemo(() => {
@@ -742,7 +764,7 @@ export default function AgentList({
               </button>
             )}
           </div>
-          {searchQuery && (
+          {(searchQuery || statusFilter) && (
             <div className="mt-1 text-xs text-gray-500">
               {filteredAgents.length} result{filteredAgents.length !== 1 ? 's' : ''}
             </div>
@@ -750,7 +772,7 @@ export default function AgentList({
         </div>
 
         {/* What the status colours mean */}
-        <PresenceLegend className="px-4 pt-1 pb-2" />
+        <PresenceLegend className="px-4 pt-1 pb-2" counts={statusCounts} selected={statusFilter} onSelect={setStatusFilter} />
 
         {/* Favorites Speed Dial */}
         {(() => {

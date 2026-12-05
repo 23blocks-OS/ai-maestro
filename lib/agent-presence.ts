@@ -161,3 +161,55 @@ export const PRESENCE_STYLE: Record<AgentPresence, PresenceStyle> = {
     line: 'border-gray-700',
   },
 }
+
+// ── The activity feed, per agent (server: services/sessions-service.ts getActivity) ──
+
+export type SessionActivityStatus = 'active' | 'idle' | 'waiting'
+
+export interface SessionActivityInfo {
+  lastActivity: string
+  status: SessionActivityStatus
+  hookStatus?: string
+  notificationType?: string
+  /** Why the agent needs you when no hook says so: "startup blocked: ..." or stopped after repeated crashes */
+  blocked?: string
+}
+
+export type SessionActivityMap = Record<string, SessionActivityInfo>
+
+export interface PresenceSubject {
+  id?: string
+  name?: string
+  alias?: string
+  session?: { status?: string; tmuxSessionName?: string } | null
+  sessions?: Array<{ status?: string }> | null
+  lifecycle?: LifecycleSubject['lifecycle']
+  /** Set by useAgents on agents of a host that cannot be reached (shown from its last list) */
+  hostUnreachable?: boolean
+  hostId?: string
+}
+
+export function lookupActivity(activity: SessionActivityMap, sessionName?: string | null, agentId?: string | null, hostId?: string | null): SessionActivityInfo | null {
+  // An agent on another host is keyed `name@host` too, so one with the same name here cannot hide it
+  return (sessionName && hostId ? activity[`${sessionName}@${hostId}`] : undefined)
+    || (sessionName ? activity[sessionName] : undefined) || (agentId ? activity[agentId] : undefined) || null
+}
+
+/**
+ * The one mapping from an agent to its status, used by every view. Whether it runs is the server's verdict
+ * (isRunning). A bare { name, id } (no listing fields) is an open terminal or chat: what runs there is live.
+ */
+export function presenceFromActivity(activity: SessionActivityMap, agent: PresenceSubject): AgentPresence {
+  if (agent.hostUnreachable) return 'unknown'
+  const listed = agent.lifecycle !== undefined || agent.session !== undefined || agent.sessions !== undefined
+  const online = listed ? isRunning(agent) : true
+  const info = lookupActivity(activity, agent.name || agent.alias || agent.session?.tmuxSessionName, agent.id, agent.hostId)
+  return presenceFrom({ online, activity: info?.status, hookStatus: info?.hookStatus, notificationType: info?.notificationType })
+}
+
+/** Why an agent needs you when no hook says so (a blocked startup, a crash loop), from the same feed */
+export function blockedFromActivity(activity: SessionActivityMap, agent: PresenceSubject): string | undefined {
+  if (agent.hostUnreachable) return undefined
+  return lookupActivity(activity, agent.name || agent.alias || agent.session?.tmuxSessionName, agent.id, agent.hostId)?.blocked || undefined
+}
+

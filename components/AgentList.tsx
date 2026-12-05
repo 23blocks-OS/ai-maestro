@@ -1,5 +1,6 @@
 'use client'
 
+import SignalsPanel from './SignalsPanel'
 import { rememberedLaunchOptions } from '@/lib/launch-options'
 import { agentRoleLine } from '@/lib/agent-role-line'
 import PresenceLegend, { PRESENCE_FILTERS } from './PresenceLegend'
@@ -665,6 +666,7 @@ export default function AgentList({
 
   return (
     <div className="flex flex-col h-full">
+      <SignalsPanel />
       {/* Header */}
       <div className="px-4 py-3 border-b border-sidebar-border">
         <div className="flex items-center justify-between">

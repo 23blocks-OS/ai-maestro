@@ -1460,6 +1460,14 @@ async function startServer(handleRequest) {
         }
       }
 
+      // The agent signals board (public/signals/), here so headless hosts such as mini-lola's kiosk serve it too
+      const signalsFile = { '/signals': 'index.html', '/signals/': 'index.html', '/signals/signals.js': 'signals.js', '/signals/layout.mjs': 'layout.mjs' }[parsedUrl.pathname]
+      if (signalsFile && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': signalsFile.endsWith('html') ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' })
+        res.end(fs.readFileSync(path.join(process.cwd(), 'public/signals', signalsFile)))
+        return
+      }
+
       // Routes of modules (lib/modules.mjs, extension point `routes`), outside Next and the headless router
       if (globalThis._privateParts?.handleRequest && await globalThis._privateParts.handleRequest(req, res, parsedUrl.pathname)) return
 

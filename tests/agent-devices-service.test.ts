@@ -627,6 +627,16 @@ describe("the agent's own voice (F092)", () => {
     await vi.waitFor(() => expect(played).toEqual([one]))
   })
 
+  it('on a face (a device with expressions) what the agent says is not written on it', async () => {
+    const one = wav()
+    const device = await setup([file('1.wav', one)], { 'speaker.play': true }, { engine: 'local' })
+    vi.spyOn(g._deviceHost, 'hasFace').mockReturnValue(true)
+    const spy = vi.spyOn(g._deviceHost, 'invoke')
+    expect((await svc.invokeAgentDevice('a', device.key, { capability: 'speaker.say', args: { text: 'Hello.' } })).status).toBe(200)
+    await vi.waitFor(() => expect(played).toEqual([one]))
+    expect(spy).not.toHaveBeenCalledWith(expect.anything(), device.key, 'display.text', expect.anything())
+  })
+
   it('a refusal stops the rest of the speech', async () => {
     const device = await setup([file('1.wav', Buffer.from('not audio')), file('2.wav', wav())], { 'speaker.play': true }, { engine: 'local' })
     const result = await svc.invokeAgentDevice('a', device.key, { capability: 'speaker.say', args: { text: 'Hello. Bye.' } })

@@ -63,6 +63,7 @@ export interface PeerCopy<T = any> {
   /** Set while that peer speaks another mesh protocol: its version */
   oldVersion?: string
 }
+export interface PartStatus { status: 'active' | 'idle' | 'waiting'; at: number }
 export type PeerActivityCopy = PeerCopy<{ status: string; hookStatus?: string; notificationType?: string; lastActivity?: string }>
 
 // ---------------------------------------------------------------------------
@@ -78,6 +79,7 @@ declare global {
     statusSubscribers: Set<WebSocket>
     hookStatus: Map<string, HookStatusState>
     observedExpired: Map<string, { at: number; status: 'active' | 'idle' }>
+    partStatus: Map<string, Map<string, PartStatus>>
     peerActivity: Map<string, PeerActivityCopy>
     peerAgents: Map<string, PeerCopy>
     peerSessions: Map<string, PeerCopy>
@@ -98,6 +100,7 @@ if (!globalThis._sharedState) {
     statusSubscribers: new Set<WebSocket>(),
     hookStatus: new Map<string, HookStatusState>(),
     observedExpired: new Map<string, { at: number; status: 'active' | 'idle' }>(),
+    partStatus: new Map<string, Map<string, PartStatus>>(),
     peerActivity: new Map<string, PeerActivityCopy>(),
     peerAgents: new Map<string, PeerCopy>(),
     peerSessions: new Map<string, PeerCopy>(),
@@ -115,6 +118,9 @@ if (!globalThis._sharedState.hookStatus) {
 }
 if (!globalThis._sharedState.observedExpired) {
   globalThis._sharedState.observedExpired = new Map()
+}
+if (!globalThis._sharedState.partStatus) {
+  globalThis._sharedState.partStatus = new Map()
 }
 if (!globalThis._sharedState.peerActivity) {
   globalThis._sharedState.peerActivity = new Map()
@@ -158,6 +164,8 @@ export const statusSubscribers: Set<WebSocket> = state.statusSubscribers
 
 /** sessionName -> last state reported by the Claude Code hook. See HookStatusState. */
 export const hookStatus: Map<string, HookStatusState> = state.hookStatus
+/** An agent is one identity with several parts (its main session, a voice part...): agent id -> part -> its latest word */
+export const partStatus: Map<string, Map<string, PartStatus>> = state.partStatus
 
 /**
  * sessionName -> an observed permission request (Claude Code's PermissionRequest hook) that the terminal

@@ -73,6 +73,10 @@ No other host ever receives A or B.
 
 **Pass 3: names in `hookStatusMap` (B) still missing.** Status from the report.
 
+**One agent, several parts.** An agent is one identity made of parts: its main session, and others such as the voice part of a Jarvis agent, which talks while the main session is quiet (and maybe other models later). A part other than the main session reports through `reportPartStatus(agentId, part, status)` (services/sessions-service.ts; modules get it as `agentParts.partStatus`). After the passes, the agent's entry takes the most pressing state of any part: Needs you, then Working, then Ready. A part's report counts for 5 min (`PART_STATUS_TTL_MS`); a part reports at the start and end of every turn, so this only matters when a part dies without saying so. Status is the agent's, never one session's.
+
+**Programs that report themselves (OSC 7501).** Codex prints its own state (F136); a reader on its pane posts it like a hook report (`lib/osc7501.mjs`).
+
 How long a report counts: `active` / `idle` for 15 min (`HOOK_STATUS_TTL_MS`), `waiting_for_input` / `permission_request` for 24 h (`WAITING_STATE_TTL_MS`). Older ones are ignored.
 
 `?local=true` changes nothing in `getActivity`; it only limits the snapshots.

@@ -272,6 +272,12 @@ else
 fi
 
 echo ""
+# tmux 3.8 or newer. Safe with sessions running: the running server keeps its program; new clients talk to it
+if [ -x scripts/install-tmux.sh ] && ! scripts/install-tmux.sh --check >/dev/null 2>&1; then
+    print_step "$BUILD" "Updating tmux..."
+    scripts/install-tmux.sh </dev/null || print_warning "tmux not updated (run scripts/install-tmux.sh yourself)"
+fi
+
 print_step "$ROCKET" "Reinstalling scripts and skills..."
 
 # Check out the submodule content the recorded pointer references, on EVERY

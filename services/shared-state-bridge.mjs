@@ -17,6 +17,7 @@ if (!globalThis._sharedState) {
     statusSubscribers: new Set(),    // Set<WebSocket> for /status subscribers
     hookStatus: new Map(),           // sessionName -> { status, notificationType, at } from the Claude Code hook
     observedExpired: new Map(),      // sessionName -> { at, status } an observed permission request the pane showed to be over
+    partStatus: new Map(),           // agentId -> part -> { status, at }: the other parts of an agent (a voice part...)
     peerActivity: new Map(),         // hostId -> { items, seq, okAt, connected } per /mesh feed (lib/mesh-sync.mjs): status
     peerAgents: new Map(),           //   ... agents
     peerSessions: new Map(),         //   ... sessions
@@ -34,7 +35,7 @@ if (!globalThis._sharedState.hookStatus) {
 if (!globalThis._sharedState.observedExpired) {
   globalThis._sharedState.observedExpired = new Map()
 }
-for (const k of ['peerActivity', 'peerAgents', 'peerSessions', 'peerSnapshots', 'peerPeople', 'peerWorldEvents', 'peerFeeds']) {
+for (const k of ['partStatus', 'peerActivity', 'peerAgents', 'peerSessions', 'peerSnapshots', 'peerPeople', 'peerWorldEvents', 'peerFeeds']) {
   if (!globalThis._sharedState[k]) globalThis._sharedState[k] = new Map()
 }
 

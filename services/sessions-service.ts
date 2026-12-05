@@ -69,7 +69,7 @@ import { getHosts, getSelfHost, isSelf, getHostById } from '@/lib/hosts-config'
 import { persistSession, loadPersistedSessions, unpersistSession } from '@/lib/session-persistence'
 import { parseNameForDisplay, isCallSession, cannotBeStarted } from '@/types/agent'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
-import { sessionActivity, agentActivity, terminalSessions, hookStatus as hookStatusMap, observedExpired, peerActivity, peerSessions, broadcastStatusUpdate, broadcastChatEvent } from '@/services/shared-state'
+import { sessionActivity, agentActivity, terminalSessions, hookStatus as hookStatusMap, partStatus, observedExpired, peerActivity, peerSessions, broadcastStatusUpdate, broadcastChatEvent } from '@/services/shared-state'
 import { observedPermissionVerdict, OBSERVED_GRACE_MS } from '@/lib/observed-permission.mjs'
 import { capturePaneSync } from '@/lib/tmux-runtime.mjs'
 import { HOOK_STATUS_TTL_MS } from '@/lib/session-idle'
@@ -899,6 +899,24 @@ export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<R
     }
   })
 
+  // An agent is one identity with several parts: its main session, and others such as a voice part that talks while
+  // the main session is quiet. The agent shows the most pressing state of any part: Needs you, then Working, then Ready.
+  for (const agent of agents) {
+    const sessionName = agent.name || agent.alias
+    const parts = partStatus.get(agent.id)
+    if (!sessionName || !parts) continue
+    for (const p of parts.values()) {
+      if (now - p.at > PART_STATUS_TTL_MS || p.status === 'idle') continue
+      const current = activity[sessionName]
+      if (current && STATUS_RANK[current.status] >= STATUS_RANK[p.status]) continue
+      activity[sessionName] = {
+        ...current,
+        lastActivity: new Date(Math.max(p.at, current ? Date.parse(current.lastActivity) || 0 : 0)).toISOString(),
+        status: p.status,
+      }
+    }
+  }
+
   // Agents of other hosts, exactly as their own host published them over /mesh
   // (docs/SPEC-MESH-SYNC.md). A local entry always wins. `localOnly` is what a peer
   // asks for, so two hosts never pass each other's copies back.
@@ -937,6 +955,28 @@ export function pruneHookStatusMap(now: number = Date.now()): void {
 /**
  * Broadcast a status update via WebSocket.
  */
+const STATUS_RANK: Record<string, number> = { idle: 0, active: 1, waiting: 2 }
+// A part that stops without saying so (a crash) is forgotten after this; a part reports at the start and end of each turn
+export const PART_STATUS_TTL_MS = 5 * 60 * 1000
+
+/**
+ * A part of an agent other than its main session (a voice part, another model) reports its state. The agent's status
+ * combines it with the rest (getActivity), and the change goes out at once through the one status path.
+ */
+export function reportPartStatus(agentId: string, part: string, status: 'active' | 'idle' | 'waiting'): ServiceResult<{ success: boolean }> {
+  if (!agentId) return missingField('agentId')
+  if (!part) return missingField('part')
+  if (!(status in STATUS_RANK)) return invalidField('status', `unknown status: ${status}`)
+  const agent = getAgent(agentId)
+  if (!agent) return notFound('agent', agentId)
+  let parts = partStatus.get(agent.id)
+  if (!parts) partStatus.set(agent.id, parts = new Map())
+  parts.set(part, { status, at: Date.now() })
+  const sessionName = agent.name || agent.alias || ''
+  void broadcastComputedStatus(sessionName, status, undefined, undefined, agent.id)
+  return { data: { success: true }, status: 200 }
+}
+
 export function broadcastActivityUpdate(
   sessionName: string,
   status: string,

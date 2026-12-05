@@ -2836,6 +2836,11 @@ async function startServer(handleRequest) {
       }
     }, 1000)
 
+    // F136: agents whose program prints OSC 7501 status reports (Codex) get a reader on their pane; -o makes it a no-op once attached
+    const attachReaders = () => import('./lib/osc7501-attach.mjs').then(m => m.attachStatusReaders()).catch((err) => console.warn('[OSC 7501] attach failed:', err?.message || err))
+    attachReaders()
+    setInterval(attachReaders, 60_000).unref?.()
+
     // F118: expire approval requests that ran out while the server was down, and keep sweeping once a minute
     import('./lib/policy-check.ts').then(m => m.ensureApprovalSweeper()).catch(() => {})
     import('./services/policy-service.ts').then(m => m.sweepPolicyQuarantine()).catch(err => console.warn('[Policy] startup sweep failed:', err.message))

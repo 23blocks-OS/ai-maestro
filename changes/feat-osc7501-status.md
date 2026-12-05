@@ -1,0 +1,2 @@
+### Added
+- Agent status from OSC 7501, the Program Status Protocol (F136 steps 1–2). Agents whose program prints status reports by itself (Codex today) get a small reader on their tmux pane (`tmux pipe-pane -o`). It keeps only the reports and passes them into the existing status path: working is Working, blocked is Needs you, idle/done/error is Ready, clear ends the session. Claude Code does not report under tmux yet (it waits for a terminal answer tmux never gives; step 3).

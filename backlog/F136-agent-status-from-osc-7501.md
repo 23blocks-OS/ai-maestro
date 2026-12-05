@@ -1,6 +1,6 @@
 # F136 — Agent status from OSC 7501 (the Program Status Protocol)
 
-**Status:** Proposed
+**Status:** In progress (steps 1–2 done)
 **Type:** Feature
 **Created:** 2026-12-04
 **Requested by:** Juan, 2026-12-04 (after reading about Rex and OSC 7501)
@@ -54,3 +54,7 @@ Status today comes from Claude Code hooks plus reading pane text: both break whe
 - Spec: https://www.superlogical.com/rex/docs/build/program-status
 - Rex: https://www.superlogical.com/rex
 - Test scripts and raw captures were kept outside the repository (session scratch), 2026-12-04.
+
+## Progress
+
+- 2026-12-04, steps 1–2: `lib/osc7501.mjs` (parser, mapping), `scripts/osc7501-reader.mjs`, `lib/osc7501-attach.mjs` (every 60 s, Codex agents only). Real check: Codex 0.174.0 in a private tmux server reported idle, Working while it made a file, Ready, then ended on /quit; the reader posted each once. The blocked msg is not shown anywhere yet.

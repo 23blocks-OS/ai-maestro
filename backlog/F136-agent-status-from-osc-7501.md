@@ -39,7 +39,7 @@ Status today comes from Claude Code hooks plus reading pane text: both break whe
 
 1. Reader: once per pane, `tmux pipe-pane -o -t <session> '<reader>'` (argv, `lib/tmux-safe.mjs`). The reader keeps only `ESC]7501;...(BEL|ESC\)`, caps a report at 4096 bytes, drops reports with control characters in msg or title, and passes `{state, kind, app, msg}` to the server. Effort: S.
 2. `getActivity`: use the latest report when there is one: working → Working; blocked → Needs you (with the decoded msg as the question text); idle, done → Ready; error → Ready with an error mark; clear or exit → fall back to the current inputs. Hooks and pane readback stay as the fallback. Effort: S.
-3. Claude under tmux: launch Claude through a pty proxy that answers `ESC]7501;?` with the spec's reply (about 30 lines; passes resize). Alternative: ask tmux upstream to answer or pass through the query. Decide after steps 1–2 with Codex. Effort: M.
+3. Claude under tmux: superseded by tmux master (2026-11-12), which answers the query and keeps the status per pane; wait for tmux 3.9 (see the research). Earlier idea: launch Claude through a pty proxy that answers `ESC]7501;?` with the spec's reply (about 30 lines; passes resize). Alternative: ask tmux upstream to answer or pass through the query. Decide after steps 1–2 with Codex. Effort: M.
 4. Tests: a fixture stream with both terminators, split reads, bad base64, oversized reports. Multi-host: the reader runs on the agent's host; the state travels in the existing activity feed.
 
 ## Risks and Open Questions
@@ -50,6 +50,8 @@ Status today comes from Claude Code hooks plus reading pane text: both break whe
 - kind=question and kind=auth not yet observed.
 
 ## Sources
+
+- Research, adoption and how others do it without tmux (2026-12-05): [docs/research/osc-7501-program-status.md](../docs/research/osc-7501-program-status.md)
 
 - Spec: https://www.superlogical.com/rex/docs/build/program-status
 - Rex: https://www.superlogical.com/rex

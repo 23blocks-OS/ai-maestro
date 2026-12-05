@@ -36,10 +36,10 @@ function startHost() {
   return host
 }
 
-async function startDevice(peer: () => any) {
+async function startDevice(peer: () => any, display?: any) {
   const device = identity()
   deviceKeys.set(device.key, device)
-  const server = bridge(device, peer, hardware)
+  const server = bridge(device, peer, hardware, display)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   servers.push(server)
@@ -262,6 +262,17 @@ describe('capture and the last picture (step 2)', () => {
     svc.jumpAgentDevice('a', device.key)
     vi.spyOn(g._deviceHost.controller, 'media').mockImplementationOnce(stream([]))
     expect((await svc.captureAgentDevice('a', device.key, { kind: 'video' })).status).toBe(409)
+  })
+
+  it('a plain screen shows the words when the call also asks for a face\'s options', async () => {
+    const shown: any[] = []
+    const { data } = await svc.getAgentDeviceIdentity('a') as any
+    const device = await startDevice(() => ({ key: data.key, assignedAgent: data.address, outputs: { 'display.text': true }, revision: 'r1' }), { show: (_p: any, a: any) => shown.push(a), indicatorReady: () => true })
+    expect((await svc.addAgentDevice('a', device)).status).toBe(201)
+    svc.jumpAgentDevice('a', device.key)
+    const res = await svc.invokeAgentDevice('a', device.key, { capability: 'display.text', args: { text: '42', style: 'number', durationMs: 8000 } }) as any
+    expect(res.status).toBe(200)
+    expect(shown).toEqual([{ text: '42' }])
   })
 
   it('the last picture is only for its own agent and device', async () => {

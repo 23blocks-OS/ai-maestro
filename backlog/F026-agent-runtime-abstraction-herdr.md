@@ -50,3 +50,4 @@ A one-day spike on a scratch host: run Claude in Herdr, compare `agent_status_ch
 - https://herdr.dev/docs/socket-api/
 - https://herdr.dev/docs/agents/
 - https://herdr.dev/docs/session-state/
+- https://www.superlogical.com/rex (2026-12-04: Rex, a second agent-oriented terminal substrate; it and herdr report agent state with OSC 7501, see F136)

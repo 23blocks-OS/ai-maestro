@@ -90,6 +90,18 @@ describe('synthesize', () => {
 })
 
 describe('transcribe', () => {
+  it('a person is heard before speech that waits, never during the request that runs', async () => {
+    fake(`time.sleep(0.15)\nif r["op"] == "hear":\n    say(text="heard", done=True)\n    continue\n${WRITE('t', 'r["text"]')}\nsay(done=True)`)
+    const order: string[] = []
+    const speak = async (text: string) => { await read(synthesize(text, undefined, options())); order.push(text) }
+    const running = speak('one')
+    await new Promise((r) => setTimeout(r, 50))
+    const queued = [speak('two'), speak('three')]
+    const heard = transcribe(Buffer.from('RIFF'), options()).then((t) => order.push(t))
+    await Promise.all([running, ...queued, heard])
+    expect(order).toEqual(['one', 'heard', 'two', 'three'])
+  }, 10000)
+
   it('says the language, so hearing never guesses it (B036)', async () => {
     fake('say(text=r.get("language", "none"), done=True)')
     expect(await transcribe(Buffer.from('RIFF'), options())).toBe('en')

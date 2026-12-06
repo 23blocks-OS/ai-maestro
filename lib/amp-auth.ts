@@ -281,17 +281,6 @@ export function revokeApiKey(apiKey: string): boolean {
   return true
 }
 
-/** An operator rename moved the agent's address: its API keys now speak for the new one. Returns how many changed. */
-export function readdressApiKeys(agentId: string, newAddress: string): number {
-  const keys = loadApiKeys()
-  let n = 0
-  for (const k of keys) {
-    if (k.agent_id === agentId && k.address !== newAddress) { k.address = newAddress; n++ }
-  }
-  if (n) saveApiKeys(keys)
-  return n
-}
-
 /**
  * Revoke all API keys for an agent
  */

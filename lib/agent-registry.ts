@@ -8,8 +8,6 @@ import type { Agent, AgentView, AgentSummary, AgentSession, CreateAgentRequest, 
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
 import { getSelfHost, getSelfHostId, isSelf } from '@/lib/hosts-config'
 import { renameInIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
-import { checkKnownKey, recordKnownKey } from '@/lib/amp-known-keys'
-import { readdressApiKeys } from '@/lib/amp-auth'
 import { invalidateAgentCache } from '@/lib/messageQueue'
 import { sessionExistsSync, killSessionSync, renameSessionSync } from '@/lib/agent-runtime'
 import { pruneAgentBackups } from '@/lib/agent-backup-retention'
@@ -840,23 +838,11 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
     return null
   }
 
-  // No update gives an agent an AMP address another agent holds (as its primary or as an alias)
-  const claimed = updates.metadata?.amp?.address
-  if (typeof claimed === 'string') {
-    const owner = findAgentByAMPAddress(claimed)
-    if (owner && owner !== id) throw new Error(`AMP address ${claimed} belongs to another agent`)
-  }
-
   // Support both new 'name' and deprecated 'alias'
   // Normalize to lowercase for case-insensitive consistency
   const newName = (updates.name || updates.alias)?.toLowerCase()
   const currentName = agents[index].name || agents[index].alias
   const agentHostId = agents[index].hostId || getSelfHostId()
-  let ampMove: AMPMove | null = null
-
-  // Saved under its own name with an address that reads another name (renamed before addresses moved): the operator's
-  // save re-aligns the address, with the same checks as a rename
-  if (newName && newName === currentName?.toLowerCase()) ampMove = planAMPRename(agents[index], newName)
 
   // Check name uniqueness ON THIS HOST if being updated
   if (newName && newName.toLowerCase() !== currentName?.toLowerCase()) {
@@ -864,8 +850,6 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
     if (existing && existing.id !== id) {
       throw new Error(`Agent "${newName}" already exists on host "${agentHostId}"`)
     }
-    // The AMP address moves with the name; refused here, before the tmux session or anything else changes
-    ampMove = planAMPRename(agents[index], newName)
 
     // Also rename the tmux session if it exists
     if (currentName) {
@@ -950,13 +934,9 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
     },
     lastActive: new Date().toISOString()
   }
-  if (ampMove) applyAMPRename(agents[index], ampMove)
 
-  const saved = saveAgents(agents)
+  saveAgents(agents)
   invalidateAgentCache()
-  if (saved && newName && currentName && (ampMove || newName !== currentName.toLowerCase()) && (!agents[index].hostId || isSelf(agents[index].hostId))) {
-    moveAMPFiles(id, currentName, newName, ampMove)
-  }
   // A new type brings its skills and takes the old type's away
   if (updates.type !== undefined) installTypeSkills(agents[index])
   return agents[index]
@@ -1509,15 +1489,6 @@ export function renameAgent(agentId: string, newName: string): boolean {
     return false
   }
 
-  // The AMP address moves with the name; refused before anything changes
-  let ampMove: AMPMove | null
-  try {
-    ampMove = planAMPRename(agents[index], normalizedNewName)
-  } catch (err) {
-    console.error(`[Agent Registry] Cannot rename: ${(err as Error).message}`)
-    return false
-  }
-
   const oldName = agents[index].name || agents[index].alias
   console.log(`[Agent Registry] Renaming agent from "${oldName}" to "${normalizedNewName}"`)
 
@@ -1525,107 +1496,43 @@ export function renameAgent(agentId: string, newName: string): boolean {
   // Clear deprecated alias
   delete agents[index].alias
   agents[index].lastActive = new Date().toISOString()
-  if (ampMove) applyAMPRename(agents[index], ampMove)
 
   const saved = saveAgents(agents)
   if (saved) invalidateAgentCache(oldName || undefined)
-  if (saved && oldName) moveAMPFiles(agentId, oldName, normalizedNewName, ampMove)
+
+  // Update AMP name→UUID index and config.json
+  if (saved && oldName) {
+    try {
+      renameInIndex(oldName, normalizedNewName, agentId)
+      console.log(`[Agent Registry] Updated AMP index: ${oldName} -> ${normalizedNewName} (${agentId})`)
+
+      // Update config.json name field inside the UUID dir
+      const ampAgentsDir = path.join(os.homedir(), '.agent-messaging', 'agents')
+      const configPath = path.join(ampAgentsDir, agentId, 'config.json')
+      if (fs.existsSync(configPath)) {
+        try {
+          const configData = JSON.parse(fs.readFileSync(configPath, 'utf-8'))
+          if (configData.agent) {
+            configData.agent.name = normalizedNewName
+            if (configData.agent.address && typeof configData.agent.address === 'string') {
+              const atIdx = configData.agent.address.indexOf('@')
+              if (atIdx !== -1) {
+                configData.agent.address = `${normalizedNewName}${configData.agent.address.substring(atIdx)}`
+              }
+            }
+          }
+          fs.writeFileSync(configPath, JSON.stringify(configData, null, 2))
+        } catch {
+          // Best-effort config update
+        }
+      }
+    } catch (ampError) {
+      console.warn(`[Agent Registry] Could not update AMP index for rename:`, ampError)
+    }
+  }
 
   return saved
 }
-
-interface AMPMove { oldAddress: string; newAddress: string; fingerprint?: string }
-
-/**
- * An operator rename moves the agent's AMP address to <new name>@<same domain>. Throws, before anything changes,
- * when another agent holds that address (as primary or alias) or the known-key ledger ties it to another key.
- * Null when the agent has no local AMP identity or the address already reads the new name.
- */
-function planAMPRename(agent: Agent, newName: string): AMPMove | null {
-  const oldAddress = agent.metadata?.amp?.address as string | undefined
-  if (!oldAddress?.includes('@') || (agent.hostId && !isSelf(agent.hostId))) return null
-  const newAddress = `${newName.toLowerCase()}${oldAddress.slice(oldAddress.indexOf('@'))}`.toLowerCase()
-  if (newAddress === oldAddress.toLowerCase()) return null
-  if (!isValidAMPAddress(newAddress)) throw new Error(`"${newName}" does not make a valid AMP address (${newAddress})`)
-  const owner = findAgentByAMPAddress(newAddress)
-  if (owner && owner !== agent.id) {
-    throw new Error(`the AMP address ${newAddress} belongs to another agent (${getAgent(owner)?.name || owner}); choose another name`)
-  }
-  const fingerprint = agent.metadata?.amp?.fingerprint as string | undefined
-  if (fingerprint && checkKnownKey(newAddress, fingerprint).status === 'conflict') {
-    throw new Error(`the AMP address ${newAddress} was used before with another key; choose another name`)
-  }
-  return { oldAddress, newAddress, fingerprint }
-}
-
-/** The new address becomes primary; the old one stays as an alias of the same agent, so nobody else can take it. */
-function applyAMPRename(agent: Agent, move: AMPMove): void {
-  const same = (a: string, b: string) => normalizeAMPAddress(a) === normalizeAMPAddress(b)
-  const old = agent.tools?.amp?.addresses || []
-  const addresses: AMPAddress[] = old.map(a => ({ ...a, primary: false }))
-  const template = old.find(a => same(a.address, move.oldAddress))
-  const domain = move.newAddress.split('@')[1]
-  const base = { provider: template?.provider || domain, type: template?.type || (domain.includes('aimaestro.local') ? 'local' : 'cloud'), tenant: template?.tenant || agent.metadata?.amp?.tenant } as const
-  if (!template) addresses.push({ address: move.oldAddress.toLowerCase(), ...base, primary: false })
-  const mine = addresses.find(a => same(a.address, move.newAddress))
-  if (mine) mine.primary = true
-  else addresses.unshift({ address: move.newAddress, ...base, primary: true, registeredAt: new Date().toISOString() })
-  agent.tools = { ...agent.tools, amp: { ...agent.tools?.amp, enabled: agent.tools?.amp?.enabled ?? true, addresses } }
-  agent.metadata = { ...agent.metadata, amp: { ...agent.metadata?.amp, address: move.newAddress } }
-}
-
-/**
- * After a rename is saved: the AMP name index, the agent's own config.json and its registration for this provider
- * follow, so client and server sign and check the same `from`. Keys, id and messages stay. Best effort: the registry
- * already holds the truth.
- */
-function moveAMPFiles(agentId: string, oldName: string, newName: string, move: AMPMove | null): void {
-  try {
-    renameInIndex(oldName, newName, agentId)
-    console.log(`[Agent Registry] Updated AMP index: ${oldName} -> ${newName} (${agentId})`)
-  } catch (ampError) {
-    console.warn(`[Agent Registry] Could not update AMP index for rename:`, ampError)
-  }
-  const ampDir = path.join(os.homedir(), '.agent-messaging', 'agents', agentId)
-  const rewrite = (file: string, change: (data: any) => boolean) => {
-    try {
-      const data = JSON.parse(fs.readFileSync(file, 'utf-8'))
-      if (change(data)) fs.writeFileSync(file, JSON.stringify(data, null, 2), { mode: fs.statSync(file).mode & 0o777 })
-    } catch {
-      // Best-effort: a missing or unreadable file is left alone
-    }
-  }
-  rewrite(path.join(ampDir, 'config.json'), (data) => {
-    if (!data.agent) return false
-    data.agent.name = newName
-    if (move) data.agent.address = move.newAddress
-    else if (typeof data.agent.address === 'string' && data.agent.address.includes('@')) {
-      data.agent.address = `${newName}${data.agent.address.substring(data.agent.address.indexOf('@'))}`
-    }
-    return true
-  })
-  if (!move) return
-  const regDir = path.join(ampDir, 'registrations')
-  let files: string[] = []
-  try { files = fs.readdirSync(regDir).filter(f => f.endsWith('.json')) } catch { /* none */ }
-  for (const f of files) {
-    // Only this provider's registration carries the moved address; another provider's address is that provider's
-    rewrite(path.join(regDir, f), (data) => {
-      if (typeof data.address !== 'string' || normalizeAMPAddress(data.address) !== normalizeAMPAddress(move.oldAddress)) return false
-      const oldLocal = data.address.split('@')[0]
-      data.agentName = newName
-      data.address = move.newAddress
-      if (typeof data.shortAddress === 'string' && data.shortAddress.split('@')[0] === oldLocal) {
-        data.shortAddress = `${newName}${data.shortAddress.substring(data.shortAddress.indexOf('@'))}`
-      }
-      return true
-    })
-  }
-  try { readdressApiKeys(agentId, move.newAddress) } catch (err) { console.warn('[Agent Registry] Could not readdress API keys:', err) }
-  // The new address is tied to the same key at once; the old one keeps its own entry, still tied to that key
-  if (move.fingerprint) try { recordKnownKey(move.newAddress, move.fingerprint, new Date().toISOString()) } catch { /* ledger is best effort */ }
-}
-
 
 /**
  * @deprecated Use renameAgent instead

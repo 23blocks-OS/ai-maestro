@@ -20,7 +20,7 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, slots, lineArea } from "/sign
   const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
   const dbg = { n: 0, ms: 0, at: 0 };
   const FRAME_MS = 42; // about 24 a second; the board is ambient, not a game
-  const POLL_MS = 3000;
+  const SAFETY_MS = 15000; // the push decides; this only catches up if the socket is down or a push was missed
   const BG = "#05070b";
   const AIR = 0.06; // black space kept at the top and at the bottom, as a share of the height
   const SIDE = 0.01; // black space kept at the left and at the right: the lines use 98% of the width
@@ -111,26 +111,44 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, slots, lineArea } from "/sign
   // never disagree; no polling then
   const FROM_PARENT = new URLSearchParams(location.search).get("feed") === "parent";
   if (FROM_PARENT) addEventListener("message", (e) => { if (e.origin === location.origin && e.data?.type === "signals") apply(e.data.state); });
-  async function poll() {
-    if (FROM_PARENT) return;
+  // Pushed, as the dashboard is: the server's /status socket announces every status change (this host's agents and,
+  // within a second, the other hosts'), and the page then fetches the board state at once. One fetch at a time; a
+  // change during a fetch fetches again right after.
+  let fetching = false, again = false;
+  async function refresh() {
+    if (FROM_PARENT || document.hidden) return;
+    if (fetching) { again = true; return; }
+    fetching = true;
     try {
-      if (!document.hidden) {
-        const r = await fetch("/api/agents/signals", { cache: "no-store", signal: AbortSignal.timeout(10000) });
-        if (r.ok) {
-          const state = await r.json();
-          apply(state);
-          if (countEl) {
-            const { working, needsYou } = state.counts;
-            countEl.textContent = working || needsYou ? `${working} working` + (needsYou ? ` · ${needsYou} need${needsYou === 1 ? "s" : ""} you` : "") : "nothing working";
-            countEl.hidden = false;
-          }
+      const r = await fetch("/api/agents/signals", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+      if (r.ok) {
+        const state = await r.json();
+        apply(state);
+        if (countEl) {
+          const { working, needsYou } = state.counts;
+          countEl.textContent = working || needsYou ? `${working} working` + (needsYou ? ` · ${needsYou} need${needsYou === 1 ? "s" : ""} you` : "") : "nothing working";
+          countEl.hidden = false;
         }
       }
     } catch {
       // keep drawing what we have
+    } finally {
+      fetching = false;
+      if (again) { again = false; refresh(); }
     }
-    setTimeout(poll, POLL_MS);
   }
+  function listen() {
+    if (FROM_PARENT) return;
+    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/status");
+    ws.onmessage = (e) => { try { if (JSON.parse(e.data).type === "status_update") refresh(); } catch { /* not ours */ } };
+    ws.onopen = refresh;
+    ws.onclose = () => setTimeout(listen, 2000);
+  }
+  function poll() {
+    refresh();
+    setTimeout(poll, SAFETY_MS);
+  }
+  document.addEventListener("visibilitychange", refresh);
 
   // ?demo=N draws N made-up agents (mostly ready, a few busy) so the look can be judged
   function startDemo(n) {
@@ -305,6 +323,6 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, slots, lineArea } from "/sign
   }
 
   if (DEMO) startDemo(DEMO);
-  else poll();
+  else { listen(); poll(); }
   requestAnimationFrame(frame);
 })();

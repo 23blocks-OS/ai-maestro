@@ -1,6 +1,6 @@
 // The agent signals board. No text.
 //   Working and needs-you agents each get their own line, edge to edge, stacked like the
-//   Unknown Pleasures plot: far lines dimmer and thinner, near lines hide the ones behind them.
+//   Unknown Pleasures plot, flat: lower lines hide the ones above them.
 //   Ready agents are not drawn at all. A line fades in when its agent starts working and fades
 //   out some seconds after it finishes.
 //   A host that cannot be reached gets one still, dim, dashed grey line at the very back; its
@@ -9,7 +9,7 @@
 // from GET /api/agents/signals, the canvas is sharp on high-density screens, and ?count=1 adds the one line of text.
 // The activity level follows the spend rate when known,
 // and a line jumps for a moment when its state changes or a message reaches it.
-import { READY_DELAY_MS, inMain, isBusy, sortMain, depthSlots, lineArea } from "/signals/layout.mjs";
+import { READY_DELAY_MS, inMain, isBusy, sortMain, slots, lineArea } from "/signals/layout.mjs";
 
 (() => {
   const cv = document.getElementById("c");
@@ -22,10 +22,8 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, depthSlots, lineArea } from "
   const FRAME_MS = 42; // about 24 a second; the board is ambient, not a game
   const POLL_MS = 3000;
   const BG = "#05070b";
-  const AIR = 0.2; // black space kept at the top and at the bottom, as a share of the height
-  const YAW = 0.11; // how far the camera swings to either side (0 would be straight-on)
-  const DRIFT_S = 120; // seconds for one full swing there and back
-  const SIDE = 0.12; // black space kept at the left and at the right, as a share of the width
+  const AIR = 0.06; // black space kept at the top and at the bottom, as a share of the height
+  const SIDE = 0.01; // black space kept at the left and at the right: the lines use 98% of the width
   const WIDTH = 1.4; // every line is the same weight; more agents only means closer lines
 
   let W = 0, H = 0;
@@ -109,7 +107,12 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, depthSlots, lineArea } from "
   // The state comes from AI Maestro (services/agent-signals-service.ts). Not asked while the page is hidden
   // (a phone keeps a WebView alive in the background). ?count=1 writes "3 working · 1 needs you" under the board.
   const countEl = new URLSearchParams(location.search).get("count") === "1" ? document.getElementById("count") : null;
+  // ?feed=parent: the dashboard sidebar sends the agents its list shows (postMessage), so the board and the list
+  // never disagree; no polling then
+  const FROM_PARENT = new URLSearchParams(location.search).get("feed") === "parent";
+  if (FROM_PARENT) addEventListener("message", (e) => { if (e.origin === location.origin && e.data?.type === "signals") apply(e.data.state); });
   async function poll() {
+    if (FROM_PARENT) return;
     try {
       if (!document.hidden) {
         const r = await fetch("/api/agents/signals", { cache: "no-store", signal: AbortSignal.timeout(10000) });
@@ -166,25 +169,15 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, depthSlots, lineArea } from "
   // hides whatever was drawn behind it (the lines further up): the Unknown Pleasures look.
   const curveX = new Float32Array(161);
   const curveY = new Float32Array(161);
-  // the camera: set every frame. yaw turns the plane so the left side is nearer than the right.
-  const view = { top: 0, bottom: 0, gamma: 1.25, yaw: 0.16 };
-  const clamp01 = (x) => Math.min(1, Math.max(0, x));
-  // p0 >= 0 projects the line onto the turned plane (0 = far edge of the area, 1 = near edge);
-  // without it the line is flat across the screen.
-  function trace(cy, amp, k, phase, seed, pts, color, alpha, width, fm, c2, fillDepth = 0, fillAlpha = 1, p0 = -1) {
-    const span = view.bottom - view.top;
+  function trace(cy, amp, k, phase, seed, pts, color, alpha, width, fm, c2, fillDepth = 0, fillAlpha = 1) {
     for (let i = 0; i <= pts; i++) {
       const u = i / pts;
       const wave =
         amp * Math.sin(Math.PI * u) *
           (Math.sin(u * (6 + k * 1.7) * fm * Math.PI + phase * (2 + k * 0.6) + k + seed) * 0.6 +
             Math.sin(u * (13 + k * 2.3) * fm * Math.PI - phase * 3 + k * 2) * c2 * Math.cos(phase * 0.3 + k));
-      if (p0 < 0) { curveX[i] = W / 2 + (u - 0.5) * W * (1 - 2 * SIDE); curveY[i] = cy + wave; continue; }
-      // perspective: this point's depth depends on where it is along the line
-      const pp = clamp01(p0 + (0.5 - u) * view.yaw);
-      const s = 0.72 + 0.28 * pp; // far rows are narrower
-      curveX[i] = W / 2 + (u - 0.5) * W * (1 - 2 * SIDE) * s; // the nearest row fills the frame; far rows are narrower
-      curveY[i] = view.top + span * Math.pow(pp, view.gamma) + wave * (0.7 + 0.3 * pp);
+      curveX[i] = W / 2 + (u - 0.5) * W * (1 - 2 * SIDE);
+      curveY[i] = cy + wave;
     }
     if (fillDepth > 0) {
       ctx.globalAlpha = Math.min(1, fillAlpha);
@@ -209,9 +202,8 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, depthSlots, lineArea } from "
   function drawHostLine(l, dt, top, bottom) {
     l.y += (l.ty - l.y) * ease(0.12, dt);
     l.alpha += ((l.gone ? 0 : 1) - l.alpha) * ease(0.04, dt);
-    const p0 = Math.pow(clamp01((l.y - top) / Math.max(1, bottom - top)), 1 / view.gamma);
     ctx.setLineDash([7, 9]);
-    trace(l.y, 1.5, 0, l.seed, l.seed, 90, "hsl(210,6%,50%)", 0.35 * l.alpha, WIDTH, 1, 0, 0, 1, p0);
+    trace(l.y, 1.5, 0, l.seed, l.seed, 90, "hsl(210,6%,50%)", 0.35 * l.alpha, WIDTH, 1, 0, 0, 1);
     ctx.setLineDash([]);
   }
 
@@ -237,7 +229,7 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, depthSlots, lineArea } from "
     // depth: 0 at the top (far) to 1 at the bottom (near). Far lines are dimmer, thinner and swing
     // less. A line that needs you is exempt, so it stays the first thing the eye finds.
     const needs = l.presence === "needs-you";
-    const d = Math.min(1, Math.max(0, (l.y - top) / Math.max(1, bottom - top)));
+    const d = 1; // flat: every line equally near
     const heightWander = 0.75 + 0.35 * noise(t * 0.6, l.seed3);
     let amp = Math.max(1.2, maxAmp * (0.04 + 0.96 * level) * l.am * heightWander * (0.78 + 0.22 * d));
     // near the edge of the area a line swings less, so the black space above and below stays black
@@ -248,18 +240,17 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, depthSlots, lineArea } from "
     const main = needs ? "hsl(34,100%,58%)" : `hsl(${hue},68%,${50 + 22 * Math.min(1, level)}%)`;
     const pale = needs ? "hsl(40,100%,82%)" : `hsl(${hue},35%,86%)`;
     const base = l.alpha * (needs ? 1 : 0.42 + 0.58 * d);
-    const p0 = Math.pow(clamp01((l.y - top) / Math.max(1, bottom - top)), 1 / view.gamma);
     const fillDepth = Math.min(maxAmp * 1.3, H - l.y);
 
-    trace(l.y, amp, 0, l.phase, l.seed, pts, main, base, width, fm, l.c2, fillDepth, l.alpha, p0);
+    trace(l.y, amp, 0, l.phase, l.seed, pts, main, base, width, fm, l.c2, fillDepth, l.alpha);
     // more activity, more signals: extra traces fade in as the level rises
     const second = smooth((level - 0.3) / 0.2);
-    if (second > 0.02) trace(l.y, amp * 0.8, 1, l.phase, l.seed, pts, pale, base * 0.7 * second, width, fm, l.c2, 0, 1, p0);
+    if (second > 0.02) trace(l.y, amp * 0.8, 1, l.phase, l.seed, pts, pale, base * 0.7 * second, width, fm, l.c2, 0, 1);
     const third = smooth((level - 0.65) / 0.2);
-    if (third > 0.02) trace(l.y, amp * 0.6, 2, l.phase, l.seed, pts, main, base * 0.6 * third, width, fm, l.c2, 0, 1, p0);
+    if (third > 0.02) trace(l.y, amp * 0.6, 2, l.phase, l.seed, pts, main, base * 0.6 * third, width, fm, l.c2, 0, 1);
     if (needs) {
       const pulse = 0.5 + 0.5 * Math.sin(t * 3 + l.seed);
-      trace(l.y, amp, 0, l.phase, l.seed, pts, main, base * 0.22 * pulse, width * 3.2, fm, l.c2, 0, 1, p0);
+      trace(l.y, amp, 0, l.phase, l.seed, pts, main, base * 0.22 * pulse, width * 3.2, fm, l.c2, 0, 1);
     }
   }
 
@@ -284,13 +275,8 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, depthSlots, lineArea } from "
 
     const mainLines = sortMain([...lines.values()].filter((l) => !l.merging && !l.gone));
     const { top, bottom } = lineArea(H, AIR);
-    // the stack tilts slowly, so the perspective is never quite still
-    const gamma = 1.25 + 0.12 * Math.sin(t * 0.07);
-    const ys = depthSlots(mainLines.length, top, bottom, gamma);
-    view.top = top; view.bottom = bottom; view.gamma = gamma;
-    // the camera drifts slowly from one side to the other (a full cycle takes about 2 minutes),
-    // passing through a straight-on view in the middle; a gentler tilt than a fixed angle
-    view.yaw = YAW * Math.sin((2 * Math.PI * t) / DRIFT_S);
+    // flat, edge to edge (Juan 2026-12-05: the perspective did not make many agents readable)
+    const ys = slots(mainLines.length, top, bottom);
     mainLines.forEach((l, i) => {
       l.ty = ys[i];
       if (l.fresh) { l.y = l.ty; l.fresh = false; } // a new line appears in its slot and fades in
@@ -301,65 +287,12 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, depthSlots, lineArea } from "
     const maxAmp = Math.max(band * 0.45, Math.min(55, band * 3.5));
     const pts = mainLines.length > 24 ? 90 : 160;
 
-    // nothing working (or no data yet): one very faint line breathing in the middle, so the screen
-    // does not look switched off
-    if (!lines.size) {
-      trace(H / 2, 2.5 + 1.5 * Math.sin(t * 0.8), 0, t * 0.2, 0, 120, "hsl(205,30%,55%)", 0.25, WIDTH, 1, 0.2);
-    }
     // far to near, so each line hides what is behind it
     for (const l of [...lines.values()].sort((a, b) => a.y - b.y)) drawLine(l, maxAmp, pts, t, dt, top, bottom);
-    // a wash of light on the floor along the front edge of the stack, nearly as wide as the frame, so the
-    // floating frame has something to sit on. Flat in the middle with soft ends (no bright centre, which
-    // would look like a lamp). Drawn last, as added light, so the lines in front cannot paint over it.
-    {
-      const frameW = W * (1 - 2 * SIDE);
-      const cx = W / 2, cy = bottom + 0.045 * H;
-      const rx = frameW * 0.58; // a little wider than the frame, as the soft ends fade out
-      const a = 0.3 + 0.05 * Math.sin(t * 0.3); // brightness, breathing slowly
-      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-      g.addColorStop(0, `rgba(255,224,140,${a * 0.9})`);
-      g.addColorStop(0.55, `rgba(255,214,125,${a * 0.85})`); // the plateau: nearly flat across the frame
-      g.addColorStop(0.85, `rgba(255,200,100,${a * 0.3})`);
-      g.addColorStop(1, "rgba(255,190,90,0)");
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.scale(1, 0.13); // flatten the circle into a long, thin wash seen from the side
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = "lighter";
-      ctx.fillStyle = g;
-      ctx.fillRect(-rx, -rx, 2 * rx, 2 * rx);
-      ctx.restore();
-    }
-    // SECOND PASS, ON PURPOSE (chosen by Juan on 2026-11-07, after seeing it by accident): drawing the
-    // stack again over the wash paints the near lines' fills on top of it, which gives the dark slab with
-    // a wavy lower edge in front of the light, and the rim glow below lights that edge. Side effects: the
-    // lines advance twice per frame (about twice the motion speed) and the drawing costs about twice as much.
-    // Do not "fix" it into one pass without asking.
-    // nothing working (or no data yet): one very faint line breathing in the middle, so the screen
-    // does not look switched off
-    if (!lines.size) {
-      trace(H / 2, 2.5 + 1.5 * Math.sin(t * 0.8), 0, t * 0.2, 0, 120, "hsl(205,30%,55%)", 0.25, WIDTH, 1, 0.2);
-    }
+    // SECOND PASS, kept for its motion: the lines advance twice per frame. Its first purpose (a dark slab over the
+    // floor glow, Juan 2026-11-07) went with the glow on 2026-12-05, when Juan asked for flat lines and no glow.
     // far to near, so each line hides what is behind it
     for (const l of [...lines.values()].sort((a, b) => a.y - b.y)) drawLine(l, maxAmp, pts, t, dt, top, bottom);
-    // a soft glow on the floor under the stack, so the floating frame has something to sit on.
-    // Drawn last, as added light, so the lines in front cannot paint over it.
-    {
-      const cx = W / 2, cy = bottom + 0.07 * H, rx = W * (1 - 2 * SIDE) * 0.62;
-      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-      const a = 0.36 + 0.06 * Math.sin(t * 0.3); // peak brightness of the glow, breathing slowly
-      g.addColorStop(0, `rgba(255,228,150,${a})`);
-      g.addColorStop(0.45, `rgba(255,205,110,${a * 0.35})`);
-      g.addColorStop(1, "rgba(255,190,90,0)");
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.scale(1, 0.2); // flatten the circle into a disc seen from the side
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = "lighter";
-      ctx.fillStyle = g;
-      ctx.fillRect(-rx, -rx, 2 * rx, 2 * rx);
-      ctx.restore();
-    }
     ctx.globalAlpha = 1;
     if (DEBUG) {
       // ?debug=1: log how long drawing takes, so a slow machine can be measured

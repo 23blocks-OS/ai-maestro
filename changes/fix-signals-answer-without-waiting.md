@@ -1,0 +1,2 @@
+### Fixed
+- The signals page (`/signals`, mini-lola's screen) showed less than the sidebar's board: a short turn was a second line in the sidebar and missing or late on the page. Every `/api/agents/signals` answer waited 2 s for message events from a host that does not answer (an offline peer), and the page asked every 3 s. The answer now uses the last events and waits for them at most 50 ms (status comes in milliseconds), and the page asks every second.

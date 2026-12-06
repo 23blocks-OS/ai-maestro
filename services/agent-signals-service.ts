@@ -33,6 +33,9 @@ const ACTIVITY_STALE_MS = 30_000
 const DOWN_AFTER_MS = 45_000
 const EVENT_WINDOW_MS = 20_000
 const LIMIT_MS = 8_000
+// Message events wait up to 2 s on a host that does not answer (an offline peer): the answer never waits for them
+// longer than this, and uses the last list instead, so status reaches the board without that delay
+const EVENTS_WAIT_MS = 50
 
 type Unified = Extract<Awaited<ReturnType<typeof getUnifiedAgents>>['data'], { agents: unknown }>
 
@@ -45,11 +48,13 @@ interface SignalsState {
   failSince: Map<string, number> // host id -> when it stopped answering (only hosts seen with agents)
   hadAgents: Set<string>
   spend: ReturnType<typeof createSpendTracker>
+  events: AgentSignals['events']
+  eventsFetch: Promise<void> | null
 }
 const g = globalThis as typeof globalThis & { _agentSignals?: SignalsState }
 const state = (): SignalsState => (g._agentSignals ??= {
   unified: null, unifiedAt: -Infinity, unifiedOkAt: -Infinity, activity: {}, activityOkAt: -Infinity,
-  failSince: new Map(), hadAgents: new Set(), spend: createSpendTracker(),
+  failSince: new Map(), hadAgents: new Set(), spend: createSpendTracker(), events: [], eventsFetch: null,
 })
 
 /** Settles within ms, whatever the promise does */
@@ -97,18 +102,19 @@ async function refreshActivity(s: SignalsState, now: number) {
   } catch { /* spend is an extra: without it the waves swing as before */ }
 }
 
-async function recentEvents(now: number): Promise<AgentSignals['events']> {
-  try {
-    const r = await limited(getWorldEvents({ since: now - EVENT_WINDOW_MS, localOnly: false, selfHostId: getSelfHostId() }), 3000)
-    return (r.data && 'events' in r.data ? r.data.events : []).map(e => ({ id: e.id, agentId: e.toAgentId, at: e.ts }))
-  } catch {
-    return [] // jumps are an extra
-  }
+/** The last message events, refreshed by one fetch at a time; waits for it only EVENTS_WAIT_MS */
+async function recentEvents(s: SignalsState, now: number): Promise<AgentSignals['events']> {
+  s.eventsFetch ??= limited(getWorldEvents({ since: now - EVENT_WINDOW_MS, localOnly: false, selfHostId: getSelfHostId() }), 3000)
+    .then(r => { s.events = (r.data && 'events' in r.data ? r.data.events : []).map(e => ({ id: e.id, agentId: e.toAgentId, at: e.ts })) })
+    .catch(() => { /* jumps are an extra: keep the last list */ })
+    .finally(() => { s.eventsFetch = null })
+  await limited(s.eventsFetch, EVENTS_WAIT_MS).catch(() => {})
+  return s.events.filter(e => now - e.at <= EVENT_WINDOW_MS)
 }
 
 export async function getAgentSignals(now = Date.now()): Promise<ServiceResult<AgentSignals>> {
   const s = state()
-  const [, , events] = await Promise.all([refreshAgents(s, now), refreshActivity(s, now), recentEvents(now)])
+  const [, , events] = await Promise.all([refreshAgents(s, now), refreshActivity(s, now), recentEvents(s, now)])
   const activity = now - s.activityOkAt <= ACTIVITY_STALE_MS ? s.activity : {}
   const selfId = getSelfHostId()
   const agents: AgentSignals['agents'] = []

@@ -20,7 +20,7 @@ import { READY_DELAY_MS, inMain, isBusy, sortMain, slots, lineArea } from "/sign
   const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
   const dbg = { n: 0, ms: 0, at: 0 };
   const FRAME_MS = 42; // about 24 a second; the board is ambient, not a game
-  const POLL_MS = 3000;
+  const POLL_MS = 1000; // the answer takes milliseconds; a short turn shows here as it does in the sidebar
   const BG = "#05070b";
   const AIR = 0.06; // black space kept at the top and at the bottom, as a share of the height
   const SIDE = 0.01; // black space kept at the left and at the right: the lines use 98% of the width

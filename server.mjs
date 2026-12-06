@@ -2013,6 +2013,8 @@ async function startServer(handleRequest) {
     },
   })
   globalThis._meshNotify = mesh.notify
+  // Phones' widgets refresh when the number of agents that need a person changes (lib/widget-push.ts)
+  globalThis._statusChanged = () => { import('./lib/widget-push.ts').then(m => m.statusChanged()).catch(() => {}) }
 
   // Store and forward (F089 step 2, B034): messages for a host that did not answer are forwarded again until it does
   setInterval(async () => {

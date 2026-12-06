@@ -96,4 +96,5 @@ export function broadcastStatusUpdate(sessionName, status, hookStatus, notificat
     }
   })
   globalThis._meshNotify?.() // tell peers this host's status moved (lib/mesh-sync.mjs)
+  globalThis._statusChanged?.() // widget push (lib/widget-push.ts)
 }

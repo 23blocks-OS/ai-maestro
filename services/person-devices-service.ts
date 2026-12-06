@@ -11,7 +11,7 @@ import { rawKeyToHex } from '@/lib/person-signing'
 import { isPersonId } from '@/lib/people-registry'
 import { getSelfHostId } from '@/lib/hosts-config'
 import { type ServiceResult, notFound, invalidField, missingField, operationFailed } from '@/services/service-errors'
-import { PUSH_TYPES, type PersonDevice, type PersonDeviceRecord, type PushType, type DeviceKeyRecord, type DeviceRing } from '@/types/person-device'
+import { PUSH_TYPES, type PersonDevice, type PersonDeviceRecord, type PushType, type DeviceKeyRecord, type DeviceRing, type WidgetPush } from '@/types/person-device'
 
 const MAX_TEXT = 80
 
@@ -19,8 +19,9 @@ const MAX_TEXT = 80
 const EXPO_TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,128}\]$/
 
 const record = (d: PersonDevice, now = Date.now()): PersonDeviceRecord => ({
-  ...(({ pushToken: _t, ring: _r, ...rest }) => rest)(d),
+  ...(({ pushToken: _t, ring: _r, widgetPush: _w, ...rest }) => rest)(d),
   ...(d.ring && { ringKind: d.ring.kind }),
+  ...(d.widgetPush && { widgetPushEnabled: true }),
   pushEnabled: !!d.pushToken && !!d.pushTypes?.length,
   hostId: getSelfHostId(),
   online: now - new Date(d.lastSeenAt).getTime() <= ONLINE_WINDOW_MS,
@@ -59,11 +60,17 @@ export function pairDevice(deviceId: string, params: Record<string, unknown>): S
     if (ring === undefined) return invalidField('ring', 'ring must be null, {kind:"expo-data"} or {kind:"apns-voip", url:"https://...", ring:"<token>"}')
   }
   // The device's signing key (AMP spec 13): it starts pending until approved on the dashboard
+  // Wakes the widgets when "needs you" changes: absent leaves what is stored, null clears
+  let widgetPush: WidgetPush | null | undefined
+  if (params.widgetPush !== undefined) {
+    widgetPush = parseWidgetPush(params.widgetPush)
+    if (widgetPush === undefined) return invalidField('widgetPush', 'widgetPush must be null or {url:"https://...", token:"<sealed token>"}')
+  }
   if (params.publicKey !== undefined && (typeof params.publicKey !== 'string' || !rawKeyToHex(params.publicKey))) {
     return invalidField('publicKey', 'publicKey must be a raw 32-byte Ed25519 public key, base64')
   }
   try {
-    return { data: { device: record(upsertDevice(deviceId, { personId: params.personId, ...text, ...push, ring, publicKey: params.publicKey as string | undefined })) }, status: 200 }
+    return { data: { device: record(upsertDevice(deviceId, { personId: params.personId, ...text, ...push, ring, widgetPush, publicKey: params.publicKey as string | undefined })) }, status: 200 }
   } catch (error) {
     return operationFailed('pair device', (error as Error).message)
   }
@@ -80,6 +87,18 @@ export function parseRing(v: unknown): DeviceRing | null | undefined {
     if (new URL(r.url).protocol !== 'https:') return undefined
   } catch { return undefined }
   return { kind: 'apns-voip', url: r.url, ring: r.ring }
+}
+
+/** A valid widget push setting, null to clear, or undefined when it is malformed */
+export function parseWidgetPush(v: unknown): WidgetPush | null | undefined {
+  if (v === null) return null
+  if (!v || typeof v !== 'object') return undefined
+  const w = v as Record<string, unknown>
+  if (typeof w.url !== 'string' || typeof w.token !== 'string' || !w.token || w.token.length > 4096) return undefined
+  try {
+    if (new URL(w.url).protocol !== 'https:') return undefined
+  } catch { return undefined }
+  return { url: w.url, token: w.token }
 }
 
 export function unpairDevice(deviceId: string): ServiceResult<{ success: boolean }> {

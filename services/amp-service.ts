@@ -44,7 +44,7 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 
-import { loadAgents, createAgent, getAgent, getAgentByName, getAgentByNameAnyHost, updateAgent, deleteAgent, markAgentAsAMPRegistered, checkMeshAgentExists, getAMPRegisteredAgents, folderOwner, findAgentByAMPAddress } from '@/lib/agent-registry'
+import { loadAgents, createAgent, getAgent, getAgentByName, getAgentByNameAnyHost, updateAgent, deleteAgent, markAgentAsAMPRegistered, checkMeshAgentExists, getAMPRegisteredAgents, folderOwner } from '@/lib/agent-registry'
 import { authenticateRequest, createApiKey, hashApiKey, extractApiKeyFromHeader, revokeApiKey, rotateApiKey, revokeAllKeysForAgent } from '@/lib/amp-auth'
 import { saveKeyPair, loadKeyPair, loadAllRegistrations, calculateFingerprint, verifySignature, generateKeyPair } from '@/lib/amp-keys'
 import { checkKnownKey, recordKnownKey, rotateKnownKey } from '@/lib/amp-known-keys'
@@ -863,33 +863,6 @@ export async function registerAgent(
 
     // Check if name already exists in this tenant (on this host)
     const existingAgent = getAgentByName(normalizedName, selfHostIdValue)
-    const fullAddress = body.scope?.repo && body.scope?.platform
-      ? `${normalizedName}@${body.scope.repo}.${body.scope.platform}.${getAMPProviderDomain(tenant)}`
-      : `${normalizedName}@${getAMPProviderDomain(tenant)}`
-
-    // Checked before anything is created, so a refused registration leaves no agent, key or API key behind.
-    // STRUCTURAL GUARD: an AMP address must belong to exactly one agent. Reject if
-    // a *different* agent already owns it. Together with the duplicate-key check
-    // above, this makes shared identity impossible via the registration path — the
-    // contamination that scripts/amp-identity-audit.mjs was built to catch entered
-    // by copying key files underneath this layer, never through here.
-    // An address another agent holds as primary OR as an alias (a renamed agent keeps its old one) is refused too.
-    const heldBy = findAgentByAMPAddress(fullAddress)
-    const addressOwner = heldBy && heldBy !== existingAgent?.id ? { id: heldBy } : getAMPRegisteredAgents().find((a: any) =>
-      ((a.metadata?.amp?.address as string) || '').toLowerCase() === fullAddress.toLowerCase() &&
-      a.id !== existingAgent?.id
-    )
-    if (addressOwner) {
-      return {
-        data: {
-          error: 'address_already_registered',
-          message: `AMP address '${fullAddress}' is already owned by a different agent`,
-          details: { address: fullAddress, ownerId: addressOwner.id }
-        },
-        status: 409
-      }
-    }
-
     let agent: ReturnType<typeof createAgent>
 
     // A reset by this server itself: the old API keys are revoked and the presented key replaces the old one
@@ -991,6 +964,30 @@ export async function registerAgent(
 
     // Mark agent as AMP-registered
     const registeredAt = new Date().toISOString()
+    const fullAddress = body.scope?.repo && body.scope?.platform
+      ? `${normalizedName}@${body.scope.repo}.${body.scope.platform}.${providerDomain}`
+      : `${normalizedName}@${providerDomain}`
+
+    // STRUCTURAL GUARD: an AMP address must belong to exactly one agent. Reject if
+    // a *different* agent already owns it. Together with the duplicate-key check
+    // above, this makes shared identity impossible via the registration path — the
+    // contamination that scripts/amp-identity-audit.mjs was built to catch entered
+    // by copying key files underneath this layer, never through here.
+    const addressOwner = getAMPRegisteredAgents().find((a: any) =>
+      ((a.metadata?.amp?.address as string) || '').toLowerCase() === fullAddress.toLowerCase() &&
+      a.id !== agent.id
+    )
+    if (addressOwner) {
+      return {
+        data: {
+          error: 'address_already_registered',
+          message: `AMP address '${fullAddress}' is already owned by a different agent`,
+          details: { address: fullAddress, ownerId: addressOwner.id }
+        },
+        status: 409
+      }
+    }
+
     markAgentAsAMPRegistered(agent.id, {
       address: fullAddress,
       tenant,
@@ -1473,37 +1470,18 @@ async function routeMessageUnrecorded(
     let resolvedHostId: string | undefined
     let resolvedAgentId: string | undefined
 
-    // The full address decides first: an address is an identity, a name is not. Only the agent whose own
-    // registration holds the address gets the mail, never another agent that shares its local part.
-    // A forwarding host names the recipient by bare name; the address the sender signed is in _forwarded.
-    const fullTo = typeof fwdMeta?.original_to === 'string' ? fwdMeta.original_to : body.to
-    const ownerId = fullTo.includes('@') ? findAgentByAMPAddress(fullTo) : null
-    const addressOwner = ownerId ? getAgent(ownerId) : null
-    const ownerIsLocal = !!addressOwner && (!addressOwner.hostId || isSelf(addressOwner.hostId))
-
     if (isMeshForwarded && !fromThisHost) {
-      if (addressOwner) {
-        // Held by an agent of another host: never handed to a local agent by name, and never forwarded on (no loops)
-        if (ownerIsLocal) {
-          resolvedHostId = selfHostIdValue
-          resolvedAgentId = addressOwner.id
-        }
+      const localAgent = getAgentByName(recipientName, selfHostIdValue)
+      if (localAgent) {
+        resolvedHostId = selfHostIdValue
+        resolvedAgentId = localAgent.id
       } else {
-        const localAgent = getAgentByName(recipientName, selfHostIdValue)
-        if (localAgent) {
+        const resolved = resolveAgentIdentifier(recipientName)
+        if (resolved?.agentId) {
+          resolvedAgentId = resolved.agentId
           resolvedHostId = selfHostIdValue
-          resolvedAgentId = localAgent.id
-        } else {
-          const resolved = resolveAgentIdentifier(recipientName)
-          if (resolved?.agentId) {
-            resolvedAgentId = resolved.agentId
-            resolvedHostId = selfHostIdValue
-          }
         }
       }
-    } else if (addressOwner) {
-      resolvedAgentId = addressOwner.id
-      resolvedHostId = ownerIsLocal ? selfHostIdValue : addressOwner.hostId
     } else if (isExplicitRemote) {
       resolvedHostId = targetTenant
     } else {
@@ -1532,8 +1510,7 @@ async function routeMessageUnrecorded(
     }
 
     const recipientAgent = resolvedAgentId ? getAgent(resolvedAgentId) : null
-    // A host that forwards it on gets the holder's own name, not the address's local part (an older host goes by name)
-    Object.assign(routed, { recipientName: addressOwner?.name || recipientName, resolvedHostId, resolvedAgentId })
+    Object.assign(routed, { recipientName, resolvedHostId, resolvedAgentId })
     const refused = providerNotice ? null : policyRefusal(senderParty, recipientAgent ? agentParty(recipientAgent) : { kind: 'agent', id: resolvedAgentId, name: recipientName, host: resolvedHostId || selfHostIdValue }, envelope.from, routed)
     if (refused) return refused
     return await deliverRouted(routed, rateLimitHeaders)
@@ -2086,12 +2063,10 @@ export async function updateAgentSelf(
     if (body.delivery !== undefined) {
       existingAmpMeta.delivery = { ...(existingAmpMeta.delivery as Record<string, unknown> || {}), ...body.delivery }
     }
-    // An agent never sets its own AMP identity (address, key, did) here: that would let it claim another's address
-    const { amp: _ownIdentity, ...extra } = body.metadata || {}
     updates.metadata = {
       ...agent.metadata,
-      ...extra,
       amp: existingAmpMeta,
+      ...(body.metadata || {})
     }
   }
 

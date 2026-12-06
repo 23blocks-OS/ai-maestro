@@ -838,13 +838,6 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
     return null
   }
 
-  // No update gives an agent an AMP address another agent holds (as its primary or as an alias)
-  const claimed = updates.metadata?.amp?.address
-  if (typeof claimed === 'string') {
-    const owner = findAgentByAMPAddress(claimed)
-    if (owner && owner !== id) throw new Error(`AMP address ${claimed} belongs to another agent`)
-  }
-
   // Support both new 'name' and deprecated 'alias'
   // Normalize to lowercase for case-insensitive consistency
   const newName = (updates.name || updates.alias)?.toLowerCase()

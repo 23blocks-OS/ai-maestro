@@ -90,6 +90,7 @@ declare global {
   } | undefined
   // eslint-disable-next-line no-var
   var _meshNotify: (() => void) | undefined
+  var _statusChanged: (() => void) | undefined
 }
 
 if (!globalThis._sharedState) {
@@ -255,4 +256,5 @@ export function broadcastStatusUpdate(
     }
   })
   globalThis._meshNotify?.() // tell peers this host's status moved (lib/mesh-sync.mjs)
+  globalThis._statusChanged?.() // widget push (lib/widget-push.ts)
 }

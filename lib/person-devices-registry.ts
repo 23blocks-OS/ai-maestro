@@ -7,7 +7,7 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import crypto from 'crypto'
-import type { PersonDevice, PushType, DeviceKeyRecord, DeviceRing } from '@/types/person-device'
+import type { PersonDevice, PushType, DeviceKeyRecord, DeviceRing, WidgetPush } from '@/types/person-device'
 
 const DIR = path.join(os.homedir(), '.aimaestro', 'people-devices')
 
@@ -71,6 +71,8 @@ export type DeviceFields = Partial<Pick<PersonDevice, 'personName' | 'deviceName
   pushTypes?: PushType[]
   /** null clears it */
   ring?: DeviceRing | null
+  /** null clears it */
+  widgetPush?: WidgetPush | null
   /** Raw Ed25519 public key, base64 (already validated by the caller) */
   publicKey?: string
 }
@@ -96,6 +98,7 @@ export function upsertDevice(id: string, data: DeviceFields, now = new Date()): 
   const d: PersonDevice = { ...(existing || {}), ...clean, deviceId: id, personId: data.personId, firstSeenAt: existing?.firstSeenAt || iso, lastSeenAt: iso } as PersonDevice
   if (data.pushToken === null) { delete d.pushToken; delete d.pushTypes }
   if (data.ring === null) delete d.ring
+  if (data.widgetPush === null) delete d.widgetPush
   const key = keyAfterPairing(existing, data.personId, publicKey, iso)
   if (key) d.key = key
   else delete d.key
@@ -121,6 +124,14 @@ export function clearRing(id: string, ring: string): void {
   const d = getDevice(id)
   if (d?.ring?.kind !== 'apns-voip' || d.ring.ring !== ring) return
   delete d.ring
+  fs.writeFileSync(file(id), JSON.stringify(d, null, 2), 'utf-8')
+}
+
+/** The relay said this phone's widget token is dead (410): drop it until the phone pairs again. Only if it is still that token. */
+export function clearWidgetPush(id: string, token: string): void {
+  const d = getDevice(id)
+  if (d?.widgetPush?.token !== token) return
+  delete d.widgetPush
   fs.writeFileSync(file(id), JSON.stringify(d, null, 2), 'utf-8')
 }
 

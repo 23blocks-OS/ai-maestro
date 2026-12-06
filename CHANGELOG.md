@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.67] - 2026-12-06
+
+### Changed
+- Agent signals in AI Maestro: `GET /api/agents/signals` gives every online agent on every host with the dashboard's own status, how busy it is (spend rate), unreachable hosts and recent messages, in one call. `/signals` is the board itself (moved from the visualization experiments repo), `?count=1` adds "3 working · 1 needs you", and a small copy sits at the top of the sidebar. The app and mini-lola's screen read the same page.
+
 ## [0.107.66] - 2026-12-05
 
 ### Fixed

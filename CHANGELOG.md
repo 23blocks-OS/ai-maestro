@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.68] - 2026-12-06
+
+### Changed
+- Agent signals board: flat lines edge to edge (98% of the width), no floor glow, and nothing drawn when nothing works. The sidebar board now draws exactly the agents the list shows (same host filter, search and status), and its count uses the same numbers as the list.
+
 ## [0.107.67] - 2026-12-06
 
 ### Changed

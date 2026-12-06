@@ -157,7 +157,7 @@ export function checkAmpMailboxes(agents: Agent[], home: string): DiagnosticChec
     }
   }
   return check('amp-mailboxes', 'agents', items, 'Every AMP agent has its mailbox and address', `${items.length} AMP mailbox problem(s)`,
-    'A missing mailbox: open the agent and re-register AMP. An address that does not match the name: rename the agent; its AMP address follows the new name and the old one stays its alias.')
+    'Open the agent and re-register AMP, or rename it to match its address.')
 }
 
 // ---------------------------------------------------------------------------

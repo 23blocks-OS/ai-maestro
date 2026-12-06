@@ -137,4 +137,24 @@ describe('operator rename moves the AMP identity', () => {
     expect(read(mover.id, 'config.json')).toEqual(cfg)
     expect(findAgentByAMPAddress(`taken${D}`)).toBe(holder.id)
   })
+
+  it('saved under its own name, an agent renamed before addresses moved gets its address re-aligned', async () => {
+    const old = await register('sysold')
+    // The drift Lares has: the registry name changed, the address did not (renamed before this change)
+    const file = path.join(home, '.aimaestro', 'agents', 'registry.json')
+    const all = JSON.parse(fs.readFileSync(file, 'utf-8'))
+    all.find((a: any) => a.id === old.id).name = 'newname'
+    fs.writeFileSync(file, JSON.stringify(all, null, 2))
+    expect(getAgent(old.id)!.metadata!.amp!.address).toBe(`sysold${D}`)
+
+    updateAgent(old.id, { name: 'newname' })
+
+    const a = getAgent(old.id)!
+    expect(a.metadata!.amp!.address).toBe(`newname${D}`)
+    expect(findAgentByAMPAddress(`sysold${D}`)).toBe(old.id) // the old address stays reserved as its alias
+    expect(read(old.id, 'config.json').agent).toMatchObject({ name: 'newname', address: `newname${D}` })
+    expect(authenticateRequest(old.bearer)).toMatchObject({ agentId: old.id, address: `newname${D}` })
+    updateAgent(old.id, { name: 'newname' }) // again: nothing left to move
+    expect(getAgent(old.id)!.metadata!.amp!.address).toBe(`newname${D}`)
+  })
 })

@@ -854,6 +854,10 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
   const agentHostId = agents[index].hostId || getSelfHostId()
   let ampMove: AMPMove | null = null
 
+  // Saved under its own name with an address that reads another name (renamed before addresses moved): the operator's
+  // save re-aligns the address, with the same checks as a rename
+  if (newName && newName === currentName?.toLowerCase()) ampMove = planAMPRename(agents[index], newName)
+
   // Check name uniqueness ON THIS HOST if being updated
   if (newName && newName.toLowerCase() !== currentName?.toLowerCase()) {
     const existing = getAgentByName(newName, agentHostId)
@@ -950,7 +954,7 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
 
   const saved = saveAgents(agents)
   invalidateAgentCache()
-  if (saved && newName && currentName && newName !== currentName.toLowerCase() && (!agents[index].hostId || isSelf(agents[index].hostId))) {
+  if (saved && newName && currentName && (ampMove || newName !== currentName.toLowerCase()) && (!agents[index].hostId || isSelf(agents[index].hostId))) {
     moveAMPFiles(id, currentName, newName, ampMove)
   }
   // A new type brings its skills and takes the old type's away

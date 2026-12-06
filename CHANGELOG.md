@@ -3,6 +3,29 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.68] - 2026-12-06
+
+### Changed
+- **Renaming an agent moves its AMP address** — a rename from the dashboard (or the registry) now gives the agent
+  `<new name>@<same domain>` as its primary address and keeps the old address as its alias, so mail to either reaches
+  it and no other agent can take the old one. Its `config.json`, its registration for this provider and its API keys
+  follow in the same step, so the next signed send verifies; keys, id and messages do not change. The rename is
+  refused, with nothing changed, when another agent holds the new address or the known-key ledger ties it to another
+  key. Agents still cannot rename themselves. The doctor's AMP-mailbox hint now says to rename the agent when its
+  address and name differ.
+- Agent signals board: flat lines edge to edge (98% of the width), no floor glow, and nothing drawn when nothing works. The sidebar board now draws exactly the agents the list shows (same host filter, search and status), and its count uses the same numbers as the list.
+
+### Security
+- **Mail goes to the agent that holds the address** — the router looked recipients up by the address's local part only,
+  so mail to an address an agent holds under another name (an agent renamed earlier) was not found (404), and a later
+  agent with that local part as its name could have received it. The full address is now resolved first, for local
+  mail and for mail another host forwards (`_forwarded.original_to`); only the agent whose registration holds it gets
+  the mail. Registration now also refuses an address another agent holds as an alias, and it refuses before it
+  creates anything.
+- **An agent cannot claim another agent's address** — `PATCH /api/v1/agents/me` let an agent set its own
+  `metadata.amp` (its address) to any value; it now ignores `amp` there. A registry update that would give an agent
+  an address another agent holds is refused.
+
 ## [0.107.67] - 2026-12-06
 
 ### Changed

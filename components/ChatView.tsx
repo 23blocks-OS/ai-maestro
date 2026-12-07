@@ -34,7 +34,7 @@ import {
   isQuestionCurrent as sharedIsCurrent,
   paneCardBelongsToTranscriptQuestion,
 } from '@/lib/question-state.mjs'
-import type { Agent } from '@/types/agent'
+import type { Agent, AgentView } from '@/types/agent'
 
 // Collapsible thinking block
 function ThinkingBlock({ text, timestamp }: { text: string; timestamp?: string }) {
@@ -1025,6 +1025,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         workingDirectory={agentWorkingDirectory(agent)}
         address={primaryAmpAddress(agent as any)}
         account={accountOf(agent)}
+        activeDevice={(agent as AgentView).activeDevice}
         snapshot={snapshotOf(agent)}
         presence={presence}
         avatar={{ agentId: agent.id, src: agent.avatar, hostUrl: getAgentBaseUrl(agent), state: avatarStateForPresence(presence) }}

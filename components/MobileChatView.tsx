@@ -14,6 +14,8 @@ import { PRESENCE_STYLE } from '@/lib/agent-presence'
 import { useSessionActivity } from '@/hooks/useSessionActivity'
 import AgentStatusRow from './AgentStatusRow'
 import AccountChip from './AccountChip'
+import ActiveDeviceChip from './ActiveDeviceChip'
+import type { AgentView } from '@/types/agent'
 import type { accountOf } from '@/lib/credential-words'
 import AgentIdentityLine from './AgentIdentityLine'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
@@ -41,6 +43,7 @@ interface MobileChatViewProps {
   workingDirectory?: string | null  // shown under the status, like the desktop header
   address?: string | null           // the agent's AMP address
   account?: ReturnType<typeof accountOf> // the account it is set to use (#65 part 2)
+  activeDevice?: AgentView['activeDevice'] // F083: its active ADP device
 }
 
 interface ChatMessage {
@@ -273,7 +276,7 @@ function ThinkingBlock({ text }: { text: string }) {
   )
 }
 
-export default function MobileChatView({ agentId, agentName, sessionName: sessionNameProp, hostId, baseUrl = '', workingDirectory, address, account }: MobileChatViewProps) {
+export default function MobileChatView({ agentId, agentName, sessionName: sessionNameProp, hostId, baseUrl = '', workingDirectory, address, account, activeDevice }: MobileChatViewProps) {
   const { requests: secretRequests, refresh: refreshSecretRequests } = useSecretRequests(agentId)
   const { requests: sqlWriteRequests, refresh: refreshSqlWriteRequests } = useSqlWriteRequests(agentId)
   // One status for every view (the sidebar and terminal read the same feed)
@@ -1133,6 +1136,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
           <div className="px-3 pb-1"><AgentIdentityLine workingDirectory={workingDirectory} address={address} /></div>
         )}
         {account && <div className="px-3 pb-1 text-[11px] leading-tight"><AccountChip account={account} /></div>}
+        {activeDevice && <div className="px-3 pb-1"><ActiveDeviceChip device={activeDevice} /></div>}
 
         {/* The terminal status bar's facts (F025): context + /compact hint, the rest behind the chevron */}
         {(() => {

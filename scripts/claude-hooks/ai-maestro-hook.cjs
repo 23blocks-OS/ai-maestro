@@ -595,6 +595,47 @@ async function drainMeetingInjectQueue(cwd) {
     }
 }
 
+// F083: which of the agent's ADP devices is active. Read from the file its host's device controller keeps
+// (lib/device-host.mjs save: ~/.aimaestro/agents/<id>/devices/state.json), so no request. Null without one.
+function readActiveDevice(agentId, agentsDir = path.join(os.homedir(), '.aimaestro', 'agents')) {
+    try {
+        const state = JSON.parse(fs.readFileSync(path.join(agentsDir, agentId, 'devices', 'state.json'), 'utf8'));
+        const key = state && state.activeDeviceKey;
+        if (!key) return null;
+        const device = (Array.isArray(state.devices) ? state.devices : []).find(d => d && d.key === key);
+        return { key, name: (device && device.name) || key };
+    } catch (e) {
+        return null;
+    }
+}
+
+// One short line, told when a context starts (session start, compaction) and again only when it changes.
+// An agent that never had an active device is told nothing. Returns { notice, told } (told = what to remember).
+function decideDeviceNotice(device, lastKey, sessionStart) {
+    const key = device ? device.key : null;
+    if (!sessionStart && key === (lastKey || null)) return { notice: null, told: key };
+    if (device) return { notice: `Your active device (ADP): ${device.name}. People there see and hear you through it; use the agent-devices skill to act there.`, told: key };
+    return { notice: !sessionStart && lastKey ? 'You have no active device now (ADP).' : null, told: null };
+}
+
+async function checkActiveDevice(cwd, sessionStart) {
+    try {
+        const agents = await fetchAgentsOnce();
+        const agent = agents && resolveAgent(cwd, agents);
+        if (!agent) return null;
+        const last = readChatState(cwd, agent.id, '.device');
+        const { notice, told } = decideDeviceNotice(readActiveDevice(agent.id), last && last.key, sessionStart);
+        if ((last && last.key || null) !== told) {
+            fs.mkdirSync(path.join(os.homedir(), '.aimaestro', 'chat-state'), { recursive: true });
+            fs.writeFileSync(chatStateFile(chatStateKey(cwd, agent.id), '.device'), JSON.stringify({ key: told }));
+        }
+        return notice;
+    } catch (err) {
+        debugLog({ event: 'active_device_error', error: err.message });
+        return null;
+    }
+}
+
 // ── Stop-hook AMP delivery ──────────────────────────────────────────────────
 // Fetch raw unread messages (with IDs) for dedup on the Stop-hook block path.
 // Returns { agentId, messages } or null.
@@ -1528,12 +1569,13 @@ async function handleEvent(input) {
             // Each part has its own deadline so a slow recall never costs the inbox.
             // Grok ignores SessionStart stdout, so skip (draining would lose it).
             const noInject = agent === 'grok';
-            const [startMessagePrompt, startMeetingContext, startMemory] = noInject ? [null, null, null] : await Promise.all([
+            const [startMessagePrompt, startMeetingContext, startMemory, startDevice] = noInject ? [null, null, null, null] : await Promise.all([
                 withDeadline(checkUnreadMessages(cwd), INJECT_DEADLINE_MS, null),
                 withDeadline(drainMeetingInjectQueue(cwd), INJECT_DEADLINE_MS, null),
-                withDeadline(recallMemories(cwd, sessionId, null), INJECT_DEADLINE_MS, null)
+                withDeadline(recallMemories(cwd, sessionId, null), INJECT_DEADLINE_MS, null),
+                withDeadline(checkActiveDevice(cwd, true), INJECT_DEADLINE_MS, null)
             ]);
-            const startCombined = [startMessagePrompt, startMeetingContext, startMemory].filter(Boolean).join('\n\n');
+            const startCombined = [startDevice, startMessagePrompt, startMeetingContext, startMemory].filter(Boolean).join('\n\n');
             if (startCombined) {
                 debugLog({ event: 'injecting_context', cwd, agent, trigger: 'session_start', hasInbox: !!startMessagePrompt, hasMeeting: !!startMeetingContext, hasMemory: !!startMemory });
                 hookResponse = buildContextResponse(agent, rawEvent, startCombined);
@@ -1568,13 +1610,14 @@ async function handleEvent(input) {
             // The message a notice in the prompt announces is opened alongside (Claude Code only:
             // amp-reply's "last read" check is what lets the agent answer it without opening it again).
             const openIt = agent === 'claude' && openAnnouncedEnabled() && !isDeviceTurn(input.prompt);
-            const [upsInbox, upsMeeting, upsMemory, upsOpened] = agent === 'grok' || isDeviceTurn(input.prompt) ? [null, null, null, null] : await Promise.all([
+            const [upsInbox, upsMeeting, upsMemory, upsOpened, upsDevice] = agent === 'grok' || isDeviceTurn(input.prompt) ? [null, null, null, null, null] : await Promise.all([
                 withDeadline(checkUnreadMessages(cwd, input.prompt), INJECT_DEADLINE_MS, null),
                 withDeadline(drainMeetingInjectQueue(cwd), INJECT_DEADLINE_MS, null),
                 input.prompt ? withDeadline(recallMemories(cwd, sessionId, input.prompt), INJECT_DEADLINE_MS, null) : null,
-                openIt ? withDeadline(openAnnouncedMessage(input.prompt), INJECT_DEADLINE_MS, null) : null
+                openIt ? withDeadline(openAnnouncedMessage(input.prompt), INJECT_DEADLINE_MS, null) : null,
+                withDeadline(checkActiveDevice(cwd, false), INJECT_DEADLINE_MS, null)
             ]);
-            const upsContext = joinContext([upsOpened, upsMeeting, upsInbox, upsMemory]);
+            const upsContext = joinContext([upsDevice, upsOpened, upsMeeting, upsInbox, upsMemory]);
             if (upsContext) {
                 debugLog({ event: 'injecting_context', cwd, agent, trigger: 'user_prompt_submit', hasInbox: !!upsInbox, hasMeeting: !!upsMeeting, hasMemory: !!upsMemory, hasOpened: !!upsOpened });
                 hookResponse = buildContextResponse(agent, rawEvent, upsContext);
@@ -1645,6 +1688,8 @@ module.exports = {
     openAnnouncedMessage,
     openAnnouncedEnabled,
     joinContext,
+    readActiveDevice,
+    decideDeviceNotice,
     OPEN_MESSAGE_MAX_CHARS,
     reduceState,
     handleEvent,

@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, useCallback, type KeyboardEvent } from 're
 import { User, Bot, Wrench, Loader2, Send, Zap, AlertCircle, ShieldAlert } from 'lucide-react'
 import { MarkdownContent } from '@/components/chat/MarkdownRenderer'
 import { systemNoticeKind } from '@/lib/transcript-records.mjs'
-import type { Agent } from '@/types/agent'
+import type { Agent, AgentView } from '@/types/agent'
 
 /**
  * EXPERIMENTAL streaming-chat PoC. Drives Claude Code in stream-json mode
@@ -299,6 +299,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
         workingDirectory={agentWorkingDirectory(agent)}
         address={primaryAmpAddress(agent as any)}
         account={accountOf(agent)}
+        activeDevice={(agent as AgentView).activeDevice}
         snapshot={snapshotOf(agent)}
         presence={presenceOf(agent)}
         avatar={{ agentId: agent.id, src: agent.avatar, hostUrl: getAgentBaseUrl(agent), state: avatarStateForPresence(presenceOf(agent)) }}

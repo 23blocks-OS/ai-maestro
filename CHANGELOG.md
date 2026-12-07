@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.71] - 2026-12-07
+
+### Fixed
+- **Sidebar signals board shows every agent** — it used the list's host filter and search, so working agents outside the filter were hidden. It now shows all agents.
+
 ## [0.107.70] - 2026-12-06
 
 ### Added

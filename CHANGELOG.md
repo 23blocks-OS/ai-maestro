@@ -3,6 +3,22 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.72] - 2026-12-07
+
+### Added
+- **An agent knows its active device, and you can see it (F083)** — the Claude Code hook tells the agent which of its ADP devices is active in one line, when a session starts or compacts and again only when it jumps (read from the device controller's own file, no extra request). The agent card, the sidebar row and the chat and terminal headers show the active device. The agent listing carries it (`activeDevice`) from the agent's own host, so agents on other hosts show theirs too. An agent with no active device sees and shows nothing. Plugin 1.19.46.
+
+### Changed
+- **aimaestro.sh reads as the install guide** — the docs site leads with `curl -fsSL aimaestro.sh/install | bash`, the conditions the installer checks, and the existing guides, which share one frame. A `--auto-start` flag some notes mentioned is not an installer option; boot persistence remains `pm2 startup`.
+
+### Fixed
+- **Sidebar says "nothing working" with the hosts-down lines while agents work** — after a restart, and again each
+  time a down peer's retry came due, this host held its own agent list up to 8 s while it asked that peer. The page
+  gave up at 8 s and showed every agent of this host as Unknown (the signals board drew dashed lines and counted
+  nothing working, while the terminal said Working). A page now waits at most 2 s for a peer; the peer's late
+  answer is kept for the next request (`lib/peer-fallback.ts`). A late answer from this page's own host no longer
+  turns its agents Unknown; only a host that does not answer at all does (`hooks/useAgents.ts`).
+
 ## [0.107.71] - 2026-12-07
 
 ### Fixed

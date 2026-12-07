@@ -146,6 +146,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F134** — [AI Maestro Modules: one contract for features that plug in](./backlog/F134-ai-maestro-modules.md) — `Done` (0.107.50: loader, host API v1, our three modules, Settings, CLI, public example)
 - **F135** — [Build once, ship the build to every host](./backlog/F135-build-once-ship-the-build.md) — `Proposed` (deploys take 5–10 min per host, 3 of them building)
 - **F136** — [Agent status from OSC 7501 (the Program Status Protocol)](./backlog/F136-agent-status-from-osc-7501.md) — `Proposed` (Codex reports under tmux today; Claude Code needs its query answered)
+- **F137** — [A rename moves the agent's AMP address (spec first)](./backlog/F137-rename-moves-amp-address.md) — `Todo` (design first; Juan reviews; replaces the reverted #946/#947)
 
 ## Bugs
 

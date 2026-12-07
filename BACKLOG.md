@@ -101,7 +101,7 @@ Index of features and bugs. Each entry links to a detail file under [`backlog/`]
 - **F080** — [Companion mode makes the phone one of the agent's devices](./backlog/F080-companion-mode-phone-is-a-device.md) — `In Progress` (phone as a small device in 0.106.99; waits for live media in ADP)
 - **F081** — [An agent's devices follow it through export, import, moves and deletion](./backlog/F081-agent-lifecycle-carries-devices.md) — `Todo`
 - **F082** — [What a person says to a device reaches the agent](./backlog/F082-device-input-reaches-the-agent.md) — `Done`
-- **F083** — [The agent and the person can see the active device, and jump](./backlog/F083-active-device-visible-and-jump.md) — `In Progress` (jump and Active marker in 0.106.84; open: the hook tells the agent its active device, a device label on the card and in the chat header)
+- **F083** — [The agent and the person can see the active device, and jump](./backlog/F083-active-device-visible-and-jump.md) — `Done` (jump and Active marker in 0.106.84; the hook line and the device label on cards and headers, plugin 1.19.46)
 - **F084** — [Doctor checks for agent devices](./backlog/F084-doctor-device-checks.md) — `Todo`
 - **F085** — [Set up a new device with one command from AI Maestro](./backlog/F085-install-device-bridge-from-maestro.md) — `Todo`
 - **F086** — [Open the device protocol: name, public repo, website and docs](./backlog/F086-device-protocol-public-site-docs.md) — `Done` (public; agentdevices.org)

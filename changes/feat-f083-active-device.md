@@ -1,0 +1,2 @@
+### Added
+- **An agent knows its active device, and you can see it (F083)** — the Claude Code hook tells the agent which of its ADP devices is active in one line, when a session starts or compacts and again only when it jumps (read from the device controller's own file, no extra request). The agent card, the sidebar row and the chat and terminal headers show the active device. The agent listing carries it (`activeDevice`) from the agent's own host, so agents on other hosts show theirs too. An agent with no active device sees and shows nothing. Plugin 1.19.46.

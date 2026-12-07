@@ -5,7 +5,9 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { shortenPath } from '@/components/AgentHeaderBar'
+import React, { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import AgentHeaderBar, { shortenPath } from '@/components/AgentHeaderBar'
 import { agentWorkingDirectory, agentToSession } from '@/lib/agent-utils'
 
 describe('shortenPath', () => {
@@ -28,5 +30,22 @@ describe('agentWorkingDirectory', () => {
     expect(agentWorkingDirectory({ id: 'a', sessions: [{ workingDirectory: '/session' }] } as any)).toBe('/session')
     expect(agentWorkingDirectory({ id: 'a', preferences: { defaultWorkingDirectory: '/default' } } as any)).toBe('/default')
     expect(agentWorkingDirectory({ id: 'a' } as any)).toBe('')
+  })
+})
+
+// The components use JSX; Next compiles it, vitest's transform needs React in scope
+;(globalThis as any).React = React
+
+describe('the active device (F083)', () => {
+  const header = (props: any) => renderToStaticMarkup(createElement(AgentHeaderBar, { name: 'lola', presence: 'ready', ...props }))
+
+  it('names the active device', () => {
+    const out = header({ workingDirectory: '/Users/me/lola', activeDevice: { key: 'k1', name: 'Kitchen' } })
+    expect(out).toContain('data-testid="active-device"')
+    expect(out).toContain('Kitchen')
+  })
+
+  it('shows nothing for an agent with no active device', () => {
+    expect(header({ workingDirectory: '/Users/me/lola' })).not.toContain('active-device')
   })
 })

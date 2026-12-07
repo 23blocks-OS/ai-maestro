@@ -11,11 +11,13 @@
 import type { ReactNode } from 'react'
 import { Folder } from 'lucide-react'
 import AccountChip from './AccountChip'
+import ActiveDeviceChip from './ActiveDeviceChip'
 import LiveAvatar, { type LiveAvatarState } from './LiveAvatar'
 import { PRESENCE_STYLE, type AgentPresence } from '@/lib/agent-presence'
 import type { StatusSnapshot } from '@/lib/transcript-snapshot'
 import AgentStatusRow from './AgentStatusRow'
 import type { accountOf } from '@/lib/credential-words'
+import type { AgentView } from '@/types/agent'
 
 export interface AgentHeaderBarProps {
   hostId?: string | null
@@ -40,6 +42,8 @@ export interface AgentHeaderBarProps {
   account?: ReturnType<typeof accountOf>
   /** The agent's face, alive for its state (components/LiveAvatar.tsx) */
   avatar?: { agentId: string; src?: string | null; hostUrl?: string; state: LiveAvatarState }
+  /** F083: the agent's active ADP device, from the agent listing */
+  activeDevice?: AgentView['activeDevice']
 }
 
 /** /Users/me/x or /home/me/x → ~/x, so the folder fits */
@@ -60,7 +64,7 @@ export function shortenPath(p: string): string {
  * only what is known and only when the agent has done a turn, so an empty or
  * unknown agent keeps the compact two-line header.
  */
-export default function AgentHeaderBar({ hostId, remote = false, name, roleLine, workingDirectory, address, snapshot, presence, status, actions, avatar, account }: AgentHeaderBarProps) {
+export default function AgentHeaderBar({ hostId, remote = false, name, roleLine, workingDirectory, address, snapshot, presence, status, actions, avatar, account, activeDevice }: AgentHeaderBarProps) {
   const style = PRESENCE_STYLE[presence]
   const showHost = remote && hostId && hostId !== 'local'
   return (
@@ -79,7 +83,7 @@ export default function AgentHeaderBar({ hostId, remote = false, name, roleLine,
                 <span className={`text-xs leading-tight truncate min-w-0 ${style.text}`}>{status ?? style.label}</span>
               </span>
             </div>
-            {(showHost || workingDirectory || address || account) && (
+            {(showHost || workingDirectory || address || account || activeDevice) && (
               <div className="flex items-center gap-1.5 min-w-0 text-[11px] leading-tight text-gray-400">
                 {showHost && <span className="truncate flex-shrink-0 max-w-[45%]">{hostId}</span>}
                 {showHost && workingDirectory && <span className="text-gray-600">·</span>}
@@ -93,6 +97,8 @@ export default function AgentHeaderBar({ hostId, remote = false, name, roleLine,
                 {address && <span className="font-mono truncate min-w-0 text-gray-500" title={address}>{address}</span>}
                 {account && (showHost || workingDirectory || address) && <span className="text-gray-600">·</span>}
                 {account && <AccountChip account={account} />}
+                {activeDevice && (showHost || workingDirectory || address || account) && <span className="text-gray-600">·</span>}
+                <ActiveDeviceChip device={activeDevice} />
               </div>
             )}
             {snapshot && <AgentStatusRow snapshot={snapshot} />}

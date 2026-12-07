@@ -6,7 +6,7 @@ import AgentHeaderBar from './AgentHeaderBar'
 import { agentRoleLine } from '@/lib/agent-role-line'
 import { primaryAmpAddress } from '@/lib/status-format'
 import { accountOf } from '@/lib/credential-words'
-import type { Agent } from '@/types/agent'
+import type { Agent, AgentView } from '@/types/agent'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useTerminal } from '@/hooks/useTerminal'
 import { useWebSocket } from '@/hooks/useWebSocket'
@@ -686,6 +686,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
           workingDirectory={session.workingDirectory}
           address={agent ? primaryAmpAddress(agent as any) : undefined}
           account={agent ? accountOf(agent) : undefined}
+          activeDevice={(agent as AgentView | undefined)?.activeDevice}
           snapshot={snapshotOf({ name: session.id, id: session.agentId })}
           presence={presence}
           avatar={avatar && session.agentId ? { agentId: session.agentId, src: avatar.src, hostUrl: avatar.hostUrl, state: avatarStateForPresence(presence) } : undefined}

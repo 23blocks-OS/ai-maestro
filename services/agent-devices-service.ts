@@ -254,6 +254,21 @@ export function forgetAgentDevice(agentId: string, key: string) {
   })
 }
 
+/**
+ * F083: the agent's active device ({ key, name }), for its card and chat header through the agent listing. Null when
+ * it has none, lives on another host (that host's listing carries it), or this host runs no controller.
+ */
+export function activeDeviceOf(agent: Agent): { key: string; name: string } | null {
+  const h = host()
+  if (!h || (agent.hostId && !isSelf(agent.hostId))) return null
+  try {
+    const d = h.inventory(agent).find((x) => x.active)
+    return d ? { key: d.key, name: d.name || d.key } : null
+  } catch {
+    return null // an unreadable device file is the Devices page's to report, not the listing's
+  }
+}
+
 export function listHostDevices(): ServiceResult<{ agents: { agentId: string; name?: string; devices: any[]; error?: string }[] }> {
   const h = host()
   if (!h) return fail(503, 'not_ready', 'The device controller is not running on this host')

@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 import { once } from 'events'
 import type { Server } from 'http'
+import { createRequire } from 'module'
 import { Controller } from '@/lib/device-sdk/controller.mjs'
 
 const agents = new Map<string, any>()
@@ -80,6 +81,34 @@ describe('an agent with no device costs nothing', () => {
     agents.set('c', { id: 'c' })
     expect((await svc.getAgentDeviceIdentity('c')).status).toBe(409)
     expect((await svc.addAgentDevice('c', { key: 'k', endpoint: 'http://127.0.0.1:1' })).status).toBe(409)
+  })
+})
+
+describe('F083: the active device, for the card, the chat header and the hook', () => {
+  it('none until a jump, then the device; none again after leaving it', async () => {
+    expect(svc.activeDeviceOf(agents.get('a'))).toBeNull()
+    const device = await pair('a')
+    expect(svc.activeDeviceOf(agents.get('a'))).toBeNull()
+    svc.jumpAgentDevice('a', device.key)
+    expect(svc.activeDeviceOf(agents.get('a'))).toEqual({ key: device.key, name: 'kitchen' })
+    expect(svc.activeDeviceOf(agents.get('b'))).toBeNull()
+    svc.jumpAgentDevice('a', null)
+    expect(svc.activeDeviceOf(agents.get('a'))).toBeNull()
+  })
+
+  it('an agent on another host gets nothing here: its own host lists it', async () => {
+    const device = await pair('a')
+    svc.jumpAgentDevice('a', device.key)
+    expect(svc.activeDeviceOf({ ...agents.get('a'), hostId: 'some-other-host' })).toBeNull()
+  })
+
+  it('the hook reads the same active device from the file the controller saves', async () => {
+    const hook = createRequire(import.meta.url)('../scripts/claude-hooks/ai-maestro-hook.cjs')
+    const device = await pair('a')
+    expect(hook.readActiveDevice('a', dir)).toBeNull()
+    svc.jumpAgentDevice('a', device.key)
+    expect(hook.readActiveDevice('a', dir)).toEqual({ key: device.key, name: 'kitchen' })
+    expect(hook.readActiveDevice('b', dir)).toBeNull()
   })
 })
 

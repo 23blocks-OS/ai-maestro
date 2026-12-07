@@ -103,6 +103,7 @@ import { type ServiceResult, missingField, notFound, invalidField, invalidReques
 import { parseCredential, settingsWarnings, describeCredential, credentialCheck, forgetCredentialSeen, grantedNames, credentialLauncherPath } from '@/lib/agent-credential'
 import { loginFor } from '@/lib/claude-login'
 import { meetingOf } from '@/lib/agent-holds'
+import { activeDeviceOf } from '@/services/agent-devices-service'
 import type { AgentCredential as AgentCredentialRecord } from '@/types/agent'
 import { agentEnvLine, paneShell, sequence, setEnv, unsetEnv } from '@/lib/pane-shell'
 import { runAmpInit } from '@/lib/amp-init-runner'
@@ -1010,6 +1011,8 @@ export async function listAgents(): Promise<ServiceResult<{
 
       const room = meetingOf(agent.id)
       if (room) updatedAgent.inMeeting = room
+      const device = activeDeviceOf(agent)
+      if (device) updatedAgent.activeDevice = device
       resultAgents.push(mergeAgentWithSession(updatedAgent, sessionStatus, hostId, hostName, hostUrl, false))
     }
 

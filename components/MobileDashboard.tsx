@@ -280,6 +280,7 @@ export default function MobileDashboard({
                           workingDirectory={agent.workingDirectory || (agent as any).session?.workingDirectory || null}
                           address={primaryAmpAddress(agent as any)}
                           account={accountOf(agent)}
+                          activeDevice={agent.activeDevice}
                         />
                       </div>
                     )}

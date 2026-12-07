@@ -22,6 +22,7 @@ import { AgentView as Agent } from '@/types/agent'
 import InfraIcon from './InfraIcon'
 import CredentialAlarm from './CredentialAlarm'
 import SharedFolderAlarm from './SharedFolderAlarm'
+import ActiveDeviceChip from './ActiveDeviceChip'
 import UsageLimitBadge from './UsageLimitBadge'
 import { SessionActivityStatus } from '@/hooks/useSessionActivity'
 
@@ -389,6 +390,7 @@ export default function AgentBadge({
               @{agent.hostId}
             </p>
           )}
+          {agent.activeDevice && <div className="mt-1 flex justify-center"><ActiveDeviceChip device={agent.activeDevice} /></div>}
         </div>
       </div>
     </div>

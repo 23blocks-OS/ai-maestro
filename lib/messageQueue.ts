@@ -822,8 +822,72 @@ export async function deleteMessage(agentIdentifier: string, messageId: string):
  * Get unread message count for an agent
  */
 export async function getUnreadCount(agentIdentifier: string): Promise<number> {
-  const messages = await listInboxMessages(agentIdentifier, { status: 'unread' })
-  return messages.length
+  const agent = resolveAgent(agentIdentifier)
+  return agent?.agentId ? countUnreadInDir(getAMPInboxDir(agent.agentId)) : 0
+}
+
+// What a message file says about itself (id and status), kept until the file changes (mtime or size). A message's
+// read state lives only in its own file, so a cached count is exact; a cold file is read once, as listInboxMessages
+// reads it. Counting 600 messages read each time took 2-4 s on a busy host; from the cache it is a directory scan.
+type FileFacts = { mtimeMs: number; size: number; id: string | null; status: string | null }
+const fileFacts = new Map<string, FileFacts>()
+
+async function factsOf(filePath: string, inboxRoot: string): Promise<FileFacts | null> {
+  let st
+  try { st = await fs.stat(filePath) } catch { fileFacts.delete(filePath); return null }
+  const hit = fileFacts.get(filePath)
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit
+  let id: string | null = null, status: string | null = null
+  try {
+    const ampMsg = JSON.parse(await fs.readFile(filePath, 'utf-8'))
+    if (ampMsg.envelope && ampMsg.payload) {
+      const msg = convertAMPToMessage(ampMsg, { filePath, inboxRoot }) // same checks (and quarantine) as a listing
+      if (msg) { id = msg.id; status = msg.status }
+    } else if (ampMsg.id && ampMsg.subject && ampMsg.envelope === undefined && ampMsg.status) {
+      id = ampMsg.id; status = ampMsg.status // old flat format: only with an explicit status, as listInboxMessages
+    }
+  } catch { /* malformed: counts as nothing, as in a listing */ }
+  const facts = { mtimeMs: st.mtimeMs, size: st.size, id, status }
+  fileFacts.set(filePath, facts)
+  return facts
+}
+
+/** Unread messages in one AMP inbox folder, counted as listInboxMessages(…, { status: 'unread' }).length counts them */
+export async function countUnreadInDir(ampDir: string): Promise<number> {
+  let entries: string[]
+  try { entries = await fs.readdir(ampDir) } catch { return 0 }
+  const seen = new Set<string>()
+  let count = 0
+  for (const entry of entries) {
+    if (entry === QUARANTINE_DIR) continue
+    const entryPath = path.join(ampDir, entry)
+    let files: string[] = []
+    if (entry.endsWith('.json')) files = [entryPath]
+    else {
+      try { files = (await fs.readdir(entryPath)).filter(f => f.endsWith('.json')).map(f => path.join(entryPath, f)) } catch { continue }
+    }
+    for (const filePath of files) {
+      const f = await factsOf(filePath, ampDir)
+      if (!f?.id) continue
+      const normalizedId = normalizeMessageId(f.id), altId = f.id.replace(/-/g, '_')
+      if (seen.has(normalizedId) || seen.has(altId)) continue
+      seen.add(normalizedId); seen.add(altId)
+      if (f.status === 'unread') count++
+    }
+  }
+  return count
+}
+
+/** Unread counts for every agent with an inbox on this host, keyed by agent id: one request per host for the sidebar */
+export async function getUnreadCountsOnHost(): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {}
+  let ids: string[] = []
+  try { ids = await fs.readdir(AMP_AGENTS_DIR) } catch { return counts }
+  for (const id of ids) {
+    const n = await countUnreadInDir(path.join(AMP_AGENTS_DIR, id, 'messages', 'inbox'))
+    if (n > 0) counts[id] = n
+  }
+  return counts
 }
 
 /**

@@ -19,6 +19,9 @@
  *   POST   /api/sessions/activity/update -> broadcastActivityUpdate
  */
 
+import { startupBlockedReason } from '@/lib/startup-watch'
+import { agentParty, governanceCheck } from '@/lib/policy-check'
+import { policyDeniedResult } from '@/lib/policy'
 import { hookNeedsYou, normalizeActivityStatus, claimsActivity } from '@/lib/agent-presence'
 import { resolveWorkingDirectory } from '@/lib/working-directory'
 import { execFile } from 'child_process'
@@ -66,7 +69,7 @@ import { getHosts, getSelfHost, isSelf, getHostById } from '@/lib/hosts-config'
 import { persistSession, loadPersistedSessions, unpersistSession } from '@/lib/session-persistence'
 import { parseNameForDisplay, isCallSession, cannotBeStarted } from '@/types/agent'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
-import { sessionActivity, agentActivity, terminalSessions, hookStatus as hookStatusMap, observedExpired, broadcastStatusUpdate, broadcastChatEvent } from '@/services/shared-state'
+import { sessionActivity, agentActivity, terminalSessions, hookStatus as hookStatusMap, partStatus, observedExpired, peerActivity, peerSessions, broadcastStatusUpdate, broadcastChatEvent } from '@/services/shared-state'
 import { observedPermissionVerdict, OBSERVED_GRACE_MS } from '@/lib/observed-permission.mjs'
 import { capturePaneSync } from '@/lib/tmux-runtime.mjs'
 import { HOOK_STATUS_TTL_MS } from '@/lib/session-idle'
@@ -76,13 +79,18 @@ import { resolveProgramCommand, isNoProgram } from '@/lib/program-command'
 import { buildLaunchCommand } from '@/lib/launch-command'
 import { sanitizeLaunchOptions } from '@/lib/launch-options'
 import { permissionModesFor } from '@/lib/program-choices'
-import type { AgentPermissionMode } from '@/types/agent'
+import type { AgentPermissionMode, RequestedAgentType, AgentBrain } from '@/types/agent'
 import { paneSubmitted, paneStaged, clearInputPlan } from '@/lib/notification-service'
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
 import crypto from 'crypto'
 import { type ServiceResult, missingField, notFound, alreadyExists, invalidField, operationFailed, serviceError, runtimeConflict } from '@/services/service-errors'
-import { runtimeOf } from '@/lib/agent-runtime-kind.mjs'
+import { liveRuntime, canStart } from '@/lib/agent-runtime-kind.mjs'
 import { shouldLogChange } from '@/lib/log-on-change'
+import { recordCredentialSeen, parseCredential, credentialLauncherPath } from '@/lib/agent-credential'
+import { agentEnvLine, paneShell } from '@/lib/pane-shell'
+import { typeProblem } from '@/lib/agent-brain.mjs'
+import { installedBases } from '@/lib/agent-types.mjs'
+import { withPaneLock } from '@/lib/chat-verify.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -93,6 +101,10 @@ export interface SessionActivityInfo {
   status: SessionActivityStatus
   hookStatus?: string
   notificationType?: string
+  /** Set on an agent of another host, from that host's /mesh feed */
+  hostId?: string
+  /** Why the agent needs you although no hook says so: a blocked startup, or stopped after repeated crashes */
+  blocked?: string
 }
 
 export interface CreateSessionParams {
@@ -108,6 +120,12 @@ export interface CreateSessionParams {
   permissionMode?: string
   /** The tool's declared launch choices (lib/launch-options). Validated here; saved on the agent. */
   launchOptions?: Record<string, string | boolean>
+  /** Which account or key the agent uses (#65): vault names only. Claude Code only; saved on the agent. */
+  credential?: unknown
+  /** One of AGENT_TYPES (lib/agent-brain.mjs); missing means simple */
+  agentType?: unknown
+  /** Jarvis only: { cerebellum: 'when-used' | 'always' }; missing means 'when-used' */
+  brain?: unknown
 }
 
 export interface RestoreResult {
@@ -222,36 +240,84 @@ const isWaitingStatus = (status: string): boolean =>
  * because an agent blocked on a prompt stays blocked until someone answers.
  * Default 60s preserves the original behaviour for the terminal-upgrade path.
  */
+// Parsed state files, re-read only when a file's mtime changes (one stat per file per read).
+const stateCache = new Map<string, { mtimeMs: number; state: any }>()
+function hookStateFiles(): Array<{ name: string; state: any }> {
+  const dir = path.join(os.homedir(), '.aimaestro', 'chat-state')
+  const files: Array<{ name: string; state: any }> = []
+  let names: string[] = []
+  try { names = fs.readdirSync(dir).filter(n => /^[0-9a-f]{16}\.json$/.test(n)) } catch { /* no folder yet */ }
+  const seen = new Set(names)
+  stateCache.forEach((_, n) => { if (!seen.has(n)) stateCache.delete(n) })
+  for (const name of names) {
+    const file = path.join(dir, name)
+    try {
+      const mtimeMs = fs.statSync(file).mtimeMs
+      let hit = stateCache.get(name)
+      if (!hit || hit.mtimeMs !== mtimeMs) {
+        hit = { mtimeMs, state: JSON.parse(fs.readFileSync(file, 'utf-8')) }
+        stateCache.set(name, hit)
+      }
+      files.push({ name, state: hit.state })
+    } catch { /* half-written or just removed */ }
+  }
+  return files
+}
+
+/** The newest hook record for an agent's folder or its subfolders (not another agent's), with no age limit */
+function newestHookRecord(
+  workingDir: string,
+  otherAgentDirs: string[] = [],
+  stateFiles: Array<{ name: string; state: any }> = hookStateFiles()
+): any {
+  if (!workingDir) return null
+  const rootName = `${hashCwd(workingDir)}.json`
+  const nested = otherAgentDirs.filter(d => d !== workingDir && d.startsWith(workingDir + '/'))
+  let state: any = null
+  for (const f of stateFiles) {
+    const cwd = f.name === rootName ? workingDir : f.state?.cwd
+    if (typeof cwd !== 'string' || !(cwd === workingDir || cwd.startsWith(workingDir + '/'))) continue
+    if (nested.some(d => cwd === d || cwd.startsWith(d + '/'))) continue
+    if (!state || Date.parse(f.state.updatedAt) > Date.parse(state.updatedAt)) state = f.state
+  }
+  return state
+}
+
+/** The last thing the agent's program reported (crash restart): its status and when, or null */
+export function lastHookReport(workingDir: string, otherAgentDirs: string[] = []): { status: string; at: number; notificationType?: string } | null {
+  const s = newestHookRecord(workingDir, otherAgentDirs)
+  const at = s ? Date.parse(s.updatedAt) : NaN
+  if (!s || typeof s.status !== 'string' || !Number.isFinite(at)) return null
+  return { status: s.status, at, ...(typeof s.notificationType === 'string' && { notificationType: s.notificationType }) }
+}
+
+/**
+ * Read hook state for an agent's working directory.
+ *
+ * The hook writes one file per FOLDER the agent is in (the cwd at that event), so an
+ * agent working in a subfolder writes there, not in its top folder. The newest file in
+ * the folder or any subfolder is the agent's latest word, except subfolders that are
+ * another agent's folder (`otherAgentDirs`). The file is written before any network
+ * call, so it also survives a POST lost while the server restarts.
+ *
+ * `maxAgeMs` applies to non-waiting states; waiting states use `maxWaitingAgeMs`.
+ */
 function getHookState(
   workingDir: string,
   maxAgeMs: number = 60000,
-  maxWaitingAgeMs: number = WAITING_STATE_TTL_MS
+  maxWaitingAgeMs: number = WAITING_STATE_TTL_MS,
+  otherAgentDirs: string[] = [],
+  stateFiles: Array<{ name: string; state: any }> = hookStateFiles()
 ): { status: string; notificationType?: string; at: number; transcriptPath?: string; observed?: boolean } | null {
-  if (!workingDir) return null
+  const state = newestHookRecord(workingDir, otherAgentDirs, stateFiles)
+  if (!state) return null
 
-  const stateDir = path.join(os.homedir(), '.aimaestro', 'chat-state')
-  const cwdHash = hashCwd(workingDir)
-  const stateFile = path.join(stateDir, `${cwdHash}.json`)
+  // 'ended' / 'started' claim nothing: the terminal decides.
+  if (!claimsActivity(state.status)) return null
+  const at = new Date(state.updatedAt).getTime()
+  if (!Number.isFinite(at) || Date.now() - at > (isWaitingStatus(state.status) ? maxWaitingAgeMs : maxAgeMs)) return null
 
-  try {
-    if (fs.existsSync(stateFile)) {
-      const content = fs.readFileSync(stateFile, 'utf-8')
-      const state = JSON.parse(content)
-
-      // 'ended' / 'started' claim nothing: the terminal / transcript decide.
-      if (!claimsActivity(state.status)) return null
-
-      const at = new Date(state.updatedAt).getTime()
-      const age = Date.now() - at
-      if (age > (isWaitingStatus(state.status) ? maxWaitingAgeMs : maxAgeMs)) return null
-
-      return { status: state.status, notificationType: state.notificationType, at, transcriptPath: state.transcriptPath, ...(state.observed && { observed: true }) }
-    }
-  } catch {
-    // Ignore errors reading state files
-  }
-
-  return null
+  return { status: state.status, notificationType: state.notificationType, at, transcriptPath: state.transcriptPath, ...(state.observed && { observed: true }) }
 }
 
 /**
@@ -319,15 +385,26 @@ export function sweepObservedPermissions(now: number = Date.now()): number {
   return expired
 }
 
+// A host that did not answer is skipped for a while, so one dead host does not add its
+// 2 s timeout to every refresh. The wait doubles on each failure, up to 5 minutes.
+const remoteBackoff = new Map<string, { until: number; waitMs: number }>()
+const BACKOFF_FIRST_MS = 30_000
+const BACKOFF_MAX_MS = 300_000
+
 /** Fetch sessions from a remote host */
-async function fetchRemoteSessions(hostUrl: string, hostId: string): Promise<Session[]> {
+export async function fetchRemoteSessions(hostUrl: string, hostId: string, get: (url: string) => Promise<any> = httpGet): Promise<Session[]> {
+  const down = remoteBackoff.get(hostId)
+  if (down && Date.now() < down.until) return []
   try {
-    const data = await httpGet(`${hostUrl}/api/sessions?local=true`)
+    const data = await get(`${hostUrl}/api/sessions?local=true`)
+    remoteBackoff.delete(hostId)
     const remoteSessions = data.sessions || []
     console.log(`[Sessions] Successfully fetched ${remoteSessions.length} session(s) from ${hostUrl}`)
     return remoteSessions.map((session: Session) => ({ ...session, hostId }))
   } catch (error) {
-    console.error(`[Sessions] Error fetching from ${hostUrl}:`, error)
+    const waitMs = down ? Math.min(down.waitMs * 2, BACKOFF_MAX_MS) : BACKOFF_FIRST_MS
+    remoteBackoff.set(hostId, { until: Date.now() + waitMs, waitMs })
+    console.error(`[Sessions] Error fetching from ${hostUrl} (next try in ${waitMs / 1000}s):`, error)
     return []
   }
 }
@@ -434,14 +511,11 @@ async function fetchLocalSessions(hostId: string): Promise<Session[]> {
         const agentName = agent.name || agent.alias
         if (!agentName || sessions.find(s => s.name === agentName)) continue
         if (agent.deployment?.type === 'cloud') continue
-        // Skip agents with tmux session history — they are managed (hibernated), not standalone
-        if ((agent.sessions || []).length > 0) continue
-
+        // The listing's own verdict (liveRuntime): a stream or a session outside AI Maestro runs, whatever its
+        // history; an agent that once had tmux and now runs outside was online in /api/agents and missing here
         const heartbeatTs = agentActivity.get(agent.id)
-        if (!heartbeatTs) continue
-
-        const age = (Date.now() - heartbeatTs) / 1000
-        if (age > 120) continue  // stale heartbeat (2 min)
+        if (!liveRuntime(agent, { heartbeatTs })) continue
+        const age = heartbeatTs ? (Date.now() - heartbeatTs) / 1000 : Infinity
 
         sessions.push({
           id: agentName,
@@ -449,7 +523,7 @@ async function fetchLocalSessions(hostId: string): Promise<Session[]> {
           workingDirectory: agent.workingDirectory || agent.sessions?.[0]?.workingDirectory || '',
           status: age > 3 ? 'idle' : 'active',
           createdAt: agent.createdAt,
-          lastActivity: new Date(heartbeatTs).toISOString(),
+          lastActivity: new Date(heartbeatTs || Date.now()).toISOString(),
           windows: 0,
           hostId,
           version: AI_MAESTRO_VERSION,
@@ -609,8 +683,13 @@ async function fetchAllSessions(): Promise<Session[]> {
   const remoteHosts = hosts.filter(h => !isSelf(h.id))
   if (remoteHosts.length === 0) return localSessions
 
+  // A host connected over /mesh has already sent its sessions; only the others are asked
   const remoteResults = await Promise.all(
-    remoteHosts.map(host => fetchRemoteSessions(host.url, host.id))
+    remoteHosts.map(host => {
+      const copy = peerSessions.get(host.id)
+      if (copy?.connected) return Object.values(copy.items).map((x: Session) => ({ ...x, hostId: host.id }))
+      return fetchRemoteSessions(host.url, host.id)
+    })
   )
 
   const allSessions = [...localSessions, ...remoteResults.flat()]
@@ -679,7 +758,7 @@ export async function listLocalSessions(): Promise<{ sessions: Session[] }> {
 /**
  * Get session activity with hook state enrichment.
  */
-export async function getActivity(): Promise<Record<string, SessionActivityInfo>> {
+export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<Record<string, SessionActivityInfo>> {
   const activityMap = sessionActivity
   const activity: Record<string, SessionActivityInfo> = {}
 
@@ -696,13 +775,51 @@ export async function getActivity(): Promise<Record<string, SessionActivityInfo>
     }
   }
 
+  const agentDirs = Array.from(sessionToWorkingDir.values())
+  const stateFiles = hookStateFiles() // one scan per read, not one per agent
+
+  // One rule for both stores: a working/idle report goes stale in minutes, a
+  // blocked one stays relevant for a day. See WAITING_STATE_TTL_MS.
+  const isFresh = (status: string, at: number): boolean =>
+    claimsActivity(status) &&
+    Date.now() - at <= (isWaitingStatus(status) ? WAITING_STATE_TTL_MS : HOOK_STATUS_TTL_MS)
+
+  const toActivityStatus = (hookStatus: string, notificationType?: string): SessionActivityStatus =>
+    hookStatus === 'active' ? 'active'
+    : hookNeedsYou(hookStatus, notificationType) ? 'waiting'
+    : 'idle'
+
+  // The hook's newest word on this agent. The state FILE is per folder (the agent's
+  // top folder only), the map is per agent (right whatever subfolder it works in), and
+  // the file survives a hook that exits before its POST lands. Newer one wins.
+  // The transcript's modified time is NOT used: Claude Code rewrites the file with no
+  // new turn, which showed idle agents as Working for hours (docs/AGENT-STATUS.md §6).
+  const latestReport = (sessionName: string, workingDir: string | undefined) => {
+    const fromFile = workingDir ? withObservedExpiry(sessionName, getHookState(workingDir, HOOK_STATUS_TTL_MS, WAITING_STATE_TTL_MS, agentDirs, stateFiles)) : null
+    const fromMap = hookStatusMap.get(sessionName)
+    const mapFresh = fromMap && isFresh(fromMap.status, fromMap.at) ? fromMap : null
+    return fromFile && (!mapFresh || fromFile.at >= mapFresh.at) ? fromFile : mapFresh
+  }
+
+  // The hook's last word however old, only to answer one question: did this agent settle (idle) and report
+  // nothing since? Claude Code reports the start of every turn, so a settled agent with no newer report is not
+  // working, whatever its screen does: opening its terminal redraws the screen, which read as Working for a few
+  // seconds (23b-counsel, idle for 28 h). Agents with no report at all still go by their terminal.
+  const settledSinceLastReport = (sessionName: string, workingDir: string | undefined): boolean => {
+    const fromFile = workingDir ? withObservedExpiry(sessionName, getHookState(workingDir, Infinity, Infinity, agentDirs, stateFiles)) : null
+    const fromMap = hookStatusMap.get(sessionName) || null
+    const last = fromFile && (!fromMap || fromFile.at >= fromMap.at) ? fromFile : fromMap
+    return !!last && claimsActivity(last.status) && toActivityStatus(last.status, last.notificationType) === 'idle'
+  }
+
   const now = Date.now()
   activityMap.forEach((timestamp, sessionName) => {
     const terminalIdle = ((now - timestamp) / 1000) > 3
     const workingDir = sessionToWorkingDir.get(sessionName)
     // Bounded the same way: a live terminal must not be labelled "waiting" on the
     // strength of a report from months ago.
-    const hookState = workingDir ? withObservedExpiry(sessionName, getHookState(workingDir, HOOK_STATUS_TTL_MS, WAITING_STATE_TTL_MS)) : null
+    const hookState = latestReport(sessionName, workingDir)
+    const settled = !hookState && !terminalIdle && settledSinceLastReport(sessionName, workingDir)
 
     // The hook is the authority when it has a fresh report: it fires the moment
     // a turn starts (UserPromptSubmit) and ends (Stop), and when the agent
@@ -712,19 +829,17 @@ export async function getActivity(): Promise<Record<string, SessionActivityInfo>
     // hook report (Codex, a plain shell).
     let status: SessionActivityStatus = hookState
       ? normalizeActivityStatus(hookState.status, hookState.notificationType)
-      : (terminalIdle ? 'idle' : 'active')
+      : (terminalIdle || settled ? 'idle' : 'active')
     // After you approve, the agent resumes but the hook says nothing until the
     // turn ends: fresh terminal output well after the permission report is the
     // proof it is working again. (An unanswered dialog does not redraw.)
     if (status === 'waiting' && hookState && !terminalIdle && timestamp > hookState.at + 5000) {
       status = 'active'
     }
-    if (status === 'waiting' && hookState && transcriptResumedSince(hookState.transcriptPath, hookState.at)) {
-      status = 'active'
-    }
 
     activity[sessionName] = {
-      lastActivity: new Date(timestamp).toISOString(),
+      // A terminal entry can outlive the dashboard view that wrote it (#840): a newer hook report is the last activity
+      lastActivity: new Date(Math.max(timestamp, hookState?.at ?? 0)).toISOString(),
       status,
       hookStatus: hookState?.status,
       notificationType: hookState?.notificationType
@@ -744,38 +859,32 @@ export async function getActivity(): Promise<Record<string, SessionActivityInfo>
   //
   // Terminal activity still wins where it exists, because it is measured rather
   // than reported. This only fills in the agents it cannot see.
-  // One rule for both stores: a working/idle report goes stale in minutes, a
-  // blocked one stays relevant for a day. See WAITING_STATE_TTL_MS.
-  const isFresh = (status: string, at: number): boolean =>
-    claimsActivity(status) &&
-    Date.now() - at <= (isWaitingStatus(status) ? WAITING_STATE_TTL_MS : HOOK_STATUS_TTL_MS)
-
-  const toActivityStatus = (hookStatus: string, notificationType?: string): SessionActivityStatus =>
-    hookStatus === 'active' ? 'active'
-    : hookNeedsYou(hookStatus, notificationType) ? 'waiting'
-    : 'idle'
-
-  // Prefer the state FILE over the broadcast map. Both come from the same hook,
-  // but the file is written synchronously before any network call, so it survives
-  // a hook process that exits before its fetch completes. The map is the only
-  // source for an agent on ANOTHER host, whose file is on that host's disk.
   for (const [sessionName, workingDir] of sessionToWorkingDir) {
     if (activity[sessionName]) continue
 
-    const fromFile = withObservedExpiry(sessionName, getHookState(workingDir, HOOK_STATUS_TTL_MS, WAITING_STATE_TTL_MS))
-    const fromMap = hookStatusMap.get(sessionName)
-    const mapFresh = fromMap && isFresh(fromMap.status, fromMap.at) ? fromMap : null
-    const reported =
-      fromFile && (!mapFresh || fromFile.at >= mapFresh.at) ? fromFile
-      : mapFresh
+    const reported = latestReport(sessionName, workingDir)
     if (!reported) continue
 
-    const resumed = fromFile && reported === fromFile && transcriptResumedSince(fromFile.transcriptPath, fromFile.at)
     activity[sessionName] = {
       lastActivity: new Date(reported.at).toISOString(),
-      status: resumed ? 'active' : toActivityStatus(reported.status, reported.notificationType),
+      status: toActivityStatus(reported.status, reported.notificationType),
       hookStatus: reported.status,
       notificationType: reported.notificationType,
+    }
+  }
+
+  // A woken program stuck before its input box, or an agent stopped after repeated crashes: no hook will ever say
+  // so, and the terminal looks quiet, which read as Ready. Both need a person.
+  for (const agent of agents) {
+    const sessionName = agent.name || agent.alias
+    if (!sessionName || agent.deletedAt) continue
+    const blocked = startupBlockedReason(sessionName)
+      || (agent.crashFailedAt ? `stopped after repeated crashes (last ${agent.crashFailedAt}); start it again once fixed` : undefined)
+    if (!blocked) continue
+    activity[sessionName] = {
+      lastActivity: activity[sessionName]?.lastActivity || new Date().toISOString(),
+      status: 'waiting',
+      blocked,
     }
   }
 
@@ -784,11 +893,44 @@ export async function getActivity(): Promise<Record<string, SessionActivityInfo>
     if (activity[sessionName] || !isFresh(reported.status, reported.at)) return
     activity[sessionName] = {
       lastActivity: new Date(reported.at).toISOString(),
-      status: toActivityStatus(reported.status),
+      status: toActivityStatus(reported.status, reported.notificationType),
       hookStatus: reported.status,
       notificationType: reported.notificationType,
     }
   })
+
+  // An agent is one identity with several parts: its main session, and others such as a voice part that talks while
+  // the main session is quiet. The agent shows the most pressing state of any part: Needs you, then Working, then Ready.
+  for (const agent of agents) {
+    const sessionName = agent.name || agent.alias
+    const parts = partStatus.get(agent.id)
+    if (!sessionName || !parts) continue
+    for (const p of parts.values()) {
+      if (now - p.at > PART_STATUS_TTL_MS || p.status === 'idle') continue
+      const current = activity[sessionName]
+      if (current && STATUS_RANK[current.status] >= STATUS_RANK[p.status]) continue
+      activity[sessionName] = {
+        ...current,
+        lastActivity: new Date(Math.max(p.at, current ? Date.parse(current.lastActivity) || 0 : 0)).toISOString(),
+        status: p.status,
+      }
+    }
+  }
+
+  // Agents of other hosts, exactly as their own host published them over /mesh
+  // (docs/SPEC-MESH-SYNC.md). A local entry always wins. `localOnly` is what a peer
+  // asks for, so two hosts never pass each other's copies back.
+  if (!opts.localOnly) {
+    peerActivity.forEach((copy, hostId) => {
+      if (!copy.connected) return
+      for (const [name, info] of Object.entries(copy.items)) {
+        const entry = { ...info, status: normalizeActivityStatus(info.status), lastActivity: info.lastActivity || new Date(copy.okAt).toISOString(), hostId }
+        // `name@host` always: an agent with the same name on this host must not hide it (presenceOf reads this key first)
+        activity[`${name}@${hostId}`] = entry
+        if (!activity[name]) activity[name] = entry
+      }
+    })
+  }
 
   return activity
 }
@@ -813,6 +955,28 @@ export function pruneHookStatusMap(now: number = Date.now()): void {
 /**
  * Broadcast a status update via WebSocket.
  */
+const STATUS_RANK: Record<string, number> = { idle: 0, active: 1, waiting: 2 }
+// A part that stops without saying so (a crash) is forgotten after this; a part reports at the start and end of each turn
+export const PART_STATUS_TTL_MS = 5 * 60 * 1000
+
+/**
+ * A part of an agent other than its main session (a voice part, another model) reports its state. The agent's status
+ * combines it with the rest (getActivity), and the change goes out at once through the one status path.
+ */
+export function reportPartStatus(agentId: string, part: string, status: 'active' | 'idle' | 'waiting'): ServiceResult<{ success: boolean }> {
+  if (!agentId) return missingField('agentId')
+  if (!part) return missingField('part')
+  if (!(status in STATUS_RANK)) return invalidField('status', `unknown status: ${status}`)
+  const agent = getAgent(agentId)
+  if (!agent) return notFound('agent', agentId)
+  let parts = partStatus.get(agent.id)
+  if (!parts) partStatus.set(agent.id, parts = new Map())
+  parts.set(part, { status, at: Date.now() })
+  const sessionName = agent.name || agent.alias || ''
+  void broadcastComputedStatus(sessionName, status, undefined, undefined, agent.id)
+  return { data: { success: true }, status: 200 }
+}
+
 export function broadcastActivityUpdate(
   sessionName: string,
   status: string,
@@ -876,8 +1040,10 @@ export function broadcastActivityUpdate(
       .catch((err) => console.warn('[Push] needs-you push failed:', err))
   }
 
-  // The sidebar vocabulary, never the raw hook word (lib/agent-presence.ts)
-  broadcastStatusUpdate(sessionName, normalizeActivityStatus(hookStatus || status, notificationType), hookStatus, notificationType, agentId)
+  // The page gets the same entry the fetch gives (getActivity's rules: terminal, observed
+  // expiry, subfolder files), not the raw report, so the socket and the 30 s fetch never
+  // disagree and the status cannot flip between them (docs/AGENT-STATUS.md §6, defect 6).
+  void broadcastComputedStatus(sessionName, normalizeActivityStatus(hookStatus || status, notificationType), hookStatus, notificationType, agentId)
 
   // Push hookState to chat-subscribed WebSocket clients in real-time
   if (hookState) {
@@ -905,16 +1071,27 @@ export function broadcastActivityUpdate(
   return { data: { success: true }, status: 200 }
 }
 
+/** Broadcast an agent's status as getActivity computes it; the report itself when the feed has no entry. */
+async function broadcastComputedStatus(sessionName: string, status: string, hookStatus?: string, notificationType?: string, agentId?: string): Promise<void> {
+  let entry: SessionActivityInfo | undefined
+  if (sessionName) {
+    try { entry = (await getActivity({ localOnly: true }))[sessionName] } catch { /* fall back to the report */ }
+  }
+  if (entry) broadcastStatusUpdate(sessionName, entry.status, entry.hookStatus, entry.notificationType, agentId)
+  else broadcastStatusUpdate(sessionName, status, hookStatus, notificationType, agentId)
+}
+
 /**
  * Record a heartbeat for a standalone agent (no tmux session).
  * Makes the agent appear in the dashboard session list.
  */
-export function heartbeat(agentId: string, status?: string, claudeSessionId?: string): ServiceResult<{ success: boolean }> {
+export function heartbeat(agentId: string, status?: string, claudeSessionId?: string, credentialSeen?: unknown): ServiceResult<{ success: boolean }> {
   if (!agentId) return missingField('agentId')
   // Resolve: agentId could be a UUID or a name. Store heartbeat under the UUID.
   const agent = getAgent(agentId) || getAgentByName(agentId)
   const resolvedId = agent?.id || agentId
   agentActivity.set(resolvedId, Date.now())
+  if (credentialSeen) recordCredentialSeen(resolvedId, credentialSeen)
   // Capture Claude Code's native session id (sent by the hook on SessionStart)
   // when it changes — enables transcript lookup, native resume, telemetry.
   if (agent && claudeSessionId && agent.claudeSessionId !== claudeSessionId) {
@@ -954,6 +1131,12 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
   const allowedModes = permissionModesFor(chosenKind)
   const chosenMode = allowedModes.includes(params.permissionMode as AgentPermissionMode) ? (params.permissionMode as AgentPermissionMode) : undefined
   const chosenOptions = sanitizeLaunchOptions(chosenKind, params.launchOptions)
+  const badType = typeProblem(params.agentType, params.brain, installedBases())
+  if (badType) return invalidField(params.brain !== undefined ? 'brain' : 'agentType', badType)
+  const parsedCredential = params.credential == null ? { credential: null } : parseCredential(params.credential)
+  if ('error' in parsedCredential) return invalidField('credential', parsedCredential.error)
+  // Only Claude Code is launched through the credential launcher; for another tool it would look chosen and do nothing
+  const chosenCredential = chosenKind === 'claude' ? parsedCredential.credential : null
 
   if (!name || typeof name !== 'string') {
     return missingField('name')
@@ -973,7 +1156,7 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
     try {
       const remoteUrl = `${targetHost.url}/api/sessions/create`
       console.log(`[Sessions] Creating session "${name}" on remote host ${targetHost.name} at ${remoteUrl}`)
-      const data = await httpPost(remoteUrl, { name, workingDirectory, agentId, label, avatar, programArgs, program, permissionMode: params.permissionMode, launchOptions: params.launchOptions })
+      const data = await httpPost(remoteUrl, { name, workingDirectory, agentId, label, avatar, programArgs, program, permissionMode: params.permissionMode, launchOptions: params.launchOptions, credential: params.credential, agentType: params.agentType, brain: params.brain })
       console.log(`[Sessions] Successfully created session "${name}" on ${targetHost.name}`)
       return { data, status: 200 }
     } catch (error) {
@@ -1015,9 +1198,9 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
   if (known && cannotBeStarted(known)) {
     return runtimeConflict(`"${normalizedName}" connects over AMP and has no terminal.`)
   }
-  if (known && runtimeOf(known) === 'streaming') {
-    return runtimeConflict(`"${normalizedName}" is running as a streaming session. Switch it to terminal mode instead.`)
-  }
+  // Nor beside its own session outside AI Maestro: the same rule the wake uses
+  const refused = known ? canStart(known, 'terminal') : null
+  if (refused) return runtimeConflict(refused)
 
   // An empty folder is ~/agents/<name> (created), a Windows path is translated
   // (WSL), a missing folder is refused. It used to be process.cwd() — the AI
@@ -1030,6 +1213,11 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
   // Refuse before the session starts: a session without its agent would be registered as an orphan
   const owner = known ? null : folderOwner(cwd)
   if (owner) return runtimeConflict(folderTakenMessage(cwd, owner))
+  // A session for a name the registry does not know creates an agent: `agent.create` (F118 step 3)
+  if (!getAgentByName(normalizedName)) {
+    const refused = governanceCheck('agent.create', agentParty({ name: normalizedName }))
+    if (refused) return policyDeniedResult(refused)
+  }
   await runtime.createSession(actualSessionName, cwd)
 
   // Register agent
@@ -1052,6 +1240,9 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
         programArgs: programArgs || '',
         ...(chosenMode ? { permissionMode: chosenMode } : {}),
         ...(Object.keys(chosenOptions).length > 0 ? { launchOptions: chosenOptions } : {}),
+        ...(chosenCredential ? { credential: chosenCredential } : {}),
+        type: params.agentType as RequestedAgentType | undefined,
+        brain: params.brain as AgentBrain | undefined,
       })
       console.log(`[Sessions] Registered new agent: ${agentName} (${registeredAgent.id})`)
     } catch (createError) {
@@ -1080,9 +1271,8 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
       await runtime.setEnvironment(actualSessionName, 'AIM_AGENT_ID', registeredAgentId)
     }
     await runtime.unsetEnvironment(actualSessionName, 'CLAUDECODE')
-    const exportCmd = registeredAgentId
-      ? `export AMP_DIR='${ampDir}' AIM_AGENT_NAME='${agentName}' AIM_AGENT_ID='${registeredAgentId}'; unset CLAUDECODE`
-      : `export AMP_DIR='${ampDir}' AIM_AGENT_NAME='${agentName}'; unset CLAUDECODE`
+    // Written for the pane's shell: POSIX, or PowerShell on native Windows (lib/pane-shell, F041)
+    const exportCmd = agentEnvLine(paneShell(), { AMP_DIR: ampDir, AIM_AGENT_NAME: agentName, AIM_AGENT_ID: registeredAgentId })
     await runtime.sendKeys(actualSessionName, `"${exportCmd}"`, { enter: true })
     console.log(`[Sessions] Set AMP_DIR=${ampDir} for agent ${agentName}`)
   } catch (ampError) {
@@ -1111,8 +1301,12 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
         kind: resolved.kind,
         agentName,
         programArgs: typeof programArgs === 'string' ? programArgs : undefined,
+        // The record's model, as the wake passes it (B039: a new agent started on the tool's default model)
+        model: registeredAgent?.model,
         permissionMode: chosenMode ?? registeredAgent?.permissionMode,
         launchOptions: Object.keys(chosenOptions).length > 0 ? chosenOptions : registeredAgent?.launchOptions,
+        credential: registeredAgent?.credential,
+        launcher: credentialLauncherPath(),
       })
 
       await new Promise(resolve => setTimeout(resolve, 300))
@@ -1278,6 +1472,13 @@ export async function sendCommand(
     })
   }
 
+  // One typer per pane at a time (lib/chat-verify withPaneLock): the send and its readback stay together
+  return withPaneLock(sessionName, () => typeCommand(runtime, sessionName, command, addNewline, options.verify))
+}
+
+async function typeCommand(
+  runtime: ReturnType<typeof getRuntime>, sessionName: string, command: string, addNewline: boolean, verify?: boolean
+): Promise<ServiceResult<{ success: boolean; sessionName: string; commandSent?: string; method?: string; wasIdle?: boolean; submitted?: boolean; staged?: boolean }>> {
   await runtime.cancelCopyMode(sessionName)
   await runtime.sendKeys(sessionName, command, { literal: true, enter: addNewline })
 
@@ -1292,7 +1493,7 @@ export async function sendCommand(
   // Off by default: most callers (canvas, chat inject, meetings) send commands
   // whose text is not expected to echo back the way a prompt does, and paying
   // ~1s of polling for them would be waste.
-  if (options.verify && addNewline) {
+  if (verify && addNewline) {
     let submitted = false
     let staged = false
     let stagedPane = ''
@@ -1474,28 +1675,3 @@ export function deletePersistedSession(sessionId: string): ServiceResult<{ succe
   return { data: { success: true }, status: 200 }
 }
 
-
-// ---------------------------------------------------------------------------
-// Resumed after you answered
-// ---------------------------------------------------------------------------
-
-/** Transcript growth this long after a block was reported means the agent resumed */
-const RESUME_MARGIN_MS = 3000
-
-/**
- * Has the agent written to its transcript since it reported being blocked?
- *
- * Claude Code fires no event when you answer a permission or a question. The
- * hook reports the resume itself on PostToolBatch (async, after the approved
- * tool ran); this is the fallback for hosts whose hooks predate that, checked
- * only when the status is read (one stat, no watcher). The transcript is
- * written the moment the agent resumes; an unanswered dialog does not write.
- */
-export function transcriptResumedSince(transcriptPath: string | undefined, reportedAt: number): boolean {
-  if (!transcriptPath) return false
-  try {
-    return fs.statSync(transcriptPath).mtimeMs > reportedAt + RESUME_MARGIN_MS
-  } catch {
-    return false
-  }
-}

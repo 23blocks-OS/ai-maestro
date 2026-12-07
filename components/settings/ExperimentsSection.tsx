@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { FlaskConical, Globe, ToggleLeft, ToggleRight, AlertTriangle } from 'lucide-react'
+import { FlaskConical, Globe, Brain, ToggleLeft, ToggleRight, AlertTriangle } from 'lucide-react'
 import { EXPERIMENT_EVENT, EXPERIMENT_KEYS, type ExperimentId } from '@/lib/experiments'
 
 interface FeatureFlag {
@@ -29,6 +29,19 @@ const FEATURE_FLAGS: FeatureFlag[] = [
     warning:
       'Beta: the first slice. Islands carry no text labels yet (the list beside the map has the names), and the map needs a ' +
       'browser with WebGL.',
+  },
+  {
+    id: 'jarvis-agents',
+    name: 'Jarvis agent support',
+    description:
+      'Adds a Type to the agent profile. A simple agent is one session, the agents you know. A Lola agent is one session that ' +
+      'runs the lolabot framework. A Jarvis agent is the session ' +
+      'plus brain parts beside it, on their own models: today the cerebellum, a fast voice that talks, looks and listens at ' +
+      "the agent's devices and hands real work to the agent. The type is saved with the agent and moves with it; agents " +
+      'that are already Jarvis agents keep working with this switch off.',
+    storageKey: EXPERIMENT_KEYS['jarvis-agents'],
+    icon: Brain,
+    warning: 'The cerebellum needs Claude Code 2.1.224 or later on the agent\'s host, and runs only on an agent that has devices.',
   },
 ]
 

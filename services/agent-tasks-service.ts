@@ -25,6 +25,7 @@ import {
 } from '@/services/service-errors'
 import { parseKindAndOrigin } from '@/lib/task-origin'
 import { parseDueInput, parseOwnersInput, isCoOwner, parseResult } from '@/lib/task-due'
+import { coOwnedBy, type CoOwnedCard } from '@/lib/board-feed'
 import { quadrantOf, type Quadrant, type Task, type TaskComment, type TaskScope, type TaskStatus, type TaskWithDeps, type WaitingOn } from '@/types/task'
 
 const STATUSES: TaskStatus[] = ['backlog', 'pending', 'in_progress', 'review', 'waiting', 'completed']
@@ -132,32 +133,32 @@ function ownerKeys(agentId: string, extra: string[] = []): string[] {
 }
 
 /**
+ * Every open card on THIS host, in any scope, that has extra owners, with whose card it already is (`primary`).
+ * The `boardCards` mesh feed carries it; sharedCardsFor filters it for one agent (lib/board-feed coOwnedBy).
+ */
+export function coOwnedCards(): CoOwnedCard[] {
+  const out: CoOwnedCard[] = []
+  const take = (tasks: Task[], scope: 'agent' | 'team' | 'project', extra: Partial<CoOwnedCard>, primaryOf: (t: Task) => string | null | undefined) => {
+    if (!tasks.some(t => t.status !== 'completed' && (t.owners?.length ?? 0) > 0)) return
+    for (const t of resolved(tasks)) {
+      if (t.status === 'completed' || !(t.owners?.length)) continue
+      out.push({ ...t, scope, shared: true, hostId: getSelfHostId(), primary: primaryOf(t) ?? null, ...extra })
+    }
+  }
+  for (const a of loadAgents()) take(loadScopeTasks(agentScope(a.id)), 'agent', { ownerAgentId: a.id }, t => t.assigneeAgentId || a.id)
+  for (const team of loadTeams()) take(loadScopeTasks(teamScope(team.id)), 'team', { teamName: team.name }, t => t.assigneeAgentId)
+  for (const project of loadProjects()) take(loadScopeTasks(projectScope(project.id)), 'project', { projectName: project.name }, t => t.assigneeAgentId)
+  return out
+}
+
+/**
  * Open cards on THIS host, in any scope, that list the agent as a co-owner and are not already its own
  * (not on its own board, not assigned to it). Marked `shared`. A card stays on the board it was made on;
  * this is a read: the card is changed through its own board's API.
  */
 export function sharedCardsFor(agentId: string, extraNames: string[] = []): BoardCard[] {
-  const keys = ownerKeys(agentId, extraNames)
-  const out: BoardCard[] = []
-  const take = (tasks: Task[], scope: 'agent' | 'team' | 'project', extra: Partial<BoardCard>, primaryOf: (t: Task) => string | null | undefined) => {
-    if (!tasks.some(t => t.status !== 'completed' && isCoOwner(t.owners || undefined, ...keys))) return
-    for (const t of resolved(tasks)) {
-      if (t.status === 'completed' || !isCoOwner(t.owners || undefined, ...keys)) continue
-      if (primaryOf(t) === agentId) continue
-      out.push({ ...t, scope, shared: true, hostId: getSelfHostId(), ...extra })
-    }
-  }
-  for (const a of loadAgents()) {
-    if (a.id === agentId) continue
-    take(loadScopeTasks(agentScope(a.id)), 'agent', { ownerAgentId: a.id }, t => t.assigneeAgentId || a.id)
-  }
-  for (const team of loadTeams()) {
-    take(loadScopeTasks(teamScope(team.id)), 'team', { teamName: team.name }, t => t.assigneeAgentId)
-  }
-  for (const project of loadProjects()) {
-    take(loadScopeTasks(projectScope(project.id)), 'project', { projectName: project.name }, t => t.assigneeAgentId)
-  }
-  return out
+  const [, ...names] = ownerKeys(agentId, extraNames)
+  return coOwnedBy({ projectCards: [], coOwned: coOwnedCards() }, agentId, names).map(({ primary: _primary, ...c }) => c as BoardCard)
 }
 
 /** The cards on this host that list an agent as a co-owner: what each host answers for the agent's board on other hosts */
@@ -419,6 +420,32 @@ export async function forwardInstruction(
   return { ok: false, reason }
 }
 
+/**
+ * Type an instruction into an agent on this host. An agent that opted in to being woken
+ * (`preferences.wakeOnMessage`) and is asleep is started first; the text then goes in once the program
+ * reports ready, in the background, and `onLanded` runs when it did. Returns 'starting' in that case.
+ */
+async function handToAgent(agentId: string, text: string, onLanded?: () => void): Promise<ServiceResult<Record<string, unknown>> | 'starting'> {
+  const agent = getAgent(agentId)
+  if (agent?.preferences?.wakeOnMessage) {
+    const since = Date.now()
+    const { wakeIfAsleep } = await import('@/lib/message-delivery')
+    if (await wakeIfAsleep(agent, 'a board instruction')) {
+      void (async () => {
+        const { waitUntilReady } = await import('@/lib/session-idle')
+        await waitUntilReady(agent.name, since)
+        const r = await injectMeetingPrompt({ agentId, injection: text })
+        if (r.status >= 200 && r.status < 300) onLanded?.()
+        else console.warn(`[Tasks] ${agent.name} started but did not take the instruction: ${(r.data as { message?: string } | undefined)?.message || r.status}`)
+      })().catch(err => console.warn(`[Tasks] instruction for ${agent.name} after start failed:`, err))
+      return 'starting'
+    }
+  }
+  return injectMeetingPrompt({ agentId, injection: text })
+}
+
+const STARTING = 'The agent was asleep and is starting; the instruction goes in when it is ready'
+
 /** The assignee's side of a forwarded instruction: type it into the agent's session on this host. */
 export async function receiveInstruction(agentId: string, body: { text?: unknown }): Promise<ServiceResult<{ delivered: boolean; reason?: string }>> {
   // A card may name its assignee ("pas-lola") instead of holding the id; this host knows it by either
@@ -426,7 +453,9 @@ export async function receiveInstruction(agentId: string, body: { text?: unknown
     || loadAgents().find(a => !a.deletedAt && a.name?.toLowerCase() === agentId.toLowerCase())
   if (!agent) return notFound('Agent', agentId)
   if (typeof body.text !== 'string' || !body.text.trim()) return missingField('text')
-  const result = await injectMeetingPrompt({ agentId: agent.id, injection: clean(body.text) })
+  const result = await handToAgent(agent.id, clean(body.text))
+  // This host owns it from here: it types the text in once the agent is up
+  if (result === 'starting') return { data: { delivered: true, reason: STARTING }, status: 200 }
   if (result.status >= 200 && result.status < 300) return { data: { delivered: true }, status: 200 }
   const reason = (result.data as { message?: string; error?: string } | undefined)?.message || (result.data as { error?: string } | undefined)?.error || 'The agent could not take it'
   return { data: { delivered: false, reason }, status: 200 }
@@ -453,7 +482,8 @@ export async function deliverComment(scope: TaskScope, taskId: string, commentId
     }
     return { data: { delivered: false, reason: fwd.reason }, status: 200 }
   }
-  const result = await injectMeetingPrompt({ agentId: task.assigneeAgentId, injection: text })
+  const result = await handToAgent(task.assigneeAgentId, text, () => markCommentDelivered(scope, taskId, commentId))
+  if (result === 'starting') return { data: { delivered: false, reason: STARTING }, status: 200 }
   if (result.status >= 200 && result.status < 300) {
     markCommentDelivered(scope, taskId, commentId)
     return { data: { delivered: true }, status: 200 }

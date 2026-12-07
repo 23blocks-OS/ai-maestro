@@ -10,6 +10,9 @@ import type { ProgramKind } from '@/lib/program-names'
 import { sanitizeLaunchOptions, launchOptionArgs, grokPermissionFlags, copilotPermissionFlags, codexPermissionFlags } from '@/lib/launch-options'
 import { claudeSessionNameFlag } from '@/lib/claude-session-name'
 import { claudeTelemetryEnvPrefix } from '@/lib/claude-telemetry'
+import { credentialLaunchPrefix, credentialLaunchPrefixPowerShell } from '@/lib/agent-credential'
+import type { AgentCredential } from '@/types/agent'
+import { commandWords, envPrefix, paneShell, type PaneShell } from '@/lib/pane-shell'
 
 /** Arguments typed by a person (the agent's "extra arguments"): only characters that cannot end a shell word. */
 export function sanitizeProgramArgs(args: string): string {
@@ -30,21 +33,51 @@ export interface LaunchCommandInput {
   launchOptions?: unknown
   /** Claude Code: resume this conversation (the agent's own, checked by the caller) */
   resumeSessionId?: string
+  /** Which account or key the agent uses (#65); applied by `launcher` (scripts/aim-launch.sh). Claude Code only. */
+  credential?: AgentCredential | null
+  launcher?: string
   env?: NodeJS.ProcessEnv
+  /** The pane's shell (lib/pane-shell); PowerShell on native Windows. Defaults to this platform's. */
+  shell?: PaneShell
+}
+
+/** The model a start uses: one chosen among the launch options, else the agent's stored one. */
+export function launchModel(kind: ProgramKind | null, launchOptions: unknown, stored?: string): string | undefined {
+  const options = sanitizeLaunchOptions(kind, launchOptions)
+  const chosen = typeof options.model === 'string' ? options.model : stored
+  // Older agent records hold "Claude" as their model, the product's name and not a model; Claude Code now refuses
+  // `--model Claude` ("There's an issue with the selected model"), so it means "the tool's own default"
+  return chosen && chosen.trim().toLowerCase() !== 'claude' ? chosen : undefined
+}
+
+/**
+ * What a streaming (Agent SDK) start uses, from the same settings the terminal start reads: the model (launch
+ * options, the stored model, else a --model in the extra arguments) and the permission mode. A stream ran on the
+ * default model and the "default" permission mode whatever the agent was set to.
+ */
+export function streamLaunchSettings(agent: { model?: string; launchOptions?: unknown; programArgs?: string; permissionMode?: string | null } | null | undefined): { model?: string; permissionMode: string } {
+  const fromArgs = agent?.programArgs?.match(/(?:^|\s)--model(?:=|\s+)(\S+)/)?.[1]
+  const model = launchModel('claude', agent?.launchOptions, agent?.model) ?? launchModel('claude', undefined, fromArgs)
+  const permissionMode = PERMISSION_MODE_TO_CLI[(agent?.permissionMode || 'supervised') as AgentPermissionMode] || 'default'
+  return { ...(model && { model }), permissionMode }
 }
 
 export function buildLaunchCommand(input: LaunchCommandInput): string {
   const env = input.env ?? process.env
+  const shell = input.shell ?? paneShell()
   const kind = input.kind
   let full = input.command
 
+  const options = sanitizeLaunchOptions(kind, input.launchOptions)
+  const model = launchModel(kind, input.launchOptions, input.model)
+
   if (input.programArgs) {
-    const args = sanitizeProgramArgs(input.programArgs)
+    let args = sanitizeProgramArgs(input.programArgs)
+    // One --model only (B039): when the model is chosen, a --model in the extra arguments would be a second, silent winner
+    if (args && model) args = args.replace(/(^|\s)--model(=|\s+)\S+/g, ' ').replace(/\s+/g, ' ').trim()
     if (args) full = `${full} ${args}`
   }
 
-  const options = sanitizeLaunchOptions(kind, input.launchOptions)
-  const model = typeof options.model === 'string' ? options.model : input.model
   if (model) full = `${full} --model ${model}`
 
   // Grok Build, Copilot CLI and Codex have their own permission flags. None of the Claude-only additions below apply.
@@ -84,12 +117,30 @@ export function buildLaunchCommand(input: LaunchCommandInput): string {
 
     // Channels: reliable idle-agent wake via MCP turn-injection. Off until AIMAESTRO_CHANNEL_FLAG is set.
     if (env.AIMAESTRO_CHANNEL_FLAG) full = `${full} ${env.AIMAESTRO_CHANNEL_FLAG}`
+  }
 
+  // The words so far are written for POSIX; PowerShell needs some of them quoted (F041)
+  full = commandWords(shell, full)
+
+  if (kind === 'claude') {
     // Inline renderer so terminal SCROLLBACK works (the fullscreen renderer keeps no tmux history).
-    if (env.AIMAESTRO_KEEP_ALT_SCREEN !== 'true') full = `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 ${full}`
+    let prefix = ''
+    if (env.AIMAESTRO_KEEP_ALT_SCREEN !== 'true') {
+      prefix = shell === 'powershell' ? envPrefix(shell, { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1' }) : 'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 '
+    }
 
     // Opt-in OTLP telemetry env prefix (off by default).
-    full = `${claudeTelemetryEnvPrefix('claude')}${full}`
+    prefix = `${claudeTelemetryEnvPrefix('claude', shell)}${prefix}`
+
+    if (shell === 'powershell') {
+      // PowerShell (native Windows, F041): the variables are set first, then scripts/windows/aim-launch.mjs reads the
+      // secret from the vault and runs the program with all of them
+      full = `${prefix}${input.launcher ? credentialLaunchPrefixPowerShell(input.credential, input.launcher) : ''}${full}`
+    } else {
+      full = `${prefix}${full}`
+      // The credential profile goes outermost: the launcher reads the secret from the vault and runs all of the above
+      if (input.launcher) full = `${credentialLaunchPrefix(input.credential, input.launcher)}${full}`
+    }
   }
 
   return full

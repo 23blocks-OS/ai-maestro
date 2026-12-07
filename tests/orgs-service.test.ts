@@ -34,10 +34,10 @@ beforeEach(() => {
 
 describe('organization records', () => {
   it('creates one with an id taken from the name, and lists it with its host', () => {
-    const r = createOrg({ name: '3Metas', description: 'Salesland and friends' })
+    const r = createOrg({ name: 'Acme', description: 'Acme and friends' })
     expect(r.status).toBe(201)
-    expect(org(r)).toMatchObject({ id: '3metas', name: '3Metas', description: 'Salesland and friends', hostId: 'self-host' })
-    expect(listOrgs().data!.organizations.map(o => o.id)).toEqual(['3metas'])
+    expect(org(r)).toMatchObject({ id: 'acme', name: 'Acme', description: 'Acme and friends', hostId: 'self-host' })
+    expect(listOrgs().data!.organizations.map(o => o.id)).toEqual(['acme'])
   })
 
   it('takes an explicit id (the org: tag value), lowercased', () => {
@@ -107,4 +107,5 @@ describe('the default organization', () => {
     expect(setDefault({ id: 'default' }).status).toBe(400)
     expect(createOrg({ id: 'default', name: 'x' }).status).toBe(400)
   })
+
 })

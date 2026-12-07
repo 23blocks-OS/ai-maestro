@@ -35,14 +35,14 @@ const mockRuntime = {
   capturePaneRaw: vi.fn().mockResolvedValue(''),
   repeatKey: vi.fn().mockResolvedValue(undefined),
   cancelCopyMode: vi.fn().mockResolvedValue(undefined),
+  sessionExists: vi.fn().mockResolvedValue(true),
 }
 
 vi.mock('@/lib/agent-runtime', () => ({ getRuntime: () => mockRuntime }))
 vi.mock('@/lib/agent-registry', () => ({
   getAgent: () => ({
     id: 'a1', name: 'pas-lola', workingDirectory: '/home/j/lola',
-    sessions: [{ index: 0, status: 'online' }],
-    session: { status: 'online' },
+    sessions: [], // the registry's stored list is stale (empty here): the live tmux session decides
   }),
 }))
 vi.mock('@/lib/pane-occupant', async (orig) => ({
@@ -66,6 +66,21 @@ beforeEach(() => {
   mockRuntime.sendKeys.mockResolvedValue(undefined)
   mockRuntime.repeatKey.mockResolvedValue(undefined)
   mockRuntime.cancelCopyMode.mockResolvedValue(undefined)
+  mockRuntime.sessionExists.mockResolvedValue(true)
+})
+
+describe('which session counts', () => {
+  it('sends to a live tmux session even when the stored registry lists none (a file upload was refused so)', async () => {
+    mockRuntime.capturePaneRaw.mockResolvedValue(submitted(MSG))
+    expect((await sendChatMessage('a1', MSG)).status).toBe(200)
+  })
+
+  it('refuses when no tmux session is running', async () => {
+    mockRuntime.sessionExists.mockResolvedValue(false)
+    const r = await sendChatMessage('a1', MSG)
+    expect(r.status).toBe(400)
+    expect(mockRuntime.sendKeys).not.toHaveBeenCalled()
+  })
 })
 
 describe('a message that actually lands', () => {

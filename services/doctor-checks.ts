@@ -17,11 +17,12 @@ import { loadTeams } from '@/lib/team-registry'
 import { listSchedulesByAgent } from '@/lib/schedule-registry'
 import { defaultSchedule } from '@/lib/agent-schedule'
 import { parseBackupName } from '@/lib/agent-backup-retention'
-import { runtimeOf, runningOutsideTmux } from '@/lib/agent-runtime-kind.mjs'
+import { runtimeOf, runningOutsideTmux, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
 import { matchProgramName } from '@/lib/program-names'
 import { ampRefusalsFile, readAmpRefusals } from '@/lib/amp-refusals'
 import { allOnPath, realDeps, type ReadinessDeps } from '@/services/tool-readiness-service'
 import { resolveJsonlPathForDir } from '@/lib/chat-transcript.mjs'
+import { loginReachable, HEADLESS_TOKEN_FILE } from '@/lib/agent-credential-env.mjs'
 import { tmux } from '@/lib/tmux-safe.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -381,19 +382,24 @@ export function checkAppVersion(running: string, onDisk: string = running): Diag
 
 const sha256 = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 
-export function checkClaudeHook(home: string, repoDir: string): DiagnosticCheck {
-  const hint = 'Run `./update-aimaestro.sh -y`, or `scripts/claude-hooks/install-hooks.sh`.'
-  const ours = path.join(repoDir, 'scripts', 'claude-hooks', 'ai-maestro-hook.cjs')
+/** Our hook's commands per event in one Claude Code settings file (empty when the file or the hook is missing) */
+function ourHookCommands(settingsFile: string): Map<string, string[]> {
   let hooks: Record<string, { hooks?: { command?: string }[] }[]> = {}
   try {
-    hooks = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'))?.hooks || {}
+    hooks = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))?.hooks || {}
   } catch { /* no settings: no hook */ }
-
   const byEvent = new Map<string, string[]>()
   for (const [event, groups] of Object.entries(hooks)) {
     const cmds = (Array.isArray(groups) ? groups : []).flatMap(g => g?.hooks || []).map(h => h?.command || '').filter(c => c.includes('ai-maestro-hook'))
     if (cmds.length) byEvent.set(event, cmds)
   }
+  return byEvent
+}
+
+export function checkClaudeHook(home: string, repoDir: string, agents: Agent[] = []): DiagnosticCheck {
+  const hint = 'Run `./update-aimaestro.sh -y`, or `scripts/claude-hooks/install-hooks.sh`.'
+  const ours = path.join(repoDir, 'scripts', 'claude-hooks', 'ai-maestro-hook.cjs')
+  const byEvent = ourHookCommands(path.join(home, '.claude', 'settings.json'))
   if (!byEvent.size) {
     return { name: 'claude-hook', category: 'install', status: 'fail', message: 'The AI Maestro hook is not installed in ~/.claude/settings.json', hint }
   }
@@ -405,6 +411,17 @@ export function checkClaudeHook(home: string, repoDir: string): DiagnosticCheck 
     if (!fs.existsSync(file)) items.push({ key: `file:${file}`, status: 'fail', path: file, message: `The hook points to ${file}, which does not exist` })
     else if (path.resolve(file) !== ours && fs.existsSync(ours) && sha256(file) !== sha256(ours)) {
       items.push({ key: `file:${file}`, status: 'warn', path: file, message: `The hook runs ${file}, which differs from this install's ${ours}` })
+    }
+  }
+  // An agent with its own Claude folder reads that folder's settings, not ~/.claude (aim-launch.sh adds the hook at start)
+  for (const a of agents) {
+    const dir = a.credential?.kind === 'config-dir' ? a.credential.dir : undefined
+    if (!dir || !isLocal(a)) continue
+    if (!ourHookCommands(path.join(dir, 'settings.json')).size) {
+      items.push({ key: `agent:${a.name}`, status: 'warn', path: dir, message: `${a.name} uses its own Claude folder ${dir}, which has no AI Maestro hook yet; it is added when the agent next starts` })
+    }
+    if (!fs.existsSync(path.join(dir, 'skills', 'agent-messaging', 'SKILL.md'))) {
+      items.push({ key: `agent:${a.name}:skills`, status: 'warn', path: dir, message: `${a.name} uses its own Claude folder ${dir}, which has no AI Maestro skills yet; they are copied when the agent next starts` })
     }
   }
   return check('claude-hook', 'install', items, 'The AI Maestro hook is installed and current', `${items.length} hook problem(s)`, hint)
@@ -543,4 +560,169 @@ export function checkAmpRefusals(now = Date.now(), file = ampRefusalsFile()): Di
     message: `${g.n} message(s) from ${g.from} refused: ${g.reason}${g.via ? ` (via ${g.via})` : ''}; last at ${g.last.slice(0, 16).replace('T', ' ')} UTC`,
   }))
   return check('amp-refusals', 'host', items, 'No AMP messages refused in the last 24 hours', `${recent.length} AMP message(s) refused in the last 24 hours`, hint)
+}
+
+// ---------------------------------------------------------------------------
+// cross-origin (B044): browser requests the origin guard refused, or would have refused in audit mode
+// ---------------------------------------------------------------------------
+
+export interface OriginGuardStats {
+  mode: string
+  total: number
+  entries: { reason: string; path: string; method: string; origin: string | null; host: string; count: number; last: number }[]
+}
+
+export function checkCrossOrigin(stats: OriginGuardStats | null = (globalThis as any)._originGuard?.stats() ?? null): DiagnosticCheck {
+  if (!stats) return { name: 'cross-origin', status: 'pass', category: 'host', message: 'The origin guard is not running in this process' }
+  if (stats.mode === 'off') return { name: 'cross-origin', status: 'warn', category: 'host', message: 'The origin guard is off (AIMAESTRO_ORIGIN_GUARD=off): any web page in your browser can reach this host' }
+  const verb = stats.mode === 'enforce' ? 'refused' : 'would have been refused'
+  const hint = 'A page that is not an AI Maestro dashboard tried to reach this host, or a real dashboard address is missing: add a reverse proxy or other address to AIMAESTRO_TRUSTED_ORIGINS, or the host to Settings > Hosts. Mode: AIMAESTRO_ORIGIN_GUARD=audit|enforce|off.'
+  const items: DiagnosticItem[] = stats.entries.slice(0, 10).map(e => ({
+    key: `origin:${e.reason}:${e.origin}:${e.host}:${e.path}`,
+    status: 'warn' as const,
+    message: `${e.count} ${e.method} ${e.path} ${verb}: ${e.reason}, Origin ${e.origin ?? '(none)'}, Host ${e.host || '(none)'}; last at ${new Date(e.last).toISOString().slice(0, 16).replace('T', ' ')} UTC`,
+  }))
+  return check('cross-origin', 'host', items, `No cross-origin browser requests ${verb} since the server started (mode: ${stats.mode})`, `${stats.total} browser request(s) ${verb} since the server started (mode: ${stats.mode})`, hint)
+}
+
+// ---------------------------------------------------------------------------
+// policy (F042 / F118 step 1): the rules file loads, its lint warnings, and its own tests
+// ---------------------------------------------------------------------------
+
+export interface PolicyCheckInput {
+  file: string
+  version?: 1 | 2
+  rules: unknown[]
+  error?: string
+  lint: { rule: string; message: string }[]
+  tests: { test: { from: string; to: string; action?: string; expect: string }; got: string; pass: boolean; reason: string }[]
+  /** AIMAESTRO_POLICY_FILE is set */
+  configured?: boolean
+  /** The file cannot be used and AIMAESTRO_POLICY_FAIL_CLOSED is on */
+  refusing?: boolean
+  /** A configured file, or its folder, that this server's user can write */
+  writable?: string[]
+}
+
+export function checkPolicyRules(p: PolicyCheckInput): DiagnosticCheck {
+  const items: DiagnosticItem[] = []
+  // No rules in force although a file exists: fail. The last good version still in force: warn
+  if (p.refusing) {
+    items.push({ key: 'policy:fail-closed', status: 'fail', path: p.file, message: `AGENTS ARE REFUSED: this host's rules file cannot be used and AIMAESTRO_POLICY_FAIL_CLOSED is on, so no agent may send, call or be changed until it is fixed. ${p.error || ''}`.trim() })
+  } else if (p.error) items.push({ key: 'policy:error', status: p.version ? 'warn' : 'fail', path: p.file, message: p.error })
+  for (const w of p.writable || []) {
+    items.push({ key: `policy:writable:${w}`, status: 'warn', path: w, message: `${w} can be changed by this server's OS user, so by every agent on this host: the configured rules file protects nothing while it can. Give the file and its folder to another user (or root), readable by the server` })
+  }
+  for (const l of p.lint) items.push({ key: `policy:lint:${l.rule}`, status: 'warn', message: l.message })
+  for (const [i, t] of p.tests.entries()) {
+    if (!t.pass) items.push({ key: `policy:test:${i + 1}`, status: 'warn', message: `Test ${i + 1} (${t.test.from} -> ${t.test.to}, ${t.test.action || 'message'}) expects ${t.test.expect}, got ${t.got}: ${t.reason}` })
+  }
+  const ok = !p.version
+    ? `No policy file on this host${p.configured ? ` (${p.file})` : ''}: everyone may reach everyone`
+    : `The policy file loads (version ${p.version}${p.version === 1 ? ', rules in order' : ''}, ${p.rules.length} rule(s), ${p.tests.length} test(s) pass)`
+  return check('policy', 'host', items, ok, `The policy file has ${items.length} problem(s)`,
+    `Fix ${p.file}${p.configured ? ' (AIMAESTRO_POLICY_FILE)' : ''}. GET /api/policy shows the rules in force, the lint warnings and the test results; decisions are logged in ~/.aimaestro/policy/decisions.jsonl.`)
+}
+
+// ---------------------------------------------------------------------------
+// policy-approvals (F118 step 2): the quarantine store reads, and no entry outlived its expiry unswept
+// ---------------------------------------------------------------------------
+
+export function checkPolicyApprovals(h: { file: string; pending: number; overdue: string[]; error?: string }): DiagnosticCheck {
+  const items: DiagnosticItem[] = []
+  if (h.error) items.push({ key: 'policy-approvals:store', status: 'fail', path: h.file, message: h.error })
+  for (const id of h.overdue) items.push({ key: `policy-approvals:overdue:${id}`, status: 'warn', message: `Quarantine entry ${id} is past its expiry and still pending: the sweeper has not run (it runs once a minute in the server)` })
+  return check('policy-approvals', 'host', items, `The quarantine store reads (${h.pending} pending)`, `The quarantine store has ${items.length} problem(s)`,
+    `The store is ${h.file || '~/.aimaestro/policy/quarantine.json'}. While it cannot be read, every ask is refused. GET /api/v1/quarantine lists the entries (and expires overdue ones).`)
+}
+
+// ---------------------------------------------------------------------------
+// modules (F134): every AI Maestro Module on this host loaded, or why not
+// ---------------------------------------------------------------------------
+
+export function checkModules(modules: Array<{ name: string; version: string | null; loaded: boolean; error: string | null }> | null): DiagnosticCheck {
+  const items: DiagnosticItem[] = []
+  if (modules) for (const m of modules) {
+    if (!m.loaded) items.push({ key: `module:${m.name}`, status: 'fail', message: `The module ${m.name} did not load: ${m.error || 'unknown reason'}` })
+  }
+  const loaded = modules?.filter(m => m.loaded).map(m => `${m.name}${m.version ? ` ${m.version}` : ''}`) || []
+  return check('modules', 'host', items, modules ? (loaded.length ? `Modules loaded: ${loaded.join(', ')}` : 'No modules on this host') : 'Modules load with the server (not this process)',
+    `${items.length} module problem(s)`, 'Modules live in ~/.aimaestro/modules/<name> with an aimaestro-module.json (docs/SPEC-MODULES.md). Settings, Modules and GET /api/modules show each one; a module loads at server start.')
+}
+
+// ---------------------------------------------------------------------------
+// crashed-agents (F044): agents left at their shell after too many crashes
+// ---------------------------------------------------------------------------
+
+export function checkCrashedAgents(agents: Agent[]): DiagnosticCheck {
+  const items: DiagnosticItem[] = agents.filter(a => isLocal(a) && a.crashFailedAt).map(a => ({
+    key: `agent:${a.name}`, status: 'fail',
+    message: `${a.name}'s Claude Code crashed ${a.crashRestarts?.length || 'several'} times in 30 minutes (last ${a.crashFailedAt}); it is no longer restarted automatically`,
+  }))
+  return check('crashed-agents', 'agents', items, 'No agent is stuck after repeated crashes', `${items.length} agent(s) stopped after repeated crashes`, 'Look at the agent\'s terminal for the error, fix it, and start the agent again (Wake, or restart it).')
+}
+
+// ---------------------------------------------------------------------------
+// startup-blocked (F044 item 8): a woken program stuck before its input box
+// ---------------------------------------------------------------------------
+
+export function checkStartupBlocked(agents: Agent[], reasonOf: (sessionName: string) => string | undefined): DiagnosticCheck {
+  const items: DiagnosticItem[] = []
+  for (const a of agents) {
+    const reason = isLocal(a) && (a.name || a.alias) ? reasonOf((a.name || a.alias)!) : undefined
+    if (reason) items.push({ key: `agent:${a.name}`, status: 'warn', message: `${a.name}: ${reason}` })
+  }
+  return check('startup-blocked', 'agents', items, 'No agent is stuck at startup', `${items.length} agent(s) stuck at startup`, "Open the agent's terminal and answer what it shows (a login, the folder-trust question, a picker).")
+}
+
+// ---------------------------------------------------------------------------
+// shared-folder: two Claude programs in one agent's folder both act as that agent
+// ---------------------------------------------------------------------------
+
+export function checkSharedFolder(agents: Agent[], sessions: { pid: number; cwd: string; tmux: string | null }[]): DiagnosticCheck {
+  const items: DiagnosticItem[] = []
+  for (const a of agents) {
+    if (!hasHostFolder(a)) continue
+    const here = claudesInFolder(a, sessions)
+    if (here.length < 2) continue
+    items.push({
+      key: a.id, status: 'warn', agentId: a.id, agentName: a.name, path: folderOf(a),
+      message: `${here.length} Claude programs run in ${a.name}'s folder and share its mailbox: ${here.map((s: { pid: number; tmux: string | null }) => `pid ${s.pid} (${whereClaudeRuns(s)})`).join(', ')}`,
+    })
+  }
+  return check('shared-folder', 'agents', items, 'Every agent folder has at most one Claude program', `${items.length} agent folder(s) have more than one Claude program`,
+    "Close the Claude that is not the agent's (usually the one outside AI Maestro); each reads the agent's mail, and only one remembers it.")
+}
+
+// ---------------------------------------------------------------------------
+// legacy-boot-entry: a 2025 system-level boot entry starts pm2 before login (macOS)
+// ---------------------------------------------------------------------------
+
+export const LEGACY_BOOT_PLIST = '/Library/LaunchDaemons/com.aimaestro.pm2.plist'
+
+/** That entry runs AI Maestro outside the login session: after a restart it cannot read the Keychain, so every secret looks missing */
+export function checkLegacyBootEntry(platform: string = process.platform, file: string = LEGACY_BOOT_PLIST): DiagnosticCheck {
+  if (platform !== 'darwin' || !fs.existsSync(file)) {
+    return { name: 'legacy-boot-entry', category: 'host', status: 'pass', message: 'AI Maestro starts at login, where it can read the Keychain' }
+  }
+  return {
+    name: 'legacy-boot-entry', category: 'host', status: 'warn',
+    message: `An old boot entry (${file}) starts AI Maestro before you log in, where it cannot read your Keychain: after a restart every secret looks missing`,
+    hint: `In a Terminal window (it asks for your password): sudo launchctl bootout system/com.aimaestro.pm2; sudo rm ${file}`,
+  }
+}
+
+/**
+ * ~/.aimaestro/claude-oauth-token is for a server that cannot reach the login. In the login session a leftover file
+ * is only a risk: once revoked it signed streams in as nobody. Checks that the file exists; never reads it.
+ */
+export function checkHeadlessTokenFile(reachable: boolean = loginReachable(), file: string = HEADLESS_TOKEN_FILE): DiagnosticCheck {
+  if (!reachable || !fs.existsSync(file)) {
+    return { name: 'headless-token-file', category: 'host', status: 'pass', message: reachable ? 'Streams sign in with the computer\'s own login' : 'The server cannot reach the login; streams use the headless token file if there is one' }
+  }
+  return {
+    name: 'headless-token-file', category: 'host', status: 'warn',
+    message: `${file} is left over: the server can reach your login, so the file is not needed (streams ignore it now)`,
+    hint: `Remove it: rm ${file}`,
+  }
 }

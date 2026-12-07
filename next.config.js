@@ -2,6 +2,9 @@ const IMMUTABLE = [{ key: 'Cache-Control', value: 'public, max-age=31536000, imm
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The updater builds into a side folder and swaps it in only on success, so a failed build never breaks the running UI
+  distDir: process.env.AIM_NEXT_DIST_DIR || '.next',
+
   // Disable strict mode to prevent double rendering of terminal
   reactStrictMode: false,
 
@@ -29,7 +32,7 @@ const nextConfig = {
         // Apply to all API routes
         source: '/api/:path*',
         headers: [
-          { key: 'Access-Control-Allow-Origin', value: '*' },
+          // Access-Control-Allow-Origin is set in server.mjs (B044 origin guard)
           { key: 'Access-Control-Allow-Methods', value: 'GET, POST, PUT, DELETE, PATCH, OPTIONS' },
           { key: 'Access-Control-Allow-Headers', value: 'Content-Type, Authorization' },
           { key: 'Access-Control-Allow-Credentials', value: 'true' },
@@ -42,7 +45,21 @@ const nextConfig = {
     ]
   },
 
+  // Native Windows (F041): see the tracer note in webpack() below; this covers the second tracing pass
+  ...(process.platform === 'win32' && { outputFileTracingExcludes: { '*': ['?:/**'] } }),
+
   webpack: (config, { isServer }) => {
+    // Native Windows (F041): the build's file tracer skips files outside the project by their relative path
+    // starting with "..". From a project on another drive than the home folder (D:\ in CI, E:\ on a desktop)
+    // the relative path of C:\Users\<you>\.aimaestro\... is absolute, so the tracer globbed the whole home
+    // folder: "EPERM scandir C:\Users\<you>\Application Data", or out of memory. Absolute paths on any
+    // drive are outside the project, so they are ignored too.
+    if (process.platform === 'win32') {
+      for (const plugin of config.plugins || []) {
+        if (Array.isArray(plugin?.traceIgnores)) plugin.traceIgnores.push('?:/**')
+      }
+    }
+
     // Handle native modules only on server side
     if (isServer) {
       config.externals = config.externals || []

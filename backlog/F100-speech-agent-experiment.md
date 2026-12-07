@@ -1,6 +1,6 @@
 # F100 — Experiment: a fast speaking side of the agent answers at its devices
 
-**Status:** In Progress (built behind the flag; the test at the MacBook is next. Spec: [docs/SPEC-SPEECH-AGENT.md](../docs/SPEC-SPEECH-AGENT.md))
+**Status:** Moved (the cerebellum is in the private jarvisbot module since 0.106.291)
 **Type:** Feature
 **Created:** 2026-11-07
 

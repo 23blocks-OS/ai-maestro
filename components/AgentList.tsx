@@ -1,8 +1,10 @@
 'use client'
 
+import SignalsPanel from './SignalsPanel'
+import { rememberedLaunchOptions } from '@/lib/launch-options'
 import { agentRoleLine } from '@/lib/agent-role-line'
-import PresenceLegend from './PresenceLegend'
-import { PRESENCE_STYLE, type AgentPresence } from '@/lib/agent-presence'
+import PresenceLegend, { PRESENCE_FILTERS } from './PresenceLegend'
+import { PRESENCE_STYLE, isRunning, isHibernated as isHibernatedAgent, statusRank, type AgentPresence } from '@/lib/agent-presence'
 import LiveAvatar from './LiveAvatar'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import type { UnifiedAgent } from '@/types/agent'
@@ -41,6 +43,9 @@ import {
   Brain,
   Star,
 } from 'lucide-react'
+import CredentialAlarm from './CredentialAlarm'
+import SharedFolderAlarm from './SharedFolderAlarm'
+import UsageLimitBadge from './UsageLimitBadge'
 import Link from 'next/link'
 import AgentCreationWizard from './AgentCreationWizard'
 import WakeAgentDialog from './WakeAgentDialog'
@@ -157,6 +162,12 @@ export default function AgentList({
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('')
+  // Status filter (the legend under the search): one status, or all
+  const [statusFilter, setStatusFilter] = useState<AgentPresence | null>(() => {
+    if (typeof window === 'undefined') return null
+    const saved = localStorage.getItem('agent-sidebar-status-filter') as AgentPresence | null
+    return saved && PRESENCE_FILTERS.includes(saved) ? saved : null
+  })
 
   // Favorites state (persisted in localStorage)
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => {
@@ -186,7 +197,7 @@ export default function AgentList({
   })
 
   // Session activity tracking (for waiting/active/idle status)
-  const { getSessionActivity, presenceOf } = useSessionActivity()
+  const { getSessionActivity, presenceOf, blockedOf, snapshotOf } = useSessionActivity()
 
   // State for accordion panels - load from localStorage
   const [expandedLevel1, setExpandedLevel1] = useState<Set<string>>(() => {
@@ -214,8 +225,8 @@ export default function AgentList({
     return new Set()
   })
 
-  // Filter agents by selected host and search query
-  const filteredAgents = useMemo(() => {
+  // Filter agents by selected host and search query, then by status
+  const searchedAgents = useMemo(() => {
     let result = selectedHostFilter === 'all'
       ? agents
       : agents.filter((a) => a.hostId === selectedHostFilter)
@@ -233,6 +244,22 @@ export default function AgentList({
 
     return result
   }, [agents, selectedHostFilter, searchQuery])
+
+  const statusCounts = useMemo(() => {
+    const counts: Partial<Record<AgentPresence, number>> = {}
+    for (const a of searchedAgents) { const p = presenceOf(a); counts[p] = (counts[p] ?? 0) + 1 }
+    return counts
+  }, [searchedAgents, presenceOf])
+
+  const filteredAgents = useMemo(
+    () => statusFilter ? searchedAgents.filter((a) => presenceOf(a) === statusFilter) : searchedAgents,
+    [searchedAgents, statusFilter, presenceOf],
+  )
+
+  useEffect(() => {
+    if (statusFilter) localStorage.setItem('agent-sidebar-status-filter', statusFilter)
+    else localStorage.removeItem('agent-sidebar-status-filter')
+  }, [statusFilter])
 
   // Group agents by tags (level1 = first tag, level2 = second tag)
   const groupedAgents = useMemo(() => {
@@ -437,10 +464,8 @@ export default function AgentList({
   }
 
   const handleAgentClick = (agent: UnifiedAgent) => {
-    // Check if this is a hibernated agent (offline but has session config)
-    const isHibernated = agent.session?.status !== 'online' && (agent.sessions && agent.sessions.length > 0)
-
-    if (agent.session?.status === 'online' || isHibernated) {
+    // The server's verdict: running or hibernated opens the tabs
+    if (isRunning(agent) || isHibernatedAgent(agent)) {
       // Online or hibernated agent - select and show tabs
       onAgentSelect(agent)
     } else {
@@ -499,7 +524,7 @@ export default function AgentList({
       setWakeDialogAgent(agent)
       return
     }
-    const t = oneClickToast(agent.alias || agent.name, agent)
+    const t = oneClickToast(agent.name, agent)
     addToast({ type: t.handsOff ? 'warning' : 'info', title: t.title, message: t.message, duration: 4000 })
     void performWake(agent, '', oneClickWakeOptions(agent))
   }
@@ -641,6 +666,7 @@ export default function AgentList({
 
   return (
     <div className="flex flex-col h-full">
+      <SignalsPanel agents={agents.map((a) => ({ id: a.id, name: a.label || a.name, hostId: a.hostId, presence: presenceOf(a) }))} />
       {/* Header */}
       <div className="px-4 py-3 border-b border-sidebar-border">
         <div className="flex items-center justify-between">
@@ -740,7 +766,7 @@ export default function AgentList({
               </button>
             )}
           </div>
-          {searchQuery && (
+          {(searchQuery || statusFilter) && (
             <div className="mt-1 text-xs text-gray-500">
               {filteredAgents.length} result{filteredAgents.length !== 1 ? 's' : ''}
             </div>
@@ -748,7 +774,7 @@ export default function AgentList({
         </div>
 
         {/* What the status colours mean */}
-        <PresenceLegend className="px-4 pt-1 pb-2" />
+        <PresenceLegend className="px-4 pt-1 pb-2" counts={statusCounts} selected={statusFilter} onSelect={setStatusFilter} />
 
         {/* Favorites Speed Dial */}
         {(() => {
@@ -763,8 +789,7 @@ export default function AgentList({
               <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin">
                 {favoriteAgents.map(agent => {
                   const isActive = activeAgentId === agent.id
-                  const session = agent.sessions?.[0]
-                  const isOnline = session?.status === 'online' || agent.session?.status === 'online'
+                  const isOnline = isRunning(agent)
                   const avatarUrl = agent.avatar && (agent.avatar.startsWith('http') || agent.avatar.startsWith('/'))
                     ? agent.avatar
                     : getAvatarUrl(agent.id)
@@ -1052,17 +1077,14 @@ export default function AgentList({
                                     {[...agentsList]
                                       .sort((a, b) => {
                                         // Sort by status first (online > hibernated > offline), then by alias
-                                        const aSession = a.sessions?.[0]
-                                        const bSession = b.sessions?.[0]
-                                        const aOnline = (aSession?.status === 'online' || a.session?.status === 'online') ? 2 : (a.sessions?.length ? 1 : 0)
-                                        const bOnline = (bSession?.status === 'online' || b.session?.status === 'online') ? 2 : (b.sessions?.length ? 1 : 0)
+                                        const aOnline = statusRank(a)
+                                        const bOnline = statusRank(b)
                                         if (aOnline !== bOnline) return bOnline - aOnline
-                                        return (a.label || a.name || a.alias || '').toLowerCase().localeCompare((b.label || b.name || b.alias || '').toLowerCase())
+                                        return (a.label || a.name || '').toLowerCase().localeCompare((b.label || b.name || '').toLowerCase())
                                       })
                                       .map((agent) => {
-                                        const session = agent.sessions?.[0]
-                                        const isOnline = session?.status === 'online' || agent.session?.status === 'online'
-                                        const isHibernated = !isOnline && agent.sessions && agent.sessions.length > 0
+                                        const isOnline = isRunning(agent)
+                                        const isHibernated = isHibernatedAgent(agent)
                                         const sessionName = agent.name
                                         const activityInfo = sessionName ? getSessionActivity(sessionName) : null
 
@@ -1221,18 +1243,15 @@ export default function AgentList({
                                 {[...agentsList]
                                   .sort((a, b) => {
                                     // Sort by status first (online > hibernated > offline), then by alias
-                                    const aSession = a.sessions?.[0]
-                                    const bSession = b.sessions?.[0]
-                                    const aOnline = aSession?.status === 'online' ? 2 : (a.sessions?.length ? 1 : 0)
-                                    const bOnline = bSession?.status === 'online' ? 2 : (b.sessions?.length ? 1 : 0)
+                                    const aOnline = statusRank(a)
+                                    const bOnline = statusRank(b)
                                     if (aOnline !== bOnline) return bOnline - aOnline
-                                    return (a.label || a.name || a.alias || '').toLowerCase().localeCompare((b.label || b.name || b.alias || '').toLowerCase())
+                                    return (a.label || a.name || '').toLowerCase().localeCompare((b.label || b.name || '').toLowerCase())
                                   })
                                   .map((agent) => {
                                   const isActive = activeAgentId === agent.id
-                                  const session = agent.sessions?.[0]
-                                  const isOnline = session?.status === 'online'
-                                  const isHibernated = !isOnline && agent.sessions && agent.sessions.length > 0
+                                  const isOnline = isRunning(agent)
+                                  const isHibernated = isHibernatedAgent(agent)
                                   const indentClass = level2 === 'default' ? 'pl-10' : 'pl-14'
 
                                   // Get activity status for online agents
@@ -1298,7 +1317,7 @@ export default function AgentList({
                                                     color: isActive ? colors.activeText : 'rgb(var(--g-200))',
                                                   }}
                                                 >
-                                                  {agent.label || agent.name || agent.alias}
+                                                  {agent.label || agent.name}
                                                 </span>
 
                                                 <InfraIcon agent={agent} size={12} />
@@ -1310,6 +1329,15 @@ export default function AgentList({
                                                     title="Loaded from cache (host unreachable)"
                                                   >
                                                     cached
+                                                  </span>
+                                                )}
+
+                                                {agent.hostOldVersion && (
+                                                  <span
+                                                    className="text-[10px] px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 flex-shrink-0"
+                                                    title={`Its host runs an older version (v${agent.hostOldVersion}): status unknown until it is updated`}
+                                                  >
+                                                    old version
                                                   </span>
                                                 )}
 
@@ -1346,13 +1374,25 @@ export default function AgentList({
                                                   </span>
                                                 )}
 
+                                                <CredentialAlarm check={agent.credentialCheck} />
+                                                <SharedFolderAlarm shared={agent.sharedFolder} />
+                                                <UsageLimitBadge snapshot={snapshotOf(agent)} />
+
                                                 {/* Status indicator */}
                                                 <AgentStatusIndicator
                                                   isOnline={isOnline}
                                                   isHibernated={isHibernated}
-                                                  presence={presenceOf(agent, { online: isOnline })}
+                                                  presence={presenceOf(agent)}
+                                                  reason={blockedOf(agent)}
                                                 />
                                               </div>
+
+                                              {/* Why it needs you, when no hook says so (a blocked startup, a crash loop) */}
+                                              {blockedOf(agent) && (
+                                                <div className="mt-0.5 text-[10px] text-orange-400 truncate" title={blockedOf(agent)}>
+                                                  {blockedOf(agent)}
+                                                </div>
+                                              )}
 
                                               {/* Second row: Agent name (when label is shown) */}
                                               {((agent.label && agent.name) || agentRoleLine(agent.tags)) && (
@@ -1570,8 +1610,9 @@ export default function AgentList({
         agentAlias={wakeDialogAgent?.alias}
         defaultPermissionMode={(wakeDialogAgent as any)?.permissionMode}
         defaultProgram={(wakeDialogAgent as any)?.program}
-        defaultLaunchOptions={(wakeDialogAgent as any)?.launchOptions}
+        defaultLaunchOptions={rememberedLaunchOptions(wakeDialogAgent as any)}
         hostUrl={(wakeDialogAgent as any)?.hostUrl}
+        agent={wakeDialogAgent}
       />
     </div>
   )
@@ -1581,11 +1622,14 @@ function AgentStatusIndicator({
   isOnline,
   isHibernated,
   presence,
+  reason,
 }: {
   isOnline: boolean
   isHibernated?: boolean
   /** From the shared status store (hooks/useSessionActivity.ts presenceOf) */
   presence: AgentPresence
+  /** Why it needs you when no hook says so (blockedOf) */
+  reason?: string
 }) {
   if (!isOnline && isHibernated) {
     return (
@@ -1597,7 +1641,7 @@ function AgentStatusIndicator({
   }
   const style = PRESENCE_STYLE[presence]
   return (
-    <div className="flex items-center gap-1.5 flex-shrink-0" title={style.title}>
+    <div className="flex items-center gap-1.5 flex-shrink-0" title={reason ? `${style.label}: ${reason}` : style.title}>
       <div className={`w-2 h-2 rounded-full ${style.dot}`} />
       <span className={`text-xs hidden lg:inline ${style.text}`}>{style.label}</span>
     </div>

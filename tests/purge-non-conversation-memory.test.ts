@@ -85,3 +85,17 @@ it('a second run finds nothing to do and makes no second backup', async () => {
   expect(run('--apply')).toMatch(/0 not conversation/)
   expect(readdirSync(path.join(agentsDir, AGENT)).filter(f => f.includes('before-purge')).length).toBe(before)
 })
+
+it('--drop-backups deletes the backup only after the kept rows are counted again', async () => {
+  const dir = path.join(agentsDir, AGENT)
+  for (const f of readdirSync(dir).filter(f => f.includes('before-purge'))) rmSync(path.join(dir, f))
+  const { createAgentDatabase } = await import('../lib/cozo-db')
+  const { upsertMessage } = await import('../lib/cozo-schema-rag')
+  const db = await createAgentDatabase({ agentId: AGENT })
+  try { await upsertMessage(db, { msg_id: 'm-blob-3', conversation_file: '/x/s.jsonl', role: 'api-request-blob' as any, ts: 1, text: 'again' }, undefined as any, ['t'], []) } finally { await db.close() }
+  const out = run('--apply', '--drop-backups')
+  expect(out).toMatch(/kept rows all there/)
+  expect(out).toMatch(/backup dropped/)
+  expect(readdirSync(dir).some(f => f.includes('before-purge'))).toBe(false)
+  expect((await state()).messages).toEqual(KEPT)
+})

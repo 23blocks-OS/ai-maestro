@@ -11,10 +11,38 @@
 import { createCall, getCall, listCalls, applyCallEvent, isCallId } from '@/lib/call-store'
 import { pushCall } from '@/lib/push-expo'
 import { RTC_EVENT_TYPES, type RTCCall, type RTCEvent } from '@/lib/amp-rtc'
-import { type ServiceResult, missingField, invalidField, notFound, serviceError, operationFailed } from '@/services/service-errors'
+import { checkPolicy, holdForApproval, resolveParty } from '@/lib/policy-check'
+import { policyDeniedResult } from '@/lib/policy'
+import { type ServiceResult, missingField, invalidField, notFound, serviceError, operationFailed, forbidden } from '@/services/service-errors'
+import { getAgent, getAgentByNameAnyHost } from '@/lib/agent-registry'
+import { cerebellumOf } from '@/lib/agent-brain.mjs'
+import { personIdFromAddress } from '@/lib/person-address'
+import { isSelf } from '@/lib/hosts-config'
+import { canRun } from '@/lib/host-capabilities'
+
+/**
+ * A call is a voice conversation, so only an agent with a fast voice (a Jarvis agent with its cerebellum on) calls or is
+ * called. An agent this host does not know (another host's) is left to its own host. Persons are never refused here.
+ */
+function voicelessAgent(ref: string): string | null {
+  if (ref.startsWith('person:') || personIdFromAddress(ref)) return null
+  const name = (ref.startsWith('agent:') ? ref.slice(6) : ref).split('@')[0]
+  const agent = getAgent(name) || getAgentByNameAnyHost(name)
+  return agent && !cerebellumOf(agent) ? agent.name : null
+}
+
+const isPerson = (ref: string) => ref.startsWith('person:') || !!personIdFromAddress(ref)
+
+/** A fast-voice agent that lives on this host: it answers a person's call itself, at once (F033) */
+function answeringAgent(ref: string) {
+  if (isPerson(ref)) return null
+  const agent = getAgent((ref.startsWith('agent:') ? ref.slice(6) : ref).split('@')[0])
+  return agent && (!agent.hostId || isSelf(agent.hostId)) && cerebellumOf(agent) ? agent : null
+}
 
 const PARTY = /^[A-Za-z0-9][A-Za-z0-9@._:-]{0,127}$/
-const DEFAULT_TTL_S = 30
+// 2026-11-23: 30 s ran out while a phone woke, opened the app and found the call (Lola rang Juan; the call was gone)
+const DEFAULT_TTL_S = 75
 const MAX_TTL_S = 120
 
 const party = (v: unknown) => typeof v === 'string' && PARTY.test(v)
@@ -35,6 +63,32 @@ export function getCallById(id: string): ServiceResult<{ call: RTCCall }> {
   return call ? { data: { call }, status: 200 } : notFound('Call', id)
 }
 
+/**
+ * POST /api/calls. A video call from an agent opens as a meeting room on this host (the phone creates the room and
+ * invites the agent), so it rings as video only when this host can run that room for guests and give the agent a
+ * voice; otherwise it rings as a voice call and says why, so a video call never rings that cannot open.
+ */
+export async function startCallFromRequest(params: Record<string, unknown>, can = canRun): Promise<ServiceResult<{ call: RTCCall; videoRefused?: string; slowVoice?: string }>> {
+  let videoRefused: string | undefined
+  if (params.video === true && typeof params.caller === 'string' && !isPerson(params.caller)) {
+    for (const name of ['publicMeetings', 'agentVoice']) {
+      const c = await can(name).catch(() => ({ can: false, why: 'could not check' }))
+      if (!c.can) { videoRefused = `${name}: ${c.why}`; break }
+    }
+  }
+  // F109: a fast-voice agent here whose speaking side this host cannot run still talks, through its main session
+  // (slower); the call says why, so the app can tell the person instead of leaving them waiting
+  let slowVoice: string | undefined
+  for (const ref of [params.caller, params.callee]) {
+    if (typeof ref !== 'string' || !answeringAgent(ref)) continue
+    const c = await can('speakingSide').catch(() => ({ can: false, why: 'could not check' }))
+    if (!c.can) slowVoice = `speakingSide: ${c.why}`
+    break
+  }
+  const r = startCall(videoRefused ? { ...params, video: false } : params)
+  return r.data && (videoRefused || slowVoice) ? { ...r, data: { ...r.data, ...(videoRefused && { videoRefused }), ...(slowVoice && { slowVoice }) } } : r
+}
+
 export function startCall(params: Record<string, unknown>): ServiceResult<{ call: RTCCall }> {
   if (params.caller === undefined || params.caller === '') return missingField('caller')
   if (params.callee === undefined || params.callee === '') return missingField('callee')
@@ -43,8 +97,33 @@ export function startCall(params: Record<string, unknown>): ServiceResult<{ call
   if (params.caller === params.callee) return invalidField('callee', 'a call needs two parties')
   const ttl = params.ttlSeconds ?? DEFAULT_TTL_S
   if (typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl < 1 || ttl > MAX_TTL_S) return invalidField('ttlSeconds', `ttlSeconds must be 1 to ${MAX_TTL_S}`)
+  if (params.video !== undefined && typeof params.video !== 'boolean') return invalidField('video', 'video must be true or false')
+  for (const ref of [params.caller, params.callee] as string[]) {
+    const who = voicelessAgent(ref)
+    if (who) return forbidden(`${who} has no fast voice: only a Jarvis agent with its cerebellum on can call or be called`)
+  }
+  // F042: this host's rules for calls (a rule with action "call", or one for any action)
+  const caller = resolveParty(params.caller as string)
+  const callee = resolveParty(params.callee as string)
+  // A call cannot wait (F118): an ask is refused now with a quarantine entry; approving it lets the next identical call through, once
+  const decision = holdForApproval(checkPolicy(caller, callee, 'call'), caller, callee, 'call')
+  if (!decision.allowed) return policyDeniedResult(decision)
   try {
-    const call = createCall(params.caller as string, params.callee as string, ttl * 1000)
+    const call = createCall(params.caller as string, params.callee as string, ttl * 1000, Date.now(), params.video === true)
+    // A person calling a fast-voice agent here: the agent answers now, through the same state machine as any answer,
+    // so the phone has a live call whose callId its voice turns name. Nothing to ring: the callee is an agent.
+    // Its media end is this server (the speaking side), already up, so it connects too: only the answering device may
+    // send rtc:connected, and that is agent:<id>, which nothing else speaks for. Left accepted, the call timed out
+    // 15 s later in the middle of the conversation (2026-12-02, call eac4b22a).
+    const agent = isPerson(call.caller) ? answeringAgent(call.callee) : null
+    if (agent) {
+      const deviceId = `agent:${agent.id}`
+      const accepted = applyCallEvent(call.callId, { type: 'rtc:accept', callId: call.callId, eventId: `auto-accept-${call.callId}`, actor: call.callee, deviceId })
+      const r = accepted.ok ? applyCallEvent(call.callId, { type: 'rtc:connected', callId: call.callId, eventId: `auto-connect-${call.callId}`, actor: call.callee, deviceId }) : accepted
+      if (r.ok) return { data: { call: r.call }, status: 201 }
+      console.warn(`[Calls] ${agent.name} could not answer call ${call.callId}: ${r.reason}`)
+      return { data: { call: accepted.ok ? accepted.call : call }, status: 201 }
+    }
     // Ring the callee's phone. Fire-and-forget: a push must never delay or fail starting the call.
     pushCall(call).catch(err => console.warn('[Push] call push failed:', err))
     return { data: { call }, status: 201 }

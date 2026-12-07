@@ -8,8 +8,8 @@
 
 **The OS for AI-first organizations — orchestrate any AI agent with persistent memory, agent-to-agent messaging, and multi-machine support.**
 
-[![Version](https://img.shields.io/badge/version-0.106.108-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%20(WSL2)-lightgrey)](https://github.com/23blocks-OS/ai-maestro)
+[![Version](https://img.shields.io/badge/version-0.107.71-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/23blocks-OS/ai-maestro)
 [![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/23blocks-OS/ai-maestro?style=social)](https://github.com/23blocks-OS/ai-maestro)
 
@@ -36,6 +36,20 @@ Within a week I was running 35 agents across terminals. They were productive, bu
 - **Multi-machine from day one** — Peer mesh network with no central server. Nobody else does this.
 - **Agents that communicate** — The Agent Messaging Protocol (AMP) lets agents coordinate directly. You orchestrate, they collaborate.
 - **Yours, entirely** — MIT licensed. No account, no telemetry, no per-seat pricing, no hosted tier we upsell you to. Your code and your agents stay on your machines.
+
+### Agent types
+
+AI Maestro is the container and orchestrator for agents. With the open protocols (AMP messaging, AID identity, ADP devices, AFP files, Agent Actions pages) it is the common framework that agents run on. The protocols are open, so another container can implement them too. Simple and Lola agents need only the protocols; a Jarvis agent's parts run inside AI Maestro today.
+
+"Any AI agent" above means any program. The program runs in the agent's session. What the agent is made of is its **type**. A type is skills plus composition. Skills shape how the agent's one session works. Composition adds parts that run beside the session, on their own models, coordinated with it.
+
+| Type | What it is |
+|------|------------|
+| **Simple** | One session running any program (Claude Code, Codex, Grok Build, ...). The default. An agent with no type is simple. |
+| **Lola** | Skills only. One session on the open [lolabot framework](https://github.com/23blocks-OS/lolabot): a brain folder, memory and working habits. |
+| **Jarvis** | Skills plus composition. The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. Its parts come from a private module. A host without the module runs Jarvis agents through their main session. |
+
+You set the type in the agent profile or the create wizard. Turn on Settings, Experiments, "Jarvis agent support" first. The type moves with the agent between hosts. Your own types live in a git repo: add one by its URL, and a type can build on another type ([F133](./backlog/F133-agent-definitions-catalog.md)). [How types work](./docs/ARCHITECTURE.md#agent-types).
 
 ---
 
@@ -102,9 +116,17 @@ This installs everything you need:
 **Time:** 5-10 minutes · **Requires:** Node.js 24, tmux, and **4 GB of RAM** to build (or 2 GB plus swap; once built it runs in a few hundred MB) · *Optional:* Claude Code 2.1.287+ for the [inbox mod](docs/CLAUDE-CODE-MODS.md)
 
 <details>
-<summary>Windows (WSL2) / Linux notes</summary>
+<summary>Windows / Linux notes</summary>
 
-**Windows:** Install WSL2 first (PowerShell as Administrator, then restart), then open **Ubuntu** from the Start menu and run the curl command there:
+**Windows, native (no WSL):** in PowerShell, no administrator needed:
+
+```powershell
+irm https://raw.githubusercontent.com/23blocks-OS/ai-maestro/main/install.ps1 | iex
+```
+
+Agents run in [psmux](https://github.com/psmux/psmux) (a native Windows tmux) and the agent tools in Git Bash. [Native Windows guide](./docs/WINDOWS-NATIVE.md)
+
+**Windows, WSL2:** Install WSL2 first (PowerShell as Administrator, then restart), then open **Ubuntu** from the Start menu and run the curl command there:
 
 ```powershell
 wsl --install
@@ -187,6 +209,12 @@ Alongside it: **Code Graph** (interactive visualization of your entire codebase 
 
 Talk to an agent in a chat view, on desktop or on your phone. When the agent asks a question or needs an approval, it shows up as a card you can click, and the click sends the same key you would press in the terminal. Claude Code, Codex and Grok Build all work here. [How the chat works →](docs/CHAT-ARCHITECTURE.md)
 
+### Rules and Approvals
+
+*I wanted my agents to work alone, but not to delete each other or message payroll.*
+
+One rules file per host says who may message or call whom, and which changes to an agent need a person: creating, deleting or moving an agent, raising its permission mode, giving it a new credential. Each rule allows, denies or asks. An ask holds the request until an approver says yes, in Settings, from the phone, or with a signed reply. Every refusal says which rule and why. [Rules and approvals →](https://aimaestro.sh/rules.html)
+
 ### Secrets
 
 *I kept pasting API keys into chats, and the model kept seeing them.*
@@ -259,19 +287,19 @@ aimaestro-agent.sh create worker --ecs
 
 ## Meet Lola — Your First Hire
 
-Every AI-first organization starts with one agent. **Lola** is yours — a batteries-included Chief of Staff framework built for AI Maestro. She handles email triage, semantic memory, task management, and content security out of the box. Install the platform, deploy Lola, and you have your first employee on day one.
+Every AI-first organization starts with one agent. Make your first one a **Lola** agent: the Lola type runs on AI Maestro, with one session on the open [lolabot framework](https://github.com/23blocks-OS/lolabot). The framework gives the agent a brain folder, memory and working habits, so it can work as your Chief of Staff: email triage, task management and content security.
 
 ```bash
-# Clone and deploy Lola on AI Maestro
+# Get the lolabot framework, then make the agent's type Lola in its profile
 git clone https://github.com/23blocks-OS/lolabot.git
 cd lolabot && ./setup.sh
 ```
 
 **The LolaBot Ecosystem:**
-- **[LolaBot Framework](https://github.com/23blocks-OS/lolabot)** — Open-source agent framework. Build your own Lola.
+- **[LolaBot Framework](https://github.com/23blocks-OS/lolabot)** — Open-source skills and habits for the Lola type. Build your own Lola.
 - **[lolabots.com](https://lolabots.com)** — The LolaBot Factory. Pre-built agent templates, one-click deploy.
 
-[Learn more about Lola →](https://github.com/23blocks-OS/lolabot)
+[Learn more about Lola →](https://github.com/23blocks-OS/lolabot) · [All agent types](#agent-types)
 
 ---
 
@@ -330,7 +358,7 @@ Pick your own set with the [plugin builder](./plugin/README.md). More on the [sk
 
 ## Protocols
 
-AI Maestro uses the open protocols under [github.com/agentmessaging](https://github.com/agentmessaging): four today, and a fifth, [ADP](https://agentdevices.org), for devices, on its way. Each works without the others.
+AI Maestro uses the open protocols under [github.com/agentmessaging](https://github.com/agentmessaging): six today. Each works without the others.
 
 | Protocol | Covers | Specification |
 |---|---|---|
@@ -339,6 +367,7 @@ AI Maestro uses the open protocols under [github.com/agentmessaging](https://git
 | **AAP** — Agent Actions Protocol | Actions from agent-drawn pages back to the agent | [agentactions.org](https://agentactions.org) |
 | **AFP** — Agent Files Protocol | Files shared by reference through S3-compatible storage | [agentmessaging/agent-files](https://github.com/agentmessaging/agent-files) |
 | **ADP** — Agent Device Protocol | Agents own and use real devices: signed, approved on the device, no cloud. Controller in progress | [agentdevices.org](https://agentdevices.org) |
+| **Agent Type Protocol** (draft 0.1) | An agent type, skills plus composition, written as a git repository so any container can run it | [agentmessaging/agent-type-protocol](https://github.com/agentmessaging/agent-type-protocol) |
 
 [Protocols page](https://aimaestro.sh/protocols.html) · [AID, AMP and AAP mapped onto the Poppy draft](./docs/AID-POPPY-MAPPING.md) (a design note, nothing implemented) · [AMP outbox design](./docs/AMP-OUTBOX-DESIGN.md) (a proposal, not built)
 
@@ -392,6 +421,7 @@ The documentation site is **[aimaestro.sh](https://aimaestro.sh)** (install and 
 - [Chat Architecture](./docs/CHAT-ARCHITECTURE.md) — how messages reach an agent, and how questions come back
 - [Intelligence Guide](./docs/AGENT-INTELLIGENCE.md) · [Code Graph](./docs/images/code_graph01.png) · [Long-term memory](./docs/LONG-TERM-MEMORY.md)
 - [Secrets](./docs/SECRETS.md) — agents use a credential without seeing it
+- [Rules and approvals](https://aimaestro.sh/rules.html) — who may reach whom, and what needs a person · [Spec](./docs/SPEC-POLICY-RULES.md)
 - [Claude Code mods](./docs/CLAUDE-CODE-MODS.md) — inbox and secrets mods, and Claude Code versions
 - [Agent programs](./docs/AGENT-PROGRAMS.md) — what Claude Code, Codex and Grok Build each support
 - [Operations Guide](./docs/OPERATIONS-GUIDE.md)
@@ -401,6 +431,7 @@ The documentation site is **[aimaestro.sh](https://aimaestro.sh)** (install and 
 
 **Open Protocols:**
 - [AMP](https://agentmessaging.org) · [AID](https://agentids.org) · [AAP](https://agentactions.org) · [AFP](https://github.com/agentmessaging/agent-files) · [ADP](https://agentdevices.org)
+- [What AI Maestro gives back](./docs/CONTRIBUTIONS-UPSTREAM.md): our fixes and proposals in other open-source projects
 - Design notes: [AID, AMP and AAP on the Poppy draft](./docs/AID-POPPY-MAPPING.md) · [AMP outbox (proposal)](./docs/AMP-OUTBOX-DESIGN.md)
 
 **Extending:**
@@ -495,7 +526,7 @@ MIT — see [LICENSE](./LICENSE). Free for any purpose, including commercial.
 No. Claude Code, Codex and Grok Build get first-class support (launch, chat, status, approval cards), and any other terminal agent runs in the terminal tab. See [what each one supports](./docs/AGENT-PROGRAMS.md).
 
 **Does it work on Linux / Windows?**
-Yes. macOS and Linux natively. Windows via WSL2 — see the [Windows guide](./docs/WINDOWS-INSTALLATION.md).
+Yes. macOS and Linux natively. Windows natively with psmux ([native Windows guide](./docs/WINDOWS-NATIVE.md)), or via WSL2 ([WSL2 guide](./docs/WINDOWS-INSTALLATION.md)).
 
 **Can agents on different machines talk to each other?**
 Yes. The [Agent Messaging Protocol (AMP)](https://agentmessaging.org) handles cross-machine messaging with cryptographic signatures and push notifications. No central server required.
@@ -510,7 +541,7 @@ The `agent-actions` skill lets an agent draw interactive HTML pages (dashboards,
 tmux gives you terminals. AI Maestro gives you an organization — persistent memory, agent-to-agent messaging, team coordination, Kanban boards, multi-machine mesh, cloud deployment, and gateway integrations. tmux is the foundation; AI Maestro is the building.
 
 **What is LolaBot?**
-[LolaBot](https://github.com/23blocks-OS/lolabot) is an open-source agent framework — a batteries-included Chief of Staff that handles email, memory, tasks, and security. The [LolaBot Factory](https://lolabots.com) offers pre-built agent templates for one-click deployment.
+[LolaBot](https://github.com/23blocks-OS/lolabot) is the open framework behind the Lola agent type. A Lola agent is one session on AI Maestro that runs lolabot: a brain folder, memory and working habits for email, tasks and security. The [LolaBot Factory](https://lolabots.com) offers pre-built agent templates for one-click deployment. See [Agent types](#agent-types).
 
 **What does it cost?**
 Nothing. MIT licensed, free for any purpose including commercial — no seats, no usage fees, no paid tier. You bring your own agent subscriptions (Claude Code, Codex, Grok Build, whatever you already pay for) and AI Maestro just runs them. Note that some tools in this space are *source-available* rather than open source, under licenses that forbid offering them as a service; MIT has no such restriction.

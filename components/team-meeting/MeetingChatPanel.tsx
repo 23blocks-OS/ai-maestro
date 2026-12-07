@@ -48,7 +48,7 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
   const [inputText, setInputText] = useState('')
   const [sending, setSending] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
-  const { getSessionActivity } = useSessionActivity()
+  const { presenceOf } = useSessionActivity()
 
   // Auto-scroll on new messages
   useEffect(() => {
@@ -121,7 +121,7 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
           All
         </button>
         {agents.map(agent => {
-          const name = agent.label || agent.name || agent.alias || agent.id.slice(0, 8)
+          const name = agent.label || agent.name || agent.id.slice(0, 8)
           return (
             <button
               key={agent.id}
@@ -172,14 +172,9 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
         {(() => {
           // Determine which agents to show status for
           const targetAgents = recipient === 'all' ? agents : agents.filter(a => a.id === recipient)
-          const activeAgents = targetAgents.filter(a => {
-            const info = getSessionActivity(a.name, a.id)
-            return info?.status === 'active'
-          })
-          const waitingAgents = targetAgents.filter(a => {
-            const info = getSessionActivity(a.name, a.id)
-            return info?.status === 'waiting'
-          })
+          // The shared rule (presenceOf, keyed with the host): a raw 'waiting' can be plain idle, not a question
+          const activeAgents = targetAgents.filter(a => presenceOf(a) === 'working')
+          const waitingAgents = targetAgents.filter(a => presenceOf(a) === 'needs-you')
 
           return (
             <>

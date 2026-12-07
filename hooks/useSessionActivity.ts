@@ -17,19 +17,11 @@
  */
 
 import { useCallback, useSyncExternalStore } from 'react'
-import { presenceFrom, type AgentPresence } from '@/lib/agent-presence'
+import { lookupActivity as lookup, presenceFromActivity, blockedFromActivity, type SessionActivityInfo, type SessionActivityMap, type PresenceSubject } from '@/lib/agent-presence'
 import type { StatusSnapshot } from '@/lib/transcript-snapshot'
 
-export type SessionActivityStatus = 'active' | 'idle' | 'waiting'
-
-export interface SessionActivityInfo {
-  lastActivity: string
-  status: SessionActivityStatus
-  hookStatus?: string
-  notificationType?: string
-}
-
-export type SessionActivityMap = Record<string, SessionActivityInfo>
+export type { SessionActivityStatus, SessionActivityInfo, SessionActivityMap, PresenceSubject } from '@/lib/agent-presence'
+export { presenceFromActivity, blockedFromActivity } from '@/lib/agent-presence'
 
 /** What the terminal status bar shows (model, context, /compact hint, cost...), per agent id and name. Server: services/status-snapshots-service.ts */
 export type { StatusSnapshot }
@@ -200,25 +192,6 @@ const getServerSnapshot = () => serverSnapshot
 
 // ── Reading it ──────────────────────────────────────────────────────────────
 
-export interface PresenceSubject {
-  id?: string
-  name?: string
-  alias?: string
-  session?: { status?: string; tmuxSessionName?: string } | null
-  sessions?: Array<{ status?: string }> | null
-}
-
-function lookup(activity: SessionActivityMap, sessionName?: string | null, agentId?: string | null): SessionActivityInfo | null {
-  return (sessionName ? activity[sessionName] : undefined) || (agentId ? activity[agentId] : undefined) || null
-}
-
-/** The one mapping from an agent to its status, used by every view */
-export function presenceFromActivity(activity: SessionActivityMap, agent: PresenceSubject, opts: { online?: boolean } = {}): AgentPresence {
-  const online = opts.online ?? (agent.session?.status === 'online' || agent.sessions?.[0]?.status === 'online')
-  const info = lookup(activity, agent.name || agent.alias || agent.session?.tmuxSessionName, agent.id)
-  return presenceFrom({ online, activity: info?.status, hookStatus: info?.hookStatus, notificationType: info?.notificationType })
-}
-
 /** The snapshot for an agent (by id, else by name), or null. Same lookup the activity uses. */
 export function snapshotFromMap(snapshots: SnapshotMap, agent: { id?: string; name?: string; alias?: string; session?: { tmuxSessionName?: string } | null }): StatusSnapshot | null {
   return (agent.id ? snapshots[agent.id] : undefined)
@@ -238,9 +211,12 @@ export function useSessionActivity() {
   const isSessionActive = useCallback((sessionName: string) => activity[sessionName]?.status === 'active', [activity])
   /** An agent's status, the same everywhere */
   const presenceOf = useCallback(
-    (agent: PresenceSubject, opts?: { online?: boolean }) => presenceFromActivity(activity, agent, opts),
+    (agent: PresenceSubject) => presenceFromActivity(activity, agent),
     [activity]
   )
+
+  /** Why it needs you, when no hook says so */
+  const blockedOf = useCallback((agent: PresenceSubject) => blockedFromActivity(activity, agent), [activity])
 
   /** An agent's status snapshot (model, context, /compact hint, cost, mode...), the same everywhere */
   const snapshotOf = useCallback(
@@ -259,6 +235,7 @@ export function useSessionActivity() {
     isSessionWaiting,
     isSessionActive,
     presenceOf,
+    blockedOf,
     reconnect: connect,
   }
 }

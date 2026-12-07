@@ -42,7 +42,7 @@ export default function SelectedAgentsBar({
             <span className="text-sm text-gray-500">Select agents to start a meeting</span>
           ) : (
             selectedAgents.map(agent => {
-              const displayName = agent.label || agent.name || agent.alias || ''
+              const displayName = agent.label || agent.name || ''
               return (
                 <div
                   key={agent.id}

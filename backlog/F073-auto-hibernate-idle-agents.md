@@ -1,6 +1,6 @@
 # F073 — Hibernate idle agents by rule, and wake them for a message or a task
 
-**Status:** Todo (idea to shape)
+**Status:** Done
 **Type:** Feature
 **Created:** 2026-11-03
 
@@ -20,6 +20,27 @@ Today (0.106.65), from the code: hibernation is by hand only (Hibernate button o
 starts a new conversation (only the terminal/streaming mode switch resumes one). The agent's schedules wake
 it; a new message or a board instruction does not, so mail waits until something else wakes it. That is
 why nobody hibernates agents today.
+
+**Done 2026-11-20 (0.106.254): wake on message.** `preferences.wakeOnMessage` (Agent Profile > Work Configuration >
+"Wake for messages", or `PATCH /api/agents/<id>` with `{"preferences":{"wakeOnMessage":true}}`). `deliver()` in
+`lib/message-delivery.ts` starts an asleep agent with `wakeAgent` before the wake chain; the wake queue types the
+notice once the program settles. Off by default: each start is a new program using memory.
+
+**Done 2026-11-21 (0.106.255): wake on board instruction.** The same setting. `handToAgent` in
+`services/agent-tasks-service.ts` starts the asleep agent, waits for its first hook report (`waitUntilReady` in
+`lib/session-idle.ts`), then types the instruction and marks the comment sent; forwarded instructions go the same way on
+the agent's host.
+
+**Done 2026-11-21 (0.106.256): hibernate when idle.** Per agent, not per host (it answers the open question below: each
+agent opts in, so no host owner surprises another's agent): `preferences.hibernateAfterIdleHours` (1-168).
+`services/idle-hibernate-service.ts` runs every 5 minutes; only Claude Code agents (the hook says idle), never while
+working, asking, in a meeting, with wakes queued or streaming.
+
+**Done 2026-11-21 (0.106.259): resume on wake.** Claude Code's launch option `continue` (wake dialog, "remember" keeps it on
+the agent) makes every wake resume the agent's own conversation via `resumableSessionId` (its `claudeSessionId`, and
+only when the file is quiet). No age limit.
+
+**Done 2026-12-02 (plugin 1.19.42, 0.107.48): the CLI flags.** `aimaestro-agent.sh update <agent> --hibernate-after <1-168|off> --wake-on-message on|off`.
 
 ## Why It's Needed
 

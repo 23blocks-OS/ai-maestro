@@ -1,8 +1,10 @@
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
+import { migrateExperiments, typeFields } from './agent-brain.mjs'
+import { applyTypeSkills, installedBases } from './agent-types.mjs'
 import { v4 as uuidv4 } from 'uuid'
-import type { Agent, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType } from '@/types/agent'
+import type { Agent, AgentView, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential, AgentType } from '@/types/agent'
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
 import { getSelfHost, getSelfHostId, isSelf } from '@/lib/hosts-config'
 import { renameInIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
@@ -10,10 +12,14 @@ import { invalidateAgentCache } from '@/lib/messageQueue'
 import { sessionExistsSync, killSessionSync, renameSessionSync } from '@/lib/agent-runtime'
 import { pruneAgentBackups } from '@/lib/agent-backup-retention'
 import { computeHash, getGenderFromHash, getAvatarUrl } from '@/lib/hash-utils'
+import { writeFileAtomicSync } from '@/lib/atomic-write.mjs'
 
 const AIMAESTRO_DIR = path.join(os.homedir(), '.aimaestro')
 const AGENTS_DIR = path.join(AIMAESTRO_DIR, 'agents')
 const REGISTRY_FILE = path.join(AGENTS_DIR, 'registry.json')
+// The registry's shape version, kept beside it: registry.json stays a plain list, which the hook and scripts read
+const SCHEMA_FILE = path.join(AGENTS_DIR, 'registry.schema.json')
+export const REGISTRY_SCHEMA = 1
 
 // Real names containing "IA" (feminine) or "AI" (masculine) to match avatar gender
 const FEMALE_NAMES = [
@@ -144,76 +150,193 @@ function backfillRuntime(agents: Agent[]): boolean {
   return changed
 }
 
+const MODEL_ARG = /(^|\s)--model(?:=|\s+)(\S+)/
+
+/**
+ * One record brought to the current shape (B045). Mutates it; true when it changed. Runs over the whole file once
+ * per schema version (migrateRegistry) and on every save (storedAgent), so a record from an older host, an import
+ * or an older client is stored in the current shape too.
+ */
+export function migrateRecord(agent: Agent): boolean {
+  const a = agent as Agent & { claudeArgs?: string }
+  let changed = false
+  // claudeArgs was renamed programArgs
+  if (a.claudeArgs !== undefined) {
+    if (!a.programArgs) a.programArgs = a.claudeArgs
+    delete a.claudeArgs
+    changed = true
+  }
+  // experiments.speakingSide became type and brain
+  if (migrateExperiments(a)) changed = true
+  if (backfillRuntime([a])) changed = true
+  // alias was renamed name
+  if (a.alias !== undefined) {
+    if (!a.name && a.alias) a.name = a.alias
+    delete a.alias
+    changed = true
+  }
+  // The model lives in one place, agent.model: a remembered launch option or a --model in the extra arguments moves there
+  const opts = a.launchOptions as Record<string, string | boolean> | undefined
+  if (opts && 'model' in opts) {
+    if (typeof opts.model === 'string' && opts.model.trim()) a.model = opts.model.trim()
+    const { model: _moved, ...rest } = opts
+    if (Object.keys(rest).length > 0) a.launchOptions = rest
+    else delete a.launchOptions
+    changed = true
+  }
+  const fromArgs = typeof a.programArgs === 'string' ? a.programArgs.match(MODEL_ARG) : null
+  if (fromArgs) {
+    if (!a.model) a.model = fromArgs[2]
+    a.programArgs = a.programArgs!.replace(new RegExp(MODEL_ARG.source, 'g'), ' ').replace(/\s+/g, ' ').trim()
+    changed = true
+  }
+  // "Claude" (the product's name) was stored as a model by older versions; it means the tool's own default
+  if (typeof a.model === 'string' && (!a.model.trim() || a.model.trim().toLowerCase() === 'claude')) {
+    delete a.model
+    changed = true
+  }
+  return changed
+}
+
+function readSchema(): number {
+  try {
+    const v = JSON.parse(fs.readFileSync(SCHEMA_FILE, 'utf-8'))?.version
+    return typeof v === 'number' ? v : 0
+  } catch {
+    return 0
+  }
+}
+
+/** The one-time migration: a copy of the file as it was, every record in the current shape, then the version */
+function migrateRegistry(agents: Agent[]) {
+  const backup = `${REGISTRY_FILE}.pre-v${REGISTRY_SCHEMA}`
+  try {
+    if (!fs.existsSync(backup)) fs.copyFileSync(REGISTRY_FILE, backup)
+  } catch (error) {
+    console.error(`[Agent Registry] Migration skipped: could not keep a copy at ${backup}:`, error)
+    return
+  }
+  const changed = agents.filter(a => migrateRecord(a)).length
+  // A failed save leaves the version behind, so the next load tries again
+  if (!saveAgents(agents)) return
+  writeFileAtomicSync(SCHEMA_FILE, JSON.stringify({ version: REGISTRY_SCHEMA }) + '\n')
+  console.log(`[Agent Registry] Registry at schema ${REGISTRY_SCHEMA}: ${changed} of ${agents.length} record(s) updated; the old file is at ${backup}`)
+}
+
 /**
  * Load all agents from registry
  */
 // mtime-based cache to avoid redundant disk reads within the same tick
 let _cachedAgents: Agent[] | null = null
 let _cachedMtimeMs: number = 0
+// B042: set while registry.json exists but cannot be read or parsed. saveAgents refuses while it is
+// set, because every write path is load-change-save and would replace all agents with the few it saw.
+let _registryError: { error: string; at: string; backup?: string } | null = null
+// The last list that parsed, served to readers while the file cannot be read
+let _lastGoodAgents: Agent[] = []
+let _lastGoodCopied = false
+
+/** Why registry.json cannot be read, or null when it can (the Doctor's agent-registry check) */
+export function getRegistryError() {
+  return _registryError
+}
+
+function markUnreadable(error: unknown, mtimeMs: number): Agent[] {
+  const message = error instanceof Error ? error.message : String(error)
+  if (_registryError?.error !== message) {
+    // Keep the bad file for the operator before anything else touches it; never deleted by us
+    let backup: string | undefined = `${REGISTRY_FILE}.corrupt-${Math.round(mtimeMs) || Date.now()}`
+    try {
+      if (!fs.existsSync(backup)) fs.copyFileSync(REGISTRY_FILE, backup)
+    } catch {
+      backup = undefined
+    }
+    _registryError = { error: message, at: new Date().toISOString(), ...(backup ? { backup } : {}) }
+    console.error(`[Agent Registry] ${REGISTRY_FILE} cannot be read (${message}); saves are refused until it is fixed.${backup ? ` Copy kept at ${backup}` : ''}`)
+  }
+  _cachedAgents = null
+  _cachedMtimeMs = 0
+  return _lastGoodAgents
+}
 
 export function loadAgents(): Agent[] {
+  let mtimeMs = 0
   try {
     ensureAgentsDir()
 
+    // No file is a fresh install: an empty list is the truth, and saving it is safe
     if (!fs.existsSync(REGISTRY_FILE)) {
       _cachedAgents = null
       _cachedMtimeMs = 0
+      _registryError = null
       return []
     }
 
     // Return cached data if file hasn't changed
     const stat = fs.statSync(REGISTRY_FILE)
+    mtimeMs = stat.mtimeMs
     if (_cachedAgents && stat.mtimeMs === _cachedMtimeMs) {
       return _cachedAgents
     }
 
-    const data = fs.readFileSync(REGISTRY_FILE, 'utf-8')
-    const agents = JSON.parse(data)
-
-    if (!Array.isArray(agents)) return []
-
-    // Migrate claudeArgs → programArgs (field was renamed)
-    let needsMigration = false
-    for (const agent of agents) {
-      if ((agent as any).claudeArgs && !agent.programArgs) {
-        agent.programArgs = (agent as any).claudeArgs
-        delete (agent as any).claudeArgs
-        needsMigration = true
-      }
+    let agents: Agent[]
+    try {
+      agents = JSON.parse(fs.readFileSync(REGISTRY_FILE, 'utf-8'))
+      if (!Array.isArray(agents)) throw new Error('the file does not hold a list of agents')
+    } catch (error) {
+      return markUnreadable(error, mtimeMs)
     }
-    if (needsMigration) {
-      saveAgents(agents)
-      console.log('[Agent Registry] Migrated claudeArgs → programArgs')
-    }
+    _registryError = null
+    _lastGoodAgents = agents
 
-    // Backfill runtime for agents that predate the runtime field
-    if (backfillRuntime(agents)) {
-      saveAgents(agents)
-      console.log('[Agent Registry] Backfilled runtime field on existing agents')
-    }
+    // Old record shapes are brought forward once per file version, never on every read
+    if (readSchema() < REGISTRY_SCHEMA) migrateRegistry(agents)
 
     _cachedAgents = agents
     _cachedMtimeMs = stat.mtimeMs
     return agents
   } catch (error) {
-    console.error('Failed to load agents:', error)
-    return []
+    // stat/read failures (EACCES, EIO) are "cannot read" too, never "no agents"
+    return markUnreadable(error, mtimeMs)
   }
 }
 
 /**
- * Save agents to registry
+ * Save agents to registry. Atomic (B042): readers and crashes see the old file or the new one.
+ * Refuses, returning false, while registry.json exists but cannot be read.
  */
+/**
+ * The record as stored: without the fields the agent listing computes while it runs. A load-modify-save of a
+ * listed agent wrote them to disk, and a stale "running" or meeting room then read back as fact.
+ */
+export function storedAgent(agent: Agent | AgentView): Agent {
+  const { credentialCheck, sharedFolder, credentialLogin, inMeeting, session, isOrphan, lifecycle, ...stored } = agent as AgentView
+  // A copy: the caller's object (often the cached list) is not changed by saving it
+  const record: Agent = { ...stored, ...(stored.launchOptions ? { launchOptions: { ...stored.launchOptions } } : {}) }
+  migrateRecord(record)
+  return record
+}
+
 export function saveAgents(agents: Agent[]): boolean {
+  if (_registryError) {
+    console.error(`[Agent Registry] Save refused: ${REGISTRY_FILE} cannot be read (${_registryError.error}). Restore it; see the Doctor.`)
+    return false
+  }
   try {
     ensureAgentsDir()
 
-    const data = JSON.stringify(agents, null, 2)
-    fs.writeFileSync(REGISTRY_FILE, data, 'utf-8')
+    // One step back for the operator: the file as it was before this process first changed it
+    if (!_lastGoodCopied && fs.existsSync(REGISTRY_FILE)) {
+      fs.copyFileSync(REGISTRY_FILE, `${REGISTRY_FILE}.last-good`)
+      _lastGoodCopied = true
+    }
+
+    writeFileAtomicSync(REGISTRY_FILE, JSON.stringify(agents.map(storedAgent), null, 2))
 
     // Invalidate cache so next loadAgents() re-reads from disk
     _cachedAgents = null
     _cachedMtimeMs = 0
+    _lastGoodAgents = agents
 
     return true
   } catch (error) {
@@ -235,6 +358,9 @@ export function saveAgents(agents: Agent[]): boolean {
  * other keys). Best-effort: failures are logged, never thrown — provisioning an
  * agent must not fail because a project dir is read-only or missing.
  */
+/** Thrown before the rename when .claude.json changed since our read (trustProjectDirectory) */
+class ConcurrentChange extends Error {}
+
 /**
  * Pre-accept Claude Code's "Do you trust the files in this folder?" prompt for
  * an agent's working directory.
@@ -253,28 +379,68 @@ export function saveAgents(agents: Agent[]): boolean {
  *
  * Only ever sets the flag to true for a directory the operator named; never
  * removes trust, and never touches any other project entry.
+ *
+ * B042: the file is shared with every running Claude Code process. It goes to the
+ * file the agent's Claude Code reads (its config-dir profile, else
+ * $CLAUDE_CONFIG_DIR, else the home folder), is never created, is refused when it
+ * is a link, not a regular file, or does not parse, and is written atomically
+ * after checking just before the rename that nobody changed it since our read.
  */
-export function trustProjectDirectory(workingDirectory?: string | null): boolean {
+/**
+ * A folder as Claude Code names it in ~/.claude.json "projects". On Windows that is the path with forward
+ * slashes ("C:/Users/Bob/agents/lola"); an entry under "C:\\Users\\Bob\\agents\\lola" is never read, so the trust
+ * dialog still appeared (native Windows, F041; seen with Claude Code on Windows 11).
+ */
+export function claudeProjectKey(realPath: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? realPath.replace(/\\/g, '/') : realPath
+}
+
+export function trustProjectDirectory(workingDirectory?: string | null, credential?: AgentCredential | null): boolean {
   try {
     if (!workingDirectory || !path.isAbsolute(workingDirectory)) return false
     if (workingDirectory === '/' || workingDirectory === os.homedir()) return false
     if (!fs.existsSync(workingDirectory)) return false
+    // Claude Code keys projects by the real path of its folder (/tmp → /private/tmp on macOS)
+    const projectKey = claudeProjectKey(fs.realpathSync(workingDirectory))
 
-    const claudeJson = path.join(os.homedir(), '.claude.json')
-    if (!fs.existsSync(claudeJson)) return false
+    const configDir = (credential?.kind === 'config-dir' && credential.dir) || process.env.CLAUDE_CONFIG_DIR || os.homedir()
+    const claudeJson = path.join(configDir, '.claude.json')
 
-    const config = JSON.parse(fs.readFileSync(claudeJson, 'utf-8'))
-    config.projects = config.projects || {}
-    const entry = config.projects[workingDirectory]
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let before: fs.Stats
+      try { before = fs.lstatSync(claudeJson) } catch { return false } // never create it
+      if (!before.isFile()) {
+        console.warn(`[Registry] Not pre-trusting ${projectKey}: ${claudeJson} is a link or not a regular file`)
+        return false
+      }
 
-    // Already trusted — leave the file untouched rather than rewriting a large
-    // shared config for no reason.
-    if (entry && entry.hasTrustDialogAccepted === true) return true
+      const config = JSON.parse(fs.readFileSync(claudeJson, 'utf-8'))
+      if (!config || typeof config !== 'object' || Array.isArray(config)) return false
+      config.projects = config.projects || {}
+      const entry = config.projects[projectKey]
 
-    config.projects[workingDirectory] = { ...(entry || {}), hasTrustDialogAccepted: true }
-    fs.writeFileSync(claudeJson, JSON.stringify(config, null, 2))
-    console.log(`[Registry] Pre-trusted working directory: ${workingDirectory}`)
-    return true
+      // Already trusted — leave the file untouched rather than rewriting a large
+      // shared config for no reason.
+      if (entry && entry.hasTrustDialogAccepted === true) return true
+
+      config.projects[projectKey] = { ...(entry || {}), hasTrustDialogAccepted: true }
+      try {
+        writeFileAtomicSync(claudeJson, JSON.stringify(config, null, 2), {
+          // Claude Code wrote since our read: drop ours and redo it on its content
+          beforeRename: () => {
+            const now = fs.lstatSync(claudeJson)
+            if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) throw new ConcurrentChange()
+          },
+        })
+      } catch (err) {
+        if (err instanceof ConcurrentChange) continue
+        throw err
+      }
+      console.log(`[Registry] Pre-trusted working directory: ${projectKey} (in ${claudeJson})`)
+      return true
+    }
+    console.warn(`[Registry] Not pre-trusting ${projectKey}: ${claudeJson} kept changing`)
+    return false
   } catch (err) {
     // Never block agent provisioning on this — worst case the operator sees
     // the prompt once, which is the behaviour we had before.
@@ -290,6 +456,7 @@ export function writeAgentDirHint(agentName: string, workingDirectory?: string |
     if (!path.isAbsolute(workingDirectory)) return
     if (workingDirectory === '/' || workingDirectory === os.homedir()) return
     if (workingDirectory.includes('/claude-501/') || workingDirectory.startsWith('/private/tmp/') || workingDirectory.startsWith('/tmp/')) return
+    if (process.platform === 'win32' && workingDirectory.toLowerCase().startsWith(os.tmpdir().toLowerCase() + path.sep)) return
     if (!fs.existsSync(workingDirectory)) return
 
     const claudeDir = path.join(workingDirectory, '.claude')
@@ -450,7 +617,7 @@ export function getAgentByPartialName(partialName: string): Agent | null {
   // Exclude soft-deleted agents from partial name lookups
   const matches = agents.filter(a => {
     if (a.deletedAt) return false
-    const agentName = a.name || a.alias || ''
+    const agentName = a.name || ''
     const segments = agentName.split(/[-_]/)
     return segments.length > 1 && segments[segments.length - 1].toLowerCase() === lower
   })
@@ -503,6 +670,8 @@ export function createAgent(request: CreateAgentRequest): Agent {
   if (!/^[a-zA-Z0-9/_.-]+$/.test(agentName)) {
     throw new Error('Agent name must only contain alphanumeric characters, hyphens, underscores, dots, and forward slashes')
   }
+  // AMP 03 "Reserved names": _provider is the provider's own address
+  if (agentName === '_provider') throw new Error("The name '_provider' is reserved for the provider's own notices")
 
   // Determine deployment type
   const deploymentType: DeploymentType = request.deploymentType || 'local'
@@ -587,6 +756,8 @@ export function createAgent(request: CreateAgentRequest): Agent {
     ...(request.copilotHome ? { copilotHome: request.copilotHome } : {}),
     ...(request.launchOptions && Object.keys(request.launchOptions).length > 0 ? { launchOptions: request.launchOptions } : {}),
     permissionMode: request.permissionMode || 'supervised',
+    ...(request.credential ? { credential: request.credential } : {}),
+    ...typeFields(request.type, request.brain, installedBases()),
     runtime: request.runtime || 'tmux',
     launchCount: 0,
     tags: normalizeTags(request.tags),
@@ -631,14 +802,29 @@ export function createAgent(request: CreateAgentRequest): Agent {
   }
 
   agents.push(agent)
-  saveAgents(agents)
+  if (!saveAgents(agents)) {
+    throw new Error(getRegistryError()
+      ? 'The agent registry cannot be read, so new agents are not saved. Open the Doctor to fix it.'
+      : 'Could not save the agent registry')
+  }
   invalidateAgentCache()
 
   // Let detached sessions in this dir self-identify (statusline + AMP).
   writeAgentDirHint(agent.name, agent.workingDirectory)
-  trustProjectDirectory(agent.workingDirectory)
+  trustProjectDirectory(agent.workingDirectory, agent.credential)
+  installTypeSkills(agent)
 
   return agent
+}
+
+/** The skills of the agent's custom type into its folder (lib/agent-types.mjs); a failure never blocks the agent */
+function installTypeSkills(agent: Agent): void {
+  try {
+    const r = applyTypeSkills(agent)
+    if (r.installed.length || r.removed.length || r.skipped.length) console.log(`[Registry] ${agent.name}: type skills installed [${r.installed}] removed [${r.removed}] kept the agent's own [${r.skipped}]`)
+  } catch (err) {
+    console.warn(`[Registry] ${agent.name}: could not install its type's skills:`, (err as Error).message)
+  }
 }
 
 /**
@@ -695,8 +881,16 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
   if (updates.humanManager === null) updateData.humanManager = undefined
   if (updates.title === null || updates.title === '') updateData.title = undefined
   if (updates.voice === null) updateData.voice = undefined
-  if (updates.experiments === null) updateData.experiments = undefined
+  // A custom type is stored as its built-in base plus customType (lib/agent-types.mjs); simple is stored as no type
+  if (updates.type !== undefined) {
+    const fields: { type?: AgentType; customType?: string } = typeFields(updates.type, undefined, installedBases())
+    updateData.type = fields.type
+    updateData.customType = fields.customType
+  }
+  if (updates.brain === null || (updates.type !== undefined && updateData.type !== 'jarvis')) updateData.brain = undefined
+  if (updates.credential === null) updateData.credential = undefined
   if (updates.devicePeople === null) updateData.devicePeople = undefined
+  if (updates.deviceNetworks === null) updateData.deviceNetworks = undefined
   if (updates.managerAgentId === null) updateData.managerAgentId = undefined
   // null clears the Copilot launch fields
   if ((updates as any).programKind === null) updateData.programKind = undefined
@@ -743,6 +937,8 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
 
   saveAgents(agents)
   invalidateAgentCache()
+  // A new type brings its skills and takes the old type's away
+  if (updates.type !== undefined) installTypeSkills(agents[index])
   return agents[index]
 }
 
@@ -813,7 +1009,7 @@ export function incrementAgentMetric(
  * Extracted from deleteAgent() so it can be reused by both soft-delete and hard-delete paths.
  */
 function killAgentSessions(agent: Agent): void {
-  const agentName = agent.name || agent.alias
+  const agentName = agent.name
   if (!agentName) return
 
   // Kill sessions for all indices in the sessions array
@@ -837,7 +1033,7 @@ function killAgentSessions(agent: Agent): void {
  * Backs up: agent data dir, legacy message dirs, AMP dir, registry entry, AMP index entry.
  */
 function backupAgentData(agent: Agent): string | null {
-  const agentName = agent.name || agent.alias
+  const agentName = agent.name
   const backupBaseDir = path.join(AIMAESTRO_DIR, 'backups', 'agents')
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
   const backupDir = path.join(backupBaseDir, `${agent.id}-${timestamp}`)
@@ -914,7 +1110,7 @@ export function deleteAgent(id: string, hard: boolean = false, opts: { keepSessi
     return false // Agent not found
   }
 
-  const agentName = agentToDelete.name || agentToDelete.alias
+  const agentName = agentToDelete.name
 
   // Kill all tmux sessions belonging to this agent (both soft and hard delete)
   if (!opts.keepSessions) killAgentSessions(agentToDelete)
@@ -1015,7 +1211,7 @@ export function listAgents(includeDeleted: boolean = false): AgentSummary[] {
   const filtered = includeDeleted ? agents : agents.filter(a => !a.deletedAt)
 
   return filtered.map(a => {
-    const agentName = a.name || a.alias || 'unknown'
+    const agentName = a.name || 'unknown'
     const sessions: AgentSession[] = a.sessions || []
 
     // Find first online session for deprecated currentSession field
@@ -1115,7 +1311,7 @@ export function linkSession(agentId: string, sessionName: string, workingDirecto
   if (saved) invalidateAgentCache()
   // Let detached sessions in this dir self-identify (statusline + AMP).
   writeAgentDirHint(agents[index].name, agents[index].workingDirectory)
-  trustProjectDirectory(agents[index].workingDirectory)
+  trustProjectDirectory(agents[index].workingDirectory, agents[index].credential)
   return saved
 }
 
@@ -1229,7 +1425,7 @@ export function searchAgents(query: string): Agent[] {
 
   return agents.filter(a => {
     if (a.deletedAt) return false
-    const agentName = a.name || a.alias || ''
+    const agentName = a.name || ''
     const agentLabel = a.label || ''
     return (
       agentName.toLowerCase().includes(lowerQuery) ||
@@ -1483,7 +1679,7 @@ export function getEmailIndex(): EmailIndexResponse {
 
   for (const agent of agents) {
     if (agent.deletedAt) continue
-    const agentName = agent.name || agent.alias || 'unknown'
+    const agentName = agent.name || 'unknown'
     const addresses = agent.tools?.email?.addresses || []
 
     // Handle legacy single-address format
@@ -1787,7 +1983,7 @@ export function getAMPAddressIndex(): Record<string, AMPAddressIndexEntry> {
 
   for (const agent of agents) {
     if (agent.deletedAt) continue
-    const agentName = agent.name || agent.alias || 'unknown'
+    const agentName = agent.name || 'unknown'
     const addresses = agent.tools?.amp?.addresses || []
 
     // Handle legacy single-address in metadata
@@ -2440,7 +2636,7 @@ export function normalizeAllAgentHostIds(): {
       result.updated++
       result.agents.push({
         id: agent.id,
-        name: agent.name || agent.alias || 'unknown',
+        name: agent.name || 'unknown',
         oldHostId,
         newHostId
       })
@@ -2570,7 +2766,7 @@ export async function checkMeshAgentExists(
     result.host = selfHostId
     result.agent = {
       id: localAgent.id,
-      name: localAgent.name || localAgent.alias || '',
+      name: localAgent.name || '',
       label: localAgent.label,
       hostId: localAgent.hostId || selfHostId,
       status: localAgent.status,
@@ -2583,9 +2779,35 @@ export async function checkMeshAgentExists(
   }
   result.checkedHosts.push(selfHostId)
 
-  // Check peer hosts in parallel
-  const peerHosts = getPeerHosts()
+  // A connected peer's /mesh copy answers with the same rules the peer itself uses (lib/messageQueue.ts
+  // resolveAgent): id, exact name, alias, a session name ("website_1"), then the last segment of a name ("crm"
+  // matches "23blocks-api-crm"). Its list is complete, so a connected peer is never asked; only peers off the mesh are.
   const normalizedName = name.toLowerCase()
+  const { findInMesh } = await import('./owning-host')
+  const usable = (a: any) => a.registrationStatus !== 'pending' && !a.deletedAt
+  const nameOf = (a: any) => (a.name || '').toLowerCase()
+  const sessionBase = parseSessionName(name).agentName.toLowerCase()
+  const lastSegment = (a: any) => { const parts = (a.name || a.alias || '').split(/[-_]/); return parts.length > 1 ? parts[parts.length - 1].toLowerCase() : null }
+  const hit = findInMesh(a => usable(a) && a.id === name)
+    || findInMesh(a => usable(a) && nameOf(a) === normalizedName)
+    || findInMesh(a => usable(a) && (a.alias || '').toLowerCase() === normalizedName)
+    || findInMesh(a => usable(a) && nameOf(a) === sessionBase)
+    || findInMesh(a => usable(a) && lastSegment(a) === normalizedName)
+  if (hit) {
+    result.exists = true
+    result.host = hit.hostId
+    const a = hit.agent
+    result.agent = { id: a.id, name: a.name || a.alias || '', label: a.label, hostId: a.hostId || hit.hostId, status: a.status, lastActive: a.lastActive, sessions: a.sessions || [], deployment: a.deployment }
+    result.checkedHosts.push(hit.hostId)
+    return result
+  }
+
+  // Peers on the mesh have answered (no match); ask only the others
+  const { peerAgents } = await import('@/services/shared-state')
+  const peerHosts = getPeerHosts().filter(h => {
+    if (peerAgents.get(h.id)?.connected) { result.checkedHosts.push(h.id); return false }
+    return true
+  })
 
   const checks = peerHosts.map(async (host) => {
     try {

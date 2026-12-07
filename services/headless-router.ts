@@ -8,6 +8,7 @@
  * No external routing library needed. All service imports are from services/.
  */
 
+import { addAgentType, changeAgentType, checkAgentTypeUpdate, deleteAgentType, listAgentTypes } from '@/services/agent-types-service'
 import fs from 'fs'
 import type { IncomingMessage, ServerResponse } from 'http'
 import { parse } from 'url'
@@ -17,7 +18,7 @@ import { parse } from 'url'
 // ---------------------------------------------------------------------------
 
 import {
-  listAgents,
+  listAgents, listAgentsWithPeers,
   searchAgentsByQuery,
   createNewAgent,
   getAgentById,
@@ -147,11 +148,13 @@ import {
   listProjects, createProject, getProjectById, updateProject, deleteProject, listProjectTasks, createProjectTask,
   updateProjectTask, deleteProjectTask, addProjectTaskComment, retryProjectTaskComment,
 } from '@/services/projects-service'
+import { getAgentSignals } from '@/services/agent-signals-service'
 import { getWorldEvents } from '@/services/world-events-service'
 import { getSelfHostId } from '@/lib/hosts-config'
 import { listDevices, pairDevice, unpairDevice, setDeviceKey } from '@/services/person-devices-service'
 import { sendAsPerson, listPersonMessages, getPersonMessage, updatePersonMessage } from '@/services/person-messages-service'
-import { getCalls, getCallById, startCall, sendCallEvent } from '@/services/calls-service'
+import { getCalls, getCallById, startCallFromRequest, sendCallEvent } from '@/services/calls-service'
+import { getPolicy, explainPolicy, listPolicyQuarantine, getPolicyQuarantine, decidePolicyQuarantine } from '@/services/policy-service'
 import { linkAgentManagers } from '@/services/agents-manager-links-service'
 import { listPeople, getPersonById, createPerson, updatePerson, deletePerson } from '@/services/people-service'
 import { listContacts, addContact, removeContact } from '@/services/contacts-service'
@@ -212,7 +215,6 @@ import {
   restoreSessions,
   deletePersistedSession,
   getActivity,
-  httpGet,
   broadcastActivityUpdate,
   heartbeat,
 } from '@/services/sessions-service'
@@ -338,9 +340,13 @@ import {
 import { runDiagnostics, runDiagnosticFix } from '@/services/diagnostics-service'
 import { toolReadinessRequest } from '@/services/tool-readiness-service'
 import { elevenLabsVoices, speakForAgent } from '@/services/agent-speech-service'
-import { addAgentDevice, captureAgentDevice, forgetAgentDevice, latestAgentDeviceSnapshot, getAgentDeviceIdentity, invokeAgentDevice, jumpAgentDevice, listAgentDevices, listHostDevices, refreshAgentDevice } from '@/services/agent-devices-service'
+import { voiceprintStatus, updateConsentText, recordVoiceSample, cancelVoiceSample, removeVoiceprint, renameVoiceprint } from '@/services/voiceprints-service'
+import { addAgentDevice, addAgentNetwork, listAgentNetworks, removeAgentNetwork, captureAgentDevice, forgetAgentDevice, latestAgentDeviceSnapshot, getAgentDeviceIdentity, invokeAgentDevice, jumpAgentDevice, listAgentDevices, listHostDevices, refreshAgentDevice } from '@/services/agent-devices-service'
 import { programInstallRequest } from '@/services/program-install-service'
 import { unknownAgentResult } from '@/services/agent-guard'
+import { etagJson } from '@/lib/etag'
+import { callerFromHeaders, checkMailbox, agentIdOfSession } from '@/lib/caller-identity'
+import { getCaller } from '@/services/caller-service'
 
 // ---------------------------------------------------------------------------
 // Utility helpers
@@ -442,6 +448,18 @@ function sendServiceResult(res: ServerResponse, result: any) {
   }
 }
 
+/** JSON with an ETag, or 304 when the client already has it (lib/etag.ts) */
+function sendEtagJson(req: IncomingMessage, res: ServerResponse, data: unknown) {
+  const r = etagJson(getHeader(req, 'if-none-match'), data)
+  res.writeHead(r.status, r.body === null ? r.headers : { ...r.headers, 'Content-Length': String(Buffer.byteLength(r.body)) })
+  res.end(r.body ?? undefined)
+}
+
+function sendEtagResult(req: IncomingMessage, res: ServerResponse, result: any) {
+  if (result.status === 200 && result.data !== undefined && !result.headers) sendEtagJson(req, res, result.data)
+  else sendServiceResult(res, result)
+}
+
 function getHeader(req: IncomingMessage, name: string): string | null {
   const val = req.headers[name.toLowerCase()]
   return typeof val === 'string' ? val : null
@@ -523,8 +541,12 @@ const routes: Route[] = [
   // Config & System
   // =========================================================================
   // Operator report: messages on disk that no wake has proved the agent saw
-  { method: 'GET', pattern: /^\/api\/messages\/pending-wakes$/, paramNames: [], handler: async (_req, res) => {
-    sendServiceResult(res, await getPendingWakesReport())
+  { method: 'GET', pattern: /^\/api\/messages\/pending-wakes$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, await getPendingWakesReport(callerFromHeaders(req.headers)))
+  }},
+  // Who the server thinks is calling (lib/caller-identity.ts)
+  { method: 'GET', pattern: /^\/api\/caller$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, getCaller(callerFromHeaders(req.headers)))
   }},
   // The dashboard reports each page load so an unexplained reset can be diagnosed from the log
   { method: 'POST', pattern: /^\/api\/debug\/client-event$/, paramNames: [], handler: async (req, res) => {
@@ -539,6 +561,21 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/telemetry\/v1\/metrics$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req).catch(() => ({}))
     sendServiceResult(res, receiveClaudeMetrics(body))
+  }},
+  { method: 'GET', pattern: /^\/api\/agent-types$/, paramNames: [], handler: async (_req, res) => {
+    sendServiceResult(res, listAgentTypes())
+  }},
+  { method: 'POST', pattern: /^\/api\/agent-types$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, await addAgentType(await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'GET', pattern: /^\/api\/agent-types\/([^/]+)\/update$/, paramNames: ['name'], handler: async (_req, res, params) => {
+    sendServiceResult(res, await checkAgentTypeUpdate(params.name))
+  }},
+  { method: 'PATCH', pattern: /^\/api\/agent-types\/([^/]+)$/, paramNames: ['name'], handler: async (req, res, params) => {
+    sendServiceResult(res, await changeAgentType(params.name, await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'DELETE', pattern: /^\/api\/agent-types\/([^/]+)$/, paramNames: ['name'], handler: async (_req, res, params) => {
+    sendServiceResult(res, deleteAgentType(params.name))
   }},
   { method: 'GET', pattern: /^\/api\/config$/, paramNames: [], handler: async (_req, res) => {
     sendServiceResult(res, getSystemConfig())
@@ -567,11 +604,38 @@ const routes: Route[] = [
     const hostUrl = new URL(req.url || '', 'http://localhost').searchParams.get('hostUrl')
     sendServiceResult(res, await toolReadinessRequest(hostUrl))
   }},
+  { method: 'GET', pattern: /^\/api\/voiceprints$/, paramNames: [], handler: async (_req, res) => {
+    sendServiceResult(res, voiceprintStatus())
+  }},
+  { method: 'PUT', pattern: /^\/api\/voiceprints$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, updateConsentText(await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'POST', pattern: /^\/api\/voiceprints\/([^/]+)\/samples$/, paramNames: ['personId'], handler: async (req, res, params) => {
+    sendServiceResult(res, await recordVoiceSample(params.personId, await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'DELETE', pattern: /^\/api\/voiceprints\/([^/]+)\/samples$/, paramNames: ['personId'], handler: async (_req, res, params) => {
+    sendServiceResult(res, await cancelVoiceSample(params.personId))
+  }},
+  { method: 'PATCH', pattern: /^\/api\/voiceprints\/([^/]+)$/, paramNames: ['personId'], handler: async (req, res, params) => {
+    sendServiceResult(res, renameVoiceprint(params.personId, await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'DELETE', pattern: /^\/api\/voiceprints\/([^/]+)$/, paramNames: ['personId'], handler: async (_req, res, params) => {
+    sendServiceResult(res, removeVoiceprint(params.personId))
+  }},
   { method: 'GET', pattern: /^\/api\/devices$/, paramNames: [], handler: async (_req, res) => {
     sendServiceResult(res, listHostDevices())
   }},
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/devices\/identity$/, paramNames: ['id'], handler: async (_req, res, params) => {
     sendServiceResult(res, await getAgentDeviceIdentity(params.id))
+  }},
+  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/devices\/networks$/, paramNames: ['id'], handler: async (_req, res, params) => {
+    sendServiceResult(res, await listAgentNetworks(params.id))
+  }},
+  { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/devices\/networks$/, paramNames: ['id'], handler: async (req, res, params) => {
+    sendServiceResult(res, await addAgentNetwork(params.id, await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'DELETE', pattern: /^\/api\/agents\/([^/]+)\/devices\/networks$/, paramNames: ['id'], handler: async (_req, res, params, query) => {
+    sendServiceResult(res, await removeAgentNetwork(params.id, qp(query, 'ssid')))
   }},
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/devices$/, paramNames: ['id'], handler: async (req, res, params) => {
     const refresh = new URL(req.url || '', 'http://localhost').searchParams.get('refresh') === '1'
@@ -695,13 +759,13 @@ const routes: Route[] = [
   { method: 'DELETE', pattern: /^\/api\/sessions\/([^/]+)$/, paramNames: ['id'], handler: async (_req, res, params) => {
     sendServiceResult(res, await deleteSession(params.id))
   }},
-  { method: 'GET', pattern: /^\/api\/sessions\/activity$/, paramNames: [], handler: async (_req, res, _params, query) => {
+  { method: 'GET', pattern: /^\/api\/sessions\/activity$/, paramNames: [], handler: async (req, res, _params, query) => {
     try {
-      const activity = await getActivity()
+      const activity = await getActivity({ localOnly: query.local === 'true' })
       // Status snapshots ride beside the activity: a failure here must not cost the activity
       let snapshots = {}
-      try { snapshots = getSnapshots({ localOnly: query.local === 'true', httpGet }) } catch { /* no snapshots */ }
-      sendJson(res, 200, { activity, snapshots })
+      try { snapshots = getSnapshots({ localOnly: query.local === 'true' }) } catch { /* no snapshots */ }
+      sendEtagJson(req, res, { activity, snapshots })
     } catch (error) {
       sendJson(res, 500, { error: 'Failed to fetch activity', activity: {} })
     }
@@ -724,8 +788,11 @@ const routes: Route[] = [
       selfHostId: getSelfHostId(),
     }))
   }},
-  { method: 'GET', pattern: /^\/api\/agents\/unified$/, paramNames: [], handler: async (_req, res, _params, query) => {
-    sendServiceResult(res, await getUnifiedAgents({
+  { method: 'GET', pattern: /^\/api\/agents\/signals$/, paramNames: [], handler: async (_req, res) => {
+    sendServiceResult(res, await getAgentSignals())
+  }},
+  { method: 'GET', pattern: /^\/api\/agents\/unified$/, paramNames: [], handler: async (req, res, _params, query) => {
+    sendEtagResult(req, res, await getUnifiedAgents({
       query: query.q || null,
       includeOffline: query.includeOffline !== 'false',
       timeout: query.timeout ? parseInt(query.timeout) : undefined,
@@ -847,7 +914,7 @@ const routes: Route[] = [
     if (query.q) {
       sendServiceResult(res, searchAgentsByQuery(query.q))
     } else {
-      sendServiceResult(res, await listAgents())
+      sendServiceResult(res, query.mesh === '1' ? await listAgentsWithPeers() : await listAgents())
     }
   }},
   { method: 'POST', pattern: /^\/api\/agents$/, paramNames: [], handler: async (req, res) => {
@@ -930,6 +997,11 @@ const routes: Route[] = [
     }
   }},
 
+  // Which account or key an agent is set to use (#65)
+  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/credential$/, paramNames: ['id'], handler: async (_req, res, params) => {
+    const { getCredentialStatus } = await import('@/services/agents-core-service')
+    sendServiceResult(res, getCredentialStatus(params.id))
+  }},
   // Living avatars (lib/avatar-loops.ts)
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/avatar-loops$/, paramNames: ['id'], handler: async (_req, res, params) => {
     const { listAvatarLoops } = await import('@/lib/avatar-loops')
@@ -1200,22 +1272,22 @@ const routes: Route[] = [
   }},
 
   // Canvas
-  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/canvas$/, paramNames: ['id'], handler: async (_req, res, params, query) => {
+  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/canvas$/, paramNames: ['id'], handler: async (req, res, params, query) => {
     if (query.file) {
       const result = getCanvasFile(params.id, query.file)
       if (result.status !== 200 || !result.data || ('error' in result.data && 'message' in result.data)) {
         sendServiceResult(res, result)
         return
       }
-      const { content, fileName } = result.data as { content: string; fileName: string; size: number }
+      const { content, fileName, contentType } = result.data as { content: string; fileName: string; size: number; contentType: string }
       const buf = Buffer.from(content, 'utf-8')
       sendBinary(res, 200, buf, {
-        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Type': contentType,
         'Content-Length': String(buf.length),
         'X-Canvas-File': fileName,
       })
     } else {
-      sendServiceResult(res, listCanvasFiles(params.id))
+      sendEtagResult(req, res, listCanvasFiles(params.id))
     }
   }},
 
@@ -1331,17 +1403,6 @@ const routes: Route[] = [
     sendServiceResult(res, await triggerSubconsciousAction(params.id, body.action))
   }},
 
-  // Brain Inbox
-  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/brain-inbox$/, paramNames: ['id'], handler: async (_req, res, params) => {
-    // B010: same unknown-agent 404 as the Next route
-    const unknown = unknownAgentResult(params.id)
-    if (unknown) { sendServiceResult(res, unknown); return }
-    const { readAndClearBrainInbox } = await import('@/lib/cerebellum/brain-inbox')
-    const signals = readAndClearBrainInbox(params.id)
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ signals }))
-  }},
-
   // Repos
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/repos$/, paramNames: ['id'], handler: async (_req, res, params) => {
     sendServiceResult(res, listRepos(params.id))
@@ -1433,26 +1494,26 @@ const routes: Route[] = [
   }},
 
   // Agent messages
-  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/messages\/([^/]+)$/, paramNames: ['id', 'messageId'], handler: async (_req, res, params, query) => {
-    sendServiceResult(res, await getAgentMessage(params.id, params.messageId, (query.box as any) || 'inbox'))
+  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/messages\/([^/]+)$/, paramNames: ['id', 'messageId'], handler: async (req, res, params, query) => {
+    sendServiceResult(res, await getAgentMessage(params.id, params.messageId, (query.box as any) || 'inbox', callerFromHeaders(req.headers)))
   }},
   { method: 'PATCH', pattern: /^\/api\/agents\/([^/]+)\/messages\/([^/]+)$/, paramNames: ['id', 'messageId'], handler: async (req, res, params) => {
     const body = await readJsonBody(req)
-    sendServiceResult(res, await updateAgentMessage(params.id, params.messageId, body))
+    sendServiceResult(res, await updateAgentMessage(params.id, params.messageId, body, callerFromHeaders(req.headers)))
   }},
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/messages\/([^/]+)$/, paramNames: ['id', 'messageId'], handler: async (req, res, params) => {
     const body = await readJsonBody(req)
-    sendServiceResult(res, await forwardAgentMessage(params.id, params.messageId, body))
+    sendServiceResult(res, await forwardAgentMessage(params.id, params.messageId, body, callerFromHeaders(req.headers)))
   }},
-  { method: 'DELETE', pattern: /^\/api\/agents\/([^/]+)\/messages\/([^/]+)$/, paramNames: ['id', 'messageId'], handler: async (_req, res, params) => {
-    sendServiceResult(res, await deleteAgentMessage(params.id, params.messageId))
+  { method: 'DELETE', pattern: /^\/api\/agents\/([^/]+)\/messages\/([^/]+)$/, paramNames: ['id', 'messageId'], handler: async (req, res, params) => {
+    sendServiceResult(res, await deleteAgentMessage(params.id, params.messageId, callerFromHeaders(req.headers)))
   }},
-  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/messages$/, paramNames: ['id'], handler: async (_req, res, params, query) => {
-    sendServiceResult(res, await listAgentMessages(params.id, query as any))
+  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/messages$/, paramNames: ['id'], handler: async (req, res, params, query) => {
+    sendServiceResult(res, await listAgentMessages(params.id, query as any, callerFromHeaders(req.headers)))
   }},
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/messages$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req)
-    sendServiceResult(res, await sendAgentMessage(params.id, body))
+    sendServiceResult(res, await sendAgentMessage(params.id, body, callerFromHeaders(req.headers)))
   }},
 
   // Metadata (uses agents-core-service getAgentById/updateAgentById)
@@ -1485,7 +1546,7 @@ const routes: Route[] = [
   // Agent heartbeat (standalone presence)
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/heartbeat$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req).catch(() => ({}))
-    sendServiceResult(res, heartbeat(params.id, body.status, body.claudeSessionId))
+    sendServiceResult(res, heartbeat(params.id, body.status, body.claudeSessionId, body.credentialSeen))
   }},
 
   // Agent CRUD (must be LAST among /api/agents/[id]/* routes)
@@ -1559,7 +1620,7 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/v1\/register$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req)
     const authHeader = getHeader(req, 'Authorization')
-    sendServiceResult(res, await registerAMPAgent(body, authHeader))
+    sendServiceResult(res, await registerAMPAgent(body, authHeader, callerFromHeaders(req.headers)))
   }},
   { method: 'POST', pattern: /^\/api\/v1\/route$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req)
@@ -1570,6 +1631,7 @@ const routes: Route[] = [
       getHeader(req, 'X-AMP-Envelope-Id'),
       getHeader(req, 'X-AMP-Signature'),
       getHeader(req, 'Content-Length'),
+      callerFromHeaders(req.headers),
     )
     sendServiceResult(res, result)
   }},
@@ -1686,41 +1748,44 @@ const routes: Route[] = [
   // =========================================================================
   // Messages (global)
   // =========================================================================
-  { method: 'GET', pattern: /^\/api\/messages\/meeting$/, paramNames: [], handler: async (_req, res, _params, query) => {
-    sendServiceResult(res, await getMeetingMessages(query as any))
+  { method: 'GET', pattern: /^\/api\/messages\/meeting$/, paramNames: [], handler: async (req, res, _params, query) => {
+    sendServiceResult(res, await getMeetingMessages(query as any, callerFromHeaders(req.headers)))
   }},
   { method: 'POST', pattern: /^\/api\/messages\/forward$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req)
-    sendServiceResult(res, await forwardGlobalMessage(body))
+    sendServiceResult(res, await forwardGlobalMessage(body, callerFromHeaders(req.headers)))
   }},
-  { method: 'GET', pattern: /^\/api\/messages$/, paramNames: [], handler: async (_req, res, _params, query) => {
-    sendServiceResult(res, await getMessages(query as any))
+  { method: 'GET', pattern: /^\/api\/messages$/, paramNames: [], handler: async (req, res, _params, query) => {
+    sendServiceResult(res, await getMessages(query as any, callerFromHeaders(req.headers)))
   }},
   { method: 'POST', pattern: /^\/api\/messages$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req)
-    sendServiceResult(res, await sendGlobalMessage(body))
+    sendServiceResult(res, await sendGlobalMessage(body, callerFromHeaders(req.headers)))
   }},
-  { method: 'PATCH', pattern: /^\/api\/messages$/, paramNames: [], handler: async (_req, res, _params, query) => {
-    sendServiceResult(res, await updateGlobalMessage(query.agent || null, query.id || null, query.action || null))
+  { method: 'PATCH', pattern: /^\/api\/messages$/, paramNames: [], handler: async (req, res, _params, query) => {
+    sendServiceResult(res, await updateGlobalMessage(query.agent || null, query.id || null, query.action || null, callerFromHeaders(req.headers)))
   }},
-  { method: 'DELETE', pattern: /^\/api\/messages$/, paramNames: [], handler: async (_req, res, _params, query) => {
-    sendServiceResult(res, await removeMessage(query.agent || null, query.id || null))
+  { method: 'DELETE', pattern: /^\/api\/messages$/, paramNames: [], handler: async (req, res, _params, query) => {
+    sendServiceResult(res, await removeMessage(query.agent || null, query.id || null, callerFromHeaders(req.headers)))
   }},
 
   // =========================================================================
   // Meetings
   // =========================================================================
-  { method: 'GET', pattern: /^\/api\/meetings\/inject-queue$/, paramNames: [], handler: async (_req, res, _params, query) => {
+  { method: 'GET', pattern: /^\/api\/meetings\/inject-queue$/, paramNames: [], handler: async (req, res, _params, query) => {
     const { drainForSession } = await import('@/lib/meeting-inject-queue')
     const session = query.session
     if (!session) { sendJson(res, 400, { error: 'Missing session parameter' }); return }
+    // The queue is the session's agent's mail: an agent drains its own
+    const refused = checkMailbox(callerFromHeaders(req.headers), session, agentIdOfSession)
+    if (refused) { sendJson(res, refused.status, refused.data); return }
     const messages = drainForSession(session)
     res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ messages, count: messages.length }))
   }},
   { method: 'POST', pattern: /^\/api\/meetings\/([^/]+)\/broadcast$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req)
     const { broadcastToMeeting } = await import('@/services/meeting-broadcast-service')
-    sendServiceResult(res, await broadcastToMeeting({ meetingId: params.id, message: body.message, participantIds: body.participantIds, teamName: body.teamName, recipients: body.recipients }))
+    sendServiceResult(res, await broadcastToMeeting({ meetingId: params.id, message: body.message, participantIds: body.participantIds, teamName: body.teamName, recipients: body.recipients, caller: callerFromHeaders(req.headers) }))
   }},
   { method: 'GET', pattern: /^\/api\/meetings\/([^/]+)$/, paramNames: ['id'], handler: async (_req, res, params) => {
     sendServiceResult(res, getMeetingById(params.id))
@@ -1873,19 +1938,19 @@ const routes: Route[] = [
   { method: 'DELETE', pattern: /^\/api\/people\/([^/]+)$/, paramNames: ['id'], handler: async (_req, res, params, query) => {
     sendServiceResult(res, deletePerson(params.id, { purge: qp(query, 'purge') === '1' }))
   }},
-  { method: 'GET', pattern: /^\/api\/people\/([^/]+)\/messages$/, paramNames: ['id'], handler: async (_req, res, params, query) => {
-    sendServiceResult(res, listPersonMessages(params.id, { box: qp(query, 'box'), since: qp(query, 'since'), with: qp(query, 'with'), limit: qp(query, 'limit') }))
+  { method: 'GET', pattern: /^\/api\/people\/([^/]+)\/messages$/, paramNames: ['id'], handler: async (req, res, params, query) => {
+    sendServiceResult(res, listPersonMessages(params.id, { box: qp(query, 'box'), since: qp(query, 'since'), with: qp(query, 'with'), limit: qp(query, 'limit') }, callerFromHeaders(req.headers)))
   }},
   { method: 'POST', pattern: /^\/api\/people\/([^/]+)\/messages$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req)
-    sendServiceResult(res, await sendAsPerson(params.id, body))
+    sendServiceResult(res, await sendAsPerson(params.id, body, callerFromHeaders(req.headers)))
   }},
-  { method: 'GET', pattern: /^\/api\/people\/([^/]+)\/messages\/([^/]+)$/, paramNames: ['id', 'messageId'], handler: async (_req, res, params) => {
-    sendServiceResult(res, getPersonMessage(params.id, params.messageId))
+  { method: 'GET', pattern: /^\/api\/people\/([^/]+)\/messages\/([^/]+)$/, paramNames: ['id', 'messageId'], handler: async (req, res, params) => {
+    sendServiceResult(res, getPersonMessage(params.id, params.messageId, callerFromHeaders(req.headers)))
   }},
   { method: 'PATCH', pattern: /^\/api\/people\/([^/]+)\/messages\/([^/]+)$/, paramNames: ['id', 'messageId'], handler: async (req, res, params) => {
     const body = await readJsonBody(req)
-    sendServiceResult(res, updatePersonMessage(params.id, params.messageId, body))
+    sendServiceResult(res, updatePersonMessage(params.id, params.messageId, body, callerFromHeaders(req.headers)))
   }},
   { method: 'GET', pattern: /^\/api\/people-devices$/, paramNames: [], handler: async (_req, res, _params, query) => {
     sendServiceResult(res, listDevices({ personId: qp(query, 'personId') }))
@@ -1902,12 +1967,34 @@ const routes: Route[] = [
     const body = await readJsonBody(req)
     sendServiceResult(res, setDeviceKey(params.deviceId, body, params.action === 'approve' ? 'active' : 'revoked'))
   }},
+  { method: 'GET', pattern: /^\/api\/policy$/, paramNames: [], handler: async (_req, res) => {
+    sendServiceResult(res, getPolicy())
+  }},
+  // AMP 08 quarantine (F118 step 2)
+  { method: 'GET', pattern: /^\/api\/v1\/quarantine$/, paramNames: [], handler: async (req, res, _params, query) => {
+    sendServiceResult(res, await listPolicyQuarantine({ status: qp(query, 'status'), limit: qp(query, 'limit'), localOnly: qp(query, 'localOnly') === '1' }, undefined,
+      callerFromHeaders(req.headers), getHeader(req, 'x-forwarded-from')))
+  }},
+  { method: 'GET', pattern: /^\/api\/v1\/quarantine\/([^/]+)$/, paramNames: ['id'], handler: async (req, res, params, query) => {
+    sendServiceResult(res, await getPolicyQuarantine(params.id, qp(query, 'host'), undefined, callerFromHeaders(req.headers), getHeader(req, 'x-forwarded-from')))
+  }},
+  { method: 'POST', pattern: /^\/api\/v1\/quarantine\/([^/]+)\/approve$/, paramNames: ['id'], handler: async (req, res, params) => {
+    const body = await readJsonBody(req).catch(() => ({}))
+    sendServiceResult(res, await decidePolicyQuarantine(params.id, 'approve', body, undefined, callerFromHeaders(req.headers), getHeader(req, 'x-forwarded-from')))
+  }},
+  { method: 'POST', pattern: /^\/api\/v1\/quarantine\/([^/]+)\/reject$/, paramNames: ['id'], handler: async (req, res, params) => {
+    const body = await readJsonBody(req).catch(() => ({}))
+    sendServiceResult(res, await decidePolicyQuarantine(params.id, 'reject', body, undefined, callerFromHeaders(req.headers), getHeader(req, 'x-forwarded-from')))
+  }},
+  { method: 'GET', pattern: /^\/api\/policy\/check$/, paramNames: [], handler: async (_req, res, _params, query) => {
+    sendServiceResult(res, await explainPolicy({ from: qp(query, 'from'), to: qp(query, 'to'), action: qp(query, 'action'), localOnly: qp(query, 'localOnly') === '1' }))
+  }},
   { method: 'GET', pattern: /^\/api\/calls$/, paramNames: [], handler: async (_req, res, _params, query) => {
     sendServiceResult(res, getCalls({ caller: qp(query, 'caller'), callee: qp(query, 'callee'), active: qp(query, 'active') === '1' }))
   }},
   { method: 'POST', pattern: /^\/api\/calls$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req).catch(() => ({}))
-    sendServiceResult(res, startCall(body))
+    sendServiceResult(res, await startCallFromRequest(body))
   }},
   { method: 'GET', pattern: /^\/api\/calls\/([^/]+)$/, paramNames: ['id'], handler: async (_req, res, params) => {
     sendServiceResult(res, getCallById(params.id))
@@ -1915,6 +2002,30 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/calls\/([^/]+)\/events$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req).catch(() => ({}))
     sendServiceResult(res, sendCallEvent(params.id, body))
+  }},
+  { method: 'GET', pattern: /^\/api\/modules$/, paramNames: [], handler: async (_req, res) => {
+    const { listModules } = await import('@/services/modules-service')
+    sendServiceResult(res, listModules())
+  }},
+  { method: 'POST', pattern: /^\/api\/modules$/, paramNames: [], handler: async (req, res) => {
+    const { addModule } = await import('@/services/modules-service')
+    sendServiceResult(res, await addModule(await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'GET', pattern: /^\/api\/modules\/([^/]+)\/update$/, paramNames: ['name'], handler: async (_req, res, params) => {
+    const { checkModule } = await import('@/services/modules-service')
+    sendServiceResult(res, await checkModule(params.name))
+  }},
+  { method: 'PATCH', pattern: /^\/api\/modules\/([^/]+)$/, paramNames: ['name'], handler: async (req, res, params) => {
+    const { updateModule } = await import('@/services/modules-service')
+    sendServiceResult(res, await updateModule(params.name, await readJsonBody(req).catch(() => ({}))))
+  }},
+  { method: 'DELETE', pattern: /^\/api\/modules\/([^/]+)$/, paramNames: ['name'], handler: async (_req, res, params) => {
+    const { deleteModule } = await import('@/services/modules-service')
+    sendServiceResult(res, await deleteModule(params.name))
+  }},
+  { method: 'GET', pattern: /^\/api\/mesh\/([^/]+)$/, paramNames: ['feed'], handler: async (req, res, params) => {
+    const { meshFeedView } = await import('@/services/mesh-feeds-service')
+    sendServiceResult(res, await meshFeedView(params.feed, { local: new URL(req.url || '', 'http://localhost').searchParams.get('local') === '1' }))
   }},
   { method: 'GET', pattern: /^\/api\/tasks\/summary$/, paramNames: [], handler: async (_req, res) => {
     sendServiceResult(res, getTaskSummary())

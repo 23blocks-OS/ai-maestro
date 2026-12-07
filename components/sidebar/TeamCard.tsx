@@ -26,7 +26,7 @@ export default function TeamCard({ team, agents, onStartMeeting, onEdit, onDelet
 
   const getInitials = (agent: UnifiedAgent | undefined) => {
     if (!agent) return '?'
-    const name = agent.label || agent.name || agent.alias || '?'
+    const name = agent.label || agent.name || '?'
     return name.slice(0, 2).toUpperCase()
   }
 

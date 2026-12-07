@@ -32,7 +32,7 @@ export default function AttentionPage() {
     agents: agents.map(a => ({
       id: a.id, name: a.name, label: a.label, alias: a.alias, tags: a.tags, hostId: a.hostId, hostName: a.hostName,
       presence: presenceOf(a),
-      lastActivity: getSessionActivity(a.name || a.alias || a.session?.tmuxSessionName || '', a.id)?.lastActivity,
+      lastActivity: getSessionActivity(a.name || a.session?.tmuxSessionName || '', a.id)?.lastActivity,
     })),
     cards,
   }, now), [agents, cards, presenceOf, getSessionActivity, now])

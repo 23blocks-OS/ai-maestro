@@ -4,6 +4,10 @@
  */
 import { sendFromUI } from '@/lib/message-send'
 import { getAgent } from '@/lib/agent-registry'
+import { relayNote, voiceNote } from '@/lib/device-relay.mjs'
+import { cerebellumOf } from '@/lib/agent-brain.mjs'
+import { agentParty, askNotPossible, checkPolicy } from '@/lib/policy-check'
+import type { PolicyParty } from '@/lib/policy'
 
 interface DeviceEvent {
   id: string
@@ -13,6 +17,10 @@ interface DeviceEvent {
   name?: string
   text?: string
   source?: string
+  /** The voice assistant that relayed the words, such as siri (ADP input `via`) */
+  via?: string
+  /** The host's own voice match on a clip (ADP `speaker`, #78): a guess, never proof */
+  speaker?: { id: string; name: string; confidence: number }
 }
 
 /** The SDK retries a delivery that failed, and can repeat one on a restart. Enough to cover both */
@@ -29,15 +37,24 @@ export async function deliverDeviceEvent(event: DeviceEvent, agentIdOf: (address
   const device = event.name || event.deviceKey.slice(0, 8)
   const input = event.type === 'device.input'
   // F103: the operator marked this device as one person's, so its input is theirs. Only the operator sets it
-  const person = input ? agent.devicePeople?.[event.deviceKey]?.name : undefined
+  const marked = input ? agent.devicePeople?.[event.deviceKey] : undefined
+  // #78: a voice match never verifies. One that names someone else drops the device's person too: show both, act for neither
+  const voice = input && event.source === 'voice' ? event.speaker : undefined
+  const disagree = !!(marked && voice && voice.id !== marked.personId)
+  const person = disagree ? undefined : marked?.name
+  const heard = voiceNote(voice, marked)
 
-  // Experiment F100: the agent's speaking side answers. When it cannot, the words go the usual way below
-  const speaking = (globalThis as { _speakingSides?: { handle(a: unknown, e: unknown): boolean } })._speakingSides
-  if (input && agent.experiments?.speakingSide && speaking?.handle(agent, { deviceKey: event.deviceKey, deviceName: device, text: event.text, source: event.source, person })) {
+  // F042: the marked person, or someone this host cannot name. A refused input is dropped with its reason in the log
+  const fromParty: PolicyParty = !input ? { kind: 'system' } : person && marked ? { kind: 'person', id: marked.personId } : { kind: 'person' }
+  const decision = askNotPossible(checkPolicy(fromParty, agentParty(agent), 'message'), 'a device input has no screen to wait for an approval')
+  if (!decision.allowed) {
+    console.warn(`[Devices] Input at ${device} not delivered: ${decision.reason}`)
     seen.add(event.id)
     return
   }
-  await sendFromUI({
+
+  const relayed = input ? relayNote(event.via) : ''
+  const usual = () => sendFromUI({
     from: `device-${event.deviceKey.slice(0, 8)}`,
     fromAlias: person ? `${person} at ${device}` : `Device ${device}`,
     to: agent.id,
@@ -46,14 +63,36 @@ export async function deliverDeviceEvent(event: DeviceEvent, agentIdOf: (address
     content: {
       type: input ? 'request' : 'notification',
       message: input
-        ? `${event.text}\n\n(${event.source === 'voice' ? 'Said' : 'Typed'}${person ? ` by ${person}` : ''} at your device "${device}"${person ? `, which the operator marked as ${person}'s` : ''}${event.source === 'voice' ? ', transcribed, so it may contain errors' : ''}. This is the whole message: a person is waiting, so answer first with adp-device.sh say "${device}" "...", then mark it read with amp-read.sh.)`
+        ? `${event.text}\n\n(${event.source === 'voice' ? 'Said' : 'Typed'}${person ? ` by ${person}` : ''} at your device "${device}"${person ? `, which the operator marked as ${person}'s` : ''}${event.source === 'voice' ? ', transcribed, so it may contain errors' : ''}.${heard ? ` ${heard}` : ''}${relayed ? ` ${relayed}` : ''} This is the whole message: a person is waiting, so answer first with adp-device.sh say "${device}" "...", then mark it read with amp-read.sh.)`
         : `The device "${device}" no longer accepts you as its owner.`,
       context: { device: event.deviceKey, source: 'device' },
     },
     priority: 'normal',
     fromVerified: !!person,
+    fromParty,
   } as Parameters<typeof sendFromUI>[0])
+
+  // Experiment F100: the agent's speaking side answers. When it cannot take the words, or its turn fails before it
+  // said or handed on anything, they go the usual way: nothing a person says is lost
+  const speaking = (globalThis as { _speakingSides?: { handleReady(a: unknown, e: unknown): Promise<boolean> } })._speakingSides
+  const fallback = () => usual().catch((err: Error) => console.error(`[Devices] Input at ${device} not delivered after the speaking side failed: ${err.message}`))
+  if (input && cerebellumOf(agent) && await speaking?.handleReady(agent, { deviceKey: event.deviceKey, deviceName: device, text: event.text, source: event.source, via: event.via, person, fallback, ...(heard ? { note: heard } : {}) })) {
+    seen.add(event.id)
+    return
+  }
+  // B037: how long from the device's words to the agent having them, and whether it waited behind a turn
+  const startedAt = Date.now()
+  const outcome = await usual()
+  if (input) console.log(`[Devices] Input at ${device} reached ${agent.name} in ${Date.now() - startedAt} ms: ${deliveryNote(outcome)}`)
 
   seen.add(event.id)
   if (seen.size > REMEMBERED) seen.delete(seen.values().next().value as string)
+}
+
+/** One line on how a device input reached the agent (B037) */
+export function deliveryNote(o: { verified?: boolean; verifiedBy?: string; deferred?: boolean; notified?: boolean } | undefined): string {
+  if (!o) return 'no outcome'
+  if (o.verified) return `seen (${o.verifiedBy || 'verified'})`
+  if (o.deferred) return 'waiting: the agent was busy, it gets it when its turn ends'
+  return o.notified ? 'announced, not proven seen' : 'in the inbox only, no wake route took it'
 }

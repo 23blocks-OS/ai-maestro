@@ -199,10 +199,10 @@ describe('amp-mailboxes', () => {
 
 describe('outside-agents', () => {
   it('lists them as information, never a problem', () => {
-    const a = makeAgent({ name: 'salesland', hostId: 'self' })
+    const a = makeAgent({ name: 'acme-dev', hostId: 'self' })
     m.outside.add(a.id)
     const r = d.checkOutsideAgents([a], [])
-    expect(r).toMatchObject({ status: 'pass', items: [{ agentName: 'salesland', status: 'pass' }] })
+    expect(r).toMatchObject({ status: 'pass', items: [{ agentName: 'acme-dev', status: 'pass' }] })
     expect(r.items?.[0].fix).toBeUndefined()
   })
   it('an agent with a live tmux session is not outside, whatever its hook state says', () => {
@@ -252,6 +252,15 @@ describe('claude-hook', () => {
   it('warns about a missing event; PermissionRequest is optional', () => {
     settings(d.HOOK_EVENTS.filter(e => e !== 'SessionEnd'))
     expect(d.checkClaudeHook(home, repo()).items?.map(i => i.key)).toEqual(['event:SessionEnd'])
+  })
+  it("warns about an agent whose own Claude folder has no hook yet, and not once it has", () => {
+    settings(d.HOOK_EVENTS)
+    const dir = path.join(home, 'acme-claude')
+    const a = { id: 'a1', name: 'acme-ops', hostId: 'self', credential: { kind: 'config-dir', dir } } as any
+    expect(d.checkClaudeHook(home, repo(), [a]).items?.map(i => i.key)).toEqual(['agent:acme-ops', 'agent:acme-ops:skills'])
+    write(path.join(dir, 'settings.json'), { hooks: { Stop: [{ hooks: [{ type: 'command', command: `node ${ourHook()}` }] }] } })
+    write(path.join(dir, 'skills', 'agent-messaging', 'SKILL.md'), '# skill')
+    expect(d.checkClaudeHook(home, repo(), [a])).toMatchObject({ status: 'pass' })
   })
   it('fails when the hook file does not exist (a moved checkout)', () => {
     settings(d.HOOK_EVENTS, '/Volumes/RnD/old/scripts/claude-hooks/ai-maestro-hook.cjs')

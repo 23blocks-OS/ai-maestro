@@ -1,4 +1,5 @@
-import { createServer } from 'http'
+import { createServer, request as httpRequest } from 'http'
+import { claimPtySize } from './lib/pty-size.mjs'
 import { parse } from 'url'
 import { WebSocketServer } from 'ws'
 import WebSocket from 'ws'
@@ -6,14 +7,16 @@ import pty from 'node-pty'
 import os from 'os'
 import fs from 'fs'
 import path from 'path'
-import { getHostById, getLocalIPs, isSelf } from './lib/hosts-config-server.mjs'
+import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
+import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
-import { getOrCreateBuffer, removeBuffer } from './lib/cerebellum/session-bridge.mjs'
+import { cerebellumOf } from './lib/agent-brain.mjs'
 import { parsePermissionMenu } from './lib/pane-permission.mjs'
 import { resolveBindHost } from './lib/bind-host.mjs'
+import { compressJson } from './lib/json-compression.mjs'
 // Grok Build / Codex keep approval prompts in the terminal only; parse them from the pane.
 import { approvalKindForProgram, parseApprovalForProgram, needsPaneApprovalCard, cardWithPaneMenu } from './lib/pane-approval.mjs'
-import { deliverAndVerify, NOT_SUBMITTED_MESSAGE } from './lib/chat-verify.mjs'
+import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
 // (argv only, target validated there). tests/no-shell-tmux.test.ts fails if a
@@ -40,16 +43,23 @@ import {
   getStreamSession,
   destroyAllStreamSessions,
 } from './lib/streaming-runtime.mjs'
-import { resumableSessionId, runningOutsideTmux, claimStart, releaseStart } from './lib/agent-runtime-kind.mjs'
+import { resumableSessionId, claimStart, releaseStart, canStart } from './lib/agent-runtime-kind.mjs'
 import {
   sessionActivity,
   terminalSessions,
   statusSubscribers,
-  companionClients,
   broadcastStatusUpdate,
   broadcastChatEvent,
-  observedExpired
+  observedExpired,
+  peerActivity,
+  peerAgents,
+  peerSessions,
+  peerSnapshots,
+  peerPeople,
+  peerWorldEvents,
+  peerFeed
 } from './services/shared-state-bridge.mjs'
+import { createMesh } from './lib/mesh-sync.mjs'
 
 // =============================================================================
 // GLOBAL ERROR HANDLERS - Must be first to catch all errors
@@ -119,7 +129,7 @@ const MAESTRO_MODE = process.env.MAESTRO_MODE || 'full'
 const globalLoggingEnabled = process.env.ENABLE_LOGGING === 'true'
 
 // Session state management
-// sessionActivity, terminalSessions, statusSubscribers, companionClients, broadcastStatusUpdate
+// sessionActivity, terminalSessions, statusSubscribers, broadcastStatusUpdate
 // are imported from shared-state-bridge.mjs (backed by globalThis._sharedState)
 const idleTimers = new Map() // sessionName -> { timer, wasActive }
 
@@ -732,10 +742,6 @@ function cleanupSession(sessionName, sessionState, reason = 'unknown', ptyAlread
     sessionState.jsonlRotationTimer = null
   }
 
-  // Release the cerebellum ring buffer for this session (was a map-key leak:
-  // entries were only ever removed for __call voice sessions)
-  try { removeBuffer(sessionName) } catch { /* ignore */ }
-
   // Stop hook state file watcher
   if (sessionState._hookStateWatcher && sessionState._hookStateFile) {
     try {
@@ -903,16 +909,7 @@ function pasteTailProbe(text) {
 }
 
 function isAgentAtPermissionPrompt(sessionName, program) {
-  try {
-    if (approvalKindForProgram(program)) return !!detectPermissionFromPane(sessionName, program)
-    const raw = tmuxRt.capturePaneSync(sessionName, 15, { timeout: 2000 })
-    const lines = raw.split('\n').map(l => l.trim()).filter(Boolean)
-    const lastLines = lines.slice(-12).join('\n').toLowerCase()
-    return lastLines.includes('esc to cancel') &&
-      (lastLines.includes('do you want to proceed') ||
-       lastLines.includes('yes, and don\'t ask') ||
-       /❯\s*1\.\s*yes/i.test(lastLines))
-  } catch { return false }
+  try { return paneShowsPermission(tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }), program) } catch { return false }
 }
 
 /** Exit tmux copy-mode if the pane is in it. The terminal scroll feature
@@ -930,7 +927,182 @@ function capturePaneRaw(sessionName, lines = 200) {
   } catch { return '' }
 }
 
-async function sendChatMessage(sessionName, message) {
+// F042: the dashboard has no login, so its sender is a person this host cannot name. Returns the reason, or null.
+// F118: an ask quarantines the text (the reason says who approves); `approved` is the pass of an approved entry
+async function chatPolicyRefusal(sessionName, message, approved) {
+  try {
+    const { getAgentBySession, getAgentByName } = await import('./lib/agent-registry.ts')
+    const { checkPolicy, agentParty, holdForApproval } = await import('./lib/policy-check.ts')
+    const agent = getAgentBySession(sessionName) || getAgentByName(sessionName)
+    const from = { kind: 'person' }
+    const to = agent ? agentParty(agent) : { kind: 'agent', name: sessionName }
+    let decision = checkPolicy(from, to, 'message', { approved })
+    if (decision.effect === 'ask') decision = holdForApproval(decision, from, to, 'message', { path: 'chat', payload: { sessionName, agentId: agent?.id, message } })
+    if (decision.allowed) return null
+    return { reason: decision.reason, held: decision.quarantine?.held ? decision.quarantine : undefined }
+  } catch (err) {
+    // A check that cannot run must not stop the chat: no rules is today's behaviour
+    console.warn(`[Chat] policy check failed for ${sessionName}: ${err.message}`)
+    return null
+  }
+}
+
+/**
+ * The chat frames of the /term socket, for both of its forms (chat-only and terminal). One handler, so the two can
+ * no longer drift apart (chat:cycleMode existed in one only). Returns false for a frame that is not a chat frame.
+ */
+async function handleChatFrame(ws, sessionName, sessionState, parsed) {
+  if (parsed.type === 'chat:search') {
+    await sendChatSearch(ws, sessionName, parsed)
+  } else if (parsed.type === 'chat:requestHistory' && parsed.before != null) {
+    await sendChatHistoryPage(ws, sessionName, parsed)
+  } else if (parsed.type === 'chat:requestHistory') {
+    try {
+      const history = await getChatHistory(sessionName, parsed.agentId)
+      if (ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'chat:history', data: history }))
+      }
+    } catch (err) {
+      if (ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'chat:error', error: err.message }))
+      }
+    }
+    startJsonlWatcher(sessionName, sessionState, parsed.agentId)
+  } else if (parsed.type === 'chat:permissionResponse') {
+    // Answer a pending permission/choice menu with a raw keystroke.
+    // Bypasses the send guard (this IS the answer) and clears the card.
+    if (parsed.key != null) {
+      const result = await sendPermissionResponse(sessionName, parsed.key)
+      if (ws.readyState === 1) {
+        if (result.ok) ws.send(JSON.stringify({ type: 'chat:permissionAnswered', key: parsed.key }))
+        else ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
+      }
+      for (const delay of [400, 1000, 2000, 4000, 8000]) {
+        setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
+      }
+    }
+  } else if (parsed.type === 'chat:cycleMode') {
+    // Shift+Tab, which a phone keyboard can't type: Claude Code cycles its permission mode. Fixed key, nothing from the client
+    exitCopyMode(sessionName)
+    try {
+      tmuxRt.sendKeySync(sessionName, 'BTab', { timeout: 3000 })
+      setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), 500)
+    } catch (err) {
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:error', error: 'Failed to change mode: ' + err.message }))
+    }
+  } else if (parsed.type === 'call:said') {
+    await handleCallSaid(ws, sessionName, sessionState, parsed)
+  } else if (parsed.type === 'chat:send') {
+    if (parsed.message) {
+      const result = await sendChatMessage(sessionName, parsed.message)
+      if (result.ok) {
+        if (ws.readyState === 1) {
+          // The text, so the client marks THAT bubble delivered (B038); matches chat:sendFailed
+          ws.send(JSON.stringify({ type: 'chat:sent', message: parsed.message }))
+        }
+        for (const delay of [500, 1500, 3000, 5000, 8000, 12000]) {
+          setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
+        }
+      } else if (result.held) {
+        // F118: quarantined, waiting for an approver; chat:quarantineOutcome says what became of it
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:quarantined', message: parsed.message, reason: result.error, quarantine: result.held }))
+      } else {
+        if (ws.readyState === 1) {
+          // sendFailed carries the original text so the client can mark
+          // the exact pending bubble as failed (with Retry) immediately
+          ws.send(JSON.stringify({ type: 'chat:sendFailed', message: parsed.message, error: result.error }))
+          ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
+        }
+      }
+    }
+  } else {
+    return false
+  }
+  return true
+}
+
+// One voice per agent on every medium: a phone call's words go to the agent's speaking side, like a meeting,
+// a kiosk or a board. Its answers come back on the caller's socket as call:say (text and a WAV per clip). An agent
+// without a speaking side gets them in its pane, as chat:send does. The phone calls on its chat-only socket; the
+// terminal socket takes it too.
+async function handleCallSaid(ws, sessionName, sessionState, parsed) {
+  const text = typeof parsed.text === 'string' ? parsed.text.trim().slice(0, 4000) : ''
+  if (!text) return
+  const reply = (result) => {
+    if (ws.readyState !== 1) return
+    ws.send(JSON.stringify(result.ok ? { type: 'chat:sent', message: text }
+      : result.held ? { type: 'chat:quarantined', message: text, reason: result.error, quarantine: result.held }
+      : { type: 'chat:sendFailed', message: text, error: result.error }))
+  }
+  // The person's rules apply to every path the words can take, the speaking side included (F042)
+  const refused = await chatPolicyRefusal(sessionName, text)
+  if (refused) {
+    console.log(`[Call] ${sessionName}: call:said refused by policy (${refused.reason})`)
+    return reply({ ok: false, error: refused.reason, held: refused.held })
+  }
+  const viaPane = async () => {
+    reply(await withPaneLock(sessionName, () => sendChatMessageNow(sessionName, text)))
+    for (const delay of [500, 1500, 3000, 5000, 8000]) setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
+  }
+  let taken = false
+  let why = 'no agent for this session'
+  try {
+    const [{ getAgent, getAgentBySession }, { getDevice }, { getPerson }] = await Promise.all([import('./lib/agent-registry.ts'), import('./lib/person-devices-registry.ts'), import('./lib/people-registry.ts')])
+    const agent = (parsed.agentId && getAgent(parsed.agentId)) || getAgentBySession(sessionName)
+    // The caller is a paired phone with an approved key on this host, the same bar reactions set; a claimed id is not enough
+    const device = typeof parsed.deviceId === 'string' ? getDevice(parsed.deviceId) : null
+    const verified = device?.key?.status === 'active' && getPerson(device.personId)?.active !== false
+    const person = verified ? device.personName : undefined
+    // One socket per agent and phone: a reply of agent A never plays on a call to agent B
+    const key = verified && agent ? `call:${agent.id}:${device.deviceId}` : null
+    // A turn that names its call (F033) must belong to it; one without is an older phone build
+    const callId = parsed.callId
+    if (callId !== undefined) {
+      const { callTurnRefusal } = await import('./lib/call-store.ts')
+      const refusedCall = callTurnRefusal(callId, agent, verified ? device.personId : null)
+      if (refusedCall) {
+        console.log(`[Call] ${sessionName}: call:said for call ${String(callId).slice(0, 64)} refused (${refusedCall})`)
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'call:refused', callId, reason: refusedCall }))
+        return
+      }
+    } else if (!ws._legacyCallLogged) {
+      ws._legacyCallLogged = true
+      console.log(`[Call] ${sessionName}: call:said without callId (an older phone build)`)
+    }
+    const sides = globalThis._speakingSides
+    if (!key) {
+      why = agent ? 'the phone is not paired with an approved key on this host' : why
+    } else if (cerebellumOf(agent) && sides) {
+      const calls = (globalThis._callSockets ??= new Map())
+      if (ws._callKey && ws._callKey !== key && calls.get(ws._callKey) === ws) calls.delete(ws._callKey)
+      calls.set(key, ws)
+      if (!ws._callKey) ws.on('close', () => { if (globalThis._callSockets?.get(ws._callKey) === ws) globalThis._callSockets.delete(ws._callKey) })
+      ws._callKey = key
+      // One reply per turn: its sentences are numbered, and call:done closes it
+      ws._callReply = { id: globalThis.crypto.randomUUID(), seq: 0, ...(callId !== undefined && { callId }) }
+      taken = await sides.handleReady(agent, { deviceKey: key, deviceName: 'phone call', text, source: 'voice', person, fallback: viaPane })
+      why = taken ? 'cerebellum on' : 'the speaking side declined it'
+    } else if (agent) {
+      why = !cerebellumOf(agent) ? 'no cerebellum' : 'the Jarvis module is not loaded'
+    }
+  } catch (err) {
+    why = `error: ${err.message}`
+    console.error(`[Call] Could not give the call to the speaking side: ${err.message}`)
+  }
+  // One line per turn, so a call that ended up in the chat says why (asked by the phone app team)
+  console.log(`[Call] ${sessionName}: call:said -> ${taken ? 'speaking-side' : 'pane'} (${why})`)
+  if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'call:heard', via: taken ? 'speaking-side' : 'pane', ...(parsed.callId !== undefined && { callId: parsed.callId }) }))
+  if (!taken) await viaPane()
+}
+
+async function sendChatMessage(sessionName, message, approved) {
+  const refused = await chatPolicyRefusal(sessionName, message, approved)
+  // A held one is not a failure: the chat shows it as waiting (chat:held), with no Retry
+  if (refused) return { ok: false, error: refused.reason, ...(refused.held ? { held: refused.held } : {}) }
+  return withPaneLock(sessionName, () => sendChatMessageNow(sessionName, message))
+}
+
+async function sendChatMessageNow(sessionName, message) {
   // An agent that runs outside tmux (its own terminal or app) has no pane to type into. Say so:
   // tmux used to read the name as a prefix and typed the reply into another agent (2026-10-30).
   if (!tmuxRt.hasSessionSync(sessionName, { timeout: 2000 })) {
@@ -959,16 +1131,22 @@ async function sendChatMessage(sessionName, message) {
   // So: re-validate against the pane, which is the ground truth. If the prompt is
   // gone, the memory is stale — drop it and carry on.
   const sessionState = terminalSessions.get(sessionName)
-  const paneAtPermission = isAgentAtPermissionPrompt(sessionName, sessionState?._program)
+  const program = sessionState?._program
+  let paneText = ''
+  try { paneText = tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }) } catch { /* unreadable: no prompt seen */ }
+  const paneAtPermission = paneShowsPermission(paneText, program)
 
   if (sessionState?._lastPermission?.status === 'permission_request' && !paneAtPermission) {
     console.log(`[Chat] ${sessionName}: clearing stale permission state — pane shows no prompt`)
     sessionState._lastPermission = null
   }
 
-  // 2. Refuse only when the PANE actually shows a prompt right now.
-  if (paneAtPermission) {
-    return { ok: false, error: 'Agent is waiting for permission approval. Approve or deny the pending action first.' }
+  // 2. Refuse only when the PANE shows a shell or a live prompt right now: the one check every chat path makes
+  const { isPaneAtBareShell } = await import('./lib/pane-occupant.ts')
+  const refusal = chatPreflight({ atShell: await isPaneAtBareShell(sessionName), paneText, program })
+  if (refusal) {
+    console.warn(`[Chat] ${sessionName}: not sent: ${refusal.slice(0, 60)}`)
+    return { ok: false, error: refusal }
   }
 
   // 3. Capture baseline for paste-probe verification
@@ -1047,8 +1225,9 @@ async function sendChatMessage(sessionName, message) {
 }
 
 // A reaction note (services/chat-reactions-service.ts) reaches the agent by the path of chat:send
-globalThis.__deliverChatLine = async (sessionName, text) => {
-  const result = await sendChatMessage(sessionName, text)
+// An approved quarantined chat message (F118) arrives here too, with its quarantine id as the pass
+globalThis.__deliverChatLine = async (sessionName, text, approved) => {
+  const result = await sendChatMessage(sessionName, text, approved)
   const sessionState = terminalSessions.get(sessionName)
   if (result.ok && sessionState) {
     for (const delay of [500, 1500, 3000, 5000, 8000, 12000]) {
@@ -1056,6 +1235,12 @@ globalThis.__deliverChatLine = async (sessionName, text) => {
     }
   }
   return result
+}
+
+// What became of a quarantined chat message (F118, services/policy-service.ts): the quarantine id picks the bubble
+globalThis.__chatQuarantineOutcome = (quarantineId, outcome, text) => {
+  const msg = JSON.stringify({ type: 'chat:quarantineOutcome', quarantineId, outcome, text })
+  for (const s of terminalSessions.values()) s.chatClients?.forEach(ws => { if (ws.readyState === 1) ws.send(msg) })
 }
 
 /**
@@ -1177,9 +1362,54 @@ if (!fs.existsSync(logsDir)) {
  * are shared between full and headless modes.
  */
 async function startServer(handleRequest) {
+  // B044: refuse requests from web pages that are not an AI Maestro dashboard (audit mode logs only)
+  let originCtx = null, originCtxAt = 0
+  const originGuard = createOriginGuard({
+    getContext: () => {
+      if (!originCtx || Date.now() - originCtxAt > 30_000) {
+        originCtx = {
+          knownHostnames: buildKnownHostnames({ hosts: getConfiguredHosts(), selfAliases: getSelfAliases() }),
+          trustedOrigins: parseTrustedOrigins(process.env.AIMAESTRO_TRUSTED_ORIGINS),
+        }
+        originCtxAt = Date.now()
+      }
+      return originCtx
+    },
+  })
+  globalThis._originGuard = originGuard
+  console.log(`[origin-guard] mode: ${originGuard.mode}`)
+
+  // Who is calling, worked out by the server for the message routes (lib/caller-identity.ts). The routes
+  // read it from a request header that is stripped from every incoming request first.
+  const callerIdentity = await import('./lib/caller-identity.ts')
+  const callerResolver = callerIdentity.createCallerResolver()
+  console.log(`[caller-identity] mode: ${callerResolver.mode()}`)
+
   const server = createServer(async (req, res) => {
     try {
+      callerIdentity.stripCallerHeader(req)
+      if (!originGuard.check(req).allow) {
+        res.writeHead(403, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'cross-origin request refused', origin: req.headers.origin || null }))
+        return
+      }
+      // CORS for /api (was a fixed "*" in next.config.js): enforce mode reflects only allowed origins
+      if (MAESTRO_MODE !== 'headless' && req.url?.startsWith('/api/')) {
+        if (originGuard.mode !== 'enforce') res.setHeader('Access-Control-Allow-Origin', '*')
+        else if (originGuard.originAllowed(req)) { res.setHeader('Access-Control-Allow-Origin', req.headers.origin); res.setHeader('Vary', 'Origin') }
+      }
+      compressJson(req, res)
       const parsedUrl = parse(req.url, true)
+
+      if (callerIdentity.isProtectedPath(parsedUrl.pathname)) {
+        const resolved = await callerResolver.resolve(req)
+        if (resolved.refused) {
+          res.writeHead(resolved.refused.status, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify(resolved.refused.data))
+          return
+        }
+        callerIdentity.setCallerHeader(req, resolved.caller)
+      }
 
       // Internal endpoint for PTY debug info - served directly from server.mjs
       // This allows access to the in-memory sessions map
@@ -1204,6 +1434,43 @@ async function startServer(handleRequest) {
         return
       }
 
+      // An agent of another host, asked for here (the dashboard on HTTPS cannot call that host over plain HTTP, so
+      // lib/https-agent-calls.ts sends those calls to this host): forward it to the agent's host, server to server.
+      // Only real agent ids, only agents this host does not have, only to a peer that owns the agent; never twice.
+      const agentPath = /^\/api\/agents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/|$)/i.exec(parsedUrl.pathname || '')
+      if (agentPath && !req.headers['x-aim-forwarded']) {
+        const { getAgent } = await import('./lib/agent-registry.ts')
+        if (!getAgent(agentPath[1])) {
+          const { findPeerHostUrl } = await import('./lib/owning-host.ts')
+          const owner = await findPeerHostUrl(agentPath[1]).catch(() => undefined)
+          if (owner) {
+            const target = new URL(req.url, owner)
+            // The browser's Origin was checked here; the peer gets a server-to-server call
+            // The caller found here is not the peer's to trust; it works out its own
+            const { origin: _o, 'sec-fetch-site': _s, [callerIdentity.CALLER_HEADER]: _c, ...rest } = req.headers
+            const headers = { ...rest, host: target.host, 'x-aim-forwarded': '1' }
+            const out = httpRequest(target, { method: req.method, headers }, (up) => {
+              res.writeHead(up.statusCode || 502, up.headers)
+              up.pipe(res)
+            })
+            out.on('error', (err) => { if (!res.headersSent) { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: `agent's host unreachable: ${err.message}` })) } })
+            req.pipe(out)
+            return
+          }
+        }
+      }
+
+      // The agent signals board (public/signals/), here so headless hosts such as mini-lola's kiosk serve it too
+      const signalsFile = { '/signals': 'index.html', '/signals/': 'index.html', '/signals/signals.js': 'signals.js', '/signals/layout.mjs': 'layout.mjs' }[parsedUrl.pathname]
+      if (signalsFile && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': signalsFile.endsWith('html') ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' })
+        res.end(fs.readFileSync(path.join(process.cwd(), 'public/signals', signalsFile)))
+        return
+      }
+
+      // Routes of modules (lib/modules.mjs, extension point `routes`), outside Next and the headless router
+      if (globalThis._privateParts?.handleRequest && await globalThis._privateParts.handleRequest(req, res, parsedUrl.pathname)) return
+
       await handleRequest(req, res, parsedUrl)
     } catch (err) {
       console.error('Error handling request:', err)
@@ -1217,7 +1484,9 @@ async function startServer(handleRequest) {
 
   // Handle remote worker connections (proxy WebSocket to remote host)
   // With retry logic for flaky networks
-  function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '') {
+  // trackActivity: only for cloud containers, which have no status of their own. A peer host
+  // reports its agents' status over /mesh; counting relay traffic made them flicker Working.
+  function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', trackActivity = false) {
     const MAX_RETRIES = 5
     const RETRY_DELAYS = [500, 1000, 2000, 3000, 5000] // Exponential backoff
     let retryCount = 0
@@ -1301,8 +1570,7 @@ async function startServer(handleRequest) {
         // Reset retry count on successful connection
         retryCount = 0
 
-        // Track activity for remote sessions
-        sessionActivity.set(sessionName, Date.now())
+        if (trackActivity) sessionActivity.set(sessionName, Date.now())
 
         // Flush queued messages (e.g. chat:requestHistory sent before remote connected)
         while (messageQueue.length > 0) {
@@ -1321,8 +1589,7 @@ async function startServer(handleRequest) {
             // Send as string (browser expects string)
             clientWs.send(dataStr)
 
-            // Track activity when worker sends data
-            if (dataStr.length >= 3) {
+            if (trackActivity && dataStr.length >= 3) {
               sessionActivity.set(sessionName, Date.now())
             }
           }
@@ -1537,210 +1804,28 @@ async function startServer(handleRequest) {
   globalThis.__meetingChatBroadcast = broadcastMeetingChatMessage
   globalThis.__meetingLoopGuardBroadcast = broadcastMeetingLoopGuard
 
-  // WebSocket server for companion speech events (/companion-ws)
+  // /companion-ws: kept only for phone app builds before 1.0.1 (2026-10-30), whose calls send the person's words
+  // here as voice:transcript. They go to the agent itself, like /chat typed messages. Nothing is spoken back on
+  // this socket: agent voice goes through lib/speech.mjs and the speaking side (calls use call:said on /term).
   const companionWss = new WebSocketServer({ noServer: true })
-
-  // companionClients imported from shared-state-bridge.mjs
-
-  companionWss.on('connection', async (ws, query) => {
+  companionWss.on('connection', (ws, query) => {
     const agentId = query.agent
     if (!agentId || typeof agentId !== 'string') {
       ws.close(1008, 'agent parameter required')
       return
     }
-
-    console.log(`[COMPANION-WS] Client connected for agent ${agentId.substring(0, 8)}`)
-
-    // Add to subscribers for this agent
-    let clients = companionClients.get(agentId)
-    if (!clients) {
-      clients = new Set()
-      companionClients.set(agentId, clients)
-    }
-    clients.add(ws)
-
-    // Voice and typed text go to the agent itself. There used to be a "call session fork" here: every
-    // connection started `claude --permission-mode bypassPermissions` in the agent's folder and sent the
-    // person's words to that copy, with none of the agent's context or permission checks (2026-10-30).
-
-    // Notify cerebellum that companion connected
-    try {
-      const { agentRegistry } = await import('./lib/agent.ts')
-      const agent = agentRegistry.getExistingAgent(agentId)
-      if (agent) {
-        const cerebellum = agent.getCerebellum()
-        if (cerebellum) {
-          cerebellum.setCompanionConnected(true)
-
-          // Subscribe to voice:speak events for this agent
-          const listener = (event) => {
-            if (event.type === 'voice:speak' && event.agentId === agentId) {
-              const message = JSON.stringify({
-                type: 'speech',
-                text: event.payload?.text || '',
-                timestamp: Date.now(),
-              })
-              // Send to all companion clients for this agent
-              const agentClients = companionClients.get(agentId)
-              if (agentClients) {
-                for (const client of agentClients) {
-                  if (client.readyState === 1) { // WebSocket.OPEN
-                    try { client.send(message) } catch { /* ignore */ }
-                  }
-                }
-              }
-            } else if (event.type === 'voice:interrupt' && event.agentId === agentId) {
-              const message = JSON.stringify({
-                type: 'interrupt',
-                timestamp: Date.now(),
-              })
-              const agentClients = companionClients.get(agentId)
-              if (agentClients) {
-                for (const client of agentClients) {
-                  if (client.readyState === 1) {
-                    try { client.send(message) } catch { /* ignore */ }
-                  }
-                }
-              }
-            }
-          }
-          cerebellum.on('voice:speak', listener)
-          cerebellum.on('voice:interrupt', listener)
-
-          // Attach voice subsystem to terminal buffer.
-          // Prefer call session buffer (YOLO fork) over primary session buffer.
-          // Uses getOrCreateBuffer to eliminate timing race — the call session
-          // PTY observer may not have written yet, but the buffer must exist.
-          const voiceSub = cerebellum.getSubsystem('voice')
-          if (voiceSub && voiceSub.attachBuffer) {
-            const { getAgent: getRegistryAgent } = await import('./lib/agent-registry.ts')
-            const registryAgent = getRegistryAgent(agentId)
-            const voiceSessionName = registryAgent?.name || registryAgent?.alias
-            if (voiceSessionName) {
-              const buffer = getOrCreateBuffer(voiceSessionName)
-              voiceSub.attachBuffer(buffer)
-              console.log(`[COMPANION-WS] Attached voice buffer for session ${voiceSessionName}`)
-            }
-          }
-
-          // Store cleanup info on the ws
-          ws._companionCleanup = { listener, agentId }
-        }
-      }
-    } catch (err) {
-      console.error('[COMPANION-WS] Error setting up cerebellum connection:', err)
-    }
-
-    // Deliver the person's words to the agent, through the same pipeline as /chat typed messages
-    function deliverToAgent(text, what) {
-      import('./services/agents-chat-service.ts').then(({ sendChatMessage }) => {
-        sendChatMessage(agentId, text).then((result) => {
-          if (result.error) console.error(`[COMPANION-WS] ${what} delivery failed:`, result.error)
-        })
-      }).catch((err) => {
-        console.error(`[COMPANION-WS] ${what} error:`, err)
-      })
-    }
-
-    // Handle user messages forwarded from the companion UI
     ws.on('message', (raw) => {
-      try {
-        const data = JSON.parse(raw.toString())
-        if (data.type === 'user_message' && typeof data.text === 'string') {
-          const text = data.text.trim()
-          if (!text) return
-
-          deliverToAgent(text, 'user_message')
-
-          // Also feed the voice subsystem's user message buffer for context
-          import('./lib/agent.ts').then(({ agentRegistry }) => {
-            const agent = agentRegistry.getExistingAgent(agentId)
-            const cerebellum = agent?.getCerebellum()
-            if (cerebellum) {
-              const voiceSub = cerebellum.getSubsystem('voice')
-              if (voiceSub?.addUserMessage) {
-                voiceSub.addUserMessage(text)
-              }
-            }
-          }).catch(() => { /* ignore */ })
-        } else if (data.type === 'voice:transcript' && typeof data.text === 'string') {
-          const text = data.text.trim()
-          if (!text) return // Drop empty transcripts
-
-          console.log(`[COMPANION-WS] voice:transcript from ${agentId.substring(0, 8)}: "${text.substring(0, 60)}"`)
-
-          deliverToAgent(text, 'voice:transcript')
-
-          // Also feed the voice subsystem's user message buffer for context
-          import('./lib/agent.ts').then(({ agentRegistry }) => {
-            const agent = agentRegistry.getExistingAgent(agentId)
-            const cerebellum = agent?.getCerebellum()
-            if (cerebellum) {
-              const voiceSub = cerebellum.getSubsystem('voice')
-              if (voiceSub?.addUserMessage) {
-                voiceSub.addUserMessage(text)
-              }
-            }
-          }).catch(() => { /* ignore */ })
-        } else if (data.type === 'voice:interrupt') {
-          console.log(`[COMPANION-WS] voice:interrupt from ${agentId.substring(0, 8)}`)
-
-          import('./lib/agent.ts').then(({ agentRegistry }) => {
-            const agent = agentRegistry.getExistingAgent(agentId)
-            const cerebellum = agent?.getCerebellum()
-            if (cerebellum) {
-              const voiceSub = cerebellum.getSubsystem('voice')
-              if (voiceSub?.cancelCurrentSpeech) {
-                voiceSub.cancelCurrentSpeech()
-              }
-            }
-          }).catch(() => { /* ignore */ })
-        } else if (data.type === 'repeat') {
-          // Repeat the last spoken message
-          import('./lib/agent.ts').then(({ agentRegistry }) => {
-            const agent = agentRegistry.getExistingAgent(agentId)
-            const cerebellum = agent?.getCerebellum()
-            if (cerebellum) {
-              const voiceSub = cerebellum.getSubsystem('voice')
-              if (voiceSub?.repeatLast) {
-                voiceSub.repeatLast()
-              }
-            }
-          }).catch(() => { /* ignore */ })
-        }
-      } catch {
-        // Ignore non-JSON messages
-      }
+      let data
+      try { data = JSON.parse(raw.toString()) } catch { return }
+      if (data?.type !== 'voice:transcript' || typeof data.text !== 'string') return
+      const text = data.text.trim()
+      if (!text) return
+      import('./services/agents-chat-service.ts')
+        .then(({ sendChatMessage }) => sendChatMessage(agentId, text))
+        .then((result) => { if (result.error) console.error('[COMPANION-WS] voice:transcript delivery failed:', result.error) })
+        .catch((err) => console.error('[COMPANION-WS] voice:transcript error:', err))
     })
-
-    ws.on('close', () => {
-      console.log(`[COMPANION-WS] Client disconnected from agent ${agentId.substring(0, 8)}`)
-      const agentClients = companionClients.get(agentId)
-      if (agentClients) {
-        agentClients.delete(ws)
-        if (agentClients.size === 0) {
-          companionClients.delete(agentId)
-
-          // Notify cerebellum no companion connected
-          import('./lib/agent.ts').then(({ agentRegistry }) => {
-            const agent = agentRegistry.getExistingAgent(agentId)
-            const cerebellum = agent?.getCerebellum()
-            if (cerebellum) {
-              cerebellum.setCompanionConnected(false)
-              // Clean up listeners
-              if (ws._companionCleanup?.listener) {
-                cerebellum.off('voice:speak', ws._companionCleanup.listener)
-                cerebellum.off('voice:interrupt', ws._companionCleanup.listener)
-              }
-            }
-          }).catch(() => { /* ignore */ })
-        }
-      }
-    })
-
-    ws.on('error', (err) => {
-      console.error('[COMPANION-WS] Error:', err.message)
-    })
+    ws.on('error', (err) => console.error('[COMPANION-WS] Error:', err.message))
   })
 
   // ── Streaming chat (Agent SDK runtime) ───────────────────────────────
@@ -1766,11 +1851,9 @@ async function startServer(handleRequest) {
       if (agent && cannotBeStarted(agent)) {
         refusal = `${agentName} connects over AMP and has no stream.`
       } else if (!live || live.exited) {
-        if (tmuxRt.hasSessionSync(agentName || agentKey, { timeout: 2000 })) {
-          refusal = `${agentName} is running in its terminal. Switch it to streaming mode, which stops the terminal first.`
-        } else if (agent && runningOutsideTmux(agent)) {
-          refusal = `${agentName} is running outside AI Maestro (its own terminal or app). Close that session first.`
-        } else {
+        const tmuxLive = tmuxRt.hasSessionSync(agentName || agentKey, { timeout: 2000 })
+        refusal = canStart(agent || { name: agentName }, 'streaming', { tmuxLive })
+        if (!refusal) {
           // The agent's own conversation, never another agent's file in a shared folder
           resumeSessionId = resumableSessionId(agent, { dir: workingDir, switchedAt: agent?.runtimeSwitchedAt })
         }
@@ -1800,11 +1883,20 @@ async function startServer(handleRequest) {
       return
     }
     try {
+      // Its own account, as in its terminal (#65); without it the session would use this computer's login
+      if (starting && agentId && agentRecord?.credential) {
+        const { loadAgentCredential } = await import('./lib/streaming-runtime.mjs')
+        await loadAgentCredential(agentId, agentRecord.credential)
+      }
+      // The same model and permission mode its terminal start uses
+      const { streamLaunchSettings } = await import('./lib/launch-command.ts')
       session = getOrCreateStreamSession(agentKey, {
         cwd: workingDir,
         agentId: agentId || null,
         agentName,
         resumeSessionId,
+        credential: agentRecord?.credential,
+        ...streamLaunchSettings(agentRecord),
       })
       if (starting && agentId && agentRecord?.runtimeMode !== 'streaming') {
         import('./lib/agent-registry.ts').then(({ updateAgent }) => updateAgent(agentId, { runtimeMode: 'streaming' })).catch(() => {})
@@ -1845,10 +1937,103 @@ async function startServer(handleRequest) {
     ws.on('error', () => session.detach(ws))
   })
 
+  // One sync channel between hosts: each host publishes its own agents' status (docs/SPEC-MESH-SYNC.md)
+  const { getSelfHostId, getPeerHosts } = await import('./lib/hosts-config.ts')
+  const { receiveDirectoryEntry } = await import('./lib/mesh-directory-own.ts')
+  const mesh = createMesh({
+    selfId: getSelfHostId(),
+    version: process.env.AIM_RUNNING_VERSION || '?',
+    feeds: {
+      // Status changes are pushed by notify; the poll catches a report expiring or a session ending
+      status: { pollMs: 5_000, get: async () => (await import('./services/sessions-service.ts')).getActivity({ localOnly: true }) },
+      // The same list this host's own /api/agents gives, by agent id
+      agents: {
+        pollMs: 10_000, minGapMs: 2_000,
+        get: async () => {
+          const r = await (await import('./services/agents-core-service.ts')).listAgents()
+          if (!r.data) throw new Error(r.error || 'listAgents failed')
+          return Object.fromEntries(r.data.agents.map(a => [a.id, a]))
+        },
+      },
+      // Model, context, cost: changes come from the status line report or the transcript, so a poll is enough
+      snapshots: {
+        pollMs: 15_000,
+        get: async () => (await import('./services/status-snapshots-service.ts')).getLocalSnapshots(),
+      },
+      // The people directory (inactive ones too), so a peer can link managers and find a person's host without asking
+      people: {
+        pollMs: 30_000,
+        get: async () => {
+          const r = (await import('./services/people-service.ts')).listPeople({ includeInactive: true })
+          return Object.fromEntries((r.data?.people || []).map(p => [p.id, p]))
+        },
+      },
+      // Who messaged whom in the last few minutes (the World view's pulses)
+      worldEvents: {
+        pollMs: 5_000,
+        get: async () => {
+          const events = await (await import('./services/world-events-service.ts')).listLocalWorldEvents(0, getSelfHostId())
+          return Object.fromEntries(events.map(e => [e.id, e]))
+        },
+      },
+      // Page feeds (projects, tasks, orgs, teams, task summary, people, paired apps, board cards): each is this host's whole answer, as one item
+      ...Object.fromEntries([['projects', 15_000], ['tasks', 15_000], ['orgs', 30_000], ['teams', 60_000], ['taskSummary', 30_000], ['capabilities', 60_000], ['peopleList', 15_000], ['personDevices', 15_000], ['boardCards', 10_000]].map(([name, pollMs]) => [name, {
+        pollMs, polledOnly: true,
+        get: async () => (await import('./services/mesh-feeds-service.ts')).localFeed(name),
+      }])),
+      // Email addresses of this host's agents, so a lookup does not ask every host
+      emails: {
+        pollMs: 30_000,
+        get: async () => (await import('./lib/agent-registry.ts')).getEmailIndex(),
+      },
+      // The mesh directory (F089): this host's whole copy, so names and homes reach every host through any peer
+      directory: {
+        pollMs: 30_000, polledOnly: true,
+        get: async () => (await import('./lib/mesh-directory-own.ts')).publishDirectory(getSelfHostId()),
+      },
+      sessions: {
+        pollMs: 10_000, minGapMs: 2_000,
+        get: async () => {
+          const { sessions } = await (await import('./services/sessions-service.ts')).listLocalSessions()
+          return Object.fromEntries(sessions.map(x => [x.id || x.name, x]))
+        },
+      },
+    },
+    copies: { status: peerActivity, agents: peerAgents, sessions: peerSessions, snapshots: peerSnapshots, people: peerPeople, worldEvents: peerWorldEvents, emails: peerFeed('emails'), directory: peerFeed('directory'), ...Object.fromEntries(['projects', 'tasks', 'orgs', 'teams', 'taskSummary', 'capabilities', 'peopleList', 'personDevices', 'boardCards'].map(f => [f, peerFeed(f)])) },
+    getPeers: () => getPeerHosts().filter(h => h.enabled !== false),
+    // A remote agent's status change reaches this host's pages in under a second. A dropped
+    // host's agents are not announced: the page's next fetch no longer has them.
+    // `name@host` always (same key as getActivity), the bare name only when no local agent has it.
+    onRemoteChange: (feed, hostId, name, info, local) => {
+      // A peer's copy going quiet drops it from `copies`; the directory keeps what it learned (F089)
+      if (feed === 'directory') { if (info) receiveDirectoryEntry(info); return }
+      if (feed !== 'status' || !info) return
+      broadcastStatusUpdate(`${name}@${hostId}`, info.status, info.hookStatus, info.notificationType)
+      if (!local) broadcastStatusUpdate(name, info.status, info.hookStatus, info.notificationType)
+    },
+  })
+  globalThis._meshNotify = mesh.notify
+  // Phones' widgets refresh when the number of agents that need a person changes (lib/widget-push.ts)
+  globalThis._statusChanged = () => { import('./lib/widget-push.ts').then(m => m.statusChanged()).catch(() => {}) }
+
+  // Store and forward (F089 step 2, B034): messages for a host that did not answer are forwarded again until it does
+  setInterval(async () => {
+    try {
+      const [{ retryOutbox }, { forwardOutboxItem }] = await Promise.all([import('./lib/mesh-outbox.ts'), import('./services/amp-service.ts')])
+      await retryOutbox(forwardOutboxItem)
+    } catch (err) { console.warn('[Outbox] Retry pass failed:', err.message) }
+  }, 60_000).unref?.()
+
   server.on('upgrade', (request, socket, head) => {
     const { pathname, query } = parse(request.url, true)
+    if (!originGuard.check(request, { upgrade: true }).allow) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+      return
+    }
 
-    if (pathname === '/stream-chat') {
+    if (pathname === '/mesh') {
+      mesh.handleUpgrade(request, socket, head)
+    } else if (pathname === '/stream-chat') {
       streamChatWss.handleUpgrade(request, socket, head, (ws) => {
         streamChatWss.emit('connection', ws, query)
       })
@@ -1941,7 +2126,6 @@ async function startServer(handleRequest) {
           logStream: null,
           loggingEnabled: false,
           cleanupTimer: null,
-          terminalBuffer: null,
           jsonlWatcher: null,
           jsonlFileSize: 0,
           jsonlFilePath: null,
@@ -1957,8 +2141,8 @@ async function startServer(handleRequest) {
       sessionState.chatClients.add(ws)
 
       // Protocol-level heartbeat tracking
-      ws._isAlive = true
-      ws.on('pong', () => { ws._isAlive = true })
+      ws._isAlive = true; ws._missed = 0
+      ws.on('pong', () => { ws._isAlive = true; ws._missed = 0 })
 
       ws.on('message', async (data) => {
         try {
@@ -1970,54 +2154,8 @@ async function startServer(handleRequest) {
             return
           }
 
-          if (parsed.type === 'chat:search') {
-            await sendChatSearch(ws, sessionName, parsed)
-          } else if (parsed.type === 'chat:requestHistory' && parsed.before != null) {
-            await sendChatHistoryPage(ws, sessionName, parsed)
-          } else if (parsed.type === 'chat:requestHistory') {
-            try {
-              const history = await getChatHistory(sessionName, parsed.agentId)
-              if (ws.readyState === 1) {
-                ws.send(JSON.stringify({ type: 'chat:history', data: history }))
-              }
-            } catch (err) {
-              if (ws.readyState === 1) {
-                ws.send(JSON.stringify({ type: 'chat:error', error: err.message }))
-              }
-            }
-            startJsonlWatcher(sessionName, sessionState, parsed.agentId)
-          } else if (parsed.type === 'chat:permissionResponse') {
-            // Answer a pending permission/choice menu with a raw keystroke.
-            // Bypasses the send guard (this IS the answer) and clears the card.
-            if (parsed.key != null) {
-              const result = await sendPermissionResponse(sessionName, parsed.key)
-              if (ws.readyState === 1) {
-                if (result.ok) ws.send(JSON.stringify({ type: 'chat:permissionAnswered', key: parsed.key }))
-                else ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
-              }
-              for (const delay of [400, 1000, 2000, 4000, 8000]) {
-                setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
-              }
-            }
-          } else if (parsed.type === 'chat:send') {
-            if (parsed.message) {
-              const result = await sendChatMessage(sessionName, parsed.message)
-              if (result.ok) {
-                if (ws.readyState === 1) {
-                  ws.send(JSON.stringify({ type: 'chat:sent' }))
-                }
-                for (const delay of [500, 1500, 3000, 5000, 8000, 12000]) {
-                  setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
-                }
-              } else {
-                if (ws.readyState === 1) {
-                  // sendFailed carries the original text so the client can mark
-                  // the exact pending bubble as failed (with Retry) immediately
-                  ws.send(JSON.stringify({ type: 'chat:sendFailed', message: parsed.message, error: result.error }))
-                  ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
-                }
-              }
-            }
+          if (!(await handleChatFrame(ws, sessionName, sessionState, parsed)) && typeof parsed.type === 'string') {
+            console.warn(`[Chat] Dropping unknown frame '${parsed.type}' on the chat socket for ${sessionName}`)
           }
         } catch { /* not JSON, ignore */ }
       })
@@ -2106,7 +2244,7 @@ async function startServer(handleRequest) {
         if (query.socket) cloudParams.push(`socket=${encodeURIComponent(query.socket)}`)
         const cloudExtraParams = cloudParams.length > 0 ? `&${cloudParams.join('&')}` : ''
         console.log(`☁️  [CLOUD] Routing ${sessionName} (resolved to ${containerSessionName}) to container at ${containerBaseUrl}`)
-        handleRemoteWorker(ws, containerSessionName, containerBaseUrl, cloudExtraParams)
+        handleRemoteWorker(ws, containerSessionName, containerBaseUrl, cloudExtraParams, true)
         return
       }
     } catch (error) {
@@ -2201,7 +2339,6 @@ async function startServer(handleRequest) {
         // chatOnly stub exists — attach PTY and set up streaming/exit handlers
         sessionState.ptyProcess = ptyProcess
         sessionState.loggingEnabled = true
-        sessionState.terminalBuffer = getOrCreateBuffer(sessionName)
         if (globalLoggingEnabled && !sessionState.logStream) {
           const logFilePath = path.join(logsDir, `${sessionName}.txt`)
           sessionState.logStream = fs.createWriteStream(logFilePath, { flags: 'a' })
@@ -2224,7 +2361,6 @@ async function startServer(handleRequest) {
             const hasSubstantialContent = data.length >= 3 &&
               !(data.startsWith('\x1b') && !/[\x20-\x7E]/.test(data))
             if (hasSubstantialContent) trackSessionActivity(sessionName)
-            if (sessionState.terminalBuffer && hasSubstantialContent) sessionState.terminalBuffer.write(data)
             sessionState.clients.forEach((client) => {
               if (client.readyState === 1) {
                 try { client.send(data) } catch {}
@@ -2259,7 +2395,6 @@ async function startServer(handleRequest) {
         logStream,
         loggingEnabled: true, // Default to enabled (but only works if globalLoggingEnabled is true)
         cleanupTimer: null, // Timer for cleaning up PTY when no clients connected
-        terminalBuffer: getOrCreateBuffer(sessionName), // Cerebellum terminal buffer for voice subsystem
         jsonlWatcher: null, // fs.watchFile cleanup handle for JSONL file watching
         jsonlFileSize: 0,   // Track file size for incremental reads
         jsonlFilePath: null, // Path to the watched JSONL file
@@ -2320,11 +2455,6 @@ async function startServer(handleRequest) {
                 })
               }
             }
-          }
-
-          // Feed data to cerebellum terminal buffer (for voice subsystem)
-          if (sessionState.terminalBuffer && hasSubstantialContent) {
-            sessionState.terminalBuffer.write(data)
           }
 
           // Send data to all connected clients synchronously
@@ -2435,7 +2565,7 @@ async function startServer(handleRequest) {
           }
 
           if (parsed.type === 'resize' && parsed.cols && parsed.rows) {
-            sessionState.ptyProcess.resize(parsed.cols, parsed.rows)
+            claimPtySize(sessionState.ptyProcess, parsed.cols, parsed.rows)
             return
           }
 
@@ -2472,61 +2602,7 @@ async function startServer(handleRequest) {
             return
           }
 
-          if (parsed.type === 'chat:search') {
-            await sendChatSearch(ws, sessionName, parsed)
-          } else if (parsed.type === 'chat:requestHistory' && parsed.before != null) {
-            await sendChatHistoryPage(ws, sessionName, parsed)
-          } else if (parsed.type === 'chat:requestHistory') {
-            try {
-              const history = await getChatHistory(sessionName, parsed.agentId)
-              if (ws.readyState === 1) {
-                ws.send(JSON.stringify({ type: 'chat:history', data: history }))
-              }
-            } catch (err) {
-              if (ws.readyState === 1) {
-                ws.send(JSON.stringify({ type: 'chat:error', error: err.message }))
-              }
-            }
-            // Start JSONL file watcher for this session if not already watching
-            startJsonlWatcher(sessionName, sessionState, parsed.agentId)
-            return
-          }
-
-          if (parsed.type === 'chat:permissionResponse') {
-            if (parsed.key != null) {
-              const result = await sendPermissionResponse(sessionName, parsed.key)
-              if (ws.readyState === 1) {
-                if (result.ok) ws.send(JSON.stringify({ type: 'chat:permissionAnswered', key: parsed.key }))
-                else ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
-              }
-              for (const delay of [400, 1000, 2000, 4000, 8000]) {
-                setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
-              }
-            }
-            return
-          }
-
-          if (parsed.type === 'chat:send') {
-            if (parsed.message) {
-              const result = await sendChatMessage(sessionName, parsed.message)
-              if (result.ok) {
-                if (ws.readyState === 1) {
-                  ws.send(JSON.stringify({ type: 'chat:sent' }))
-                }
-                for (const delay of [500, 1500, 3000, 5000, 8000, 12000]) {
-                  setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
-                }
-              } else {
-                if (ws.readyState === 1) {
-                  // sendFailed carries the original text so the client can mark
-                  // the exact pending bubble as failed (with Retry) immediately
-                  ws.send(JSON.stringify({ type: 'chat:sendFailed', message: parsed.message, error: result.error }))
-                  ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
-                }
-              }
-            }
-            return
-          }
+          if (await handleChatFrame(ws, sessionName, sessionState, parsed)) return
 
           // Unknown protocol frame (JSON with a type field we don't handle):
           // DROP it — never write it to the PTY. Old servers typed frames like
@@ -2569,11 +2645,12 @@ async function startServer(handleRequest) {
 
   // ── Chat WebSocket heartbeat sweeper ────────────────────────────
   // Every 30s, send a protocol-level ping to all chat clients.
-  // If a client missed the previous ping (didn't pong), it's dead — terminate it.
+  // A client that missed two pings in a row (about 60 s) is dead — terminate it. One miss was too strict for a phone
+  // on a call: it dropped a voice call's chat socket three times in three minutes (2026-11-23), and text was lost.
   setInterval(() => {
     terminalSessions.forEach((sessionState, sessionName) => {
       sessionState.chatClients?.forEach(ws => {
-        if (ws._isAlive === false) {
+        if (ws._isAlive === false && (ws._missed = (ws._missed || 0) + 1) >= 2) {
           console.log(`[Chat] Terminating zombie chat client for ${sessionName}`)
           ws.terminate()
           sessionState.chatClients.delete(ws)
@@ -2600,67 +2677,87 @@ async function startServer(handleRequest) {
 
     // Device controller: one for the host (docs/SPEC-AGENT-DEVICES.md). An agent with no device costs nothing here
     try {
-      const [{ createDeviceHost }, { loadAgents, getAgent }] = await Promise.all([import('./lib/device-host.mjs'), import('./lib/agent-registry.ts')])
+      const [{ createDeviceHost }, { loadAgents, getAgent }, { homeAddress: isHomeAddress }] = await Promise.all([import('./lib/device-host.mjs'), import('./lib/agent-registry.ts'), import('./lib/device-sdk/reverse.mjs')])
+      // S003, opt-in: boards on the home network connect at this address, which the operator names (one of this host's own)
+      const homeAddress = process.env.AIMAESTRO_DEVICE_HOME_ADDRESS?.trim() || null
+      const homeOk = !homeAddress || (isHomeAddress(homeAddress) && getLocalIPs().some((i) => i.ip === homeAddress))
+      if (!homeOk) console.error(`[Devices] AIMAESTRO_DEVICE_HOME_ADDRESS=${homeAddress} is not a private IPv4 address of this host; home network devices stay off`)
+      // S006, opt-in: a loopback port the operator's tunnel connects to, and the public https:// name boards use
+      const relayPort = Number(process.env.AIMAESTRO_DEVICE_RELAY_PORT) || null
+      const relayUrl = process.env.AIMAESTRO_DEVICE_RELAY_URL?.trim() || null
+      const relayOk = !relayPort || (Number.isInteger(relayPort) && relayPort >= 1024 && relayPort <= 65535 && relayPort !== 23112 && (!relayUrl || /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(relayUrl)))
+      if (!relayOk) console.error(`[Devices] AIMAESTRO_DEVICE_RELAY_PORT/URL are not valid (a port from 1024, not 23112; an https://NAME with no path); the relay stays off`)
       globalThis._deviceHost = createDeviceHost({
         agentExists: (id) => { const a = getAgent(id); return !!a && !a.deletedAt },
         labelOf: (id) => { const a = getAgent(id); return a?.label || a?.name },
         voiceOf: (id) => getAgent(id)?.voice,
         // A tap on the mic warms the agent's speaking side while the person talks (F100)
-        onUsed: (id) => { const a = getAgent(id); if (a?.experiments?.speakingSide) globalThis._speakingSides?.ensure(a) },
+        onUsed: (id) => { const a = getAgent(id); if (cerebellumOf(a)) globalThis._speakingSides?.ensure(a) },
         // The one status feed: a device shows what every other view shows
         activity: async () => (await (await fetch(`http://127.0.0.1:${port}/api/sessions/activity?local=true`, { signal: AbortSignal.timeout(4000) })).json()).activity || {},
+        homeAddress: homeOk ? homeAddress : null,
+        relayPort: relayOk ? relayPort : null,
+        relayUrl: relayOk ? relayUrl : null,
         hubAddress: getLocalIPs().find((i) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(i.ip))?.ip ?? null,
         onEvent: async (event) => {
           console.log(`[Devices] ${event.type} ${event.deviceKey} for ${event.agent}`)
+          // An agent with its own account: read it now, so its speaking side is ready for the first words
+          if (event.type === 'device.online' || event.type === 'device.activated') {
+            const id = globalThis._deviceHost.agentIdOf(event.agent)
+            const { getAgent } = await import('./lib/agent-registry.ts')
+            const agent = id && getAgent(id)
+            if (cerebellumOf(agent) && agent.credential) void globalThis._speakingSides?.prepare?.(agent)
+            // S005: a board that connects tells its Bluetooth setup code, for the owner's phone away from home
+            if (event.type === 'device.online' && agent) {
+              import('./services/agent-devices-service.ts')
+                .then(({ learnBoardSetup }) => learnBoardSetup(id, event.deviceKey))
+                .catch((err) => console.error(`[Devices] Could not read the setup code of ${event.deviceKey}: ${err?.message}`))
+            }
+            // F129: a board that connects gets the agent's Wi-Fi networks. The answers carry names and error codes, never a password
+            if (event.type === 'device.online' && agent?.deviceNetworks?.length) {
+              import('./services/agent-devices-service.ts')
+                .then(({ syncAgentNetworks }) => syncAgentNetworks(id, event.deviceKey))
+                .then((r) => {
+                  const failed = (r.data?.synced || []).filter((n) => !n.ok)
+                  if (r.status !== 200 || failed.length) console.error(`[Devices] Network sync to ${event.deviceKey}: ${r.status !== 200 ? r.data?.error : failed.map((n) => n.error).join(', ')}`)
+                })
+                .catch((err) => console.error(`[Devices] Network sync to ${event.deviceKey} failed: ${err?.message}`))
+            }
+          }
           const { deliverDeviceEvent } = await import('./lib/device-events.ts')
           await deliverDeviceEvent(event, (address) => globalThis._deviceHost.agentIdOf(address))
         },
       })
-      // The speaking side of agents that use the F100 experiment: created now, started on the first tap or words
+      // AI Maestro Modules (lib/modules.mjs, docs/SPEC-MODULES.md): meetings, the Jarvis cerebellum, org-brain and any
+      // other module this host has, each created with the host API. Modules with agent-type parts come last: their
+      // parts take the device operations the others add (a meeting room)
       try {
-        const [{ createSpeakingSides }, { query, tool, createSdkMcpServer }, { buildEnv }, { appendSpeakingLog }] = await Promise.all([
-          import('./lib/cerebellum/speaking-side.mjs'), import('@anthropic-ai/claude-agent-sdk'), import('./lib/streaming-runtime.mjs'), import('./lib/speaking-log.mjs'),
-        ])
-        const { toChatEntry } = await import('./lib/speaking-log.mjs')
-        const { z } = await import('zod')
-        const devices = () => import('./services/agent-devices-service.ts')
-        const value = (r) => { if (r.status !== 200 || r.data?.ok === false) throw new Error(r.data?.error || r.data?.message || 'refused'); return r.data.value }
-        globalThis._speakingSides = createSpeakingSides({
-          query, buildEnv,
-          say: async (agentId, key, text) => {
-            const { invokeAgentDevice } = await import('./services/agent-devices-service.ts')
-            return (await invokeAgentDevice(agentId, key, { capability: 'speaker.say', args: { text } })).data?.value
-          },
-          transcriptPath: (agent) => resolveJsonlPath(agent)?.path,
-          // The device it is at: quick things it does itself (F100). The device's own switches still decide
-          sdkTools: { tool, createSdkMcpServer, z },
-          device: {
-            look: async (agentId, key) => {
-              const v = value(await (await devices()).invokeAgentDevice(agentId, key, { capability: 'camera.snapshot', args: {} }))
-              return { mime: v.mime, data: fs.readFileSync(v.path).toString('base64') }
-            },
-            show: async (agentId, key, text) => value(await (await devices()).invokeAgentDevice(agentId, key, { capability: 'display.text', args: { text } })),
-            health: async (agentId, key) => value(await (await devices()).invokeAgentDevice(agentId, key, { capability: 'device.health', args: {} })),
-            listen: async (agentId, key, seconds) => {
-              const v = value(await (await devices()).captureAgentDevice(agentId, key, { kind: 'microphone', seconds }))
-              const { hear } = await import('./lib/speech.mjs')
-              return hear(fs.readFileSync(v.path), getAgent(agentId)?.voice)
-            },
-          },
-          log: (agentId, entry) => {
-            const record = appendSpeakingLog(agentId, entry)
-            // Live: anyone with this agent's chat open sees it now
-            const name = getAgent(agentId)?.name
-            const st = name && terminalSessions.get(name)
-            if (record && st?.chatClients?.size) {
-              const msg = JSON.stringify({ type: 'chat:messages', data: [toChatEntry(record)] })
-              st.chatClients.forEach((ws) => { if (ws.readyState === 1) try { ws.send(msg) } catch {} })
-            }
+        const [{ loadModules, combineParts, agentTypeParts }, { buildHostApi }] = await Promise.all([
+          import('./lib/modules.mjs'), import('./lib/module-host.mjs')])
+        const records = await loadModules({
+          hostFor: (record, loaded) => {
+            globalThis._privateParts = combineParts([...loaded.values()])
+            return buildHostApi(record, { getAgent, resolveJsonlPath, terminalSessions, modules: loaded })
           },
         })
+        globalThis._modules = records
+        globalThis._privateParts = combineParts(records)
+        globalThis._speakingSides = agentTypeParts(records, 'jarvis') || undefined
+        if (!globalThis._speakingSides) throw Object.assign(new Error('no module provides the Jarvis parts: Jarvis agents answer through their main session'), { quiet: true })
+        // 'always' agents (a host with memory to spare): their speaking side runs whenever their main session does
+        const keepWarm = async () => {
+          try {
+            const [{ loadAgents }, { isSelf }] = await Promise.all([import('./lib/agent-registry.ts'), import('./lib/hosts-config.ts')])
+            await globalThis._speakingSides?.keepWarm(loadAgents().filter(a => !a.deletedAt && (!a.hostId || isSelf(a.hostId))))
+          } catch (err) { console.warn(`[Speaking] keep warm failed: ${err.message}`) }
+        }
+        setTimeout(keepWarm, 15_000).unref?.()
+        setInterval(keepWarm, 60_000).unref?.()
       } catch (err) {
-        console.error('[Speaking] Not available:', err.message)
+        ;(err.quiet ? console.log : console.error)('[Speaking] Not available:', err.message)
       }
+      // Modules start here, after the speaking sides; one that fails to start is marked, the rest go on
+      await globalThis._privateParts?.start?.({ terminalSessions })
       // Not awaited: a dead device takes 15 s to time out, and the startup tasks below must not wait for it
       globalThis._deviceHost.restore(loadAgents().filter((a) => !a.deletedAt && (!a.hostId || isSelf(a.hostId)))).catch((err) => console.error('[Devices] Restore failed:', err.message))
     } catch (err) {
@@ -2734,6 +2831,8 @@ async function startServer(handleRequest) {
       }
     }, 5000)
 
+    mesh.start()
+
     // Claude Code fires no hook event when you answer, press Esc or choose "No" at a dialog, so a
     // permission request the hook reported ("Needs you" from the PermissionRequest event) is expired
     // here once the terminal no longer shows a decision. In-memory work only until a session reports a
@@ -2746,6 +2845,24 @@ async function startServer(handleRequest) {
         console.error('[Hook] observed-permission sweep failed:', error?.message || error)
       }
     }, 1000)
+
+    // F136: agents whose program prints OSC 7501 status reports (Codex) get a reader on their pane; -o makes it a no-op once attached
+    const attachReaders = () => import('./lib/osc7501-attach.mjs').then(m => m.attachStatusReaders()).catch((err) => console.warn('[OSC 7501] attach failed:', err?.message || err))
+    attachReaders()
+    setInterval(attachReaders, 60_000).unref?.()
+
+    // F118: expire approval requests that ran out while the server was down, and keep sweeping once a minute
+    import('./lib/policy-check.ts').then(m => m.ensureApprovalSweeper()).catch(() => {})
+    import('./services/policy-service.ts').then(m => m.sweepPolicyQuarantine()).catch(err => console.warn('[Policy] startup sweep failed:', err.message))
+
+    // F128: move an agent to the next credential of its own fallback list when its account hits a usage limit
+    import('./services/credential-fallback-service.ts').then(m => m.ensureCredentialFallbackWatcher()).catch(err => console.warn('[Credential] fallback watcher did not start:', err.message))
+    // F044: restart an agent whose Claude Code crashed and left a bare shell (backoff; failed after 6 in 30 minutes)
+    import('./services/crash-restart-service.ts').then(m => m.ensureCrashRestartWatcher()).catch(err => console.warn('[CrashRestart] watcher did not start:', err.message))
+
+    // F044 item 8: a woken program stuck before its input box (login, trust dialog) reads as Needs you, not Ready
+    import('./services/startup-watch-service.ts').then(m => m.ensureStartupWatcher()).catch(err => console.warn('[Startup] watcher did not start:', err.message))
+    import('./services/idle-hibernate-service.ts').then(m => m.ensureIdleHibernate()).catch(err => console.warn('[IdleHibernate] did not start:', err.message))
 
     // Run startup self-diagnostics (non-blocking)
     setTimeout(async () => {
@@ -2878,8 +2995,15 @@ async function startServer(handleRequest) {
   })
 
   // Graceful shutdown - kill PTYs FIRST before closing server
+  let shuttingDown = false
   const gracefulShutdown = async (signal) => {
+    // pm2 and tsx can both deliver the signal: one shutdown
+    if (shuttingDown) return
+    shuttingDown = true
     console.log(`[Server] Received ${signal}, shutting down gracefully...`)
+
+    // Modules stop first, each within 10 s (lib/modules.mjs)
+    try { await globalThis._privateParts?.stop?.() } catch { /* ignore */ }
 
     // Stop the scheduler
     try {
@@ -2925,17 +3049,22 @@ async function startServer(handleRequest) {
     terminalSessions.clear()
     console.log(`[Server] PTY cleanup complete`)
 
-    // Now close the server
+    // Now close the server. Open browser and mesh connections (keep-alive, WebSockets) would keep close() waiting
+    // until pm2's kill_timeout (5 s) sent SIGKILL on every restart, so they are closed too.
     server.close(() => {
       console.log('[Server] Shutdown complete')
       process.exit(0)
     })
+    for (const s of [wss, ampWss, statusWss, meetingChatWss, companionWss, streamChatWss]) {
+      try { s.clients.forEach((ws) => ws.terminate()) } catch { /* ignore */ }
+    }
+    server.closeAllConnections?.()
 
-    // Force exit after 5 seconds if server.close() hangs
+    // Force exit if something still holds the server open: before pm2's kill_timeout, so the exit stays ours
     setTimeout(() => {
       console.log('[Server] Forced exit after timeout')
       process.exit(0)
-    }, 5000)
+    }, 3000).unref()
   }
 
   // Handle both SIGTERM and SIGINT
@@ -2971,6 +3100,16 @@ if (MAESTRO_MODE === 'headless') {
   const app = next({ dev, hostname, port })
   const handle = app.getRequestHandler()
 
+  // AI Maestro's own keys from the vault, and old plain copies moved there, before any route runs (B020)
+  try {
+    const { loadServiceSecrets } = await import('./lib/service-secrets.ts')
+    await loadServiceSecrets()
+    const [{ migrateClassifierKey }, { migrateAttachmentKey }] = await Promise.all([import('./lib/memory/settings.ts'), import('./lib/amp-attachments.ts')])
+    await migrateClassifierKey()
+    await migrateAttachmentKey()
+  } catch (err) {
+    console.warn('[Secrets] Service keys not loaded:', err.message)
+  }
   await app.prepare()
 
   startServer(async (req, res, parsedUrl) => {

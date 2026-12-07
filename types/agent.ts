@@ -217,13 +217,19 @@ export interface AgentSession {
  * the paid service. Never a key: keys belong to the host.
  */
 export const AGENT_VOICE_ENGINES = ['local', 'elevenlabs'] as const
-export interface AgentExperiments {
-  speakingSide?: boolean | 'always'
+/** simple: one session. lola: one session on the lolabot framework. jarvis: a composite agent, the main session plus brain parts (lib/agent-brain.mjs; the parts come from the private Jarvis module, lib/jarvis-module.mjs) */
+export type AgentType = 'simple' | 'lola' | 'jarvis'
+/** A built-in type, or the name of a custom type installed on the host (lib/agent-types.mjs) */
+export type RequestedAgentType = AgentType | (string & {})
+export interface AgentBrain {
+  cerebellum?: 'when-used' | 'always' // the fast part that talks at the agent's devices; 'always' keeps it warm
 }
 
 export interface AgentVoice {
   engine: (typeof AGENT_VOICE_ENGINES)[number]
   voiceId?: string              // The engine's name for the voice; empty means its default
+  hearingLanguage?: string      // what it hears on every medium (BCP 47: en, es, pt-BR); English when unset
+  localVoiceId?: string         // ElevenLabs agents: the local (Kokoro) voice that finishes a reply when ElevenLabs fails; empty means af_heart
 }
 
 type MemberFields = Pick<Agent, 'kind' | 'platform' | 'registrationStatus'> & { metadata?: Record<string, any> }
@@ -242,6 +248,21 @@ export function cannotBeStarted(a: MemberFields): boolean {
   return memberKind(a) === 'assistant' || a.registrationStatus === 'pending'
 }
 
+/**
+ * An agent as the listing returns it: the stored record plus what the listing computes while it runs. Never stored
+ * (lib/agent-registry storedAgent drops these), so a load-modify-save cannot write a stale verdict back as fact.
+ */
+export interface AgentView extends Agent {
+  credentialCheck?: CredentialCheck // what its session signs in with, against the profile
+  sharedFolder?: { pid: number; where: string }[] // more than one Claude program runs in its folder
+  credentialLogin?: CredentialLogin // for a host-login or config-dir profile: the account that login is
+  inMeeting?: string // while the agent is in a meeting room (F116): the room
+  /** The one verdict every view renders (lib/agent-runtime-kind.mjs lifecycleOf) */
+  lifecycle?: AgentLifecycle
+  session?: AgentSessionStatus   // Live tmux session status
+  isOrphan?: boolean             // True if session exists but agent was auto-registered
+}
+
 export interface Agent {
   // Identity
   id: string                    // Unique identifier (UUID)
@@ -250,10 +271,18 @@ export interface Agent {
   title?: string                // What the agent is, as people say it ("AI Maestro product owner"); shown after the label
   avatar?: string               // Avatar URL or emoji (e.g., "🤖", "https://...")
   voice?: AgentVoice
-  /** Experiments, off unless set. speakingSide: a fast speaking side answers at its devices (F100); 'always' keeps it warm */
-  experiments?: AgentExperiments
+  type?: AgentType               // Missing means 'simple'
+  customType?: string            // A custom type built on `type` (lib/agent-types.mjs); a host without it runs the agent as `type`
+  brain?: AgentBrain            // A Jarvis agent's parts; other types have none
+  /** Which account or key the agent calls its model with (#65). Unset = the host's own login. */
+  credential?: AgentCredential
+  credentialSwitch?: CredentialSwitch // F128: the last automatic move to a fallback credential
+  crashRestarts?: string[]           // F044: automatic restarts after a crash in the last 30 minutes (ISO times)
+  crashFailedAt?: string             // F044: set after too many crashes; no more automatic restarts until the program runs again
   /** F103: paired devices that speak for one person, by device key. Set by the operator only; a device can never claim it */
   devicePeople?: Record<string, DevicePerson>
+  /** F129: Wi-Fi networks for the agent's boards, in priority order. `secret` names the vault entry holding the password; open networks have none */
+  deviceNetworks?: DeviceNetwork[]
   kind?: 'agent' | 'assistant'  // Missing means 'agent'. An assistant connects over AMP only: no terminal, stream or wake
   platform?: string             // Where an assistant lives ("muse", "grok", or free text)
   registrationStatus?: 'pending' // Set only while a new AMP registration waits for the owner; missing means a full member
@@ -354,9 +383,8 @@ export interface Agent {
   runtime?: 'tmux' | 'docker' | 'api' | 'direct'
 
   // Runtime state (set by API, not persisted)
-  session?: AgentSessionStatus   // Live tmux session status
-  isOrphan?: boolean             // True if session exists but agent was auto-registered
   _cached?: boolean              // True if loaded from cache (remote host unreachable)
+  hostOldVersion?: string        // Its host speaks an older mesh protocol (that version): status unknown
 
   // AMP Registration Status (Phase 2: AMP Protocol)
   ampRegistered?: boolean        // True if agent was registered via AMP protocol
@@ -514,6 +542,8 @@ export interface AgentPreferences {
   defaultWorkingDirectory?: string
   autoStart?: boolean           // Auto-start session on AI Maestro startup
   notificationLevel?: 'all' | 'urgent' | 'none'
+  hibernateAfterIdleHours?: number | null  // F073: hibernate when idle this many hours (1-168); unset or 0 = never
+  wakeOnMessage?: boolean       // F073: start the agent when a message or a board instruction finds it asleep (hibernated, no session)
 }
 
 export interface AgentDocumentation {
@@ -600,6 +630,9 @@ export interface CreateAgentRequest {
   copilotHome?: string          // The agent's own COPILOT_HOME (absolute, or ~/...)
   launchOptions?: Record<string, string | boolean>  // The tool's declared launch choices (lib/launch-options)
   permissionMode?: AgentPermissionMode  // Trust level (default: 'supervised')
+  credential?: AgentCredential  // Which account or key it uses (#65); vault names only
+  type?: RequestedAgentType     // a built-in or installed custom type; 'jarvis' starts with the cerebellum on, when a device is used
+  brain?: AgentBrain
   tags?: string[]
   workingDirectory?: string
   runtime?: 'tmux' | 'docker' | 'api' | 'direct'
@@ -624,15 +657,26 @@ export interface CreateAgentRequest {
  * Agent update request
  */
 /** The person a paired device speaks for (F103). The name is a snapshot: the person's record may live on another host */
+export interface DeviceNetwork {
+  ssid: string
+  secret?: string
+}
+
 export interface DevicePerson {
   personId: string
   name: string
 }
 
+/** running: tmux, streaming or outside now. hibernated: ran in AI Maestro before. stopped-outside: last ran outside. */
+export type AgentLifecycle = 'running' | 'hibernated' | 'stopped-outside' | 'never-run'
+
 export interface UpdateAgentRequest {
   voice?: AgentVoice | null     // null clears it
-  experiments?: AgentExperiments | null // null clears them
+  type?: RequestedAgentType
+  brain?: AgentBrain | null     // null clears it
+  credential?: AgentCredential | null // null = the host's own login
   devicePeople?: Record<string, DevicePerson> | null // the whole map; null clears it
+  deviceNetworks?: DeviceNetwork[] | null // set only by services/agent-devices-service.ts; PATCH drops it
   name?: string                 // Update agent identity (was alias)
   label?: string                // Update display override (was displayName)
   title?: string | null         // null or '' clears it
@@ -709,7 +753,7 @@ export interface AgentSessionStatus {
  * @deprecated Use Agent instead. UnifiedAgent is now just an alias.
  * Agent now includes session, isOrphan, and _cached directly.
  */
-export type UnifiedAgent = Agent
+export type UnifiedAgent = AgentView
 
 /**
  * Statistics about agents from a host
@@ -931,3 +975,32 @@ export interface CreateDomainRequest {
   description?: string
   isDefault?: boolean
 }
+
+/**
+ * An agent's credential profile (#65). Values never live here: `secret` is the NAME of a vault entry, read at launch.
+ * - host-login: the user-level /login of the host (the default, shared by every agent on the host)
+ * - oauth-token: a subscription token from `claude setup-token` (CLAUDE_CODE_OAUTH_TOKEN)
+ * - api-key: an Anthropic API key (ANTHROPIC_API_KEY)
+ * - gateway: a bearer token for a compatible gateway (ANTHROPIC_AUTH_TOKEN + baseUrl, optional model)
+ * - config-dir: a separate CLAUDE_CONFIG_DIR logged in to another account
+ * `account` is a label for people (whose account or plan this is); it is shown, never used.
+ */
+/** The live check (#65 part 2): the running session's sign-in against the agent's profile */
+/** The account a Claude login is (`claude auth status`), for a host-login or config-dir profile. Never a token */
+export interface CredentialLogin { email?: string; orgName?: string; plan?: string }
+
+export interface CredentialCheck { state: 'match' | 'unverified' | 'mismatch'; detail: string; at: string }
+
+export interface AgentCredential {
+  kind: 'host-login' | 'oauth-token' | 'api-key' | 'gateway' | 'config-dir'
+  secret?: string
+  baseUrl?: string
+  model?: string
+  dir?: string
+  account?: string
+  /** F128: vault names this agent may move to when its account hits a usage limit, in order. Only these, ever */
+  fallback?: string[]
+}
+
+/** F128: the last automatic move to a fallback credential (names only) */
+export interface CredentialSwitch { at: string; from: string; to: string; reason: string; resetsAt?: string }

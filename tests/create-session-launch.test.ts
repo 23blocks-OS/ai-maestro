@@ -24,7 +24,7 @@ vi.mock('@/lib/agent-runtime', () => ({
 }))
 vi.mock('@/lib/hosts-config', () => ({
   getHosts: () => [], getSelfHost: () => ({ id: 'self', url: 'http://localhost:23000', name: 'self' }),
-  isSelf: () => true, getHostById: () => undefined,
+  isSelf: () => true, getHostById: () => undefined, getSelfHostId: () => 'self', getOrganization: () => 'acme',
 }))
 vi.mock('@/lib/working-directory', () => ({ resolveWorkingDirectory: () => ({ ok: true, cwd: '/tmp/aria', warnings: [] }) }))
 vi.mock('@/lib/session-persistence', () => ({ persistSession: vi.fn(), loadPersistedSessions: () => [], unpersistSession: vi.fn() }))
@@ -49,6 +49,12 @@ describe('createSession starts the program the way a wake does', () => {
   it('Claude Code, supervised: the scrollback fix, as a wake adds it (it used to be a bare `claude`)', async () => {
     await createSession({ name: 'aria', program: 'claude-code' })
     expect(typed()).toBe('CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude')
+  })
+
+  it('an agent already registered with a model starts on that model, as a wake would (B039)', async () => {
+    m.getAgentByName.mockReturnValue({ id: 'agent-1', name: 'aria', program: 'claude-code', model: 'claude-opus-5-5' })
+    await createSession({ name: 'aria', program: 'claude-code' })
+    expect(typed()).toBe('CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 claude --model claude-opus-5-5')
   })
 
   it('carries the chosen permission mode and saves it on the agent', async () => {

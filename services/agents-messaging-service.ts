@@ -37,6 +37,7 @@ import {
   deleteAgentMessage,
 } from '@/lib/agent-messaging'
 import { sendFromUI, forwardFromUI } from '@/lib/message-send'
+import { PolicyDeniedError, policyDeniedResult } from '@/lib/policy'
 import type { Message } from '@/lib/messageQueue'
 import {
   getAgent,
@@ -56,6 +57,11 @@ import { getHosts, getSelfHostId, isSelf } from '@/lib/hosts-config'
 import { getPublicUrl } from '@/lib/host-sync'
 import type { AddAMPAddressRequest, AddEmailAddressRequest, EmailConflictError, EmailIndexResponse, FederatedEmailIndexResponse } from '@/types/agent'
 import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed } from '@/services/service-errors'
+import { connectedPeerItems } from '@/services/shared-state'
+import { type Caller, checkMailbox, checkSender, senderViaOf } from '@/lib/caller-identity'
+
+/** These routes name the mailbox by agent id */
+const agentIdOf = (id: string) => getAgent(id)?.id ?? null
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -146,8 +152,21 @@ async function federatedEmailLookup(
 
   const remoteHosts = hosts.filter(h => !isSelf(h.id) && h.enabled)
 
+  // A peer on /mesh already sent its index (docs/SPEC-MESH-SYNC.md): read the copy, ask only the others
+  const onMesh = new Map(connectedPeerItems<EmailIndexResponse[string]>('emails').map(c => [c.hostId, c.items]))
+  const query = addressQuery?.toLowerCase()
+  for (const host of remoteHosts) {
+    const items = onMesh.get(host.id)
+    if (!items) continue
+    hostsSucceeded++
+    for (const [email, entry] of Object.entries(items)) {
+      if (query && email.toLowerCase() !== query) continue
+      if (!aggregatedEmails[email]) aggregatedEmails[email] = { ...entry, hostUrl: host.url }
+    }
+  }
+
   const remoteResults = await Promise.all(
-    remoteHosts.map(async (host) => {
+    remoteHosts.filter(h => !onMesh.has(h.id)).map(async (host) => {
       const result = await fetchRemoteEmailIndex(host.url, addressQuery)
       return { hostId: host.id, hostUrl: host.url, ...result }
     })
@@ -191,8 +210,11 @@ export async function listMessages(
     priority?: any
     from?: string
     to?: string
-  }
+  },
+  caller?: Caller
 ): Promise<ServiceResult<any>> {
+  const refused = checkMailbox(caller, agentId, agentIdOf)
+  if (refused) return refused
   try {
     const { box = 'inbox', status, priority, from, to } = params
 
@@ -216,8 +238,11 @@ export async function listMessages(
 
 export async function sendMessage(
   agentId: string,
-  body: { to: string; subject: string; content: Message['content']; priority?: Message['priority']; inReplyTo?: string }
+  body: { to: string; subject: string; content: Message['content']; priority?: Message['priority']; inReplyTo?: string },
+  caller?: Caller
 ): Promise<ServiceResult<any>> {
+  const sender = checkSender(caller, agentId, agentIdOf)
+  if (sender.refused) return sender.refused
   try {
     const { to, subject, content, priority, inReplyTo } = body
 
@@ -232,6 +257,8 @@ export async function sendMessage(
       content,
       priority,
       inReplyTo,
+      ...(caller?.kind === 'agent' && caller.mode !== 'off' ? { fromVerified: true } : {}),
+      ...(senderViaOf(caller) ? { senderVia: senderViaOf(caller) } : {}),
     })
 
     return {
@@ -247,6 +274,7 @@ export async function sendMessage(
     }
   } catch (error) {
     console.error('Failed to send message:', error)
+    if (error instanceof PolicyDeniedError) return policyDeniedResult(error.decision)
     return operationFailed('send message', (error as Error).message)
   }
 }
@@ -258,8 +286,11 @@ export async function sendMessage(
 export async function getMessage(
   agentId: string,
   messageId: string,
-  box: 'inbox' | 'sent' = 'inbox'
+  box: 'inbox' | 'sent' = 'inbox',
+  caller?: Caller
 ): Promise<ServiceResult<any>> {
+  const refused = checkMailbox(caller, agentId, agentIdOf)
+  if (refused) return refused
   try {
     const msg = await getAgentMessage(agentId, messageId, box)
 
@@ -277,8 +308,11 @@ export async function getMessage(
 export async function updateMessage(
   agentId: string,
   messageId: string,
-  body: { action: string }
+  body: { action: string },
+  caller?: Caller
 ): Promise<ServiceResult<any>> {
+  const refused = checkMailbox(caller, agentId, agentIdOf)
+  if (refused) return refused
   try {
     const { action } = body
 
@@ -305,8 +339,11 @@ export async function updateMessage(
 
 export async function deleteMessageById(
   agentId: string,
-  messageId: string
+  messageId: string,
+  caller?: Caller
 ): Promise<ServiceResult<any>> {
+  const refused = checkMailbox(caller, agentId, agentIdOf)
+  if (refused) return refused
   try {
     const success = await deleteAgentMessage(agentId, messageId)
 
@@ -324,8 +361,12 @@ export async function deleteMessageById(
 export async function forwardMessage(
   agentId: string,
   messageId: string,
-  body: { to: string; note?: string }
+  body: { to: string; note?: string },
+  caller?: Caller
 ): Promise<ServiceResult<any>> {
+  // Forwarding reads the forwarder's mailbox and sends as it
+  const sender = checkSender(caller, agentId, agentIdOf)
+  if (sender.refused) return sender.refused
   try {
     const { to, note } = body
 
@@ -343,6 +384,7 @@ export async function forwardMessage(
     return { data: { message: result.message }, status: 201 }
   } catch (error) {
     console.error('Failed to forward message:', error)
+    if (error instanceof PolicyDeniedError) return policyDeniedResult(error.decision)
     return operationFailed('forward message', (error as Error).message)
   }
 }

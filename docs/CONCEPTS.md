@@ -189,16 +189,42 @@ Node A adds Node B
 
 ### What is an Agent?
 
-An **agent** is an AI coding assistant (like Claude Code, Codex, or Cursor) that you create and manage in AI Maestro.
+An **agent** is an identity plus a type. You create it and manage it in AI Maestro.
 
-**Agent Anatomy:**
+- The **identity** is the agent itself: its name, its working directory, its memory, its inbox, its keys and its AMP address. Its record, with the type, is in the agent registry, `~/.aimaestro/agents/registry.json`.
+- The **type** says what the agent is made of. See [Agent types](#agent-types) below.
+
+A **session** is where the agent's program runs (Claude Code, Codex, Grok Build or another program). A session is optional. An agent can exist without one, for example a hibernated agent or an agent that only answers questions about documents.
+
+**Agent anatomy:**
 ```
-Agent Name: customers-zoom-backend
-  ├─ tmux session (terminal multiplexer - the underlying tool)
-  ├─ Working directory: ~/projects/zoom-app/backend
-  ├─ Claude Code instance (AI tool running inside)
-  └─ Agent notes (stored in AI Maestro)
+Agent: acme-shop-backend
+  ├─ Identity: name, keys, AMP address, memory, notes
+  ├─ Working directory: ~/projects/acme-shop/backend
+  ├─ Type: simple | lola | jarvis   (no type means simple)
+  └─ Session (optional): a tmux session that runs the agent's program
 ```
+
+### Agent types
+
+AI Maestro is the container and orchestrator for agents. With the open protocols (AMP messaging, AID identity, ADP devices, AFP files, Agent Actions pages) it is the common framework that agents run on. The protocols are open, so another container can implement them too. Simple and Lola agents need only the protocols; a Jarvis agent's parts run inside AI Maestro today.
+
+Every agent has a type. A type is skills plus composition:
+
+- **Skills** shape how the agent's one session works.
+- **Composition** adds parts that run beside the session, on their own models, coordinated with it.
+
+| Type | Made of | What it is |
+|------|---------|------------|
+| **Simple** | One session | One session running any program (Claude Code, Codex, Grok Build, ...). The default. An agent with no type is simple. |
+| **Lola** | Skills only | One session on the open [lolabot framework](https://github.com/23blocks-OS/lolabot): a brain folder, memory and working habits. |
+| **Jarvis** | Skills plus composition | The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. Its parts come from a private module. A host without the module runs Jarvis agents through their main session. |
+
+A Jarvis agent is still one agent. Its parts have no identity of their own.
+
+**Where to set it:** the agent profile and the create wizard. Turn on Settings, Experiments, "Jarvis agent support" first. The type is saved with the agent and moves with it between hosts.
+
+**Planned (F133):** your own types, defined in a git repo that follows a few rules. A type can build on another type. Example: an "Acme Voice" type that builds on Jarvis with its own prompts.
 
 ### Hierarchical Organization
 
@@ -223,10 +249,10 @@ customers-zoom-backend
 ### Agent vs tmux Session
 
 **Important distinction:**
-- **Agent** = What you create and manage (the AI assistant doing work)
-- **tmux session** = The underlying tool that runs the agent
+- **Agent** = What you create and manage: an identity plus a type.
+- **tmux session** = Where the agent's program runs. It is optional.
 
-When you create an agent, AI Maestro creates a tmux session for it. The tmux session is just the container - the agent is what matters to you.
+When you create an agent with a program, AI Maestro creates a tmux session for it. AI Maestro finds sessions and links them to agents in the registry, not the other way round. The agent is what matters to you.
 
 ---
 

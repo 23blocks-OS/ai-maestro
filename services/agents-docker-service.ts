@@ -5,6 +5,8 @@
  * Routes are thin wrappers that call these functions.
  */
 
+import { agentParty, governanceCheck } from '@/lib/policy-check'
+import { policyDeniedResult } from '@/lib/policy'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -16,7 +18,9 @@ import { getHosts, isSelfHost, getOrganization } from '@/lib/hosts-config'
 import { generateKeyPair, saveKeyPair } from '@/lib/amp-keys'
 import { registerAgent } from '@/services/amp-service'
 import { type ServiceResult, missingField, operationFailed, invalidRequest, invalidField, invalidState, notFound, gone, serviceError } from '@/services/service-errors'
-import type { Agent, SandboxMount } from '@/types/agent'
+import type { Agent, RequestedAgentType, SandboxMount } from '@/types/agent'
+import { containerTypeProblem } from '@/lib/agent-brain.mjs'
+import { installedBases } from '@/lib/agent-types.mjs'
 import { PERMISSION_MODE_TO_CLI } from '@/types/agent'
 import type { AgentPermissionMode } from '@/types/agent'
 import { CONTAINER_CWD_GEMINI_PROJECT } from '@/lib/container-utils'
@@ -29,6 +33,8 @@ const execFileAsync = promisify(execFile)
 
 export interface DockerCreateRequest {
   name: string
+  /** simple (default) or lola; see containerTypeProblem */
+  agentType?: unknown
   workingDirectory?: string
   hostId?: string
   program?: string
@@ -1192,7 +1198,12 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
     return invalidRequest(envError)
   }
 
+  const typeError = containerTypeProblem(body.agentType, installedBases())
+  if (typeError) return invalidField('agentType', typeError)
+
   const name = body.name.trim().toLowerCase()
+  const refused = governanceCheck('agent.create', agentParty({ name }))
+  if (refused) return policyDeniedResult(refused)
 
   // These reach `docker run` (B010): plain values only.
   const fieldError = validateDockerRunFields({ ...body, name })
@@ -1418,6 +1429,7 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
       createSession: true,
       deploymentType: 'cloud',
       hostId: body.hostId,
+      type: body.agentType as RequestedAgentType | undefined,
     })
 
     const agents = loadAgents()

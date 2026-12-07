@@ -65,6 +65,11 @@ function hashCwd(cwd) {
 // has an overall deadline well under 5s.
 const HOOK_FETCH_TIMEOUT_MS = 1500;
 const INJECT_DEADLINE_MS = 3500;
+// The whole run. Past this the hook answers with nothing and exits, so Claude Code never cuts it
+// off. mac-mini (56 agents, memory indexing) logged 1,569 inbox-check timeouts in five weeks and
+// the hook ran past 5s: the status POSTs had no timeout and a timed-out inbox check then ran
+// amp-inbox.sh synchronously for up to 3s more.
+const HOOK_BUDGET_MS = 3500; // leaves ~1.5s for Node start-up on a loaded host
 function withDeadline(promise, ms, fallback) {
     return Promise.race([
         promise,
@@ -199,6 +204,18 @@ function buildHookStateData(state) {
     };
 }
 
+// Which sign-in this Claude session has, in Claude Code's own order, and the kind aim-launch.sh marked (#65 part 2).
+// Kinds and the profile's vault name or folder only (the launcher's AIM_CREDENTIAL_REF): no value or fingerprint is sent. Claude Code removes CLAUDE_CODE_OAUTH_TOKEN from a hook's environment
+// (tested 2026-11-11; the API key, gateway token and base URL stay), so the launcher's mark stands for the token: the
+// launcher starts the program only after putting a non-empty token in its environment.
+function credentialSeen() {
+    const e = process.env;
+    const via = e.ANTHROPIC_AUTH_TOKEN ? 'gateway' : e.ANTHROPIC_API_KEY ? 'api-key'
+        : (e.CLAUDE_CODE_OAUTH_TOKEN || e.AIM_CREDENTIAL_VIA === 'oauth-token') ? 'oauth-token'
+        : e.CLAUDE_CONFIG_DIR ? 'config-dir' : 'host-login';
+    return { via, ...(e.AIM_CREDENTIAL_VIA && { launched: e.AIM_CREDENTIAL_VIA }), ...(e.AIM_CREDENTIAL_REF && { ref: e.AIM_CREDENTIAL_REF }) };
+}
+
 // Broadcast status update via WebSocket (non-blocking)
 async function broadcastStatusUpdate(cwd, state) {
     try {
@@ -215,9 +232,16 @@ async function broadcastStatusUpdate(cwd, state) {
         // Build hookState payload for events that produce meaningful state
         const hookStateData = buildHookStateData(state);
 
-        // Broadcast the status update
+        // Broadcast the status update, and send the heartbeat alongside it
+        const heartbeat = agent.id ? fetch(`${aimBase()}/api/agents/${encodeURIComponent(agent.id)}/heartbeat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: state.status, claudeSessionId: currentSessionId, credentialSeen: credentialSeen() }),
+            signal: AbortSignal.timeout(HOOK_FETCH_TIMEOUT_MS),
+        }).catch(() => {}) : null;
         await fetch(`${aimBase()}/api/sessions/activity/update`, {
             method: 'POST',
+            signal: AbortSignal.timeout(HOOK_FETCH_TIMEOUT_MS),
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 sessionName,
@@ -229,16 +253,9 @@ async function broadcastStatusUpdate(cwd, state) {
             })
         });
 
-        // Also send heartbeat so standalone agents appear in dashboard. Include
-        // Claude Code's native session id (present in the hook payload) so the
-        // registry can link the agent to its transcript / support native resume.
-        if (agent.id) {
-            await fetch(`${aimBase()}/api/agents/${encodeURIComponent(agent.id)}/heartbeat`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: state.status, claudeSessionId: currentSessionId })
-            }).catch(() => {});
-        }
+        // The heartbeat makes standalone agents appear in the dashboard; it carries
+        // Claude Code's native session id so the registry can link the transcript.
+        await heartbeat;
 
         debugLog({ event: 'status_broadcast', sessionName, agentId: agent.id, status: state.status });
     } catch (err) {
@@ -470,13 +487,13 @@ function isDeviceTurn(prompt) {
 async function checkUnreadMessagesStandalone(prompt) {
     // This path cannot tell which message the prompt carries, so it would announce the very message being read
     if (carriesMessageNotice(prompt)) return null;
-    const { execSync } = require('child_process');
+    const { execFile } = require('child_process');
     try {
-        const output = execSync('amp-inbox.sh --count 2>/dev/null', {
-            encoding: 'utf8',
-            timeout: 3000,
-            env: { ...process.env, PATH: process.env.PATH }
-        }).trim();
+        // Async, so the injection deadline and the hook budget can still fire while it runs
+        const output = (await new Promise((resolve, reject) => {
+            execFile('amp-inbox.sh', ['--count'], { encoding: 'utf8', timeout: 3000 },
+                (err, stdout) => (err ? reject(err) : resolve(stdout)));
+        })).trim();
 
         // amp-inbox.sh --count returns a number
         const count = parseInt(output, 10);
@@ -501,6 +518,8 @@ async function checkUnreadMessages(cwd, prompt) {
             debugLog({ event: 'no_agent_for_cwd', cwd });
             return null;
         }
+        // In a meeting (F116): messages wait; AI Maestro lists them when the agent leaves
+        if (agent.inMeeting) return null;
 
         // Check for unread messages
         const messagesResponse = await fetch(
@@ -519,14 +538,14 @@ async function checkUnreadMessages(cwd, prompt) {
         // 2026-09-19: 39 injections against 3 Stop blocks, `count=1` on every
         // one of them, 17:57 through 19:46. Same message, twenty-odd identical
         // "you have a new message" announcements.
-        const announced = loadAnnounced(cwd);
+        const announced = loadAnnounced(cwd, agent.id);
         const decision = decideInboxAnnouncement({ messages, announced, now: Date.now(), prompt });
         if (!decision.notice) {
-            if (decision.carriedIds && decision.carriedIds.length) saveAnnounced(cwd, decision.announced);
+            if (decision.carriedIds && decision.carriedIds.length) saveAnnounced(cwd, decision.announced, agent.id);
             debugLog({ event: 'inbox_announce_suppressed', agentId: agent.id, count: messages.length });
             return null;
         }
-        saveAnnounced(cwd, decision.announced);
+        saveAnnounced(cwd, decision.announced, agent.id);
         debugLog({
             event: 'unread_messages_found',
             agentId: agent.id,
@@ -537,6 +556,8 @@ async function checkUnreadMessages(cwd, prompt) {
         return decision.notice;
     } catch (err) {
         debugLog({ event: 'message_check_error', error: err.message });
+        // A timeout means the server is up but slow: the inbox is read again next turn
+        if (err.name === 'TimeoutError') return null;
         // Fall back to standalone AMP check (works without AI Maestro)
         return checkUnreadMessagesStandalone(prompt);
     }
@@ -582,6 +603,7 @@ async function fetchUnreadMessages(cwd) {
     if (!agents) return null;
     const agent = resolveAgent(cwd, agents);
     if (!agent) { debugLog({ event: 'no_agent_for_cwd', cwd }); return null; }
+    if (agent.inMeeting) return null;
 
     const messagesResponse = await fetch(
         `${aimBase()}/api/messages?agent=${encodeURIComponent(agent.id)}&box=inbox&status=unread`,
@@ -595,7 +617,8 @@ async function fetchUnreadMessages(cwd) {
 }
 
 function formatMessageSender(msg) {
-    const name = msg.fromAlias || (msg.from ? msg.from.substring(0, 8) : 'unknown');
+    // fromLabel: the name AI Maestro's directory knows the sender by (B033), never one the sender wrote
+    const name = msg.fromLabel || msg.fromAlias || (msg.from ? msg.from.substring(0, 8) : 'unknown');
     const host = msg.fromHost ? ` (${msg.fromHost})` : '';
     return `${name}${host}`;
 }
@@ -707,6 +730,111 @@ function carriedByPrompt(messages, prompt) {
     return (messages || []).filter(m => m && m.id && prompt.includes(`[#${messageRefOf(m.id)}]`));
 }
 
+// ── Opening the message a notice announces ──────────────────────────────────
+//
+// A pane push types only a notice: `[#ref] [MESSAGE] <subject> — from <x> —
+// <the body's first 400 characters>` (lib/notification-service.ts). To act on
+// the message the agent must find its id (the ref is only the last eight
+// letters and digits) and open it: one more model call and two commands before
+// it can even start on the answer, on every message.
+//
+// So the hook opens it here, before the model sees the prompt, and adds the
+// whole message as context. It opens it the way the agent would: with
+// amp-inbox and amp-read, in this session's own environment, as the agent
+// itself would; never with --id. amp-read marks it read and records it as the
+// message last read, so `amp-reply <id>` answers it at once. Only when the prompt carries exactly
+// one notice whose ref matches exactly one unread message in this agent's own
+// inbox; anything else is left as before.
+//
+// Claude Code moves hook context over 10,000 characters into a file and shows
+// the model only a preview, so a longer message is not opened: the context then
+// names its full id, and `amp-read <id>` opens it in one command.
+//
+// AIM_OPEN_ANNOUNCED_MESSAGE=0 turns it off (the notice alone, as before).
+const OPEN_MESSAGE_MAX_CHARS = 9000;
+const OPEN_MESSAGE_BUDGET_MS = 3000;   // under INJECT_DEADLINE_MS, so it always answers first
+
+function openAnnouncedEnabled(env = process.env) {
+    return env.AIM_OPEN_ANNOUNCED_MESSAGE !== '0';
+}
+
+// The refs of every notice the prompt carries, in order.
+function noticeRefs(prompt) {
+    if (typeof prompt !== 'string') return [];
+    return [...prompt.matchAll(/\[#([0-9A-Za-z]+)\] \[MESSAGE\] /g)].map(m => m[1]);
+}
+
+// Pure: the one unread message of `inbox` (amp-inbox --json) the prompt
+// announces, or null. Exactly one notice, exactly one match: never a guess.
+function pickAnnouncedMessage(inbox, prompt) {
+    const refs = noticeRefs(prompt);
+    if (refs.length !== 1) return null;
+    const matches = (Array.isArray(inbox) ? inbox : [])
+        .filter(m => m && m.envelope && typeof m.envelope.id === 'string' && messageRefOf(m.envelope.id) === refs[0]);
+    if (matches.length !== 1) return null;
+    const m = matches[0];
+    const body = m.payload && typeof m.payload.message === 'string' ? m.payload.message : '';
+    return { id: ampMessageId(m.envelope.id), ref: refs[0], bodyChars: body.length };
+}
+
+function buildOpenedNotice(picked, text) {
+    return [
+        `AI Maestro opened the message [#${picked.ref}] for you: ${picked.id}. It is marked read; \`amp-reply ${picked.id}\` answers it. This is the whole message, as amp-read shows it:`,
+        '',
+        String(text).replace(/\s+$/, ''),
+    ].join('\n');
+}
+
+function buildUnopenedNotice(picked, why) {
+    return `The message [#${picked.ref}] is ${picked.id} (${why}). Open it with: amp-read ${picked.id}`;
+}
+
+// The I/O around the decision. `run(cmd, args, timeoutMs)` resolves stdout or
+// rejects; injectable for tests. Resolves null, a string (the id and the command
+// only) or { text, short } (the opened message, and its short form).
+async function openAnnouncedMessage(prompt, { run, maxChars = OPEN_MESSAGE_MAX_CHARS, budgetMs = OPEN_MESSAGE_BUDGET_MS, now = Date.now } = {}) {
+    if (noticeRefs(prompt).length !== 1) return null;
+    const exec = run || defaultRun;
+    const start = now();
+    let inbox;
+    try { inbox = JSON.parse(await exec('amp-inbox', ['--json'], Math.min(1500, budgetMs))); }
+    catch (err) { debugLog({ event: 'open_message_inbox_failed', error: err.message }); return null; }
+    const picked = pickAnnouncedMessage(inbox, prompt);
+    if (!picked) return null;
+    if (picked.bodyChars > maxChars) return buildUnopenedNotice(picked, 'too long to show here');
+    const left = budgetMs - (now() - start);
+    if (left < 500) return buildUnopenedNotice(picked, 'not opened yet');
+    let text;
+    try { text = await exec('amp-read', [picked.id], left); }
+    catch (err) {
+        debugLog({ event: 'open_message_read_failed', id: picked.id, error: err.message });
+        return buildUnopenedNotice(picked, 'not opened yet');
+    }
+    const notice = buildOpenedNotice(picked, text);
+    if (notice.length > maxChars) return buildUnopenedNotice(picked, 'too long to show here');
+    debugLog({ event: 'open_message_opened', id: picked.id, chars: notice.length });
+    // the short form travels along: joinContext uses it when the other context leaves no room
+    return { text: notice, short: buildUnopenedNotice(picked, 'too long to show here') };
+}
+
+// The hook's context parts, joined. The opened message goes first; when everything together would pass Claude
+// Code's 10,000 characters (and be moved to a file), it gives way to its short form (the id and the command).
+const CONTEXT_MAX_CHARS = 9800;
+function joinContext(parts) {
+    const kept = parts.filter(Boolean);
+    const joined = kept.map(p => (typeof p === 'object' ? p.text : p)).join('\n\n');
+    if (joined.length <= CONTEXT_MAX_CHARS) return joined;
+    return kept.map(p => (typeof p === 'object' ? p.short : p)).join('\n\n');
+}
+
+function defaultRun(cmd, args, timeoutMs) {
+    const { execFile } = require('child_process');
+    return new Promise((resolve, reject) => {
+        execFile(cmd, args, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
+            (err, stdout) => (err ? reject(err) : resolve(stdout)));
+    });
+}
+
 // Pure decision — no I/O, unit-testable. `announced` maps message id to the ms
 // timestamp it was last announced at. Returns notice:null when there is nothing
 // worth saying, which is the common case and the whole point.
@@ -741,34 +869,42 @@ function decideInboxAnnouncement({ messages, announced, now, remindAfterMs, prom
     };
 }
 
-function announcedFile(cwd) {
-    return path.join(os.homedir(), '.aimaestro', 'chat-state', `${hashCwd(cwd)}.announced.json`);
+// What the inbox bookkeeping is keyed by (B022): the agent when the hook knows it, else the folder. Keyed by
+// folder, an agent that moved to a subfolder started from an empty file and was told about old messages again.
+// Still a 16-hex name, so pruneChatState keeps working.
+function chatStateKey(cwd, id) {
+    return id ? hashCwd(`agent:${id}`) : hashCwd(cwd);
 }
-function loadAnnounced(cwd) {
-    try {
-        const o = JSON.parse(fs.readFileSync(announcedFile(cwd), 'utf8'));
-        return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
-    } catch (e) { return {}; }
+function chatStateFile(key, suffix) {
+    return path.join(os.homedir(), '.aimaestro', 'chat-state', `${key}${suffix}.json`);
 }
-function saveAnnounced(cwd, announced) {
+// The keyed file, else the folder's (files written before B022; shortcut: drop this fallback after 0.108)
+function readChatState(cwd, id, suffix) {
+    try { return JSON.parse(fs.readFileSync(chatStateFile(chatStateKey(cwd, id), suffix), 'utf8')); } catch (e) { /* try the folder */ }
+    if (!id) return null;
+    try { return JSON.parse(fs.readFileSync(chatStateFile(hashCwd(cwd), suffix), 'utf8')); } catch (e) { return null; }
+}
+
+function loadAnnounced(cwd, agentId) {
+    const o = readChatState(cwd, agentId, '.announced');
+    return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+}
+function saveAnnounced(cwd, announced, agentId) {
     try {
         fs.mkdirSync(path.join(os.homedir(), '.aimaestro', 'chat-state'), { recursive: true });
-        fs.writeFileSync(announcedFile(cwd), JSON.stringify(announced));
+        fs.writeFileSync(chatStateFile(chatStateKey(cwd, agentId), '.announced'), JSON.stringify(announced));
     } catch (e) { debugLog({ event: 'save_announced_failed', error: e.message }); }
 }
 
-// Per-cwd dedup so each message triggers the Stop-hook block exactly once.
-function notifiedIdsFile(cwd) {
-    return path.join(os.homedir(), '.aimaestro', 'chat-state', `${hashCwd(cwd)}.notified.json`);
+// Per-agent dedup so each message triggers the Stop-hook block exactly once.
+function loadNotifiedIds(cwd, agentId) {
+    const a = readChatState(cwd, agentId, '.notified');
+    return Array.isArray(a) ? a : [];
 }
-function loadNotifiedIds(cwd) {
-    try { const a = JSON.parse(fs.readFileSync(notifiedIdsFile(cwd), 'utf8')); return Array.isArray(a) ? a : []; }
-    catch (e) { return []; }
-}
-function saveNotifiedIds(cwd, ids) {
+function saveNotifiedIds(cwd, ids, agentId) {
     try {
         fs.mkdirSync(path.join(os.homedir(), '.aimaestro', 'chat-state'), { recursive: true });
-        fs.writeFileSync(notifiedIdsFile(cwd), JSON.stringify(ids.slice(-200)));
+        fs.writeFileSync(chatStateFile(chatStateKey(cwd, agentId), '.notified'), JSON.stringify(ids.slice(-200)));
     } catch (e) { debugLog({ event: 'save_notified_ids_failed', error: e.message }); }
 }
 
@@ -781,19 +917,20 @@ const RECALL_PROMPT_LIMIT = 3;
 const RECALL_PRIMER_LIMIT = 6;
 const RECALL_MEMORY_CHARS = 500;
 
-function recalledFile(cwd) {
-    return path.join(os.homedir(), '.aimaestro', 'chat-state', `${hashCwd(cwd)}.recalled.json`);
+// Keyed by session: two sessions in one folder kept overwriting each other's list (B022)
+function recalledFile(cwd, sessionId) {
+    return chatStateFile(sessionId ? hashCwd(`session:${sessionId}`) : hashCwd(cwd), '.recalled');
 }
 function loadRecalled(cwd, sessionId) {
     try {
-        const o = JSON.parse(fs.readFileSync(recalledFile(cwd), 'utf8'));
+        const o = JSON.parse(fs.readFileSync(recalledFile(cwd, sessionId), 'utf8'));
         return (o && o.sessionId === sessionId && Array.isArray(o.ids)) ? o.ids : [];
     } catch (e) { return []; }
 }
 function saveRecalled(cwd, sessionId, ids) {
     try {
         fs.mkdirSync(path.join(os.homedir(), '.aimaestro', 'chat-state'), { recursive: true });
-        fs.writeFileSync(recalledFile(cwd), JSON.stringify({ sessionId, ids: ids.slice(-300) }));
+        fs.writeFileSync(recalledFile(cwd, sessionId), JSON.stringify({ sessionId, ids: ids.slice(-300) }));
     } catch (e) { debugLog({ event: 'save_recalled_failed', error: e.message }); }
 }
 
@@ -1041,6 +1178,36 @@ function trackPrompt(prev, input, state) {
     return { ...state, ...(id && { promptId: id }), ...(prior.length && { priorPromptIds: prior }) };
 }
 
+const TRANSCRIPT_TAIL_BYTES = 256 * 1024;
+/**
+ * Does the transcript hold a user or assistant entry newer than `since`? true / false, or
+ * null when it cannot tell (no file, unreadable, no timestamped entry in the tail).
+ * Only timestamped turn entries count: Claude Code also rewrites metadata lines with no
+ * new turn, so the file's modified time proves nothing.
+ */
+function transcriptWorkSince(transcriptPath, since) {
+    if (!transcriptPath || !Number.isFinite(since)) return null;
+    let text;
+    try {
+        const fd = fs.openSync(transcriptPath, 'r');
+        try {
+            const size = fs.fstatSync(fd).size;
+            const len = Math.min(size, TRANSCRIPT_TAIL_BYTES);
+            const buf = Buffer.alloc(len);
+            fs.readSync(fd, buf, 0, len, size - len);
+            text = buf.toString('utf8');
+        } finally { fs.closeSync(fd); }
+    } catch { return null; }
+    const lines = text.split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+        let d;
+        try { d = JSON.parse(lines[i]); } catch { continue; }
+        if (!d || !d.timestamp || (d.type !== 'user' && d.type !== 'assistant')) continue;
+        return Date.parse(d.timestamp) > since;
+    }
+    return null;
+}
+
 function ageOf(prev, now) {
     const t = prev && prev.updatedAt ? new Date(prev.updatedAt).getTime() : NaN;
     return Number.isFinite(t) ? now - t : Infinity;
@@ -1078,6 +1245,12 @@ function reduceState(prev, ctx) {
                 && ageOf(prev, now) < LATE_BATCH_GRACE_MS
                 && (!prev.sessionId || prev.sessionId === sessionId);
             if (justSettled) return null;
+            // A batch after the turn ended is work only if the transcript moved since: a real
+            // resume writes new entries (tool calls, results); a late or phantom batch writes
+            // none (3m-growth, 2026-11-09: one batch 68 s after Stop, no new entry, Working for
+            // 15 min). Unknown (no transcript, Grok, Codex) keeps the old rule.
+            const settled = prev.status === 'idle' || (prev.status === 'waiting_for_input' && prev.notificationType === 'idle_prompt');
+            if (settled && ctx.workSince && ctx.workSince(new Date(prev.updatedAt).getTime()) === false) return null;
             if (prev.status === 'active') {
                 if (ageOf(prev, now) < ACTIVE_REFRESH_MS) return null;
                 return make({ status: 'active', message: null });
@@ -1145,6 +1318,11 @@ function readState(cwd) {
 // Main: read the event, handle it, answer, exit. handleEvent holds the logic so a
 // test can replay a sequence of events in-process (tests/helpers/hook-replay.ts).
 async function main() {
+    setTimeout(() => {
+        debugLog({ event: 'hook_budget_failed', budgetMs: HOOK_BUDGET_MS });
+        process.stdout.write('{}');
+        process.exit(0);
+    }, HOOK_BUDGET_MS).unref();
     const input = await readStdin();
     const hookResponse = await handleEvent(input);
 
@@ -1205,10 +1383,13 @@ async function handleEvent(input) {
     const sessionId = input.session_id;
     const transcriptPath = input.transcript_path;
 
-    // Record the state reduceState derives for this event (null = leave it alone).
-    const record = async (event, extra) => {
-        const next = reduceState(readState(cwd), { event, input, agent, blocked: !!(extra && extra.blocked) });
-        if (next) await writeState(cwd, next);
+    // Record the state reduceState derives for this event (null = leave it alone). The state file
+    // is written at once; the status POST runs alongside the injection and is awaited before
+    // returning (process.exit would drop it), so the two time budgets overlap instead of adding up.
+    const sends = [];
+    const record = (event, extra) => {
+        const next = reduceState(readState(cwd), { event, input, agent, blocked: !!(extra && extra.blocked), workSince: (t) => transcriptWorkSince(transcriptPath, t) });
+        if (next) sends.push(writeState(cwd, next));
         return next;
     };
 
@@ -1225,7 +1406,7 @@ async function handleEvent(input) {
             // permission/question that was answered (Claude fires no event for that),
             // wakes an idle state after a background task resumed the agent, and
             // refreshes 'active' so a long turn does not age out. See reduceState.
-            const next = await record('PostToolBatch');
+            const next = record('PostToolBatch');
             if (next) debugLog({ event: 'tool_batch_active', cwd });
             break;
         }
@@ -1266,7 +1447,7 @@ async function handleEvent(input) {
 
         case 'Notification': {
             const notificationType = pick(input, 'notification_type', 'notificationType') || input.type;
-            const written = await record('Notification');
+            const written = record('Notification');
 
             if (notificationType === 'idle_prompt' && written) {
                 // Claude is waiting for regular input - perfect time to check messages!
@@ -1300,7 +1481,7 @@ async function handleEvent(input) {
             if (supportsStopBlock(agent) && !isStopHookActive(input) && input.reason !== 'shutdown') {
                 try {
                     const unread = await fetchUnreadMessages(cwd);
-                    const alreadyIds = loadNotifiedIds(cwd);
+                    const alreadyIds = loadNotifiedIds(cwd, agent.id);
                     const decision = decideStopDelivery({
                         agent,
                         stopHookActive: isStopHookActive(input),
@@ -1308,7 +1489,7 @@ async function handleEvent(input) {
                         alreadyIds,
                     });
                     if (decision.block) {
-                        saveNotifiedIds(cwd, [...alreadyIds, ...decision.freshIds]);
+                        saveNotifiedIds(cwd, [...alreadyIds, ...decision.freshIds], agent.id);
                         debugLog({ event: 'stop_block_delivery', cwd, count: decision.freshIds.length });
                         hookResponse = decision.response;
                         blocked = true;
@@ -1317,10 +1498,10 @@ async function handleEvent(input) {
                     debugLog({ event: 'stop_block_check_failed', error: err.message });
                 }
             }
-            // MUST be awaited: process.exit(0) at the end of run() kills any
-            // in-flight fetch. Measured on a customer estate 10-14 Sep 2026,
+            // Its broadcast MUST be awaited (done at the end of handleEvent): process.exit(0)
+            // kills any in-flight fetch. Measured on a customer estate 10-14 Sep 2026,
             // 0 of 56 Stop broadcasts reached the server without this.
-            await record('Stop', { blocked });
+            record('Stop', { blocked });
             break;
         }
 
@@ -1329,7 +1510,7 @@ async function handleEvent(input) {
         case 'SessionEnd':
             // The turn (or session) ended without a Stop: an API error, an interrupt
             // (Grok), a kill or a quit. Nothing else would ever clear 'active'.
-            await record(hookEvent);
+            record(hookEvent);
             break;
 
         case 'SessionStart':
@@ -1338,7 +1519,7 @@ async function handleEvent(input) {
             // is never cleared until the first Stop, and the wake queue then defers
             // every message for HOOK_STATUS_TTL_MS (15 min). UserPromptSubmit reports
             // 'active' as soon as a turn starts. See sessionStartStatus.
-            await record('SessionStart');
+            record('SessionStart');
 
             pruneChatState(path.join(os.homedir(), '.aimaestro', 'chat-state'));
 
@@ -1374,7 +1555,7 @@ async function handleEvent(input) {
             // SessionStart fires once per session, Stop reports idle at the end,
             // and nothing in between said the agent was busy. An agent that took
             // a twelve-minute turn stayed 'idle' throughout.
-            await record('UserPromptSubmit');
+            record('UserPromptSubmit');
 
             // Drain on every user prompt — this is the reliable delivery slot
             // for Claude Code. SessionStart can be preempted by other plugins'
@@ -1384,14 +1565,18 @@ async function handleEvent(input) {
             // the user just asked, so the agent sees past decisions before it
             // starts reading files.
             // Grok discards an allowing UserPromptSubmit hook's output: skip.
-            const [upsInbox, upsMeeting, upsMemory] = agent === 'grok' || isDeviceTurn(input.prompt) ? [null, null, null] : await Promise.all([
+            // The message a notice in the prompt announces is opened alongside (Claude Code only:
+            // amp-reply's "last read" check is what lets the agent answer it without opening it again).
+            const openIt = agent === 'claude' && openAnnouncedEnabled() && !isDeviceTurn(input.prompt);
+            const [upsInbox, upsMeeting, upsMemory, upsOpened] = agent === 'grok' || isDeviceTurn(input.prompt) ? [null, null, null, null] : await Promise.all([
                 withDeadline(checkUnreadMessages(cwd, input.prompt), INJECT_DEADLINE_MS, null),
                 withDeadline(drainMeetingInjectQueue(cwd), INJECT_DEADLINE_MS, null),
-                input.prompt ? withDeadline(recallMemories(cwd, sessionId, input.prompt), INJECT_DEADLINE_MS, null) : null
+                input.prompt ? withDeadline(recallMemories(cwd, sessionId, input.prompt), INJECT_DEADLINE_MS, null) : null,
+                openIt ? withDeadline(openAnnouncedMessage(input.prompt), INJECT_DEADLINE_MS, null) : null
             ]);
-            const upsContext = [upsMeeting, upsInbox, upsMemory].filter(Boolean).join('\n\n');
+            const upsContext = joinContext([upsOpened, upsMeeting, upsInbox, upsMemory]);
             if (upsContext) {
-                debugLog({ event: 'injecting_context', cwd, agent, trigger: 'user_prompt_submit', hasInbox: !!upsInbox, hasMeeting: !!upsMeeting, hasMemory: !!upsMemory });
+                debugLog({ event: 'injecting_context', cwd, agent, trigger: 'user_prompt_submit', hasInbox: !!upsInbox, hasMeeting: !!upsMeeting, hasMemory: !!upsMemory, hasOpened: !!upsOpened });
                 hookResponse = buildContextResponse(agent, rawEvent, upsContext);
             }
             break;
@@ -1404,6 +1589,7 @@ async function handleEvent(input) {
             }
     }
 
+    await Promise.all(sends);
     return hookResponse;
 }
 
@@ -1417,6 +1603,11 @@ if (require.main === module) {
 }
 
 module.exports = {
+    chatStateKey,
+    loadAnnounced,
+    saveAnnounced,
+    loadNotifiedIds,
+    saveNotifiedIds,
     aimBase,
     carriesMessageNotice,
     isDeviceTurn,
@@ -1449,6 +1640,12 @@ module.exports = {
     detectAgent,
     isStopHookActive,
     buildContextResponse,
+    noticeRefs,
+    pickAnnouncedMessage,
+    openAnnouncedMessage,
+    openAnnouncedEnabled,
+    joinContext,
+    OPEN_MESSAGE_MAX_CHARS,
     reduceState,
     handleEvent,
 };

@@ -70,6 +70,8 @@ const {
       // busy/idle question to. Omitting it makes isSessionIdle() deref
       // undefined rather than fail a clear assertion.
       hookStatus: new Map<string, { status: string; notificationType?: string; at: number }>(),
+      partStatus: new Map<string, Map<string, { status: string; at: number }>>(),
+      peerActivity: new Map(),
       broadcastStatusUpdate: vi.fn(),
     },
     mockFs: {
@@ -291,6 +293,27 @@ describe('createSession', () => {
     expect((result.data as any)?.success).toBe(true)
     expect((result.data as any)?.name).toBe('my-agent')
     expect(mockRuntime.createSession).toHaveBeenCalled()
+  })
+
+  it('saves the model access chosen in the wizard on the new Claude Code agent (#65)', async () => {
+    mockRuntime.sessionExists.mockResolvedValue(false)
+    mockAgentRegistry.getAgentByName.mockReturnValue(null)
+    mockAgentRegistry.createAgent.mockClear().mockReturnValue({ id: 'new-agent-id', name: 'ops-1' })
+    const result = await createSession({ name: 'ops-1', credential: { kind: 'oauth-token', secret: 'ACME_MAX_TOKEN' } })
+    expect(result.status).toBe(200)
+    expect(mockAgentRegistry.createAgent.mock.calls[0][0].credential).toEqual({ kind: 'oauth-token', secret: 'ACME_MAX_TOKEN' })
+  })
+
+  it('drops model access for a tool that is not Claude Code, and refuses a key value', async () => {
+    mockRuntime.sessionExists.mockResolvedValue(false)
+    mockAgentRegistry.getAgentByName.mockReturnValue(null)
+    mockAgentRegistry.createAgent.mockClear().mockReturnValue({ id: 'new-agent-id', name: 'cx-1' })
+    await createSession({ name: 'cx-1', program: 'codex', credential: { kind: 'api-key', secret: 'ACME_API_KEY' } })
+    expect(mockAgentRegistry.createAgent.mock.calls[0][0].credential).toBeUndefined()
+    mockAgentRegistry.createAgent.mockClear()
+    const bad = await createSession({ name: 'ops-2', credential: { kind: 'api-key', secret: 'sk-ant-abc' } })
+    expect(bad.status).toBe(400)
+    expect(mockAgentRegistry.createAgent).not.toHaveBeenCalled()
   })
 
   it('returns 400 when name is missing', async () => {
@@ -823,6 +846,24 @@ describe('getActivity', () => {
 
     expect(result['agent-1']).toBeDefined()
     expect(result['agent-1'].lastActivity).toBeDefined()
+  })
+
+  it('an agent stopped after repeated crashes, or stuck at startup, needs you with the reason', async () => {
+    const { noteStartup, resetStartupWatch, checkStartups } = await import('@/lib/startup-watch')
+    resetStartupWatch()
+    mockSharedState.sessionActivity.set('acme-ops', Date.now() - 60_000)
+    mockAgentRegistry.loadAgents.mockReturnValue([
+      { id: 'a1', name: 'acme-ops', crashFailedAt: '2026-11-20T12:00:00Z' },
+      { id: 'a2', name: 'acme-new' },
+    ])
+    noteStartup('a2', 'acme-new', undefined, 0)
+    await checkStartups({ report: () => null, sessionExists: async () => true, capture: async () => 'Select login method:\n ❯ 1. Claude account', now: () => 10 * 60_000 })
+    const result = await getActivity()
+    expect(result['acme-ops']).toMatchObject({ status: 'waiting' })
+    expect(result['acme-ops'].blocked).toContain('stopped after repeated crashes')
+    expect(result['acme-ops'].hookStatus).toBeUndefined()
+    expect(result['acme-new']).toMatchObject({ status: 'waiting', blocked: 'startup blocked: Select login method:' })
+    resetStartupWatch()
   })
 
   it('returns empty when no activity', async () => {

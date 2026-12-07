@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import type { Agent, AgentsApiResponse, AgentStats, AgentHostInfo } from '@/types/agent'
+import type { AgentView as Agent, AgentsApiResponse, AgentStats, AgentHostInfo } from '@/types/agent'
 import type { Host } from '@/types/host'
 import { useHosts } from './useHosts'
 import { cacheRemoteAgents, getCachedAgents } from '@/lib/agent-cache'
@@ -57,7 +57,55 @@ function reportClientEvent(event: string, detail: string) {
 /**
  * Fetch agents from a specific host
  */
-async function fetchHostAgents(host: Host): Promise<HostFetchResult> {
+/** A host's agent list as this page uses it: host fields on every agent, peers cached for offline use */
+function asHostResult(host: Host, data: AgentsApiResponse, isSelf: boolean): HostFetchResult {
+  // Inject host info directly onto agents (for remote hosts, ensure correct hostId/hostName/hostUrl)
+  const agents = data.agents.map(agent => ({
+    ...agent,
+    hostId: host.id,
+    hostName: host.name,
+    hostUrl: host.url,
+    isSelf,
+  }))
+
+  // Cache peer host agents for offline access (not self host)
+  if (!isSelf) {
+    cacheRemoteAgents(host.id, agents)
+  }
+
+  return {
+    hostId: host.id,
+    success: true,
+    response: {
+      ...data,
+      agents,
+      hostInfo: {
+        ...data.hostInfo,
+        id: host.id,
+        name: host.name,
+        isSelf,
+      }
+    }
+  }
+}
+
+/** A host on an older mesh protocol: its list is fetched directly, but no status comes with it, so Unknown */
+function markOldVersion<T extends HostFetchResult>(r: T, version: string): T {
+  if (!r.response) return r
+  return { ...r, response: { ...r.response, agents: r.response.agents.map(a => ({ ...a, hostUnreachable: true, hostOldVersion: version })) } }
+}
+
+/** A host that cannot be reached: keep its last list, with the status shown as Unknown */
+function unreachable(response: AgentsApiResponse): AgentsApiResponse {
+  return { ...response, agents: response.agents.map(a => ({ ...a, hostUnreachable: true })) }
+}
+
+/** Every peer's agents as this page's own host received them over /mesh (`?mesh=1`) */
+type MeshPeers = Array<{ hostId: string; agents: Agent[] }>
+/** Peers on an older mesh protocol (hostId -> version): their agents' status cannot be known */
+type OldVersionHosts = Record<string, string>
+
+async function fetchHostAgents(host: Host, query = ''): Promise<HostFetchResult & { peers?: MeshPeers; oldVersionHosts?: OldVersionHosts }> {
   const isSelf = host.isSelf || isLocalhostUrl(host.url)
   const baseUrl = isSelf ? '' : host.url
   const timeout = isSelf ? SELF_FETCH_TIMEOUT : PEER_FETCH_TIMEOUT
@@ -66,7 +114,7 @@ async function fetchHostAgents(host: Host): Promise<HostFetchResult> {
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), timeout)
 
-    const response = await fetch(`${baseUrl}/api/agents`, {
+    const response = await fetch(`${baseUrl}/api/agents${query}`, {
       signal: controller.signal
     })
 
@@ -76,73 +124,51 @@ async function fetchHostAgents(host: Host): Promise<HostFetchResult> {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`)
     }
 
-    const data: AgentsApiResponse = await response.json()
-
-    // Inject host info directly onto agents (for remote hosts, ensure correct hostId/hostName/hostUrl)
-    const agents = data.agents.map(agent => ({
-      ...agent,
-      hostId: host.id,
-      hostName: host.name,
-      hostUrl: host.url,
-      isSelf,
-    }))
-
-    // Cache peer host agents for offline access (not self host)
-    if (!isSelf) {
-      cacheRemoteAgents(host.id, agents)
-    }
-
-    return {
-      hostId: host.id,
-      success: true,
-      response: {
-        ...data,
-        agents,
-        hostInfo: {
-          ...data.hostInfo,
-          id: host.id,
-          name: host.name,
-          isSelf,
-        }
-      }
-    }
+    const { peers, oldVersionHosts, ...data } = await response.json() as AgentsApiResponse & { peers?: MeshPeers; oldVersionHosts?: OldVersionHosts }
+    return { ...asHostResult(host, data, isSelf), ...(peers && { peers }), ...(oldVersionHosts && { oldVersionHosts }) }
   } catch (error) {
-    console.error(`[useAgents] Failed to fetch from ${host.name} (${host.url}):`, error)
+    return hostFailed(host, error)
+  }
+}
 
-    // Try to use cached data for peer hosts (not self)
-    if (!isSelf) {
-      const cachedAgents = getCachedAgents(host.id)
-      if (cachedAgents && cachedAgents.length > 0) {
-        console.log(`[useAgents] Using cached data for ${host.name}`)
-        return {
-          hostId: host.id,
-          success: true,
-          fromCache: true,
-          response: {
-            agents: cachedAgents,
-            stats: {
-              total: cachedAgents.length,
-              online: cachedAgents.filter(a => a.session?.status === 'online').length,
-              offline: cachedAgents.filter(a => a.session?.status === 'offline').length,
-              orphans: cachedAgents.filter(a => a.isOrphan).length,
-              newlyRegistered: 0
-            },
-            hostInfo: {
-              id: host.id,
-              name: host.name,
-              url: host.url,
-              isSelf: false,
-            }
+/** A host whose list could not be had: its cached agents (status Unknown), or the error */
+function hostFailed(host: Host, error: unknown): HostFetchResult {
+  const isSelf = host.isSelf || isLocalhostUrl(host.url)
+  console.error(`[useAgents] Failed to fetch from ${host.name} (${host.url}):`, error)
+
+  // Try to use cached data for peer hosts (not self)
+  if (!isSelf) {
+    const cachedAgents = getCachedAgents(host.id)
+    if (cachedAgents && cachedAgents.length > 0) {
+      console.log(`[useAgents] Using cached data for ${host.name}`)
+      return {
+        hostId: host.id,
+        success: true,
+        fromCache: true,
+        response: {
+          agents: cachedAgents.map(a => ({ ...a, hostUnreachable: true })),
+          stats: {
+            total: cachedAgents.length,
+            online: cachedAgents.filter(a => a.session?.status === 'online').length,
+            offline: cachedAgents.filter(a => a.session?.status === 'offline').length,
+            orphans: cachedAgents.filter(a => a.isOrphan).length,
+            newlyRegistered: 0
+          },
+          hostInfo: {
+            id: host.id,
+            name: host.name,
+            url: host.url,
+            isSelf: false,
           }
         }
       }
     }
+  }
 
-    return {
-      hostId: host.id,
-      success: false,
-      error: error instanceof Error ? error : new Error('Unknown error')
-    }
+  return {
+    hostId: host.id,
+    success: false,
+    error: error instanceof Error ? error : new Error('Unknown error')
   }
 }
 
@@ -160,7 +186,8 @@ function aggregateResults(results: HostFetchResult[]): {
 
   for (const result of results) {
     if (result.success && result.response) {
-      allAgents.push(...result.response.agents)
+      // A host older than registry schema 1 can still send a record with only the old alias (B045)
+      allAgents.push(...result.response.agents.map(a => a.name ? a : { ...a, name: (a as { alias?: string }).alias || a.id }))
       if (result.fromCache) {
         cachedCount += result.response.agents.length
       }
@@ -171,7 +198,7 @@ function aggregateResults(results: HostFetchResult[]): {
 
   // Filter out system agents (prefixed with _aim-) from the public list
   const publicAgents = allAgents.filter(a => {
-    const name = a.name || a.alias || ''
+    const name = a.name || ''
     return !name.startsWith('_aim-')
   })
 
@@ -183,8 +210,8 @@ function aggregateResults(results: HostFetchResult[]): {
     if (a.session?.status !== 'online' && b.session?.status === 'online') return 1
 
     // Then alphabetically by name (case-insensitive)
-    const nameA = (a.name || a.alias || '').toLowerCase()
-    const nameB = (b.name || b.alias || '').toLowerCase()
+    const nameA = (a.name || '').toLowerCase()
+    const nameB = (b.name || '').toLowerCase()
     return nameA.localeCompare(nameB)
   })
 
@@ -245,7 +272,7 @@ export function useAgents() {
       const previous = lastGood.current.get(r.hostId)
       if (!previous) return r
       reportClientEvent('agents_fetch_failed_kept_previous', `${r.hostId}: ${r.error?.message ?? 'unknown'}`)
-      return { ...previous, fromCache: true }
+      return { ...previous, fromCache: true, response: previous.response && unreachable(previous.response) }
     })
 
   const loadAgents = useCallback(async () => {
@@ -263,10 +290,13 @@ export function useAgents() {
       const localHosts = enabledHosts.filter(h => h.isSelf || isLocalhostUrl(h.url))
       const remoteHosts = enabledHosts.filter(h => !h.isSelf && !isLocalhostUrl(h.url))
 
-      // Fetch local host first (fast) so the UI can render immediately
-      const localResults = keepLastGood(await Promise.all(
-        localHosts.map(host => fetchHostAgents(host))
-      ))
+      // Fetch local host first (fast) so the UI can render immediately. `?mesh=1`: it also
+      // returns every peer's agents it holds over /mesh, so those hosts are not asked at all.
+      const ownFetches = await Promise.all(localHosts.map(host => fetchHostAgents(host, '?mesh=1')))
+      const meshPeers = new Map<string, Agent[]>()
+      for (const r of ownFetches) for (const p of r.peers || []) meshPeers.set(p.hostId, p.agents)
+      const oldVersion: OldVersionHosts = Object.assign({}, ...ownFetches.map(r => r.oldVersionHosts || {}))
+      const localResults = keepLastGood(ownFetches.map(({ peers: _peers, ...r }) => r))
 
       // On first load only, show local agents right away so UI doesn't wait for remotes.
       // On subsequent refreshes, skip this to avoid replacing the full list with just local agents.
@@ -278,9 +308,21 @@ export function useAgents() {
         setLoading(false)
       }
 
-      // Then fetch remote hosts in parallel (may be slow or timeout)
+      // Then the remote hosts: from this host's answer (the mesh copy, or what it fetched for a peer off the mesh)
       const remoteResults = keepLastGood(await Promise.all(
-        remoteHosts.map(host => fetchHostAgents(host))
+        remoteHosts.map(host => {
+          const agents = meshPeers.get(host.id)
+          const old = oldVersion[host.id]
+          // Not in this host's answer: it could not reach that host either (it asks once for every page, with a
+          // backoff). The page never asks another host itself (F107)
+          if (!agents) return hostFailed(host, new Error(`${host.name} is not reachable from this host`))
+          const result = asHostResult(host, {
+            agents,
+            stats: { total: agents.length, online: 0, offline: 0, orphans: 0, newlyRegistered: 0 },
+            hostInfo: { id: host.id, name: host.name, url: host.url, isSelf: false },
+          } as AgentsApiResponse, false)
+          return old ? markOldVersion(result, old) : result
+        })
       ))
 
       // Merge all results
@@ -390,8 +432,8 @@ export function useAgents() {
       groups[group] = groups[group].toSorted((a, b) => {
         if (a.session?.status === 'online' && b.session?.status !== 'online') return -1
         if (a.session?.status !== 'online' && b.session?.status === 'online') return 1
-        const nameA = a.name || a.alias || ''
-        const nameB = b.name || b.alias || ''
+        const nameA = a.name || ''
+        const nameB = b.name || ''
         return nameA.localeCompare(nameB)
       })
     }

@@ -24,6 +24,8 @@ import { runWakeChain, describeWakeResult } from '@/lib/wake-chain'
 import { enqueueWake } from '@/lib/wake-queue'
 import { computeSessionName, cannotBeStarted } from '@/types/agent'
 import { getAgent } from '@/lib/agent-registry'
+import { getRuntime } from '@/lib/agent-runtime'
+import { hasStreamSession } from '@/lib/streaming-bridge.mjs'
 import { senderAddressOf, senderLabel } from '@/lib/sender-label'
 import type { AMPEnvelope, AMPPayload } from '@/lib/types/amp'
 import type { WakeOutcome } from '@/lib/wake-chain'
@@ -36,6 +38,8 @@ export interface DeliveryInput {
   senderPublicKeyHex?: string
   /** Result of the signature check, recorded in the stored message. */
   verification?: VerificationRecord
+  /** How the server established the sender (lib/caller-identity.ts): stored as local.sender_via */
+  senderVia?: string
   // Notification context
   senderName: string
   senderHost?: string
@@ -70,7 +74,7 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
   const {
     envelope, payload, recipientAgentName, senderPublicKeyHex,
     senderName, senderHost, recipientAgentId,
-    subject, priority, messageType, verification,
+    subject, priority, messageType, verification, senderVia,
   } = input
 
   // A pending registration receives nothing, whichever route the message came in by
@@ -83,11 +87,14 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
   // so the pane notice, the wake text and the content wrapper all agree with it.
   const senderAddress = senderAddressOf(envelope.from)
 
-  // 1a. Apply content security (S6 fix — previously only applied on Web UI path)
-  const fromVerified = !!senderPublicKeyHex
-  const { content: securedPayload } = applyContentSecurity(
+  // 1a. Content security for what is PRESENTED to the agent (AMP 07 "Where wrapping applies"): the pane and
+  // channel notice, the WebSocket and the webhook. The trust level is the one the route computed from the
+  // signature and the tenant (07); a verified message from another host of this tenant is not wrapped. Callers
+  // without a verification record (the dashboard send path) keep the old rule.
+  const trust = verification?.trust ?? (senderPublicKeyHex ? 'verified' : 'untrusted')
+  const { content: securedPayload, flags } = applyContentSecurity(
     { type: payload.type, message: payload.message, ...payload.context ? { context: payload.context } : {} },
-    fromVerified,
+    trust,
     senderName,
     senderHost,
     senderAddress
@@ -104,7 +111,14 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
     console.error(`[Delivery] No recipientAgentId for ${recipientAgentName} - cannot write inbox`)
     return { delivered: false, notified: false, error: 'No recipient agent UUID' }
   }
-  const inboxPath = await writeToAMPInbox(envelope, securedEnvelopePayload, recipientAgentName, senderPublicKeyHex, recipientAgentId, verification)
+  // The stored copy keeps the payload as signed (AMP 04 "Stored Message Format"), with the trust level and the
+  // hash the signature was checked against, so the recipient can verify it again. Readers wrap it on display.
+  const security = {
+    trust_level: trust,
+    injection_flags: [...new Set(flags.map(f => f.category))],
+    ...(verification?.state === 'verified' ? { payload_hash: verification.payload_sha256, verified_at: verification.checked_at } : {}),
+  }
+  const inboxPath = await writeToAMPInbox(envelope, payload, recipientAgentName, senderPublicKeyHex, recipientAgentId, verification, security, senderVia ? { senderVia } : undefined)
   if (!inboxPath) {
     return { delivered: false, notified: false, error: 'Failed to write to AMP inbox' }
   }
@@ -125,6 +139,10 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
     pushToWebhook(recipient, envelope, securedEnvelopePayload, senderPublicKeyHex)
     return { delivered: true, notified: false }
   }
+
+  // F073: an agent that asked for it is started when a message finds it asleep. The chain below then hands it the
+  // message; the wake queue waits for the program to settle before typing.
+  if (recipient?.preferences?.wakeOnMessage) await wakeIfAsleep(recipient)
 
   // The wake text. Every route in the chain carries the same sender/subject/
   // body — the pane route re-wraps `injectBody` under its own header — so no
@@ -212,6 +230,34 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
     ...(wake.confirmedBy ? { verifiedBy: wake.confirmedBy } : {}),
     ...(wake.deferred ? { deferred: true } : {}),
     wakeAttempts: wake.attempts,
+  }
+}
+
+const starting = new Set<string>()
+
+/**
+ * Start a sleeping agent with its own wake (identity, program, credential), once at a time; never throws.
+ * True only when this call started it.
+ */
+export async function wakeIfAsleep(agent: NonNullable<ReturnType<typeof getAgent>>, why = 'a message'): Promise<boolean> {
+  if (starting.has(agent.id) || hasStreamSession(agent.id)) return false
+  starting.add(agent.id)
+  try {
+    if (await getRuntime().sessionExists(computeSessionName(agent.name, 0))) return false
+    const { wakeAgent } = await import('@/services/agents-core-service')
+    const woke = await wakeAgent(agent.id, { startProgram: true })
+    const data = woke.data as { woken?: boolean; message?: string } | undefined
+    if (woke.status === 200 && data?.woken) {
+      console.log(`[Delivery] ${agent.name} was asleep; started it for ${why}`)
+      return true
+    }
+    console.warn(`[Delivery] ${agent.name} was asleep and did not start: ${data?.message || woke.status}`)
+    return false
+  } catch (err) {
+    console.warn(`[Delivery] ${agent.name} was asleep and did not start:`, err instanceof Error ? err.message : err)
+    return false
+  } finally {
+    starting.delete(agent.id)
   }
 }
 

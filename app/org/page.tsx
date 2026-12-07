@@ -80,7 +80,9 @@ export default function OrganizationPage() {
       const res = await fetch(form.id ? `${base}/api/orgs/${encodeURIComponent(form.id)}` : '/api/orgs', {
         method: form.id ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: form.name, description: form.description, ...(!form.id && form.newId ? { id: form.newId } : {}) }),
+        body: JSON.stringify({
+          name: form.name, description: form.description, ...(!form.id && form.newId ? { id: form.newId } : {}),
+        }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.message || data.error || 'Could not save the organization')
@@ -143,7 +145,9 @@ export default function OrganizationPage() {
         ? <div className="flex-1 flex items-center justify-center text-sm text-gray-500">{loading ? 'Loading the organization…' : 'No agents yet. Tag an agent with org:<company> to group it.'}</div>
         : <OrganizationView key={org.id} org={org} nameOf={nameOf} presenceOf={presence}
             onMakeDefault={() => makeDefault(org.id)}
-            onEdit={() => { setFormError(null); setForm({ id: org.hasRecord ? org.id : null, newId: org.hasRecord ? undefined : org.id, name: org.hasRecord ? org.name : org.id, description: org.description || '' }) }} />}
+            onEdit={() => { setFormError(null); setForm({
+              id: org.hasRecord ? org.id : null, newId: org.hasRecord ? undefined : org.id, name: org.hasRecord ? org.name : org.id, description: org.description || '',
+            }) }} />}
       <VersionChecker />
     </div>
   )

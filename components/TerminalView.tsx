@@ -3,6 +3,10 @@
 import { useSessionActivity } from '@/hooks/useSessionActivity'
 import { avatarStateForPresence } from './LiveAvatar'
 import AgentHeaderBar from './AgentHeaderBar'
+import { agentRoleLine } from '@/lib/agent-role-line'
+import { primaryAmpAddress } from '@/lib/status-format'
+import { accountOf } from '@/lib/credential-words'
+import type { Agent } from '@/types/agent'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useTerminal } from '@/hooks/useTerminal'
 import { useWebSocket } from '@/hooks/useWebSocket'
@@ -13,6 +17,7 @@ import { useDeviceType } from '@/hooks/useDeviceType'
 import MobileKeyToolbar from './MobileKeyToolbar'
 import type { Session } from '@/types/session'
 import { useToast } from '@/contexts/ToastContext'
+import { useAttachFiles } from '@/hooks/useAttachFiles'
 
 // PERFORMANCE: Hoist static JSX to avoid recreation on every render
 const LoadingSpinner = (
@@ -32,81 +37,16 @@ interface TerminalViewProps {
   hideHeader?: boolean  // Hide terminal header (used in MobileDashboard)
   /** The agent's avatar and API base, for the live face in the header */
   avatar?: { src?: string | null; hostUrl?: string }
+  /** The agent, so the header shows the same name, role, address and account as the chat tab */
+  agent?: Agent
   onConnectionStatusChange?: (isConnected: boolean) => void  // Callback for connection status changes
 }
 
-export default function TerminalView({ session, isVisible: _isVisible = true, hideFooter = false, hideHeader = false, onConnectionStatusChange, avatar }: TerminalViewProps) {
+export default function TerminalView({ session, isVisible: _isVisible = true, hideFooter = false, hideHeader = false, onConnectionStatusChange, avatar, agent }: TerminalViewProps) {
   const { presenceOf, snapshotOf } = useSessionActivity()
   const { addToast } = useToast()
   const [isDraggingFile, setIsDraggingFile] = useState(false)
-  const [isUploading, setIsUploading] = useState(false)
-
-  /**
-   * Hand files to the agent (#270).
-   *
-   * The bytes go to the server, which writes them to disk on the agent's own
-   * host and tells the agent the path — agent CLIs read files from disk, and
-   * pushing a megabyte of base64 through a TUI keystroke-batch would be both
-   * enormous and mangled.
-   */
-  const uploadFiles = useCallback(async (files: File[]) => {
-    if (files.length === 0) return
-    const agentId = session.agentId
-    if (!agentId) {
-      addToast({ type: 'error', title: 'Cannot attach files', message: 'This session has no registered agent.' })
-      return
-    }
-
-    setIsUploading(true)
-    try {
-      const form = new FormData()
-      // A pasted screenshot has no name. The server generates one from the MIME
-      // type rather than inventing a uuid, because the agent quotes the path
-      // back to a human.
-      for (const f of files) form.append('files', f, f.name || '')
-
-      const res = await fetch(`/api/agents/${agentId}/files`, { method: 'POST', body: form })
-      const data = await res.json().catch(() => ({}))
-
-      if (!res.ok) {
-        addToast({
-          type: 'error',
-          title: 'Could not attach the file',
-          message: data?.message || `Upload failed (${res.status})`,
-        })
-        return
-      }
-
-      // Saved and announced are separate outcomes: the file can land safely
-      // while the agent cannot be told (no session, or a program that never
-      // started). Reporting that as plain success would be a claim we have not
-      // earned.
-      if (data?.announced === false) {
-        addToast({
-          type: 'warning',
-          title: 'File saved, but the agent was not told',
-          message: `${data.announceError || 'The agent could not be reached.'} The file is at ${data.files?.[0]?.path ?? 'the upload directory'}.`,
-          duration: 15000,
-        })
-        return
-      }
-
-      const n = data?.files?.length ?? files.length
-      addToast({
-        type: 'success',
-        title: n === 1 ? 'File sent to the agent' : `${n} files sent to the agent`,
-        message: data?.files?.[0]?.path || '',
-      })
-    } catch (err) {
-      addToast({
-        type: 'error',
-        title: 'Could not attach the file',
-        message: err instanceof Error ? err.message : 'Unknown error',
-      })
-    } finally {
-      setIsUploading(false)
-    }
-  }, [session.agentId, addToast])
+  const { uploadFiles, isUploading } = useAttachFiles(session.agentId)
   const terminalRef = useRef<HTMLDivElement>(null)
   const [isReady, setIsReady] = useState(false)
   const messageBufferRef = useRef<string[]>([])
@@ -123,18 +63,8 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
   // Agent-centric storage: Use agentId as primary key (falls back to session.id for backward compatibility)
   const storageId = session.agentId || session.id
 
-  // CRITICAL: Initialize notesCollapsed from localStorage SYNCHRONOUSLY during render
-  // This ensures the terminal container has the correct height BEFORE xterm.js initializes
-  const [notesCollapsed, setNotesCollapsed] = useState(() => {
-    if (typeof window === 'undefined') return false
-    const mobile = window.innerWidth < 768
-    const collapsedKey = `agent-notes-collapsed-${session.agentId || session.id}`
-    const savedCollapsed = localStorage.getItem(collapsedKey)
-    if (savedCollapsed !== null) {
-      return savedCollapsed === 'true'
-    }
-    return mobile // Default to collapsed on mobile, expanded on desktop
-  })
+  // Notes always open collapsed (Juan, 2026-11-09); expanding is for this visit only
+  const [notesCollapsed, setNotesCollapsed] = useState(true)
 
   const FOOTER_TAB_STORAGE_KEY = 'terminal-footer-tab'
 
@@ -542,6 +472,25 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
     }
   }, [terminal, isConnected, sendMessage])
 
+  // The window you are using gets the terminal's size back (B001). Another browser on this agent may have
+  // resized it since; ours did not change, so onResize above stays quiet. A hidden tab (inactive terminal) does not claim.
+  useEffect(() => {
+    if (!terminal || !isConnected) return
+    const claim = () => {
+      if (!historyCompleteRef.current || document.visibilityState !== 'visible') return
+      const el = terminalRef.current
+      if (!el || getComputedStyle(el).visibility === 'hidden' || el.getBoundingClientRect().width === 0) return
+      lastSentSizeRef.current = { cols: terminal.cols, rows: terminal.rows }
+      sendMessage(createResizeMessage(terminal.cols, terminal.rows))
+    }
+    window.addEventListener('focus', claim)
+    document.addEventListener('visibilitychange', claim)
+    return () => {
+      window.removeEventListener('focus', claim)
+      document.removeEventListener('visibilitychange', claim)
+    }
+  }, [terminal, isConnected, sendMessage])
+
   // Mobile touch scroll handler - attach to document to capture all touches
   useEffect(() => {
     if (!isMobile || !terminal || !terminalRef.current) return
@@ -648,11 +597,6 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
     return () => cancelAnimationFrame(timer)
   }, [footerTab, notesCollapsed])
 
-  // Save collapsed state to localStorage
-  useEffect(() => {
-    localStorage.setItem(`agent-notes-collapsed-${storageId}`, String(notesCollapsed))
-  }, [notesCollapsed, storageId])
-
   // Save logging state to localStorage
   useEffect(() => {
     localStorage.setItem(`agent-logging-${storageId}`, String(loggingEnabled))
@@ -728,7 +672,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
 
   // The header dot is the agent's presence, the same rule as every other view
   // (lib/agent-presence.ts); a lost terminal connection is said in words.
-  const presence = presenceOf({ name: session.id, id: session.agentId }, { online: true })
+  const presence = presenceOf({ name: session.id, id: session.agentId })
 
   return (
     <div className="flex-1 flex flex-col bg-terminal-bg overflow-hidden">
@@ -737,8 +681,11 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
         <AgentHeaderBar
           hostId={session.hostId}
           remote={!!avatar?.hostUrl}
-          name={session.name || session.id}
+          name={(agent && (agent.label || agent.name)) || session.name || session.id}
+          roleLine={agent ? agentRoleLine(agent.tags) : undefined}
           workingDirectory={session.workingDirectory}
+          address={agent ? primaryAmpAddress(agent as any) : undefined}
+          account={agent ? accountOf(agent) : undefined}
           snapshot={snapshotOf({ name: session.id, id: session.agentId })}
           presence={presence}
           avatar={avatar && session.agentId ? { agentId: session.agentId, src: avatar.src, hostUrl: avatar.hostUrl, state: avatarStateForPresence(presence) } : undefined}

@@ -71,18 +71,13 @@ describe('normalizeActivityStatus (every broadcast goes through it)', () => {
   })
 })
 
-describe('transcriptResumedSince (fallback for hosts without the PostToolBatch hook)', () => {
-  it('is true only when the transcript grew well after the block was reported', async () => {
-    const fs = await import('fs'); const os = await import('os'); const path = await import('path')
-    const { transcriptResumedSince } = await import('@/services/sessions-service')
-    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'resume-')), 't.jsonl')
-    fs.writeFileSync(f, '{}')
-    const now = Date.now()
-    fs.utimesSync(f, new Date(now), new Date(now))
-    expect(transcriptResumedSince(f, now - 60_000)).toBe(true)   // written a minute after the block
-    expect(transcriptResumedSince(f, now - 1_000)).toBe(false)   // within the margin: not proof
-    expect(transcriptResumedSince(undefined, now)).toBe(false)
-    expect(transcriptResumedSince('/nope/none.jsonl', 0)).toBe(false)
+describe('same name on two hosts', () => {
+  it('reads name@host first, so a local agent with the same name cannot hide the remote one', async () => {
+    const { presenceFromActivity } = await import('@/hooks/useSessionActivity')
+    const activity: any = { 'piano-instructor': { status: 'idle' }, 'piano-instructor@mini-lola': { status: 'active', hookStatus: 'working' } }
+    const online = { status: 'online' }
+    expect(presenceFromActivity(activity, { name: 'piano-instructor', hostId: 'mini-lola', session: online })).toBe('working')
+    expect(presenceFromActivity(activity, { name: 'piano-instructor', hostId: 'self', session: online })).toBe('ready')
   })
 })
 
@@ -98,6 +93,48 @@ describe('presenceFromActivity: the one mapping every view uses', () => {
     expect(presenceFromActivity(activity, { name: 'other', id: 'b-id', session: online })).toBe('needs-you')
     expect(presenceFromActivity(activity, { name: 'nobody', id: 'x', session: online })).toBe('ready')
     expect(presenceFromActivity(activity, { name: 'api-jarvis', id: 'a-id', session: { status: 'offline' } })).toBe('offline')
-    expect(presenceFromActivity(activity, { name: 'api-jarvis' }, { online: true })).toBe('working')
+    // A bare { name, id } is an open terminal or chat: what runs there is live
+    expect(presenceFromActivity(activity, { name: 'api-jarvis' })).toBe('working')
+    // The server's verdict wins over a stale session status
+    expect(presenceFromActivity(activity, { name: 'api-jarvis', lifecycle: 'running', session: { status: 'offline' } })).toBe('working')
+    expect(presenceFromActivity(activity, { name: 'api-jarvis', lifecycle: 'hibernated', session: online })).toBe('offline')
+  })
+
+  it('isRunning and isHibernated read the lifecycle, else an older host\'s session status', async () => {
+    const { isRunning, isHibernated, statusRank } = await import('@/lib/agent-presence')
+    expect(isRunning({ lifecycle: 'running' })).toBe(true)
+    expect(isRunning({ lifecycle: 'stopped-outside', sessions: [{ status: 'online' }] })).toBe(false)
+    expect(isHibernated({ lifecycle: 'stopped-outside', sessions: [{ status: 'offline' }] })).toBe(false)
+    expect(isHibernated({ lifecycle: 'hibernated' })).toBe(true)
+    // An older host: no lifecycle field
+    expect(isRunning({ sessions: [{ status: 'offline' }, { status: 'online' }] })).toBe(true)
+    expect(isHibernated({ session: { status: 'offline' }, sessions: [{ status: 'offline' }] })).toBe(true)
+    expect(statusRank({ lifecycle: 'running' })).toBe(2)
+    expect(statusRank({ lifecycle: 'hibernated' })).toBe(1)
+    expect(statusRank({ lifecycle: 'never-run' })).toBe(0)
+  })
+})
+
+describe('an agent whose host cannot be reached', () => {
+  it('is Unknown, whatever its last list or status said', async () => {
+    const { presenceFromActivity } = await import('@/hooks/useSessionActivity')
+    const activity: any = { dahlia: { status: 'active', lastActivity: '' } }
+    expect(presenceFromActivity(activity, { name: 'dahlia', session: { status: 'online' } })).toBe('working')
+    expect(presenceFromActivity(activity, { name: 'dahlia', session: { status: 'online' }, hostUnreachable: true })).toBe('unknown')
+  })
+})
+
+describe('a blocked agent: Needs you, with the reason from the same feed', () => {
+  it('reads waiting with no hook status as Needs you, and gives the reason; none for an unreachable host', async () => {
+    const { presenceFromActivity, blockedFromActivity } = await import('@/hooks/useSessionActivity')
+    const activity: any = {
+      'acme-new': { status: 'waiting', blocked: 'startup blocked: Select login method:', lastActivity: '' },
+      'acme-ops': { status: 'idle', lastActivity: '' },
+    }
+    const online = { status: 'online' }
+    expect(presenceFromActivity(activity, { name: 'acme-new', session: online })).toBe('needs-you')
+    expect(blockedFromActivity(activity, { name: 'acme-new' })).toBe('startup blocked: Select login method:')
+    expect(blockedFromActivity(activity, { name: 'acme-ops' })).toBeUndefined()
+    expect(blockedFromActivity(activity, { name: 'acme-new', hostUnreachable: true })).toBeUndefined()
   })
 })

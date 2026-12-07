@@ -44,7 +44,7 @@ DIM='\033[2m'
 NC='\033[0m'
 
 # Version & config
-VERSION="0.106.108"
+VERSION="0.107.71"
 # AIMAESTRO_REPO_URL / AIMAESTRO_BRANCH: install a fork or a branch (testing, or a pinned release)
 REPO_URL="${AIMAESTRO_REPO_URL:-https://github.com/23blocks-OS/ai-maestro.git}"
 DEFAULT_INSTALL_DIR="$HOME/ai-maestro"
@@ -1165,7 +1165,7 @@ act3_clone_and_build() {
                 if [ -f "install.sh" ] && [ "$SKIP_TOOLS" != true ]; then
                     # On update: only reinstall tools that are already present
                     local tool_flags=""
-                    [ ! -f "$HOME/.local/bin/check-aimaestro-messages.sh" ] && tool_flags="$tool_flags --skip-memory --skip-graph --skip-docs --skip-hooks --skip-agent-cli"
+                    [ ! -f "$HOME/.local/bin/aimaestro-agent.sh" ] && tool_flags="$tool_flags --skip-memory --skip-graph --skip-docs --skip-hooks --skip-agent-cli"
                     chmod +x install.sh
                     # shellcheck disable=SC2086
                     ./install.sh --from-remote -y $tool_flags

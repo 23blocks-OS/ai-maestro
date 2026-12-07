@@ -13,7 +13,7 @@
  * - Each agent is truly autonomous and self-sufficient
  */
 
-import { recordWake } from '@/lib/wake-state'
+import { recordWake, handOverDue } from '@/lib/wake-state'
 import { isMemoryConsolidationEnabled } from './memory/skill'
 import { loadConsolidationSettings } from './memory/settings'
 import { AgentDatabase } from './cozo-db'
@@ -23,9 +23,6 @@ import { getSelfHost } from './hosts-config'
 import { computeSessionName } from '@/types/agent'
 import { computeHash } from './hash-utils'
 import { isSafeAgentId as isSafeAgentIdShared } from './safe-ids'
-import { Cerebellum } from './cerebellum/cerebellum'
-import { MemorySubsystem } from './cerebellum/memory-subsystem'
-import { VoiceSubsystem } from './cerebellum/voice-subsystem'
 
 import * as fs from 'fs'
 import * as path from 'path'
@@ -448,11 +445,6 @@ export class AgentSubconscious {
 
       if (result.success && messagesProcessed > 0) {
         console.log(`[Agent ${this.agentId.substring(0, 8)}] ✓ Indexed ${messagesProcessed} new message(s) (cumulative: ${this.cumulativeMessagesIndexed})`)
-
-        // Surface relevant memories to brain inbox (max 1 per maintenance cycle)
-        this.surfaceRelevantMemory().catch(err => {
-          console.error(`[Agent ${this.agentId.substring(0, 8)}] Memory surfacing failed:`, err)
-        })
       }
       if (!result.success && result.error) {
         console.error(`[Agent ${this.agentId.substring(0, 8)}] Index failed: ${result.error}`)
@@ -463,53 +455,6 @@ export class AgentSubconscious {
     }
 
     this.writeStatusFile()
-  }
-
-  /**
-   * Surface relevant memories to the brain inbox after new content is indexed.
-   * Uses the agent's current task description as a search query against its own memory.
-   * Rate-limited to 1 memory surface per maintainMemory() call (called inline).
-   */
-  private async surfaceRelevantMemory(): Promise<void> {
-    try {
-      // Get agent's current context (task description or working directory as topic)
-      const registryAgent = getAgentFromRegistry(this.agentId)
-      const query = registryAgent?.taskDescription
-        || registryAgent?.workingDirectory?.split('/').pop()
-        || null
-      if (!query) return
-
-      const { searchConversations } = await import('../services/agents-memory-service')
-      const result = await searchConversations(this.agentId, {
-        query,
-        mode: 'semantic',
-        limit: 3,
-        minScore: 0.7,
-      })
-
-      if (!result.data?.results?.length) return
-
-      const topResult = result.data.results[0]
-      if (!topResult.score || topResult.score < 0.7) return
-
-      // Extract a concise snippet from the top result
-      const snippet = (topResult.text || topResult.content || '').substring(0, 200).trim()
-      if (snippet.length < 20) return
-
-      const { writeBrainSignal } = await import('./cerebellum/brain-inbox')
-      writeBrainSignal(this.agentId, {
-        from: 'subconscious',
-        type: 'memory',
-        priority: topResult.score > 0.85 ? 'high' : 'medium',
-        message: `Related memory (score ${topResult.score.toFixed(2)}): ${snippet}`,
-        timestamp: Date.now(),
-      })
-
-      console.log(`[Agent ${this.agentId.substring(0, 8)}] 🧠 Surfaced memory (score ${topResult.score.toFixed(2)})`)
-    } catch (err) {
-      // Non-critical — silently fail
-      console.error(`[Agent ${this.agentId.substring(0, 8)}] Memory surfacing error:`, err instanceof Error ? err.message : err)
-    }
   }
 
   /**
@@ -543,12 +488,14 @@ export class AgentSubconscious {
 
         this.lastMessageResult = { success: true, unreadCount }
 
-        if (unreadCount > 0) {
-          console.log(`[Agent ${this.agentId.substring(0, 8)}] 📨 ${unreadCount} unread message(s)`)
-
-          // Try to trigger message check in the agent's terminal if idle
-          // Pass message summaries so we can craft a helpful prompt
-          await this.triggerMessageCheck(messagesData.messages || [])
+        // F116: in a meeting the poll waits; the agent hears about these when it leaves
+        const { meetingOf } = await import('@/lib/agent-holds')
+        // Only messages no path has handed over yet, or whose backoff has passed (same rule as the sweeper):
+        // without it an idle agent was told about the same unread message every 5 minutes, a paid turn each time
+        const due = (messagesData.messages || []).filter((m: { id?: string }) => !m.id || handOverDue(this.agentId, m.id))
+        if (due.length > 0 && !meetingOf(this.agentId)) {
+          console.log(`[Agent ${this.agentId.substring(0, 8)}] 📨 ${due.length} of ${unreadCount} unread message(s) due`)
+          await this.triggerMessageCheck(due)
         }
       } else {
         this.lastMessageResult = { success: false, error: `HTTP ${messagesResponse.status}` }
@@ -788,8 +735,6 @@ export class AgentSubconscious {
         // Session just went idle - good time to index
         console.log(`[Agent ${this.agentId.substring(0, 8)}] Host hint: idle_transition`)
         this.setActivityState('idle')
-        // Propagate idle to cerebellum so voice subsystem can trigger
-        this.agent.getCerebellum()?.setActivityState('idle')
         break
 
       case 'run_now':
@@ -898,7 +843,6 @@ export class Agent {
   private config: AgentConfig
   private database: AgentDatabase | null = null
   private subconscious: AgentSubconscious | null = null
-  private cerebellum: Cerebellum | null = null
   private initialized = false
 
   constructor(config: AgentConfig) {
@@ -907,7 +851,7 @@ export class Agent {
   }
 
   /**
-   * Initialize the agent (database + cerebellum with subsystems)
+   * Initialize the agent (database + subconscious)
    */
   async initialize(subconsciousConfig?: SubconsciousConfig): Promise<void> {
     if (this.initialized) {
@@ -924,40 +868,21 @@ export class Agent {
     })
     await this.database.initialize()
 
-    // Create cerebellum (orchestrates subsystems)
-    this.cerebellum = new Cerebellum(this.agentId)
-
-    // Register memory subsystem (wraps existing AgentSubconscious unchanged)
-    const agent = this
-    const memorySubsystem = new MemorySubsystem(
-      () => new AgentSubconscious(this.agentId, agent, subconsciousConfig)
-    )
-    this.cerebellum.registerSubsystem(memorySubsystem)
-
-    // Register voice subsystem (LLM-powered speech summarization)
-    this.cerebellum.registerSubsystem(new VoiceSubsystem())
-
-    // Start all subsystems
-    this.cerebellum.start()
-
-    // Backward compat: expose subconscious from memory subsystem
-    this.subconscious = memorySubsystem.getSubconscious()
+    // The subconscious: indexing and memory maintenance
+    this.subconscious = new AgentSubconscious(this.agentId, this, subconsciousConfig)
+    this.subconscious.start()
 
     this.initialized = true
     console.log(`[Agent ${this.agentId.substring(0, 8)}] ✓ Initialized`)
   }
 
   /**
-   * Shutdown the agent (stop cerebellum + subsystems, close database)
+   * Shutdown the agent (stop the subconscious, close database)
    */
   async shutdown(): Promise<void> {
     console.log(`[Agent ${this.agentId.substring(0, 8)}] Shutting down...`)
 
-    // Stop cerebellum (stops all subsystems including memory/voice)
-    if (this.cerebellum) {
-      this.cerebellum.stop()
-      this.cerebellum = null
-    }
+    this.subconscious?.stop()
     this.subconscious = null
 
     // Close database
@@ -988,13 +913,6 @@ export class Agent {
   }
 
   /**
-   * Get the agent's cerebellum (subsystem coordinator)
-   */
-  getCerebellum(): Cerebellum | null {
-    return this.cerebellum
-  }
-
-  /**
    * Get agent ID
    */
   getAgentId(): string {
@@ -1010,7 +928,6 @@ export class Agent {
       initialized: this.initialized,
       database: this.database ? 'connected' : 'disconnected',
       subconscious: this.subconscious?.getStatus() || null,
-      cerebellum: this.cerebellum?.getStatus() || null,
     }
   }
 

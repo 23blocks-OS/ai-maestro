@@ -88,7 +88,7 @@ export default function ProjectsPage() {
               <select value={ownerId} onChange={e => setOwnerId(e.target.value)}
                 className="w-full text-xs bg-gray-800 text-gray-300 rounded px-2 py-1" aria-label="Owner agent">
                 <option value="">No owner yet</option>
-                {ownerChoices.map(a => <option key={a.id} value={a.id}>{a.label || a.name || a.alias}</option>)}
+                {ownerChoices.map(a => <option key={a.id} value={a.id}>{a.label || a.name}</option>)}
               </select>
               <p className="text-[10px] text-gray-600">A project is stored on its owner&apos;s host. Its cards can go to any agent on any host.</p>
               {error && <p className="text-[11px] text-red-400">{error}</p>}

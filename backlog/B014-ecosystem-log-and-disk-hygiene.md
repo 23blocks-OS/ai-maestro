@@ -1,6 +1,6 @@
 # B014 - Logs and files that grow without limit across the AI Maestro ecosystem
 
-**Status:** In Progress (shipped: AI Maestro 0.61.0, plugin 1.5.0 / claude-plugin 0.3.0, aimaestro-gateways 0.1.1, lolabot 1.0.2; upstream agent-browser PR #2080. Open: agent.db retention (19 GB), gateway retry path verified only by tests, email-bridge / slack-watcher / cloudflare-tunnel not audited)
+**Status:** In Progress (shipped: AI Maestro 0.61.0, plugin 1.5.0 / claude-plugin 0.3.0, aimaestro-gateways 0.1.1, lolabot 1.0.2; upstream agent-browser PR #2080. Agent databases purged on this Mac 2026-12-02 (see below). Open: the same purge on mac-mini (3,653 rows, small), gateway retry path verified only by tests, email-bridge / slack-watcher / cloudflare-tunnel not audited)
 **Type:** Bug (epic, one fix per repo)
 **Created:** 2026-10-08
 **Requested by:** Juan, 2026-10-08 ("evaluate the logs problem in all the repos of the AI Maestro ecosystem")
@@ -66,3 +66,21 @@ What is ours to do:
 5. Smaller repos.
 
 Each of our repos gets its own PR; AI Maestro and plugin changes follow the normal release chain.
+
+## 2026-12-02: agent.db retention (0.107.39)
+
+Measured on this Mac: `~/.aimaestro/agents` is 67 GB; ai-maestro-app's `agent.db` alone is 19 GB, all live pages (no freelist). Read-only count by relation: `msg_terms` 99.1M rows (about 960 distinct terms per message, the messages average 38 KB because tool output is indexed), `messages` 103k rows (3.9 GB of text), `msg_vec` 103k, `code_symbols` 850k. No orphans: every term row belongs to a stored message. Messages date back to August: nothing had ever been pruned, because `pruneShortTermMemory` (30 days by default) was only reachable through a manual `PATCH .../memory/consolidate {action: "prune"}`.
+
+Fix (Juan chose "prune after nightly", 2026-12-02): the prune runs after every successful consolidation run. It keeps the rule it had (older than the retention, conversation already in `consolidated_conversations` for this agent) and is rewritten to scale: batched `:rm` through an inline id rule (the plan is `stored_prefix_join`), dependents before the message so a failure leaves it for the next run, at most 20,000 messages per run, and no more full orphan scans of `msg_terms`. Test: `tests/memory-prune-short-term.test.ts` (real Cozo, mem engine).
+
+Still to do: the file does not shrink without `VACUUM` (SQLite reuses the freed pages, so growth stops). Once the prune has caught up on a host, run it once per large `agent.db` with the server stopped and free disk at least the size of the file. Not automated on purpose.
+
+## Agent databases (2026-12-02, 0.107.45)
+
+- The 30-day prune (0.107.39) only removes messages from consolidated conversations. Memory consolidation is paused on this Mac, mac-mini and mini-lola (`~/.aimaestro/memory-settings.json`), so it removes almost nothing: 47,621 messages across 176 agents here. About 92% of old indexed messages exist only in the index (Claude Code deleted the transcripts), so deleting by age loses history. Decision (Juan, 2026-12-02): keep the history, shrink the search terms.
+- The size is not history. 97% of `msg_terms` rows (99M for 103k messages on the largest agent) belong to `api-request-blob` records: Claude Code's copy of the system prompt, tool list and history for every API request. They have not been indexed since 0.93.6, and `scripts/purge-non-conversation-memory.mjs` removes the old ones. It was run on 2026-10-21 and skipped the databases the server had open, including the 20 GB one.
+- Measured on a copy of that database: 57,838 non-conversation rows removed in 409 s, 20.1 GB down to 332 MB. User and assistant rows (5,233 and 40,683) and their vectors were unchanged, and a keyword search gave the same 59 hits.
+- New: `--drop-backups` deletes each backup once the kept rows match.
+- How to run it on a host: stop the server, `node scripts/purge-non-conversation-memory.mjs --apply --drop-backups`, then start it again.
+- Done on this Mac, 2026-12-02: the 95 backups from 2026-10-21 (21 GB) deleted, then the purge ran with the server stopped. Of 3,994,694 rows scanned, 57,838 were not conversation, all on c914a580: 20.1 GB down to 334 MB, kept rows all there, backup dropped. Agent databases now total 28 GB, which is conversation spread over many agents (largest 960 MB). Free disk went from 98 GB to 137 GB. tmux untouched (57 sessions, same server pid).
+- mac-mini (dry run): 3,653 such rows across small databases (2.3 GB in all), 3 skipped because the server had them open. Worth doing at its next planned restart, not alone. mini-lola and max-lola are under 1 GB.

@@ -12,7 +12,7 @@ import {
   GitBranch, FolderGit2, RefreshCw, AlertTriangle,
   FolderTree, X, Terminal
 } from 'lucide-react'
-import type { Agent, AgentDocumentation, Repository } from '@/types/agent'
+import type { AgentView as Agent, AgentDocumentation, Repository } from '@/types/agent'
 import TransferAgentDialog from '@/components/TransferAgentDialog'
 import ExportAgentDialog from '@/components/ExportAgentDialog'
 import DeleteAgentDialog from '@/components/DeleteAgentDialog'
@@ -139,7 +139,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: agent.name || agent.alias,
+          name: agent.name,
           label: agent.label,
           avatar: agent.avatar,
           owner: agent.owner,
@@ -199,7 +199,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
     updateField('tags', agent.tags?.filter(t => t !== tag) || [])
   }
 
-  const displayName = agent.label || agent.name || agent.alias || 'Unnamed Agent'
+  const displayName = agent.label || agent.name || 'Unnamed Agent'
   const isAvatarUrl = agent.avatar && (agent.avatar.startsWith('http://') || agent.avatar.startsWith('https://') || agent.avatar.startsWith('/'))
 
   return (
@@ -334,7 +334,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                 <div className="flex-1 space-y-3">
                   <EditableField
                     label="Agent Name"
-                    value={agent.name || agent.alias || ''}
+                    value={agent.name || ''}
                     onChange={(value) => updateField('name', value)}
                     icon={<User className="w-4 h-4" />}
                   />
@@ -343,7 +343,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                     value={agent.label || ''}
                     onChange={(value) => updateField('label', value)}
                     icon={<Tag className="w-4 h-4" />}
-                    placeholder={agent.name || agent.alias || 'Same as agent name'}
+                    placeholder={agent.name || 'Same as agent name'}
                   />
                 </div>
               </div>
@@ -833,7 +833,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
       {showTransferDialog && (
         <TransferAgentDialog
           agentId={agent.id}
-          agentAlias={agent.name || agent.alias || ''}
+          agentAlias={agent.name || ''}
           agentDisplayName={agent.label}
           currentHostId={agent.hostId}
           onClose={() => setShowTransferDialog(false)}
@@ -852,7 +852,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
         isOpen={showExportDialog}
         onClose={() => setShowExportDialog(false)}
         agentId={agent.id}
-        agentAlias={agent.name || agent.alias || ''}
+        agentAlias={agent.name || ''}
         agentDisplayName={agent.label}
         hostUrl={hostUrl}
       />
@@ -873,7 +873,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
           onClose?.()
         }}
         agentId={agent.id}
-        agentAlias={agent.name || agent.alias || ''}
+        agentAlias={agent.name || ''}
         agentDisplayName={agent.label}
       />
 

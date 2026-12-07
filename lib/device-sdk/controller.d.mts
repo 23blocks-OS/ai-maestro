@@ -13,7 +13,18 @@ export interface DeviceRecord {
   streams?: string[];
   permissions?: Record<string, boolean>;
   lastSeen?: number;
+  /** S011: what the device says it is */
+  about?: DeviceAbout | null;
+  /** S011: whether a trusted maker vouches for it */
+  genuine?: GenuineResult;
+  /** S011: present only while the owner shares it */
+  serial?: string | null;
 }
+export interface DeviceAbout { maker: string; model: string; hardware?: string; firmware?: string }
+export type GenuineResult =
+  | { state: "genuine"; maker: string; model: string }
+  | { state: "says" | "not-verified"; reason: string };
+export interface TrustedMaker { name: string; key: string }
 export interface ControllerEvent {
   id: string;
   type: string;
@@ -46,6 +57,8 @@ export class Controller {
   constructor(options?: {
     onEvent?: (event: ControllerEvent) => void | Promise<void>;
     onStateChange?: (snapshot: ControllerSnapshot) => void;
+    makers?: TrustedMaker[];
+    revoked?: string[];
     transport?: {
       call: typeof import("./index.mjs").call;
       exchange: typeof import("./index.mjs").exchange;
@@ -90,11 +103,30 @@ export class Controller {
   createHub(options?: {
     heartbeatMs?: number;
     silentMs?: number;
-    /** Speech from a device's talk control to text. `agent` and `device` say whose clip it is. */
-    transcribe?: (audio: Buffer, context: { agent: string; device: string }) => Promise<string> | string;
+    /**
+     * Speech from a device's talk control to text. `agent` and `device` say whose clip it is.
+     * Return `{ text, speaker }` to add the host's own voice match to `device.input`: a guess
+     * for context, never proof. An invalid `speaker` is dropped.
+     */
+    transcribe?: (
+      audio: Buffer,
+      context: { agent: string; device: string },
+    ) => Promise<string | TranscribeResult> | string | TranscribeResult;
   }): ReverseHub;
   poll(): Promise<void>;
   start(options?: { intervalMs?: number }): void;
   stop(): Promise<void>;
   snapshot(): ControllerSnapshot;
 }
+
+/** A voice match made by the controller host. `id` is the host's person id, `confidence` 0 to 1. */
+export interface Speaker {
+  id: string;
+  name: string;
+  confidence: number;
+}
+export interface TranscribeResult {
+  text: string;
+  speaker?: Speaker | null;
+}
+export function validSpeaker(speaker: unknown): speaker is Speaker;

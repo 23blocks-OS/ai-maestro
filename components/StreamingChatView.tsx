@@ -5,6 +5,7 @@ import { useSessionActivity } from '@/hooks/useSessionActivity'
 import { avatarStateForPresence } from './LiveAvatar'
 import AgentHeaderBar from './AgentHeaderBar'
 import { primaryAmpAddress } from '@/lib/status-format'
+import { accountOf } from '@/lib/credential-words'
 import { agentWorkingDirectory, getAgentBaseUrl } from '@/lib/agent-utils'
 import { useEffect, useRef, useState, useCallback, type KeyboardEvent } from 'react'
 import { User, Bot, Wrench, Loader2, Send, Zap, AlertCircle, ShieldAlert } from 'lucide-react'
@@ -69,6 +70,8 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
   const [error, setError] = useState<string | null>(null)
   const [noToken, setNoToken] = useState(false)
   const [meta, setMeta] = useState<Meta>({})
+  // Bumped when the server restarted the stream (a crash restart): the socket reconnects and the stream resumes
+  const [generation, setGeneration] = useState(0)
   const [permissions, setPermissions] = useState<PermReq[]>([])
 
   // Questions are NOT permissions. A permission wants allow/deny; a question
@@ -111,7 +114,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
     if (!isActive || !agent?.id) return
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const sessionName = agent.name || agent.alias || agent.id
+    const sessionName = agent.name || agent.id
     const url = `${protocol}//${window.location.host}/stream-chat?agentId=${encodeURIComponent(agent.id)}&name=${encodeURIComponent(sessionName)}`
     const ws = new WebSocket(url)
     wsRef.current = ws
@@ -171,6 +174,10 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
           setError(msg.error || 'Stream error')
           setThinking(false)
           break
+        case 'stream:restarted':
+          setError(null)
+          setGeneration(g => g + 1)
+          break
         case 'stream:exit':
           setConnected(false)
           setThinking(false)
@@ -224,7 +231,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
     ws.onerror = () => setError('WebSocket error')
 
     return () => { ws.close(); wsRef.current = null }
-  }, [agent.id, agent.name, agent.alias, isActive, appendText, addTool])
+  }, [agent.id, agent.name, agent.alias, isActive, appendText, addTool, generation])
 
   useEffect(() => { scrollToBottom() }, [turns, permissions])
 
@@ -287,13 +294,14 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
       <AgentHeaderBar
         hostId={agent.hostId}
         remote={getAgentBaseUrl(agent) !== ''}
-        name={agent.label || agent.name || agent.alias || 'Agent'}
+        name={agent.label || agent.name || 'Agent'}
         roleLine={agentRoleLine(agent.tags)}
         workingDirectory={agentWorkingDirectory(agent)}
         address={primaryAmpAddress(agent as any)}
+        account={accountOf(agent)}
         snapshot={snapshotOf(agent)}
-        presence={presenceOf(agent, { online: connected })}
-        avatar={{ agentId: agent.id, src: agent.avatar, hostUrl: getAgentBaseUrl(agent), state: avatarStateForPresence(presenceOf(agent, { online: connected })) }}
+        presence={presenceOf(agent)}
+        avatar={{ agentId: agent.id, src: agent.avatar, hostUrl: getAgentBaseUrl(agent), state: avatarStateForPresence(presenceOf(agent)) }}
         status={!connected ? 'Connecting…' : undefined}
         actions={
           <span className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-amber-400/70 border border-amber-400/30 rounded px-1.5 py-0.5" title="Streaming mode is experimental">
@@ -306,8 +314,8 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
       <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-4" style={{ minHeight: 0 }}>
         {noToken && (
           <div className="px-4 py-3 bg-amber-900/20 border border-amber-800 rounded-lg text-xs text-amber-300">
-            <p className="font-medium mb-1">⚠️ No headless auth token found</p>
-            <p className="text-amber-300/80">This server can’t use your Keychain login. Run <code className="bg-gray-950/50 px-1 rounded font-mono">claude setup-token</code> in a terminal, then save the token to <code className="bg-gray-950/50 px-1 rounded font-mono">~/.aimaestro/claude-oauth-token</code> and restart. Until then the agent will reply “Not logged in”.</p>
+            <p className="font-medium mb-1">⚠️ This server cannot reach your Claude login</p>
+            <p className="text-amber-300/80">AI Maestro runs outside your login session, so it cannot read the Keychain. Start it at login (<code className="bg-gray-950/50 px-1 rounded font-mono">ai-maestro start</code> from your account), or give this agent its own credential in its profile. Until then the agent will reply “Not logged in”.</p>
           </div>
         )}
         {error && (

@@ -1,6 +1,6 @@
 # B021 - Agents on one host can read every secret and every agent key on it (accepted trade-off)
 
-**Status:** Todo (documentation only; the isolation answer is containers)
+**Status:** Done (docs, 0.107.36)
 **Type:** Bug (known limitation)
 **Created:** 2026-11-02
 
@@ -31,3 +31,7 @@ Honest documentation prevents a wrong security assumption by a team or customer,
 5. Later, only if asked: sandbox profiles for Claude Code agents that block the vault and key folders.
 
 Effort: S, docs only.
+
+## Done 2026-12-02
+
+Steps 1-3 are in the docs: SECURITY.md ("All agents on one host run as one OS user...", "A valid signature proves which key sent a message"), `docs/SPEC-SHARED-SECRETS.md` section 7, and now `docs/SECRETS.md` (any agent reads every secret on its host, whatever the backend; containers for isolation; a signature names a key, not a process). Step 4 is covered by the same paragraph; the Docker pages were not changed. Step 5 stays "only if asked".

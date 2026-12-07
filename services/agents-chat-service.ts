@@ -5,10 +5,12 @@
  * Routes are thin wrappers that call these functions.
  */
 
+import { agentParty, checkPolicy, holdForApproval } from '@/lib/policy-check'
+import { policyDeniedResult } from '@/lib/policy'
 import { getAgent } from '@/lib/agent-registry'
 import { getRuntime } from '@/lib/agent-runtime'
 import { isPaneAtBareShell, BARE_SHELL_MESSAGE } from '@/lib/pane-occupant'
-import { deliverAndVerify, NOT_SUBMITTED_MESSAGE } from '@/lib/chat-verify.mjs'
+import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight } from '@/lib/chat-verify.mjs'
 import {
   enqueueForSession,
   shouldUseAdditionalContext,
@@ -174,7 +176,9 @@ export const CHAT_NOT_SUBMITTED_MESSAGE =
 
 export async function sendChatMessage(
   agentId: string,
-  message: string
+  message: string,
+  /** An approved held message this send delivers (F118): its one pass through the policy check */
+  opts: { approved?: string } = {}
 ): Promise<ServiceResult<Record<string, unknown>>> {
   if (!message || typeof message !== 'string') {
     return missingField('message')
@@ -185,13 +189,22 @@ export async function sendChatMessage(
     return notFound('Agent', agentId)
   }
 
+  // F042: like the dashboard chat, the sender is a person this host cannot name
+  const from = { kind: 'person' as const }
+  const to = agentParty(agent)
+  let decision = checkPolicy(from, to, 'message', { approved: opts.approved })
+  if (decision.effect === 'ask') decision = holdForApproval(decision, from, to, 'message', { path: 'chat', payload: { agentId, sessionName: agent.name || agent.alias, message } })
+  if (!decision.allowed) return policyDeniedResult(decision)
+
   const sessionName = agent.name || agent.alias
   if (!sessionName) {
     return invalidRequest('Agent has no session name')
   }
 
-  const hasOnlineSession = agent.sessions?.some(s => s.status === 'online')
-  if (!hasOnlineSession) {
+  // The live tmux session decides, not the registry's stored list: that list is not refreshed for an existing agent,
+  // so a running agent whose record had no sessions refused every message (and every file upload)
+  const runtime = getRuntime()
+  if (!(await runtime.sessionExists(sessionName))) {
     return invalidRequest('Agent session is not online')
   }
 
@@ -199,22 +212,26 @@ export async function sendChatMessage(
   // Without this guard a pane sitting at a shell prompt accepts the message and
   // bash executes it — reported on a fresh install (#426) as
   // "Steve: command not found".
-  if (await isPaneAtBareShell(sessionName)) {
-    console.warn(`[Chat Service] Refusing to send to ${sessionName}: pane is at a bare shell`)
-    return invalidRequest(BARE_SHELL_MESSAGE)
+  // and Enter on a live permission menu answers it: the same check the dashboard chat makes (lib/chat-verify)
+  const paneText = (await Promise.resolve(runtime.capturePane?.(sessionName, 200)).catch(() => '')) || ''
+  const refusal = chatPreflight({ atShell: await isPaneAtBareShell(sessionName), paneText, program: agent.program })
+  if (refusal) {
+    console.warn(`[Chat Service] Refusing to send to ${sessionName}: ${refusal.slice(0, 60)}`)
+    return invalidRequest(refusal)
   }
 
-  const runtime = getRuntime()
-  await runtime.cancelCopyMode(sessionName)
+  const { submitted } = await withPaneLock(sessionName, async () => {
+    await runtime.cancelCopyMode(sessionName)
 
-  // Type it, then PROVE it was submitted — shared with the chat path, see
-  // lib/chat-verify. Delivery stays local because this path types through the
-  // runtime abstraction its tests mock, while the chat path pastes via a tmux
-  // buffer. Both are legitimate; the proof is what had to stop being duplicated.
-  const { submitted } = await deliverAndVerify(message, {
-    capture: () => runtime.capturePaneRaw(sessionName),
-    deliver: () => runtime.sendKeys(sessionName, message, { literal: true, enter: true }),
-    clear: (count: number) => runtime.repeatKey(sessionName, 'BSpace', count),
+    // Type it, then PROVE it was submitted — shared with the chat path, see
+    // lib/chat-verify. Delivery stays local because this path types through the
+    // runtime abstraction its tests mock, while the chat path pastes via a tmux
+    // buffer. Both are legitimate; the proof is what had to stop being duplicated.
+    return deliverAndVerify(message, {
+      capture: () => runtime.capturePaneRaw(sessionName),
+      deliver: () => runtime.sendKeys(sessionName, message, { literal: true, enter: true }),
+      clear: (count: number) => runtime.repeatKey(sessionName, 'BSpace', count),
+    })
   })
 
   if (submitted) {
@@ -273,9 +290,11 @@ export async function injectMeetingPrompt(
   if (shouldUseAdditionalContext(program)) {
     // ── Queue path: enqueue + wake-ping ─────────────────────────────
     enqueueForSession(sessionName, injection)
-    await runtime.cancelCopyMode(sessionName)
     // "." wakes Claude Code (bare Enter is a no-op); hook drains on next turn
-    await runtime.sendKeys(sessionName, '.', { literal: true, enter: true })
+    await withPaneLock(sessionName, async () => {
+      await runtime.cancelCopyMode(sessionName)
+      await runtime.sendKeys(sessionName, '.', { literal: true, enter: true })
+    })
 
     console.log(`[Meeting Inject] Queued for ${sessionName} (additionalContext path)`)
     return {
@@ -293,8 +312,10 @@ export async function injectMeetingPrompt(
 
   // ── Legacy path: sanitize + bracketed paste + send-keys ───────────
   const safe = wrapAsBracketedPaste(sanitizeForRawInject(injection))
-  await runtime.cancelCopyMode(sessionName)
-  await runtime.sendKeys(sessionName, safe, { literal: true, enter: true })
+  await withPaneLock(sessionName, async () => {
+    await runtime.cancelCopyMode(sessionName)
+    await runtime.sendKeys(sessionName, safe, { literal: true, enter: true })
+  })
 
   console.log(`[Meeting Inject] Injected into ${sessionName} (legacy send-keys path)`)
   return {

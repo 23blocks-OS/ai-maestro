@@ -44,7 +44,7 @@
           "priceCurrency": "USD"
         },
         "description": "Dashboard and orchestrator for fleets of AI coding agents (Claude Code, Codex, Grok Build and other terminal agents) running in tmux, on one machine or across hosts. Agent messaging, persistent memory, code graph, secrets vault and a plugin with 14 skills.",
-        "softwareVersion": "0.106.108",
+        "softwareVersion": "0.107.71",
         "releaseNotes": "https://github.com/23blocks-OS/ai-maestro/releases",
         "url": "https://getaimaestro.com/",
         "downloadUrl": "https://github.com/23blocks-OS/ai-maestro",
@@ -159,6 +159,19 @@
         </section>
 
         <section>
+            <h2>Agent Types</h2>
+            <p>AI Maestro is the container and orchestrator for agents. With the open protocols (AMP messaging, AID identity, ADP devices, AFP files, Agent Actions pages) it is the common framework that agents run on. The protocols are open, so another container can implement them too. Simple and Lola agents need only the protocols; a Jarvis agent's parts run inside AI Maestro today.</p>
+            <p>Every agent has a type. A type is skills plus composition. Skills shape how the agent's one session works. Composition adds parts that run beside the session, on their own models, coordinated with it.</p>
+            <ul>
+                <li><strong>Simple</strong> - One session running any program (Claude Code, Codex, Grok Build, ...). The default. An agent with no type is simple.</li>
+                <li><strong>Lola</strong> - Skills only. One session on the open lolabot framework (https://github.com/23blocks-OS/lolabot): a brain folder, memory and working habits.</li>
+                <li><strong>Jarvis</strong> - Skills plus composition. The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. Its parts come from a private module. A host without the module runs Jarvis agents through their main session.</li>
+            </ul>
+            <p><strong>Where to set it:</strong> the agent profile and the create wizard, after you turn on Settings, Experiments, "Jarvis agent support". API: <code>type</code> on <code>POST /api/agents</code> and <code>PATCH /api/agents/&lt;id&gt;</code>, <code>agentType</code> on <code>POST /api/sessions/create</code>, and <code>brain.cerebellum: 'when-used' | 'always'</code> for Jarvis. The type moves with the agent between hosts.</p>
+            <p><strong>Your own types:</strong> a git repo with <code>agent-type.json</code> (name, label, description, <code>extends</code>, prompts). A type builds on a built-in type or another custom type (for example an "Acme Voice" type that builds on Jarvis with its own prompts). Add it in Settings, Agent types, from its repo URL; it is pinned to a commit. A type that needs server code names the module it needs (<code>requires.modules</code>; see https://aimaestro.sh/modules.html).</p>
+        </section>
+
+        <section>
             <h2>Feature Tiers</h2>
 
             <h3>Tier 1: The Foundation</h3>
@@ -245,6 +258,31 @@
                 <li>Ed25519 key pair for cryptographic message signing</li>
                 <li>Full AMP API: /api/v1/route, /api/v1/messages/pending</li>
                 <li>Python/Node.js integration examples available</li>
+            </ul>
+        </section>
+
+        <section>
+            <h2>Modules (extending AI Maestro)</h2>
+            <p>A module adds a feature to AI Maestro without changing it: a repo with <code>aimaestro-module.json</code> and an entry file that exports <code>createParts(host)</code>. Full page: https://aimaestro.sh/modules.html</p>
+            <ul>
+                <li>Extension points: routes, lifecycle, deviceKeys, agentTypeParts, capabilities, services, settings (a Settings panel).</li>
+                <li>Modules use only the host API (agents, hosts, chat, voice, canvas, memory, declared secrets, capabilities, mesh, other modules, ui, dataDir, log), never AI Maestro's files.</li>
+                <li>Install: Settings, Modules, or <code>aimaestro-agent.sh module add &lt;repo&gt;</code>, then restart. Pinned to a commit; check, update and remove in Settings or with the CLI.</li>
+                <li>A module runs with the server's rights: install only modules you trust. Public list: https://github.com/23blocks-OS/aimaestro-modules. Example (MIT): https://github.com/23blocks-OS/aimaestro-module-example</li>
+                <li>Use a skill to teach agents; an agent type for a kind of agent; a module for server features (pages, APIs, jobs, devices, capabilities, settings).</li>
+            </ul>
+        </section>
+        <section>
+            <h2>Rules and Approvals (Governance)</h2>
+            <p>One rules file per host, <code>~/.aimaestro/policy.json</code>, decides who may message or call whom, and which changes to an agent need a person's approval. Full page: https://aimaestro.sh/rules.html</p>
+            <ul>
+                <li>Each rule has an id and an effect: allow, deny or ask. Deny wins, then ask, then allow, then the file's default. Exceptions go inside the rule.</li>
+                <li>Subjects: *, person:, agent: (also agent:name@host), team:, host:. Approvers also take rel:manager and rel:owner.</li>
+                <li>Actions: message, call, and the governance actions agent.create, agent.delete, agent.move, agent.mode (a higher permission mode) and secret.grant.</li>
+                <li>Ask holds the request as an AMP quarantine entry; reviewers approve in Settings, by API, or by a signed reply. "proof": "signed" requires the signed reply.</li>
+                <li>Audit mode, tests inside the file, lint, a decision log per host, and Doctor checks.</li>
+                <li>A broken or deleted file keeps the last version that loaded. No file means no rules.</li>
+                <li>Limits: no login (a dashboard click is an unverified person), and agents on one host share an OS user.</li>
             </ul>
         </section>
 
@@ -409,6 +447,14 @@ cd ai-maestro && yarn install && yarn dev
                 <li><strong>PATCH /api/messages</strong> - Mark message as read</li>
             </ul>
 
+            <h3>Rules and Approvals</h3>
+            <ul>
+                <li><strong>GET /api/policy</strong> - This host's rules, lint warnings and test results</li>
+                <li><strong>GET /api/policy/check?from=X&amp;to=Y&amp;action=Z</strong> - Why a request would be allowed, held or denied</li>
+                <li><strong>GET /api/v1/quarantine</strong> - Held requests (AMP quarantine)</li>
+                <li><strong>POST /api/v1/quarantine/:id/approve</strong>, <strong>/reject</strong> - Decide a held request</li>
+            </ul>
+
             <h3>Email Identity</h3>
             <ul>
                 <li><strong>GET /api/domains</strong> - List all domains</li>
@@ -457,6 +503,8 @@ cd ai-maestro && yarn install && yarn dev
                 <li><strong>Long-Term Memory:</strong> https://aimaestro.sh/memory.html</li>
                 <li><strong>Skills (14):</strong> https://aimaestro.sh/skills.html</li>
                 <li><strong>Open protocols (AMP, AID, AAP, AFP):</strong> https://aimaestro.sh/protocols.html</li>
+                <li><strong>Rules and approvals (governance):</strong> https://aimaestro.sh/rules.html</li>
+                <li><strong>Modules (extend AI Maestro):</strong> https://aimaestro.sh/modules.html</li>
                 <li><strong>Agent Actions and canvases:</strong> https://aimaestro.sh/agent-actions.html</li>
                 <li><strong>Ecosystem:</strong> https://getaimaestro.com/ecosystem.html</li>
                 <li><strong>Secrets:</strong> https://github.com/23blocks-OS/ai-maestro/blob/main/docs/SECRETS.md</li>

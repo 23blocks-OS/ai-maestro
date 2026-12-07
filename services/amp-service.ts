@@ -29,7 +29,11 @@
  *   POST   /api/v1/federation/deliver         -> deliverFederated
  */
 
+import { lookupAddress, lookupAgentName, lookupEntity } from '@/lib/mesh-directory'
+import { enqueue as enqueueOutbox, type OutboxItem } from '@/lib/mesh-outbox'
 import { recordAmpRefusal } from '@/lib/amp-refusals'
+import { agentParty, askNotPossible, checkPolicy, holdForApproval, resolveParty } from '@/lib/policy-check'
+import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import crypto from 'crypto'
 import {
   MAX_ATTACHMENT_SIZE,
@@ -76,14 +80,17 @@ import type {
 } from '@/lib/types/amp'
 import { type ServiceResult } from '@/services/service-errors'
 import { personIdFromAddress } from '@/lib/person-address'
+import { checkProviderNotice, getProviderKey, isProviderAddress, providerKeyOfHost, PROVIDER_NAME } from '@/lib/provider-key'
 import { personKeyFor, personHostFor } from '@/lib/person-keys'
 import { personAddress } from '@/lib/person-address'
 import { saveMessage as savePersonMessage } from '@/lib/person-mailbox'
 import { getPerson } from '@/lib/people-registry'
-import { pushMessage } from '@/lib/push-expo'
+import { pushApproval, pushMessage } from '@/lib/push-expo'
 import { checkPersonSend, personNonces, rawKeyToHex } from '@/lib/person-signing'
 import { findContactByAddress, isHttpUrl, isOneLine } from '@/services/contacts-service'
 import { isApprovalRequired } from '@/services/amp-registrations-service'
+import { type Caller, refusal } from '@/lib/caller-identity'
+import { checkRegisterProof } from '@/lib/amp-register-proof'
 
 // ---------------------------------------------------------------------------
 // Module-level state (shared across requests, lives in the service)
@@ -345,6 +352,15 @@ function generateMessageId(): string {
   return `msg_${timestamp}_${random}`
 }
 
+/** The outbox's forward (lib/mesh-outbox.ts): the same forward as the route, to the host the message waits for */
+export async function forwardOutboxItem(item: OutboxItem): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const host = getHostById(item.hostId)
+  if (!host) return { ok: false, status: 404, error: `host ${item.hostId} is no longer configured` }
+  const r = await forwardToHost({ id: host.id, url: host.url }, item.recipient, item.envelope as any, item.body as any, getSelfHostId(), item.senderPublicPem)
+  if (r.denied) return { ok: false, status: r.status || 403, error: r.denied.message }
+  return { ok: r.ok, status: r.status, error: r.error }
+}
+
 /**
  * Forward a message to a remote mesh host via HTTP.
  */
@@ -355,7 +371,7 @@ async function forwardToHost(
   body: AMPRouteRequest,
   selfHostId: string,
   senderPublicPem?: string
-): Promise<{ ok: boolean; result?: Record<string, unknown>; error?: string }> {
+): Promise<{ ok: boolean; result?: Record<string, unknown>; error?: string; status?: number; denied?: { error: string; message: string }; held?: Record<string, unknown> }> {
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS)
 
@@ -392,10 +408,12 @@ async function forwardToHost(
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => 'unknown')
-      return { ok: false, error: `Remote host returned ${response.status}: ${errorText}` }
+      return { ok: false, error: `Remote host returned ${response.status}: ${errorText}`, status: response.status, denied: policyDenial(response.status, errorText) }
     }
 
     const result = await response.json()
+    // The other host's rules quarantine it (F118, AMP 07): it waits there, nothing to retry
+    if (response.status === 202 && result?.status === 'quarantined') return { ok: true, result, held: result }
     return { ok: true, result }
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
@@ -405,6 +423,56 @@ async function forwardToHost(
   } finally {
     clearTimeout(timeoutId)
   }
+}
+
+/** The other host's policy refused it (F042): a final answer with its reason, never queued for a retry. policy_denied: a host before 0.106.233 */
+function policyDenial(status: number, text: string): { error: string; message: string } | undefined {
+  if (status !== 403) return undefined
+  try {
+    const d = JSON.parse(text)
+    return (d?.error === 'forbidden' || d?.error === 'policy_denied') && typeof d.message === 'string' ? { error: 'forbidden', message: d.message } : undefined
+  } catch { return undefined }
+}
+
+/**
+ * F042: this host's rules for a sender and recipient; a 403 the sender can read, or null. An ask (F118) quarantines
+ * the message with everything deliverRouted needs, and answers 202 `quarantined` (AMP 05/07); with no `hold`
+ * (federation) an ask is refused, because nothing can wait for it there yet.
+ */
+function policyRefusal(from: PolicyParty, to: PolicyParty, envelopeFrom: string, hold?: RoutedDelivery): ServiceResult<AMPRouteResponse> | null {
+  let decision = checkPolicy(from, to, 'message')
+  if (decision.allowed) return null
+  if (decision.effect === 'ask') {
+    decision = hold
+      ? holdForApproval(decision, from, to, 'message', { path: 'amp-route', payload: hold })
+      : askNotPossible(decision, 'a message from another provider cannot wait for an approval yet')
+  }
+  console.warn(`[AMP Route] ${decision.quarantine?.held ? 'QUARANTINED' : 'REJECTED'} — policy: ${decision.reason}`)
+  const refused = policyDeniedResult(decision)
+  if (decision.quarantine?.held && hold) return { ...refused, data: { id: hold.envelope.id, ...refused.data } }
+  return { ...refused, data: { ...refused.data, details: { ...refused.data.details, from: envelopeFrom } } }
+}
+
+/**
+ * Everything the route knows once it has checked the sender and found the recipient: what deliverRouted needs to
+ * deliver. Plain data, so a message held for approval (F118) is delivered later through this same code.
+ */
+export interface RoutedDelivery {
+  envelope: AMPEnvelope
+  body: AMPRouteRequest
+  senderAgentId?: string
+  senderName: string
+  forwardedFrom: string | null
+  isMeshForwarded: boolean
+  fromThisHost: boolean
+  personSender: string | null
+  personKeyHex?: string
+  verification: VerificationRecord
+  /** A person recipient (AMP spec 13.5) */
+  personRecipient?: string
+  recipientName?: string
+  resolvedHostId?: string
+  resolvedAgentId?: string
 }
 
 /** Options for deliverLocally() */
@@ -512,13 +580,15 @@ export function getHealthStatus(): ServiceResult<AMPHealthResponse> {
 export function getProviderInfo(): ServiceResult<AMPInfoResponse> {
   const organization = getOrganization() || undefined
   const providerDomain = getAMPProviderDomain(organization)
+  // 07 "Provider Notices": the key that signs the provider's own messages, found by discovery
+  const providerKey = getProviderKey()
 
   return {
     data: {
       provider: providerDomain,
       version: `amp/${AMP_PROTOCOL_VERSION}`,
-      public_key: undefined,
-      fingerprint: undefined,
+      public_key: providerKey?.publicPem,
+      fingerprint: providerKey?.fingerprint,
       capabilities: [
         'registration',
         'local-delivery',
@@ -529,6 +599,8 @@ export function getProviderInfo(): ServiceResult<AMPInfoResponse> {
         // that references an Agent Files Protocol object and never fetches,
         // scans or rewrites it.
         'attachments:afp',
+        // 07 "Policy Holds": reason `policy`, reviewers, decisions by REST or signed reply, signed provider notices
+        ...(providerKey ? ['quarantine:policy'] : []),
       ],
       // Spec section 9: providers advertise their attachment limits here, and
       // section 5 REQUIRES a provider without antivirus infrastructure to
@@ -558,9 +630,77 @@ export function getProviderInfo(): ServiceResult<AMPInfoResponse> {
 // POST /api/v1/register
 // ---------------------------------------------------------------------------
 
+type ExistingClaim =
+  | { refused: { status: number; data: { error: string; message: string; details?: Record<string, unknown>; field?: string } }; by: string; reset?: undefined }
+  | { refused?: undefined; reset: boolean; by: string }
+
+/**
+ * May this request register a name that already exists on this host (AMP spec 03, "Registering an Existing
+ * Name")? The public key alone is not enough: it is public. Accepted from:
+ *   - this server itself (an in-process call, or `via: host`), as before; it may also reset the key;
+ *   - the agent itself: its own session, its own API key, or a proof signed by its registered key.
+ * A registry agent with no AMP registration yet has no key to prove: only its own session adopts it.
+ * There is no administrator credential over HTTP, so `reset: true` is refused there (spec: a provider
+ * without one does not offer a reset).
+ */
+function existingNameClaim(
+  body: AMPRegistrationRequest,
+  caller: Caller | undefined,
+  existing: { id: string; metadata?: Record<string, any> },
+  key: { provider: string; name: string; tenant: string; fingerprint: string; publicKeyHex: string },
+): ExistingClaim {
+  const amp = existing.metadata?.amp as { registeredVia?: string; fingerprint?: string } | undefined
+  const hasAMP = !!amp?.registeredVia
+  const sameKey = hasAMP && !!amp?.fingerprint && amp.fingerprint === key.fingerprint
+  const by = caller?.kind || 'host'
+  const nameTaken = (hint: string): ExistingClaim => ({
+    by,
+    refused: {
+      status: 409,
+      data: { error: 'name_taken', message: `Agent name '${key.name}' is already registered${hint}`, details: { suggestions: generateNameSuggestions(key.name) } },
+    },
+  })
+
+  // This server's own call (a Docker agent's bootstrap, the subconscious): as before
+  if (!caller || (caller.kind === 'operator' && caller.via === 'host')) {
+    if (body.reset === true) return { reset: true, by: 'host' }
+    return hasAMP && !sameKey ? nameTaken('') : { reset: false, by: 'host' }
+  }
+
+  if (body.reset === true) {
+    return { by, refused: { status: 403, data: { error: 'forbidden', field: 'reset', message: `This provider offers no key reset over the API. To give '${key.name}' a new key, delete the agent and register it again` } } }
+  }
+  if (hasAMP && !sameKey) return nameTaken(' with another key')
+
+  const self = caller.kind === 'agent' && caller.agentId === existing.id
+  if (!hasAMP) {
+    // Adoption: no key to prove, so only the agent's own session
+    if (self && caller.via === 'session') return { reset: false, by: 'its own session' }
+    return nameTaken(': it is an agent on this host, and only its own session can register it')
+  }
+  if (self) return { reset: false, by: `its own ${caller.via === 'key' ? 'API key' : 'session'}` }
+
+  // The same key, from anyone else: a proof of possession of that key
+  const subject = { provider: key.provider, tenant: key.tenant, name: key.name, fingerprint: key.fingerprint }
+  if (body.proof === undefined || body.proof === null) {
+    return {
+      by,
+      refused: {
+        status: 401,
+        data: { error: 'proof_required', message: `Agent name '${key.name}' is registered; prove possession of its key`, details: subject },
+      },
+    }
+  }
+  const check = checkRegisterProof({ proof: body.proof, subject, publicKeyHex: key.publicKeyHex })
+  if (!check.ok) return { by, refused: { status: 401, data: { error: 'invalid_proof', field: 'proof', message: check.message } } }
+  return { reset: false, by: 'proof of its key' }
+}
+
 export async function registerAgent(
   body: AMPRegistrationRequest,
-  authHeader: string | null
+  authHeader: string | null,
+  /** Who server.mjs found calling (lib/caller-identity.ts); absent for this host's own in-process calls */
+  caller?: Caller
 ): Promise<ServiceResult<AMPRegistrationResponse>> {
   try {
     // Check for User Key authentication (D5)
@@ -638,6 +778,14 @@ export async function registerAgent(
 
     // Normalize name to lowercase
     const normalizedName = body.name.toLowerCase()
+
+    // 03 "Reserved names": _provider is the provider's own address (07 "Provider Notices")
+    if (normalizedName === PROVIDER_NAME) {
+      return {
+        data: { error: 'name_taken', message: `The name '${PROVIDER_NAME}' is reserved for the provider's own notices` } as any,
+        status: 409
+      }
+    }
 
     // Validate name format
     if (!isValidAgentName(normalizedName)) {
@@ -717,26 +865,23 @@ export async function registerAgent(
     const existingAgent = getAgentByName(normalizedName, selfHostIdValue)
     let agent: ReturnType<typeof createAgent>
 
+    // A reset by this server itself: the old API keys are revoked and the presented key replaces the old one
+    let reset: { oldFingerprint: string | undefined; address: string | undefined } | null = null
+
     if (existingAgent) {
-      const hasAMP = existingAgent.metadata?.amp?.registeredVia
-      if (hasAMP) {
-        const existingFingerprint = existingAgent.metadata?.amp?.fingerprint
-        if (existingFingerprint && existingFingerprint === fingerprint) {
-          agent = existingAgent
-          console.log(`[AMP Register] Re-registering agent '${normalizedName}' (same key fingerprint, re-issuing API key)`)
-        } else {
-          return {
-            data: {
-              error: 'name_taken',
-              message: `Agent name '${normalizedName}' is already registered`,
-              details: { suggestions: generateNameSuggestions(normalizedName) }
-            },
-            status: 409
-          }
-        }
+      const claim = existingNameClaim(body, caller, existingAgent, { provider: getAMPProviderDomain(tenant), name: normalizedName, tenant, fingerprint, publicKeyHex })
+      if (claim.refused) {
+        console.warn(`[AMP Register] Refused '${normalizedName}': ${claim.refused.data.error} (${claim.by})`)
+        return claim.refused as ServiceResult<AMPRegistrationResponse>
+      }
+      agent = existingAgent
+      if (claim.reset) {
+        reset = { oldFingerprint: existingAgent.metadata?.amp?.fingerprint, address: existingAgent.metadata?.amp?.address }
+        console.log(`[AMP Register] Host reset of '${normalizedName}' (${agent.id.substring(0, 8)}...): key ${reset.oldFingerprint || 'none'} -> ${fingerprint}`)
+      } else if (existingAgent.metadata?.amp?.registeredVia) {
+        console.log(`[AMP Register] Re-registering agent '${normalizedName}' (same key fingerprint, re-issuing API key, by ${claim.by})`)
       } else {
-        agent = existingAgent
-        console.log(`[AMP Register] Adopting existing agent '${normalizedName}' (${agent.id.substring(0, 8)}...)`)
+        console.log(`[AMP Register] Adopting existing agent '${normalizedName}' (${agent.id.substring(0, 8)}..., by ${claim.by})`)
       }
     } else {
       // An AMP identity needs no folder; one another agent owns is left out rather than refusing the registration.
@@ -808,6 +953,11 @@ export async function registerAgent(
     // Get provider domain based on organization
     const providerDomain = getAMPProviderDomain(tenant)
 
+    if (reset) {
+      const revoked = revokeAllKeysForAgent(agent.id)
+      console.log(`[AMP Register] Host reset of '${normalizedName}': ${revoked} old API key(s) revoked`)
+    }
+
     // Generate API key. A pending member gets it now, so that approval needs no second step on its side.
     const pending = agent.registrationStatus === 'pending'
     const apiKey = createApiKey(agent.id, tenant, `${normalizedName}@${providerDomain}`, pending ? 'pending' : 'active')
@@ -846,6 +996,13 @@ export async function registerAgent(
       registeredAt,
       apiKeyHash: hashApiKey(apiKey)
     })
+
+    // A reset that changed the key: the ledger follows the new key, and the old one is revoked (as rotate-keys does)
+    if (reset && reset.oldFingerprint && reset.oldFingerprint !== fingerprint) {
+      const at = new Date().toISOString()
+      try { rotateKnownKey(fullAddress, fingerprint, at) } catch { /* best-effort */ }
+      try { revokeFingerprint(reset.oldFingerprint, reset.address || fullAddress, 'admin_action', fingerprint, at) } catch { /* best-effort */ }
+    }
 
     // Build response
     const hostEndpoint = selfHost?.url || `http://localhost:23000`
@@ -892,15 +1049,30 @@ export async function routeMessage(
   forwardedFrom: string | null,
   envelopeIdHeader: string | null,
   signatureHeader: string | null,
-  contentLength: string | null
+  contentLength: string | null,
+  /** Who server.mjs found calling (lib/caller-identity.ts); absent for this host's own in-process calls */
+  caller?: Caller
 ): Promise<ServiceResult<AMPRouteResponse>> {
-  const result = await routeMessageUnrecorded(body, authHeader, forwardedFrom, envelopeIdHeader, signatureHeader, contentLength)
+  const refused = meshClaimRefused(caller, forwardedFrom)
+  const result = refused
+    ? refused as ServiceResult<AMPRouteResponse>
+    : await routeMessageUnrecorded(body, authHeader, forwardedFrom, envelopeIdHeader, signatureHeader, contentLength)
   if (result.status === 401 || result.status === 403) {
     const d = result.data as { error?: string; message?: string; details?: { fingerprint?: string; from?: string } } | undefined
     // A local agent's request carries no body.from; the refusal names the sender it checked
     recordAmpRefusal({ endpoint: 'route', status: result.status, reason: d?.error || 'unknown', message: d?.message, from: body?.from || d?.details?.from, to: body?.to, via: forwardedFrom || undefined, fingerprint: d?.details?.fingerprint })
   }
   return result
+}
+
+/**
+ * X-Forwarded-From says "another host of the mesh speaks for this sender". An agent's session is not a host,
+ * so it may not say that.
+ */
+function meshClaimRefused(caller: Caller | undefined, forwardedFrom: string | null) {
+  if (!caller || !forwardedFrom || caller.mode === 'off') return null
+  if (caller.kind === 'agent') return refusal(403, 'sender_mismatch', `${caller.name || caller.agentId} is an agent, not a host: it may not send with X-Forwarded-From`, caller.name || caller.agentId)
+  return null
 }
 
 async function routeMessageUnrecorded(
@@ -1009,7 +1181,8 @@ async function routeMessageUnrecorded(
       || (isMeshForwarded && body.from ? body.from.split('@')[0] : 'unknown')
 
     // ── Sender Address Validation for Mesh (D16) ──────────────────────
-    if (isMeshForwarded && body.from) {
+    // A provider notice is checked with the provider key below instead
+    if (isMeshForwarded && body.from && !isProviderAddress(body.from)) {
       const senderParsed = parseAMPAddress(body.from)
       if (senderParsed) {
         const fwdHost = getHostById(forwardedFrom!)
@@ -1030,8 +1203,15 @@ async function routeMessageUnrecorded(
 
     // ── Envelope Construction ──────────────────────────────────────────
     const recipientParsed = parseAMPAddress(body.to)
-    const messageId = generateMessageId()
+    // A peer host's forward keeps the sender's id and send time (B034): an outbox retry arrives minutes later, and
+    // the id the sender was told must be the one stored. A repeated forward then overwrites the same inbox file.
+    // Neither field is signed, so keeping them changes no verification.
+    const forwardedId = isMeshForwarded && envelopeIdHeader && /^msg_[A-Za-z0-9_]{1,64}$/.test(envelopeIdHeader) ? envelopeIdHeader : null
+    const sentAt = isMeshForwarded ? Date.parse((body as any)._forwarded?.forwarded_at) : NaN
+    const messageId = forwardedId || generateMessageId()
     const now = new Date().toISOString()
+    // A send time from the future is refused, as in the mesh directory: a clock never decides an order
+    const envelopeTime = Number.isFinite(sentAt) && sentAt <= Date.now() + 10 * 60_000 ? new Date(sentAt).toISOString() : now
 
     let senderAddress: string
     if (isMeshForwarded && body.from) {
@@ -1052,7 +1232,7 @@ async function routeMessageUnrecorded(
       to: body.to,
       subject: body.subject,
       priority: body.priority || 'normal',
-      timestamp: now,
+      timestamp: envelopeTime,
       expires_at: body.expires_at,
       signature: '',
       in_reply_to: body.in_reply_to,
@@ -1119,6 +1299,12 @@ async function routeMessageUnrecorded(
       in_reply_to: body.in_reply_to || '',
       payload: body.payload,
     }
+    // AMP 04 "Stored Message Format" / 06a: keep the recipient as the sender signed it, so the stored message
+    // still verifies. Only the full form of the same recipient the forward named.
+    if (signedFields.to !== envelope.to && typeof signedFields.to === 'string'
+      && signedFields.to.split('@')[0].toLowerCase() === String(envelope.to).split('@')[0].toLowerCase()) {
+      envelope.to = signedFields.to
+    }
     let signatureCheck: SignatureCheck = body.signature ? 'no_key' : 'unsigned'
     let verifyReason: string | undefined
     let personKeyHex: string | undefined
@@ -1126,7 +1312,20 @@ async function routeMessageUnrecorded(
     // A person's message (AMP spec 13): signed by one of their device keys, never an agent key. Every
     // host runs the whole check itself, with its own nonce store, whoever forwarded it.
     const personSender = personIdFromAddress(envelope.from)
-    if (personSender || typeof body.key_id === 'string') {
+    // A provider notice (AMP 07 "Provider Notices"): only the provider key of the host that wrote it, found by
+    // discovery (its /api/v1/info), counts; never a key sent along with it, never resolution of `_provider`
+    let providerNotice = false
+    if (isProviderAddress(envelope.from)) {
+      const keyHex = isMeshForwarded ? await providerKeyOfHost(forwardedFrom!) : null
+      signatureCheck = checkProviderNotice(signedFields, body.signature, keyHex)
+      if (signatureCheck === 'bad' || (STRICT && signatureCheck !== 'verified')) {
+        console.warn(`[AMP Route] REJECTED — provider notice from ${envelope.from} does not verify with the provider key of ${forwardedFrom}`)
+        return { data: { error: 'invalid_signature', message: 'Provider notice signature failed verification with the provider key', details: { from: envelope.from } }, status: 403 }
+      }
+      providerNotice = signatureCheck === 'verified'
+      checkKeyHex = keyHex
+      if (body.signature) envelope.signature = body.signature
+    } else if (personSender || typeof body.key_id === 'string') {
       const key = typeof body.key_id === 'string' ? await personKeyFor(body.key_id, forwardedFrom) : null
       const check = checkPersonSend({ fields: signedFields, signature: body.signature, personId: personSender ?? '', key, now: Date.parse(now), nonces: personNonces() })
       if (!check.ok) {
@@ -1222,31 +1421,39 @@ async function routeMessageUnrecorded(
       }
     }
 
+    // ── A message to `_provider` is for the provider only (AMP 07 "Provider Notices" rule 1): an approval answer ──
+    if (isProviderAddress(fwdMeta?.original_to ?? body.to)) {
+      const { answerProviderMessage } = await import('@/services/policy-service')
+      return await answerProviderMessage({
+        id: messageId, timestamp: now,
+        signed: { ...signedFields, priority: signedFields.priority, in_reply_to: signedFields.in_reply_to },
+        ...(body.signature ? { signature: body.signature } : {}), ...(typeof body.key_id === 'string' ? { key_id: body.key_id } : {}),
+        verified: signatureCheck === 'verified',
+        fromPeer: !!isMeshForwarded && !fromThisHost,
+        forward: {
+          from: envelope.from, to: PROVIDER_NAME, subject: body.subject, payload: body.payload, priority: signedFields.priority, in_reply_to: body.in_reply_to,
+          signature: body.signature, ...(typeof body.key_id === 'string' ? { key_id: body.key_id, sender_kind: 'person' } : {}),
+          ...(senderKeyPair?.publicPem ? { sender_public_key: senderKeyPair.publicPem } : {}),
+          _forwarded: { original_from: envelope.from, original_to: signedFields.to, forwarded_by: getSelfHostId(), forwarded_at: now },
+        },
+      }) as unknown as ServiceResult<AMPRouteResponse>
+    }
+
+    // ── Who may reach whom (F042): each host checks its own rules, the sender's before sending, the recipient's before delivering ──
+    // A verified provider notice is the provider itself, not a principal the rules are about
+    const senderParty: PolicyParty = senderAgent ? agentParty(senderAgent) : resolveParty(envelope.from, forwardedFrom || getSelfHostId())
+
     // ── A person recipient (AMP spec 13.5): their mailbox, on the host that holds them ──
     const personRecipient = personIdFromAddress(fwdMeta?.original_to ?? body.to)
+    const routed: RoutedDelivery = {
+      envelope, body, senderAgentId: senderAgent?.id, senderName, forwardedFrom, isMeshForwarded: !!isMeshForwarded, fromThisHost: !!fromThisHost,
+      personSender, ...(personKeyHex ? { personKeyHex } : {}), verification,
+    }
     if (personRecipient) {
-      const person = getPerson(personRecipient)
-      if (person && person.active !== false) {
-        savePersonMessage(personRecipient, {
-          id: messageId, box: 'inbox', from: envelope.from, to: personAddress(personRecipient),
-          subject: envelope.subject, priority: envelope.priority, ...(body.in_reply_to ? { in_reply_to: body.in_reply_to } : {}),
-          timestamp: now, payload: body.payload as any, ...(envelope.signature ? { signature: envelope.signature } : {}),
-          sender_kind: personSender ? 'person' : 'agent', verified: verification.state === 'verified', status: 'unread',
-        })
-        const agentId = senderAgent?.id || (personSender ? undefined : getAgentByNameAnyHost(senderName)?.id)
-        pushMessage({ personId: personRecipient, messageId, agentAddress: envelope.from, agentId, senderName }).catch(() => {})
-        return { data: { id: messageId, status: 'delivered', method: 'local', delivered_at: now } as AMPRouteResponse, status: 200, headers: rateLimitHeaders }
-      }
-      // A forwarded message stops here: the host that forwarded it already asked every peer
-      const home = isMeshForwarded && !fromThisHost ? null : await personHostFor(personRecipient)
-      if (!home) {
-        return { data: { error: 'not_found', message: `No host holds the person ${personRecipient}` }, status: 404 }
-      }
-      const fwd = await forwardToHost(home, `p-${personRecipient}`, envelope, body, getSelfHostId(), senderKeyPair?.publicPem)
-      if (!fwd.ok) {
-        return { data: { error: 'internal_error', message: `Delivery to ${home.id} failed: ${fwd.error}` }, status: 502 }
-      }
-      return { data: { id: (fwd.result?.id as string) || messageId, status: 'delivered', method: 'mesh', delivered_at: now, remote_host: home.id } as AMPRouteResponse, status: 200, headers: rateLimitHeaders }
+      routed.personRecipient = personRecipient
+      const refused = providerNotice ? null : policyRefusal(senderParty, { kind: 'person', id: personRecipient }, envelope.from, routed)
+      if (refused) return refused
+      return await deliverRouted(routed, rateLimitHeaders)
     }
 
     // ── Recipient Resolution ───────────────────────────────────────────
@@ -1291,7 +1498,88 @@ async function routeMessageUnrecorded(
           resolvedHostId = selfHostIdValue
         }
       }
+
+      // No host answered and it is not here: the directory knows its home even while that host sleeps (F089, B034)
+      if (!resolvedAgentId) {
+        const known = lookupAddress(body.to) || lookupAgentName(recipientName)
+        if (known?.type === 'agent' && typeof known.home === 'string' && !isSelf(known.home)) {
+          resolvedHostId = known.home
+          resolvedAgentId = known.id
+        }
+      }
     }
+
+    const recipientAgent = resolvedAgentId ? getAgent(resolvedAgentId) : null
+    Object.assign(routed, { recipientName, resolvedHostId, resolvedAgentId })
+    const refused = providerNotice ? null : policyRefusal(senderParty, recipientAgent ? agentParty(recipientAgent) : { kind: 'agent', id: resolvedAgentId, name: recipientName, host: resolvedHostId || selfHostIdValue }, envelope.from, routed)
+    if (refused) return refused
+    return await deliverRouted(routed, rateLimitHeaders)
+
+  } catch (error) {
+    console.error('[AMP Route] Error:', error)
+    return {
+      data: { error: 'internal_error', message: error instanceof Error ? error.message : 'Internal server error' },
+      status: 500
+    }
+  }
+}
+
+/**
+ * Delivers a routed message: to a person's mailbox, to another host, or to a local agent. The route calls it right
+ * after the policy check; an approved held message (F118) calls it later with the same data, so it is delivered
+ * exactly as it would have been.
+ */
+export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record<string, string>): Promise<ServiceResult<AMPRouteResponse>> {
+  const { envelope, body, senderName, forwardedFrom, isMeshForwarded, fromThisHost, personSender, personKeyHex, verification } = c
+  const messageId = envelope.id
+  const now = envelope.timestamp
+  const senderAgent = c.senderAgentId ? getAgent(c.senderAgentId) : null
+  const senderKeyPair = c.senderAgentId && !isMeshForwarded ? loadKeyPair(c.senderAgentId) : null
+  try {
+    if (c.personRecipient) {
+      const personRecipient = c.personRecipient
+      const person = getPerson(personRecipient)
+      if (person && person.active !== false) {
+        savePersonMessage(personRecipient, {
+          id: messageId, box: 'inbox', from: envelope.from, to: personAddress(personRecipient),
+          subject: envelope.subject, priority: envelope.priority, ...(body.in_reply_to ? { in_reply_to: body.in_reply_to } : {}),
+          timestamp: now, payload: body.payload as any, ...(envelope.signature ? { signature: envelope.signature } : {}),
+          sender_kind: personSender ? 'person' : 'agent', verified: verification.state === 'verified', status: 'unread',
+        })
+        const agentId = senderAgent?.id || (personSender ? undefined : getAgentByNameAnyHost(senderName)?.id)
+        const ctx = (body.payload as { context?: { amp_notice?: unknown; quarantine_id?: unknown } } | undefined)?.context
+        // A verified approval request (AMP 07) gets the approval push alone; the message push only for a device that takes no approval push
+        const approval = isProviderAddress(envelope.from) && verification.state === 'verified' && ctx?.amp_notice === 'approval_request' && typeof ctx.quarantine_id === 'string'
+          ? pushApproval({ personIds: [personRecipient], quarantineId: ctx.quarantine_id as string, what: envelope.subject.replace(/^Approval needed: /, '') })
+          : Promise.resolve(0)
+        approval.then(n => { if (n === 0) return pushMessage({ personId: personRecipient, messageId, agentAddress: envelope.from, agentId, senderName }) }).catch(() => {})
+        return { data: { id: messageId, status: 'delivered', method: 'local', delivered_at: now } as AMPRouteResponse, status: 200, headers: rateLimitHeaders }
+      }
+      // A forwarded message stops here: the host that forwarded it already asked every peer
+      const forwarded = isMeshForwarded && !fromThisHost
+      let home = forwarded ? null : await personHostFor(personRecipient)
+      // No host answered: the directory knows the person's home while it sleeps (F089, B034)
+      if (!home && !forwarded) {
+        const known = lookupEntity('person', personRecipient)
+        const host = typeof known?.home === 'string' && !isSelf(known.home) ? getHostById(known.home) : null
+        if (host) home = { id: host.id, url: host.url }
+      }
+      if (!home) {
+        return { data: { error: 'not_found', message: `No host holds the person ${personRecipient}` }, status: 404 }
+      }
+      const fwd = await forwardToHost(home, `p-${personRecipient}`, envelope, body, getSelfHostId(), senderKeyPair?.publicPem)
+      if (fwd.denied) return { data: fwd.denied as any, status: 403 }
+      if (!fwd.ok) {
+        if (fwd.status && fwd.status < 500) return { data: { error: 'internal_error', message: `Delivery to ${home.id} failed: ${fwd.error}` }, status: 502 }
+        enqueueOutbox({ id: messageId, hostId: home.id, recipient: `p-${personRecipient}`, envelope: envelope as any, body: body as any, senderPublicPem: senderKeyPair?.publicPem })
+        return { data: { id: messageId, status: 'queued', method: 'mesh', queued_at: now, error: `${home.id} did not answer (${fwd.error}); kept and retried` } as AMPRouteResponse, status: 200, headers: rateLimitHeaders }
+      }
+      if (fwd.held) return { data: fwd.held as any, status: 202 }
+      return { data: { id: (fwd.result?.id as string) || messageId, status: 'delivered', method: 'mesh', delivered_at: now, remote_host: home.id } as AMPRouteResponse, status: 200, headers: rateLimitHeaders }
+    }
+
+    const { recipientName = '', resolvedHostId, resolvedAgentId } = c
+    const selfHostIdValue = getSelfHostId()
 
     // ── Remote Delivery ────────────────────────────────────────────────
     if (resolvedHostId && !isSelf(resolvedHostId)) {
@@ -1316,6 +1604,8 @@ async function routeMessageUnrecorded(
 
       console.log(`[AMP Route] Forwarding to ${recipientName}@${resolvedHostId} via ${remoteHost.url}`)
       const fwd = await forwardToHost(remoteHost, recipientName, envelope, body, selfHostIdValue, senderKeyPair?.publicPem)
+      if (fwd.denied) return { data: fwd.denied as any, status: 403 }
+      if (fwd.held) return { data: fwd.held as any, status: 202 }
 
       if (fwd.ok) {
         return {
@@ -1329,6 +1619,16 @@ async function routeMessageUnrecorded(
       }
 
       console.error(`[AMP Route] Mesh delivery to ${resolvedHostId} failed: ${fwd.error}`)
+      // The host is there but did not answer: keep the signed message and forward it when it does (B034).
+      // The relay queue is pull-only, so a remote agent would never get it from there.
+      if (!fwd.status || fwd.status >= 500) {
+        enqueueOutbox({ id: messageId, hostId: remoteHost.id, recipient: recipientName, envelope: envelope as any, body: body as any, senderPublicPem: senderKeyPair?.publicPem })
+        return {
+          data: { id: messageId, status: 'queued', method: 'mesh', queued_at: now, error: `${resolvedHostId} did not answer (${fwd.error}); kept and retried` } as AMPRouteResponse,
+          status: 200,
+          headers: rateLimitHeaders
+        }
+      }
       if (!resolvedAgentId) {
         return {
           data: { error: 'internal_error', message: `Mesh delivery to ${resolvedHostId} failed and no UUID to queue: ${fwd.error}` },
@@ -1401,7 +1701,7 @@ async function routeMessageUnrecorded(
     }
 
   } catch (error) {
-    console.error('[AMP Route] Error:', error)
+    console.error('[AMP Route] Delivery error:', error)
     return {
       data: { error: 'internal_error', message: error instanceof Error ? error.message : 'Internal server error' },
       status: 500
@@ -2156,7 +2456,12 @@ async function deliverFederatedUnrecorded(
         status: 403
       }
     }
-    const fwdKeyHex = typeof sender_public_key === 'string' ? publicHexFromPem(sender_public_key) : null
+    // A provider notice (07 "Provider Notices" rule 4) is checked with the forwarding provider's discovered key, the one
+    // that just authenticated this request, and only when it names that provider; never with sender_public_key
+    const notice = isProviderAddress(envelope.from)
+    const fwdKeyHex = notice
+      ? (checkProviderNotice({ from: envelope.from, to: envelope.to, subject: envelope.subject, priority: envelope.priority || 'normal', in_reply_to: envelope.in_reply_to || '', payload }, envelope.signature, providerAuth.fingerprintHex, providerName) === 'verified' ? providerAuth.fingerprintHex : null)
+      : typeof sender_public_key === 'string' ? publicHexFromPem(sender_public_key) : null
     if (!envelope.signature || !fwdKeyHex) {
       return {
         data: { error: 'invalid_signature', message: 'A signed message and the sender public key are required', details: { from: envelope.from } },
@@ -2243,6 +2548,10 @@ async function deliverFederatedUnrecorded(
         status: 404
       }
     }
+
+    // F042: an outside sender, named by its address and its provider
+    const refused = policyRefusal(resolveParty(envelope.from, providerName || undefined), agentParty(localAgent), envelope.from)
+    if (refused) return refused
 
     // ── Local Delivery ──────────────────────────────────────────────────
     const localResult = await deliver({

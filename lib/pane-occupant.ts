@@ -23,21 +23,9 @@
 
 import { getRuntime } from '@/lib/agent-runtime'
 
-/**
- * Shells, as tmux reports them in `pane_current_command`.
- *
- * A login shell can appear with a leading dash. `login` itself shows while a
- * macOS Terminal session is still starting up.
- */
-const SHELL_COMMANDS = new Set([
-  'bash', 'zsh', 'sh', 'fish', 'dash', 'ksh', 'tcsh', 'csh', 'ash',
-  '-bash', '-zsh', '-sh', 'login',
-])
+import { isShellCommand } from '@/lib/shell-names'
 
-export function isShellCommand(command: string | undefined | null): boolean {
-  if (!command) return false
-  return SHELL_COMMANDS.has(command.trim().toLowerCase())
-}
+export { isShellCommand }
 
 /**
  * True only when we can SEE that the pane is sitting at a shell.
@@ -97,9 +85,4 @@ export async function paneHoldsProgram(sessionName: string): Promise<boolean> {
  * so the message names the actual state and the actual next step, rather than
  * failing with something they would have to interpret.
  */
-export const BARE_SHELL_MESSAGE =
-  'The agent\'s session is sitting at a shell prompt — no agent program is running in it, ' +
-  'so this message would be executed as shell commands instead of read. ' +
-  'Wake the agent (or start its program in the Terminal tab). ' +
-  'If waking does not help, the configured program is probably not installed or not on PATH ' +
-  'in that session — check the Terminal tab and try running it by hand.'
+export { BARE_SHELL_MESSAGE } from '@/lib/chat-verify.mjs'

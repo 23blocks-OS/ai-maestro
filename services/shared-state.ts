@@ -53,14 +53,18 @@ export interface HookStatusState {
   at: number
 }
 
-export interface CallSessionState {
-  agentId: string
-  agentName: string
-  callSessionName: string
-  workingDirectory: string
-  createdAt: number
-  ptyObserver?: any  // node-pty read-only PTY feeding voice buffer
+/** One feed of one peer host, as that host published it over /mesh (lib/mesh-sync.mjs) */
+export interface PeerCopy<T = any> {
+  items: Record<string, T>
+  seq: number
+  okAt: number
+  connected: boolean
+  version?: string
+  /** Set while that peer speaks another mesh protocol: its version */
+  oldVersion?: string
 }
+export interface PartStatus { status: 'active' | 'idle' | 'waiting'; at: number }
+export type PeerActivityCopy = PeerCopy<{ status: string; hookStatus?: string; notificationType?: string; lastActivity?: string }>
 
 // ---------------------------------------------------------------------------
 // Shared globalThis initialization
@@ -73,11 +77,20 @@ declare global {
     agentActivity: Map<string, number>
     terminalSessions: Map<string, PTYSessionState>
     statusSubscribers: Set<WebSocket>
-    companionClients: Map<string, Set<WebSocket>>
-    callSessions: Map<string, CallSessionState>
     hookStatus: Map<string, HookStatusState>
     observedExpired: Map<string, { at: number; status: 'active' | 'idle' }>
+    partStatus: Map<string, Map<string, PartStatus>>
+    peerActivity: Map<string, PeerActivityCopy>
+    peerAgents: Map<string, PeerCopy>
+    peerSessions: Map<string, PeerCopy>
+    peerSnapshots: Map<string, PeerCopy>
+    peerPeople: Map<string, PeerCopy>
+    peerWorldEvents: Map<string, PeerCopy>
+    peerFeeds: Map<string, Map<string, PeerCopy>>
   } | undefined
+  // eslint-disable-next-line no-var
+  var _meshNotify: (() => void) | undefined
+  var _statusChanged: (() => void) | undefined
 }
 
 if (!globalThis._sharedState) {
@@ -86,23 +99,50 @@ if (!globalThis._sharedState) {
     agentActivity: new Map<string, number>(),
     terminalSessions: new Map<string, PTYSessionState>(),
     statusSubscribers: new Set<WebSocket>(),
-    companionClients: new Map<string, Set<WebSocket>>(),
-    callSessions: new Map<string, CallSessionState>(),
     hookStatus: new Map<string, HookStatusState>(),
     observedExpired: new Map<string, { at: number; status: 'active' | 'idle' }>(),
+    partStatus: new Map<string, Map<string, PartStatus>>(),
+    peerActivity: new Map<string, PeerActivityCopy>(),
+    peerAgents: new Map<string, PeerCopy>(),
+    peerSessions: new Map<string, PeerCopy>(),
+    peerSnapshots: new Map<string, PeerCopy>(),
+    peerPeople: new Map<string, PeerCopy>(),
+    peerWorldEvents: new Map<string, PeerCopy>(),
+    peerFeeds: new Map<string, Map<string, PeerCopy>>(),
   }
 }
 // Ensure late-added maps exist for hot-reload, and for whichever module graph
 // initialised _sharedState first (server.mjs via the bridge, or Next via this
 // file). A missing map here is an undefined deref at call time, not a warning.
-if (!globalThis._sharedState.callSessions) {
-  globalThis._sharedState.callSessions = new Map()
-}
 if (!globalThis._sharedState.hookStatus) {
   globalThis._sharedState.hookStatus = new Map()
 }
 if (!globalThis._sharedState.observedExpired) {
   globalThis._sharedState.observedExpired = new Map()
+}
+if (!globalThis._sharedState.partStatus) {
+  globalThis._sharedState.partStatus = new Map()
+}
+if (!globalThis._sharedState.peerActivity) {
+  globalThis._sharedState.peerActivity = new Map()
+}
+if (!globalThis._sharedState.peerAgents) {
+  globalThis._sharedState.peerAgents = new Map()
+}
+if (!globalThis._sharedState.peerSessions) {
+  globalThis._sharedState.peerSessions = new Map()
+}
+if (!globalThis._sharedState.peerSnapshots) {
+  globalThis._sharedState.peerSnapshots = new Map()
+}
+if (!globalThis._sharedState.peerPeople) {
+  globalThis._sharedState.peerPeople = new Map()
+}
+if (!globalThis._sharedState.peerWorldEvents) {
+  globalThis._sharedState.peerWorldEvents = new Map()
+}
+if (!globalThis._sharedState.peerFeeds) {
+  globalThis._sharedState.peerFeeds = new Map()
 }
 
 const state = globalThis._sharedState!
@@ -123,14 +163,10 @@ export const terminalSessions: Map<string, PTYSessionState> = state.terminalSess
 /** Connected /status WebSocket clients. */
 export const statusSubscribers: Set<WebSocket> = state.statusSubscribers
 
-/** agentId -> connected /companion-ws clients. */
-export const companionClients: Map<string, Set<WebSocket>> = state.companionClients
-
-/** agentId -> active call session state. Populated by companion-ws handler in server.mjs. */
-export const callSessions: Map<string, CallSessionState> = state.callSessions
-
 /** sessionName -> last state reported by the Claude Code hook. See HookStatusState. */
 export const hookStatus: Map<string, HookStatusState> = state.hookStatus
+/** An agent is one identity with several parts (its main session, a voice part...): agent id -> part -> its latest word */
+export const partStatus: Map<string, Map<string, PartStatus>> = state.partStatus
 
 /**
  * sessionName -> an observed permission request (Claude Code's PermissionRequest hook) that the terminal
@@ -139,6 +175,41 @@ export const hookStatus: Map<string, HookStatusState> = state.hookStatus
  * is not covered. See lib/observed-permission.mjs and sweepObservedPermissions.
  */
 export const observedExpired: Map<string, { at: number; status: 'active' | 'idle' }> = state.observedExpired
+
+/** hostId -> that peer's agents, kept by the /mesh client. Read-only here: only lib/mesh-sync.mjs writes it. */
+export const peerActivity: Map<string, PeerActivityCopy> = state.peerActivity
+
+/** hostId -> that peer's agents (its own listAgents, by agent id), from /mesh */
+export const peerAgents: Map<string, PeerCopy> = state.peerAgents
+
+/** hostId -> that peer's sessions (its own local session list, by session id), from /mesh */
+export const peerSessions: Map<string, PeerCopy> = state.peerSessions
+
+/** hostId -> that peer's status snapshots (by agent id and name), from /mesh */
+export const peerSnapshots: Map<string, PeerCopy> = state.peerSnapshots
+
+/** hostId -> that peer's people, inactive ones too (its own listPeople, by person id), from /mesh */
+export const peerPeople: Map<string, PeerCopy> = state.peerPeople
+
+/** hostId -> that peer's deliveries of the last few minutes (world events, by message id), from /mesh */
+export const peerWorldEvents: Map<string, PeerCopy> = state.peerWorldEvents
+
+/**
+ * Any other /mesh feed (emails, projects, tasks, orgs, teams...): feed -> hostId -> that peer's copy.
+ * One generic store, so a new feed needs no new map here.
+ */
+export function peerFeed(feed: string): Map<string, PeerCopy> {
+  let m = state.peerFeeds.get(feed)
+  if (!m) { m = new Map(); state.peerFeeds.set(feed, m) }
+  return m
+}
+
+/** The items of every connected peer of one feed, with the peer's host id */
+export function connectedPeerItems<T = any>(feed: string): Array<{ hostId: string; items: Record<string, T> }> {
+  const out: Array<{ hostId: string; items: Record<string, T> }> = []
+  peerFeed(feed).forEach((copy, hostId) => { if (copy.connected) out.push({ hostId, items: copy.items as Record<string, T> }) })
+  return out
+}
 
 // ---------------------------------------------------------------------------
 // Broadcast a chat event to chat-subscribed WebSocket clients for a session
@@ -184,4 +255,6 @@ export function broadcastStatusUpdate(
       ws.send(message)
     }
   })
+  globalThis._meshNotify?.() // tell peers this host's status moved (lib/mesh-sync.mjs)
+  globalThis._statusChanged?.() // widget push (lib/widget-push.ts)
 }

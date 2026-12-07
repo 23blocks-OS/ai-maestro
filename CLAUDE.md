@@ -26,11 +26,15 @@ pm2 restart ai-maestro   # restart the production server
 
 ## Versions and pull requests
 
-- Bump with `./scripts/bump-version.sh patch|minor|major`. It updates every
-  version reference; do not edit version numbers by hand. Every PR to main
-  carries a version bump and a CHANGELOG entry.
-- Before a PR: `yarn test` passes, `yarn build` passes (outside the live
-  checkout), version bumped.
+- The version moves per **release**, not per PR. A PR adds one note,
+  `changes/<branch>.md` (see `changes/README.md`), and never edits the version
+  or `CHANGELOG.md`, so PRs merge in parallel without conflicts.
+- A release: `node scripts/release.mjs patch|minor|major` (bumps every version
+  reference through `scripts/bump-version.sh` and moves the notes into
+  `CHANGELOG.md`), then one PR, merge on green CI, `gh release create`. Release
+  after a batch of work, then deploy once.
+- Before a PR: the tests the change touches pass (CI runs the full suite), and
+  `yarn build` passes (outside the live checkout) when the UI or server changed.
 - `aimaestro-agent.sh` (the agents CLI) has its own `v1.x` version, released
   through the plugin.
 - Draft an X post (in `marketing/`, which is gitignored) for **releases** only,
@@ -106,7 +110,11 @@ AI Maestro is also an AMP provider (`/api/v1/*`). Details:
 - The inbox poll (`checkMessages`, every 5 minutes) is **on by default**
   (`messagePollingEnabled !== false`). It is the safety net when a push reaches
   the pane but never submits. Do not turn it off unless push is proven on every
-  agent.
+  agent. Like every wake path it asks `handOverDue` (`lib/wake-state.ts`), so a
+  message is announced once and again only after its backoff, never every poll.
+- Everything that types into a pane takes `withPaneLock`
+  (`lib/chat-verify.mjs`), and every chat send asks `chatPreflight` first (a
+  shell runs the text, Enter on a permission menu answers it).
 
 ## The chat has two send paths and three question renderers
 

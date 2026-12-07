@@ -40,6 +40,7 @@ import { notifyAgent } from '@/lib/notification-service'
 import { isSessionIdle } from '@/lib/session-idle'
 import { enqueueWake } from '@/lib/wake-queue'
 import { computeSessionName } from '@/types/agent'
+import { holdWake } from '@/lib/agent-holds'
 
 export type WakeStatus = 'confirmed' | 'sent' | 'deferred' | 'unavailable' | 'failed'
 
@@ -58,6 +59,8 @@ export interface WakeContext {
   messageId: string
   priority?: string
   messageType?: string
+  /** The meeting's own join and leave notices (F116): never held */
+  meetingNotice?: boolean
 }
 
 export interface WakeOutcome {
@@ -233,6 +236,10 @@ export async function runWakeChain(
   ctx: WakeContext,
   adapters: WakeAdapter[] = DEFAULT_WAKE_CHAIN
 ): Promise<WakeResult> {
+  // F116: an agent in a meeting gets nothing new until it leaves; the hold gives it all back in one notice
+  if (holdWake(ctx)) {
+    return { confirmed: false, notified: false, deferred: true, attempts: [{ adapter: 'meeting', status: 'deferred', detail: 'held until the meeting ends' }] }
+  }
   const attempts: WakeOutcome[] = []
 
   for (const adapter of adapters) {

@@ -19,6 +19,7 @@ MAX_SECONDS = 8  # speaker.play takes 384 KiB: 8 s of 16-bit mono at 24 kHz
 
 kokoro = None
 whisper = None
+speaker = None
 
 
 def answer(**fields):
@@ -62,9 +63,55 @@ def hear(request):
     answer(text=' '.join(segment.text.strip() for segment in segments), done=True)
 
 
+def embed(request):
+    """A voiceprint (#78): WeSpeaker ResNet34 on 16 kHz mono, as in its recipe. `speech` is the seconds that are
+    louder than a quiet room, so the caller can refuse a clip where nobody spoke."""
+    global speaker
+    import numpy as np
+    import kaldi_native_fbank as knf
+    import onnxruntime as ort
+    if speaker is None:
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1  # small hosts: one core, about 140 MB
+        speaker = ort.InferenceSession(os.path.join(args.dir, 'speaker.onnx'), options, providers=['CPUExecutionProvider'])
+    with wave.open(request['file']) as audio:
+        if audio.getframerate() != 16000 or audio.getnchannels() != 1 or audio.getsampwidth() != 2:
+            raise ValueError('A voiceprint needs 16 kHz mono 16-bit audio')
+        samples = np.frombuffer(audio.readframes(audio.getnframes()), dtype=np.int16).astype(np.float32)
+    frames = samples[: len(samples) // 160 * 160].reshape(-1, 160) / 32768.0
+    # Speech is measured against the clip's own loud part, not a fixed level: a board's microphone is about 24 dB
+    # quieter than a laptop's, and at a fixed level most of a person's words there counted as silence (2026-11-23).
+    # A frame is speech within 20 dB of the loudest tenth; a clip whose loud part is under -54 dBFS has none.
+    rms = np.sqrt(np.mean(frames ** 2, axis=1)) if len(frames) else np.zeros(0)
+    loud = float(np.percentile(rms, 90)) if len(rms) else 0.0
+    voiced = (rms > loud * 0.1) & (rms > 0.002) if loud > 0.002 else np.zeros(len(rms), dtype=bool)
+    speech = float(np.sum(voiced) * 0.01)
+    options = knf.FbankOptions()
+    options.frame_opts.dither = 0
+    options.frame_opts.samp_freq = 16000
+    options.frame_opts.window_type = 'hamming'
+    options.mel_opts.num_bins = 80
+    bank = knf.OnlineFbank(options)
+    bank.accept_waveform(16000, samples.tolist())  # int16 scale, as the model was trained
+    bank.input_finished()
+    if bank.num_frames_ready < 100:
+        raise ValueError('The recording is shorter than one second')
+    feats = np.stack([bank.get_frame(i) for i in range(bank.num_frames_ready)])
+    # The voiceprint from the speech only: a quiet board's hiss between words otherwise outweighs the voice.
+    # Fbank frame i starts at sample 160*i, as the speech frames do; with under a second of speech, all of it.
+    keep = voiced[: len(feats)]
+    if np.sum(keep) >= 100:
+        feats = feats[np.nonzero(keep)[0]]
+    feats = feats - feats.mean(0)
+    vector = speaker.run(None, {'feats': feats[None].astype(np.float32)})[0][0]
+    answer(embedding=[round(float(v), 6) for v in vector / np.linalg.norm(vector)], speech=speech, done=True)
+
+
+OPS = {'say': say, 'hear': hear, 'embed': embed}
+
 for line in sys.stdin:
     try:
         request = json.loads(line)
-        (say if request['op'] == 'say' else hear)(request)
+        OPS[request['op']](request)
     except Exception as error:  # one bad request must not end the program
         answer(error=str(error))

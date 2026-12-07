@@ -4,13 +4,14 @@ Detail for working on specific subsystems. `CLAUDE.md` holds the rules every
 session needs; this file holds how things work. Read the section you need.
 
 Other deep dives: `docs/CHAT-ARCHITECTURE.md` (chat send paths and question
-renderers), `docs/CEREBELLUM.md` (subsystems, voice, the brain's state and the speaking side, F100), `docs/LONG-TERM-MEMORY.md`
+renderers), [Agent types](#agent-types) below (`lib/agent-brain.mjs`; a Jarvis agent's parts come from a module, `lib/modules.mjs`), `docs/LONG-TERM-MEMORY.md`
 (memory), `docs/SKILLS-QUALITY.md` (skills and evals),
 `docs/COST-OPTIMIZATION.md` (where an agent's money goes).
 
 ## Contents
 
 - [Architecture: Critical Design Patterns](#architecture-critical-design-patterns)
+- [Agent types](#agent-types)
 - [Agent Messaging Protocol (AMP)](#agent-messaging-protocol-amp)
 - [Critical Implementation Details](#critical-implementation-details)
 - [Common Gotchas](#common-gotchas)
@@ -326,6 +327,62 @@ types/websocket.ts  - Message protocol, connection states
 
 All WebSocket messages are JSON. Raw terminal output (ANSI codes) is wrapped in `{ type: 'output', data: ... }`.
 
+## Agent types
+
+### Framework and types
+
+AI Maestro is the container and orchestrator for agents. With the open protocols (AMP messaging, AID identity, ADP devices, AFP files, Agent Actions pages) it is the common framework that agents run on. The protocols are open, so another container can implement them too. Simple and Lola agents need only the protocols; a Jarvis agent's parts run inside AI Maestro today.
+
+Custom types are written to the [Agent Type Protocol](https://github.com/agentmessaging/agent-type-protocol) (draft 0.1); AI Maestro is its reference implementation.
+
+Every agent has a type. A type is skills plus composition. Skills shape how the agent's one session works. Composition adds parts that run beside the session, on their own models, coordinated with it.
+
+| Type | Made of | In AI Maestro |
+|------|---------|---------------|
+| `simple` | One session | One session running any program (Claude Code, Codex, Grok Build, ...). The default. |
+| `lola` | Skills only | One session on the open lolabot framework (a brain folder, memory and working habits). AI Maestro runs it like `simple`. The skills come from lolabot in the agent's folder; AI Maestro does not install them. |
+| `jarvis` | Skills plus composition | The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. |
+
+A Jarvis agent is still one agent. Its parts have no identity of their own.
+
+Custom types (F133, since 0.107.0) build on these: a folder or git repo with an `agent-type.json`, for example an "Acme Voice" type that builds on Jarvis with its own way of talking. See "Custom types" below.
+
+### Where the type is stored and read
+
+- **Stored** on the agent's registry record (`~/.aimaestro/agents/registry.json`). `types/agent.ts`: `type?: AgentType` (`'simple' | 'lola' | 'jarvis'`, missing means simple) and `brain?: AgentBrain` (`{ cerebellum?: 'when-used' | 'always' }`, Jarvis only).
+- **Read** only through `lib/agent-brain.mjs` (plain JS, so `server.mjs` can import it): `agentType(agent)` returns the type, `simple` for anything unknown. `cerebellumOf(agent)` returns `false`, `'when-used'` or `'always'`, and is `false` for every type except Jarvis.
+- **Written** by `POST /api/agents` (`type`, `brain`), `PATCH /api/agents/<id>` (`type`, `brain`; `brain: null` clears it) and `POST /api/sessions/create` (`agentType`). Validation is in `services/agents-core-service.ts` and `services/sessions-service.ts`. A new Jarvis agent gets `brain.cerebellum: 'when-used'`. A change to another type clears `brain`.
+- **Migrated**: `migrateExperiments()` turns the old `experiments.speakingSide` switch (before 0.106.290) into `type: 'jarvis'` and its `brain`. `lib/agent-registry.ts` runs it when it loads the registry.
+- **Moves with the agent**: export and import (`services/agents-transfer-service.ts`) copy the whole registry record, so the type and brain go to the new host.
+- **UI**: the agent profile (`components/AgentProfile.tsx`) and the create wizard (`components/AgentCreationWizard.tsx`) show the type behind the browser experiment `jarvis-agents` (Settings, Experiments, "Jarvis agent support"). The profile also shows it when the agent already has a type other than simple. The wizard offers it for local tmux agents only.
+
+### Modules (meetings, the Jarvis cerebellum, company brains)
+
+Features that are not in this repo plug in as **AI Maestro Modules** (`docs/SPEC-MODULES.md`, F134). A module is a folder in `~/.aimaestro/modules/<name>/` (or `AIMAESTRO_MODULES_DIR`) with `aimaestro-module.json`. `lib/modules.mjs` reads every manifest before it runs any code, orders the modules, and calls `createParts(host)` with the host API (`lib/module-host.mjs`). A module that fails is listed with the reason (Settings → Modules, `GET /api/modules`, the doctor) and the rest run. `update-aimaestro.sh` fast-forwards each module checkout that is on a branch (our modules follow `main`) and installs its packages; a module added from a repo is pinned to a commit and moves only when the operator updates it (Settings → Modules, `GET /api/modules/<name>/update`, `PATCH { commit }`, `DELETE`).
+
+`server.mjs` loads the modules at startup, after the device host, and keeps one combined view of them in `globalThis._privateParts` (routes, device speech and operations, start, stop) and the Jarvis parts in `globalThis._speakingSides`:
+
+- **jarvisbot** (private) provides the `jarvis` agent-type parts, the cerebellum. It gets `host.agentParts` (`lib/jarvis-deps.mjs`): `importPackage(name)`, `agentEnv` (`ready`, `prepare`, `env`: the environment to run a model process as the agent, on its own account when it has one), `configFor(agent)` (custom types), and the voice and device functions, the meeting room's operations included. Device events and the device host check `cerebellumOf(agent)` before they hand an event to it. **Without it**, Jarvis agents work through their main session, as a Lola agent does; the type and brain stay on the agent. How the parts work inside lives in the module.
+- **meetings** (private) provides `/meet` and `/api/meetings/*`, the `room:` and `roomchat:` device keys, a start after the speaking sides, and the `meetings`, `publicMeetings` and `lipSyncFace` capabilities. Presence uses `lib/agent-holds.ts` through `host.agents.registerHolds`. Without it there is no `/meet` page and nothing is held.
+- **org-brain** (private) provides `services` (company brains), which meetings reaches with `host.modules.get('org-brain')`.
+
+### Custom types
+
+A custom type is a folder, usually a git repo checkout, with `agent-type.json` at its root. `lib/agent-types.mjs` reads it.
+
+```json
+{ "agentType": 1, "name": "acme-voice", "label": "Acme Voice", "description": "A calm voice", "extends": "jarvis",
+  "prompts": { "talk": "prompts/talk.md" }, "startPhrases": { "look": "Taking a look." }, "overridesSafety": false }
+```
+
+- `extends` names a built-in type or another custom type; the chain must end at a built-in (its **base**). `name` is 2 to 32 lowercase letters, digits and dashes, and cannot be a built-in name. Every `prompts` file must be inside the folder (links are followed and checked).
+- **The host's list** is `~/.aimaestro/agent-types.json`: `[{ name, dir, repo?, commit?, allowSafety? }]`. A type that fails a check is left out with a warning in the server log. `GET /api/agent-types` returns the built-ins and the installed types; the profile and the wizard read it from the agent's host.
+- **Stored on the agent** as its base plus the custom name: `type: 'jarvis', customType: 'acme-voice'`. Everything that checks the type sees the base, and a host without that type runs the agent as a Jarvis agent. Requests may name a custom type (`type: 'acme-voice'`, `agentType: 'acme-voice'`); `lib/agent-brain.mjs` (`typeProblem`, `typeFields`) resolves it with the host's installed bases. Import keeps `customType` even when the host does not have the type.
+- **Jarvis-based types** reach the Jarvis module through `host.agentParts.configFor(agent)` (`typeConfigFor`): the prompt parts, start phrases and model the type sets, the type closest to the agent winning. The module decides what a type may replace. Its prompt parts are **voice** parts (a type may replace them), **safety** parts (only when the type's manifest says `overridesSafety: true` and the host's operator set `allowSafety: true` for it in the list) and **protocol** parts (never: the hand-off to the main session and the quiet answer in a meeting).
+- **Adding one**: Settings, Agent types, "Add type" (`POST /api/agent-types { repo, ref? }`) clones the repo into `~/.aimaestro/agent-types/<name>/` with git (argv, no prompts; a private repo works when the host's git can read it), checks the manifest and lists it pinned to that commit. "Check for update" (`GET /api/agent-types/<name>/update`) fetches and shows the newer commit and what changed; nothing changes until the operator applies it (`PATCH { commit }`), and a commit whose manifest fails is not applied. `PATCH { allowSafety }` is the operator's safety switch; `DELETE` takes the type off the host (its agents run as their base). Types are per host.
+- **Modules**: `"requires": { "modules": { "<module>": <major> } }` names the AI Maestro Modules the type's code lives in. The built-in Jarvis type needs `jarvisbot 1`; a custom type adds to its base's. `GET /api/agent-types` returns `requiresModules` and `missingModules` (the ones this server has not loaded at that major version) and Settings, Agent types shows them. A missing module never blocks the type: its agents run without that code (a Jarvis agent through its main session).
+- **Skills**: `"skills": ["skills/<name>"]` lists folders with a `SKILL.md` inside the type's folder. When an agent gets the type (created with it, or changed to it), each is copied to `<agent folder>/.claude/skills/<name>/` (where Claude Code reads project skills) with a marker file, `.aimaestro-agent-type`; links are not copied. A type update re-copies them to every agent using the type. Only folders with the marker are replaced or removed: a skill the agent already has with the same name is kept and the type's copy is skipped, and when the agent leaves the type its marked skills are removed.
+
 ## Agent Messaging Protocol (AMP)
 
 **Overview:** AI Maestro uses the Agent Messaging Protocol (AMP) for inter-agent communication. AMP is like email for AI agents - it works locally by default and can optionally federate with external providers.
@@ -483,6 +540,69 @@ the job of whatever client runs beside it.
 **Configuration (environment variables):**
 - `NOTIFICATIONS_ENABLED=false` - Disable push notifications
 - `NOTIFICATION_FORMAT` - Customize notification format
+
+### Who is sending: caller identity
+
+The server works out who is calling a message route; it never takes it from the request text
+(`lib/caller-identity.ts`). `server.mjs` resolves the caller for the message routes only, before Next
+and before the headless router, and passes it to the routes in the `x-aimaestro-caller` request header.
+It removes that header from every incoming request first, so a client cannot set it. Routes read it
+with `callerFromHeaders()` and hand it to their service.
+
+A caller is one of:
+
+- **agent, by session**: the request comes from this machine (loopback or one of its own addresses) and
+  its client process descends from an agent's tmux pane. The chain is kernel facts: the socket's client
+  port, the process holding it (`/proc/net/tcp` and `/proc/<pid>/fd` on Linux, `lsof` on macOS), its
+  parent chain, the pane pid (`tmux list-panes`), the tmux session, and the registry agent of that
+  session. Environment variables and arguments play no part.
+- **agent, by key**: a valid AMP API key (`lib/amp-auth.ts`).
+- **operator**: the server calling its own API (`via: host`), for example the subconscious inbox poll.
+- **anonymous**: none of these. It keeps today's access (the dashboard, scripts, other hosts).
+
+`AIMAESTRO_CALLER_AUTH` is `session` (the default) or `off` (no caller is worked out). There is no mode
+that refuses anonymous callers: AI Maestro has no app-level authentication by design; an opt-in token
+is F058.
+
+What an identified agent may do on the message routes (`/api/messages*`, `/api/agents/<id>/messages*`,
+`/api/meetings/inject-queue`, `/api/meetings/<id>/broadcast`, `/api/people/<id>/messages*`,
+`/api/v1/route`, `/api/v1/messages/*`, `/api/v1/quarantine*`):
+
+- Send only as itself (403 `sender_mismatch`); a missing `from` is filled in. Its alias, label and host
+  come from the registry. A meeting broadcast is sent as maestro, so an agent cannot send one.
+- Read, mark, archive, delete and forward only its own mail (403 `not_your_mailbox`). It forwards by
+  message id, not by handing in a message. The list of every mailbox (`action=agents`), the pending-wakes
+  report and a person's mailbox are not its own. `action=resolve` and `action=search` stay open.
+- An API key of one agent from the session of another: 403 `caller_mismatch`.
+- `X-Forwarded-From` on `/api/v1/route` (a mesh host speaking for its agents) is refused from an agent (403).
+- Approve or reject a held message only as a named approver, never its own (`docs/SPEC-POLICY-RULES.md` 19.1).
+
+The stored message records how its sender was established in `local.sender_via`: `session`, `key`,
+`host`, or `claimed` (named by an anonymous request, as before). `fromVerified` is true for an agent
+caller sending as itself; for an anonymous sender it is computed as before.
+`GET /api/caller` answers `{ kind, agentId?, name?, via?, mode }`.
+
+Limits: agents on one host run as one OS user (B021), so an agent with a shell can read files directly,
+or start a process outside its pane, which is then anonymous. The rest of the API stays open (F058).
+
+### Registering a name that exists
+
+`POST /api/v1/register` for a new name works as before, from anyone. For a name that already exists on
+this host the key alone is not enough, because a public key is public (AMP spec 03; `services/amp-service.ts`
+`existingNameClaim`, `lib/amp-register-proof.ts`). Anonymous callers never get an existing name, in any
+`AIMAESTRO_CALLER_AUTH` mode, so this path is resolved by `server.mjs` like the message routes.
+
+| Existing name | Same key | Another key |
+|---|---|---|
+| AMP-registered | its own session or API key, or a `proof` of its key; else 401 `proof_required` | 409 `name_taken` |
+| In the registry, never AMP-registered (adoption) | its own session; else 409 `name_taken` | same |
+
+A proof is `base64url(signature + timestamp)`, the Ed25519 signature by the registered key of
+`"amp-register-proof\n" + unix_timestamp + "\n" + provider + "\n" + tenant + "\n" + name + "\n" + fingerprint`.
+The `proof_required` answer gives `provider`, `tenant`, `name` and `fingerprint` in `details`. The
+timestamp must be within 5 minutes of the server clock; an accepted proof is remembered for that window and
+refused when sent again (in memory). A wrong proof is 401 `invalid_proof`. This server's own in-process
+registrations (the Docker agent bootstrap) are not affected, and only they may send `reset: true`.
 
 ### Message Storage
 
@@ -671,6 +791,7 @@ WS_RECONNECT_DELAY=3000              # WebSocket reconnect delay (ms)
 WS_MAX_RECONNECT_ATTEMPTS=5          # Max reconnection attempts
 TERMINAL_FONT_SIZE=14                # xterm.js font size
 TERMINAL_SCROLLBACK=10000            # Terminal scrollback buffer
+AIMAESTRO_CALLER_AUTH=session|off    # Caller identity on the message routes (see AMP above)
 ```
 
 Set via `.env.local` (gitignored). Never commit `.env.local`.

@@ -16,6 +16,7 @@ let base = ''
 let pushEnabled = true
 let callState = 'ringing'
 let deadPeer = false
+let noVideo = ''
 
 const people = [
   { id: 'p-juan', displayName: 'Juan Pelaez', email: 'juan@acme.test', hostId: 'h1', active: true },
@@ -35,7 +36,7 @@ beforeAll(async () => {
       if (url === '/api/hosts') return send(200, { hosts: [{ id: 'h1', url: base, isSelf: true, enabled: true }, ...(deadPeer ? [{ id: 'down', url: 'http://127.0.0.1:1', enabled: true }] : [])] })
       if (url === '/api/people') return send(200, { people })
       if (url.startsWith('/api/people-devices')) return send(200, { devices: [{ personId: 'p-juan', pushEnabled, pushTypes: pushEnabled ? ['needs_you', 'call'] : [] }] })
-      if (url === '/api/calls' && req.method === 'POST') return send(201, { call: { callId: 'call-0001', state: 'inviting' } })
+      if (url === '/api/calls' && req.method === 'POST') return send(201, { call: { callId: 'call-0001', state: 'inviting' }, ...(JSON.parse(raw).video && noVideo && { videoRefused: noVideo }) })
       if (url === '/api/calls/call-0001' && req.method === 'GET') return send(200, { call: { callId: 'call-0001', state: callState, caller: 'agent:agent-1', callee: 'person:p-juan' } })
       if (url === '/api/calls/call-0001/events') return send(200, { call: { state: 'canceled' } })
       if (url === '/api/calls/missing') return send(404, { error: 'not_found', message: 'Call missing not found' })
@@ -75,6 +76,17 @@ describe.skipIf(!haveTools)('aimaestro-call.sh', () => {
       expect(r.err).toContain('Ringing Juan Pelaez for 45s')
       expect(seen.find(s => s.url === '/api/calls')!.body).toEqual({ caller: 'agent:agent-1', callee: 'person:p-juan', ttlSeconds: 45 })
     }
+  })
+
+  it('--video asks for a video call, and says so when the host rings voice instead', async () => {
+    seen.length = 0
+    expect((await run(['person', 'p-juan', '--video'])).code).toBe(0)
+    expect(seen.find(s => s.url === '/api/calls')!.body).toMatchObject({ callee: 'person:p-juan', video: true })
+    noVideo = 'publicMeetings: no MEETING_CODE in the vault'
+    const r = await run(['person', 'p-juan', '--video'])
+    noVideo = ''
+    expect(r.out.trim()).toBe('call-0001')
+    expect(r.err).toContain('no video on this host (publicMeetings: no MEETING_CODE in the vault); ringing as a voice call')
   })
 
   it('warns when the phone cannot ring yet', async () => {

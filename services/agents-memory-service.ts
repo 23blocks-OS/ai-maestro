@@ -558,7 +558,8 @@ export async function getConsolidationStatus(agentId: string): Promise<ServiceRe
  * in-memory nightly timer and the Consolidate button can all fire for the same
  * agent; two concurrent runs would classify the same messages twice.
  */
-const consolidating = new Set<string>()
+// On globalThis: the subconscious runs in the server.mjs copy of this module and the button in the Next copy
+const consolidating: Set<string> = ((globalThis as Record<string, unknown>).__aimConsolidating as Set<string>) || ((globalThis as Record<string, unknown>).__aimConsolidating = new Set<string>()) as Set<string>
 
 export async function triggerConsolidation(
   agentId: string,
@@ -619,6 +620,12 @@ async function runTriggeredConsolidation(
         conversationsProcessed: result.conversations_processed || 0,
         memoriesCreated: result.memories_created || 0,
       })
+      // B014: indexed messages past the retention, from conversations now in memory, go after each run
+      try {
+        await pruneShortTermMemory(agentDb, agentId)
+      } catch (err) {
+        console.warn(`[Memory Service] Prune after consolidation failed for ${agentId}: ${(err as Error).message}`)
+      }
     }
 
     const nothingNew = conversations.length === 0

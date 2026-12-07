@@ -21,7 +21,13 @@ The agent only needs the name. If a secret is missing, `exec` stops with exit co
 - Linux servers: `secret-tool` needs an unlocked default keyring, which exists only after a desktop login. Over ssh or on a headless host it usually does not, and `aim-secret` fails after 15 seconds with a message saying so. Use the file backend there.
 - `AIM_VAULT_BACKEND=file`: an encrypted file in `~/.aimaestro/vault`. The key sits next to the data, so this is only as safe as the file permissions. It is meant for tests and hosts with no keychain. On such a host the agent runs as the same user and can read that file too, so it protects against accidents (a value pasted into a chat, a script that logs its environment), not against an agent that goes looking for it.
 
+**The vault does not separate agents on one host (B021).** Every agent on a host runs as the same OS user as AI Maestro, so any of them can read every secret on that host, whatever the backend: the file (its key is beside it), the Keychain (`security` reads back an item it wrote without a prompt), an unlocked libsecret keyring. It keeps secrets out of chats, logs and process listings; it does not keep one agent from another. To isolate agents, run them in containers (the Docker backend): a container sees none of the host's vault, keychain or agent keys. The same holds for messaging keys: on a shared host a verified signature proves which key signed, not which agent process sent it (SECURITY.md).
+
 The value is written through stdin, never as a command-line argument, so it does not show up in process listings or shell history. `aim-secret set NAME VALUE` is refused.
+
+## AI Maestro's own keys
+
+The service keeps its own keys in the same vault (B020): `AIM_MEMORY_CLASSIFIER_KEY` (Settings > Memory), `AIM_ATTACHMENT_TOKEN_KEY` (signs attachment download links) and, if you set it, `ANTHROPIC_API_KEY` for the memory fallback (the vault first, then the server's environment). They are read once when the server starts (`lib/service-secrets.ts`). Copies left in the old plain files (`memory-settings.json`, `attachment-token.key`) are moved into the vault at start, read back, and only then removed; when the vault cannot be read they stay where they are and are used from there. `~/.aimaestro/claude-oauth-token` stays a file on purpose: it is for a server that cannot reach the login Keychain.
 
 ## Choosing the store for a machine
 
@@ -43,7 +49,7 @@ The card (or `aim-secret set`) shows what the machine said and what to do. Run `
 | macOS: `User interaction is not allowed` (-25308) | The login keychain is locked and nobody can answer its prompt. Typical after a reboot with no one signed in. | Unlock it on that Mac: `security unlock-keychain ~/Library/Keychains/login.keychain-db`, or sign in at its screen. On a host nobody signs in to, use `aim-secret backend file`. |
 | macOS: `User canceled` or an authorization error | The keychain refused access. | Unlock it, approve the prompt if one appears on that Mac, and try again. |
 | Linux: `did not answer within 15s` | The keyring is locked or missing, usually on a server or over ssh. Nothing can answer its password prompt. | Unlock it in a desktop session, or `aim-secret backend file` (encrypted file, only as safe as its permissions). |
-| `no secure store found` | Linux without `libsecret-tools`. | Install `libsecret-tools`, or `aim-secret backend file`. |
+| `no secure store found` | Linux without `libsecret-tools`, or a server nobody logs in to. | `aim-secret backend file` on a server; `libsecret-tools` on a desktop. The installer and the updater do this by themselves when the store is automatic (0.106.257). |
 
 A failed save stores nothing, so enter the value again after the fix. AI Maestro never needs your keychain password and will not ask for it.
 

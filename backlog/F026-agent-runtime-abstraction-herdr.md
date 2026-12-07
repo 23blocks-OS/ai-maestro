@@ -1,6 +1,6 @@
 # F026 — Agent runtime abstraction (Phase 0), and a Herdr evaluation
 
-**Status:** In Progress (Phase 0 only; Herdr phases 1–7 parked)
+**Status:** Done (0.50.0; the Herdr phases are parked)
 **Type:** Feature / refactor
 **Created:** 2026-10-05
 **Requested by:** Juan, 2026-10-05
@@ -50,3 +50,4 @@ A one-day spike on a scratch host: run Claude in Herdr, compare `agent_status_ch
 - https://herdr.dev/docs/socket-api/
 - https://herdr.dev/docs/agents/
 - https://herdr.dev/docs/session-state/
+- https://www.superlogical.com/rex (2026-12-04: Rex, a second agent-oriented terminal substrate; it and herdr report agent state with OSC 7501, see F136)

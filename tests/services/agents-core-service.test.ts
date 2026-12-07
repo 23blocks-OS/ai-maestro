@@ -75,6 +75,8 @@ const {
     mockSharedState: {
       sessionActivity: new Map<string, number>(),
       agentActivity: new Map<string, number>(),
+      peerAgents: new Map(),
+      peerActivity: new Map(),
     },
     mockAgentStartup: {
       initializeAllAgents: vi.fn().mockResolvedValue({ initialized: [], failed: [] }),
@@ -105,6 +107,12 @@ vi.mock('@/lib/agent-runtime', () => ({
   getRuntime: vi.fn().mockReturnValue(mockRuntime),
 }))
 vi.mock('@/lib/agent-registry', () => mockAgentRegistry)
+// The real resume check by default; a test can say which conversation is safe to reopen
+const resumeHook = vi.hoisted(() => ({ id: undefined as string | null | undefined, lastArgs: [] as unknown[] }))
+vi.mock('@/lib/agent-runtime-kind.mjs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/agent-runtime-kind.mjs')>()
+  return { ...real, resumableSessionId: (...a: Parameters<typeof real.resumableSessionId>) => (resumeHook.lastArgs = a, resumeHook.id !== undefined) ? resumeHook.id : real.resumableSessionId(...a) }
+})
 vi.mock('@/lib/hosts-config', () => mockHostsConfig)
 vi.mock('@/lib/session-persistence', () => mockSessionPersistence)
 vi.mock('@/lib/amp-inbox-writer', () => mockAmpInboxWriter)
@@ -125,6 +133,8 @@ vi.mock('@/lib/container-utils', () => ({
 vi.mock('child_process', () => ({
   exec: vi.fn((_cmd: string, cb: Function) => cb(null, { stdout: '', stderr: '' })),
   execSync: vi.fn().mockReturnValue(''),
+  // lib/claude-login: the account check every listed agent now gets
+  execFile: vi.fn(),
 }))
 
 // ============================================================================
@@ -343,6 +353,18 @@ describe('listAgents', () => {
     expect((result.data as any)?.agents[0].session?.status).toBe('online')
   })
 
+  it('records a live tmux session the stored list lacks, once (a running agent was refused uploads and pane pushes)', async () => {
+    mockAgentRegistry.loadAgents.mockReturnValue([makeAgent({ id: 'live-id', name: 'live', sessions: [] })])
+    mockRuntime.listSessions.mockResolvedValue([{ name: 'live', workingDirectory: '/w', createdAt: '2025-01-01T00:00:00Z', windows: 1 }])
+    await listAgents()
+    expect(mockAgentRegistry.linkSession).toHaveBeenCalledWith('live-id', 'live', '/w')
+
+    mockAgentRegistry.linkSession.mockClear()
+    mockAgentRegistry.loadAgents.mockReturnValue([makeAgent({ id: 'live-id', name: 'live', sessions: [makeAgentSession({ status: 'online' })] })])
+    await listAgents()
+    expect(mockAgentRegistry.linkSession).not.toHaveBeenCalled()
+  })
+
   it('sorts online agents before offline', async () => {
     const offlineAgent = makeAgent({ name: 'aaa-offline' })
     const onlineAgent = makeAgent({ name: 'zzz-online' })
@@ -433,6 +455,19 @@ describe('createNewAgent', () => {
 
     expect(result.status).toBe(400)
     expect((result.data as ServiceError).message).toMatch(/already exists/i)
+  })
+  it('stores the model access chosen at create, so the first launch uses it (#65)', () => {
+    mockAgentRegistry.createAgent.mockReset().mockReturnValue(makeAgent({ name: 'new-agent' }))
+    const result = createNewAgent({ name: 'new-agent', program: 'claude-code', taskDescription: 'Test', credential: { kind: 'oauth-token', secret: 'ACME_MAX_TOKEN', account: 'Acme Max plan' } })
+    expect(result.status).toBe(201)
+    expect(mockAgentRegistry.createAgent.mock.calls[0][0].credential).toEqual({ kind: 'oauth-token', secret: 'ACME_MAX_TOKEN', account: 'Acme Max plan' })
+  })
+
+  it('refuses a key value where a vault name belongs, and stores nothing', () => {
+    mockAgentRegistry.createAgent.mockReset()
+    const result = createNewAgent({ name: 'new-agent', program: 'claude-code', taskDescription: 'Test', credential: { kind: 'api-key', secret: 'sk-ant-abc123' } as any })
+    expect(result.status).toBe(400)
+    expect(mockAgentRegistry.createAgent).not.toHaveBeenCalled()
   })
 })
 
@@ -738,7 +773,7 @@ describe('wakeAgent', () => {
     expect((result.data as any)?.sessionName).toBe('my-agent')
     expect(mockRuntime.createSession).toHaveBeenCalledWith('my-agent', '/home')
     // Claude Code must not stop at "trust this folder" after the wake
-    expect(mockAgentRegistry.trustProjectDirectory).toHaveBeenCalledWith('/home')
+    expect(mockAgentRegistry.trustProjectDirectory).toHaveBeenCalledWith('/home', undefined)
   })
 
   it('an agent with no folder wakes in its own ~/agents/<name>, never the AI Maestro folder (B023)', async () => {
@@ -845,6 +880,58 @@ describe('wakeAgent', () => {
     const result = await wakeAgent('agent-1', { startProgram: false })
 
     expect(result.status).toBe(500)
+  })
+
+  it('B040: a first wake types the task once, though the registry update bumps launchCount on the same cached object', async () => {
+    // getAgent and loadAgents return one object, like the registry cache when the file did not change
+    const agent = makeAgent({ id: 'agent-1', name: 'my-agent', program: 'claude code', launchCount: 0, taskDescription: 'Build the Acme website.' })
+    mockAgentRegistry.getAgent.mockReturnValue(agent)
+    mockRuntime.sessionExists.mockResolvedValue(false)
+    mockAgentRegistry.loadAgents.mockReturnValue([agent])
+    mockRuntime.sendKeys.mockClear()
+    ;(mockRuntime as any).capturePane = vi.fn().mockResolvedValue('? for shortcuts') // the program's prompt is up
+
+    const result = await wakeAgent('agent-1', {})
+    expect((result.data as any)?.programStarted).toBe(true)
+    const typed = () => mockRuntime.sendKeys.mock.calls.filter((c: any[]) => c[2]?.literal && String(c[1]).includes('Build the Acme website.'))
+    await vi.waitFor(() => expect(typed()).toHaveLength(1), { timeout: 15000 })
+
+    // The second wake (launchCount is now 1) types nothing
+    mockRuntime.sendKeys.mockClear()
+    await wakeAgent('agent-1', {})
+    await new Promise(r => setTimeout(r, 2600))
+    expect(typed()).toHaveLength(0)
+    delete (mockRuntime as any).capturePane
+  }, 20000)
+
+  it('"continue the last conversation" resumes the agent\'s own conversation, when there is one', async () => {
+    const launched = async (opts: Record<string, unknown>, id: string | null) => {
+      const agent = makeAgent({ id: 'agent-1', name: 'my-agent', program: 'claude code', ...opts })
+      mockAgentRegistry.getAgent.mockReturnValue(agent)
+      mockRuntime.sessionExists.mockResolvedValue(false)
+      mockAgentRegistry.loadAgents.mockReturnValue([agent])
+      mockRuntime.sendKeys.mockClear()
+      resumeHook.id = id
+      try {
+        expect((await wakeAgent('agent-1', {})).status).toBe(200)
+      } finally { resumeHook.id = undefined }
+      return String(mockRuntime.sendKeys.mock.calls.find((c: any[]) => c[2]?.enter === true)?.[1])
+    }
+    expect(await launched({ launchOptions: { continue: true } }, 'sess-1')).toContain('--resume sess-1')
+    expect(await launched({ launchOptions: { continue: true } }, null)).not.toContain('--resume')
+    expect(await launched({}, 'sess-1')).not.toContain('--resume')
+  })
+
+  it('a wake right after a confirmed hibernate may reopen the conversation (no 10-minute wait)', async () => {
+    const agent = makeAgent({ id: 'agent-h', name: 'my-agent', program: 'claude code', launchOptions: { continue: true } })
+    mockAgentRegistry.getAgent.mockReturnValue(agent)
+    mockAgentRegistry.loadAgents.mockReturnValue([agent])
+    mockRuntime.sessionExists.mockResolvedValueOnce(true).mockResolvedValue(false)
+    expect((await hibernateAgent('agent-h', {})).status).toBe(200)
+    resumeHook.id = 'sess-1'
+    try { await wakeAgent('agent-h', {}) } finally { resumeHook.id = undefined }
+    const opts = resumeHook.lastArgs[1] as { switchedAt?: string }
+    expect(Date.parse(opts.switchedAt || '')).toBeGreaterThan(Date.now() - 60_000)
   })
 
   it('sends --permission-mode auto when agent.permissionMode is smartAuto', async () => {

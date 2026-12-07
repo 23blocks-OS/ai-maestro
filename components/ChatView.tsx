@@ -5,17 +5,21 @@ import SecretRequestCard from '@/components/chat/SecretRequestCard'
 import { useSecretRequests } from '@/hooks/useSecretRequests'
 import SqlWriteRequestCard from '@/components/chat/SqlWriteRequestCard'
 import ReactionBar from '@/components/chat/ReactionBar'
+import ChatWorkingIndicator from '@/components/chat/ChatWorkingIndicator'
+import AttachButton from '@/components/chat/AttachButton'
+import { useAttachFiles } from '@/hooks/useAttachFiles'
 import DeviceMessage, { SpeakingMessage } from '@/components/chat/DeviceMessage'
 import { useChatReactions } from '@/hooks/useChatReactions'
 import { useSqlWriteRequests } from '@/hooks/useSqlWriteRequests'
-import { PRESENCE_STYLE, type AgentPresence } from '@/lib/agent-presence'
+import { PRESENCE_STYLE, isRunning, type AgentPresence } from '@/lib/agent-presence'
 import { useSessionActivity } from '@/hooks/useSessionActivity'
 import { avatarStateForPresence } from './LiveAvatar'
 import AgentHeaderBar from './AgentHeaderBar'
 import { primaryAmpAddress } from '@/lib/status-format'
+import { accountOf } from '@/lib/credential-words'
 import { agentWorkingDirectory, getAgentBaseUrl } from '@/lib/agent-utils'
 import { useEffect, useRef, useState, useCallback, useMemo, type KeyboardEvent, type ChangeEvent } from 'react'
-import { User, Bot, Wrench, Loader2, Send, AlertCircle, ChevronDown, ChevronRight, Copy, Check, MessageSquare, ScanEye, Info } from 'lucide-react'
+import { User, Bot, Wrench, Loader2, Send, AlertCircle, ChevronDown, ChevronRight, Copy, Check, MessageSquare, ScanEye, Info, Clock } from 'lucide-react'
 import { MarkdownContent } from '@/components/chat/MarkdownRenderer'
 import ToolBurstGroup from '@/components/chat/ToolBurstGroup'
 import LoadEarlierMessages from '@/components/chat/LoadEarlierMessages'
@@ -24,7 +28,7 @@ import { useKeepScrollOnPrepend } from '@/hooks/useKeepScrollOnPrepend'
 import { withDividers, groupMessages, getToolPreview, type ToolBurst } from '@/lib/chat-utils'
 import { useChatFind } from '@/hooks/useChatFind'
 import { ChatFind, ChatDividerLine } from '@/components/chat/ChatFind'
-import { reconcilePending } from '@/lib/pending-reconcile.mjs'
+import { reconcilePending, markQuarantined, quarantineOutcome, expireQuarantined } from '@/lib/pending-reconcile.mjs'
 import {
   isQuestionAnswered as sharedIsAnswered,
   isQuestionCurrent as sharedIsCurrent,
@@ -124,7 +128,13 @@ interface PendingMessage {
   id: string
   text: string
   timestamp: string
-  status: 'sending' | 'failed'
+  /** delivered: the server read the pane and saw it submitted (chat:sent) */
+  /** quarantined: a policy rule waits for an approver (F118, AMP 07); rejected: rejected, expired or not delivered after approval */
+  status: 'sending' | 'delivered' | 'failed' | 'quarantined' | 'rejected'
+  /** The server's words for quarantined / rejected */
+  note?: string
+  quarantineId?: string
+  expiresAt?: string
 }
 
 /** Extract the plain text of a message for pending-echo matching. */
@@ -145,7 +155,7 @@ function messageKey(m: Message): string {
   return `${m.type}|${m.timestamp || ''}|${messageText(m).slice(0, 120)}`
 }
 
-const PENDING_EXPIRY_MS = 30000
+const PENDING_EXPIRY_MS = 15000
 /** Let the TUI open its free-text field before the answer is pasted into it. */
 const QUESTION_OTHER_SETTLE_MS = 400
 
@@ -255,6 +265,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
   const [isSending, setIsSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const chatReactions = useChatReactions(agent.id, getAgentBaseUrl(agent), messages, setError)
+  const attach = useAttachFiles(agent.id, getAgentBaseUrl(agent))
   const [lastModified, setLastModified] = useState<string | null>(null)
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set())
   const [answeredQuestions, setAnsweredQuestions] = useState<Set<string>>(new Set())
@@ -327,7 +338,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
   // ── WebSocket connection for chat ─────────────────────────────────
   // Stable session name: computed once per agent identity, not on every agent object refresh
   const chatSessionName = useMemo(() =>
-    (agent as any).session?.tmuxSessionName || agent.name || agent.alias || agent.id,
+    (agent as any).session?.tmuxSessionName || agent.name || agent.id,
     [agent.id, agent.name, agent.alias, (agent as any).session?.tmuxSessionName]
   )
 
@@ -377,7 +388,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
   useEffect(() => {
     if (!isActive || !agent?.id) return
 
-    const sessionName = agent.name || agent.alias || agent.id
+    const sessionName = agent.name || agent.id
 
     const connect = () => {
       if (wsRef.current?.readyState === WebSocket.OPEN) return
@@ -502,6 +513,26 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
             }
 
             case 'chat:sent': {
+              // The server saw the text submitted in the pane: mark that bubble delivered (B038).
+              // A late confirmation also rescues a bubble the expiry already marked failed.
+              const sentText = (data.message || '').trim()
+              setPendingMessages(prev => {
+                const idx = prev.findIndex(p => p.status !== 'delivered' && (!sentText || p.text.trim() === sentText))  // a host before this fix sends no text: the oldest one
+                if (idx === -1) return prev
+                const next = [...prev]
+                next[idx] = { ...next[idx], status: 'delivered' }
+                return next
+              })
+              break
+            }
+
+            case 'chat:quarantined': {
+              setPendingMessages(prev => markQuarantined(prev, data) as PendingMessage[])
+              break
+            }
+
+            case 'chat:quarantineOutcome': {
+              setPendingMessages(prev => quarantineOutcome(prev, data) as PendingMessage[])
               break
             }
 
@@ -689,7 +720,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
           }
           return p
         })
-        return changed ? next : prev
+        return expireQuarantined(changed ? next : prev, now) as PendingMessage[]
       })
     }, 5000)
     return () => clearInterval(timer)
@@ -972,38 +1003,15 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
     }
   }
 
-  const isOnline = agent.sessions?.some(s => s.status === 'online')
+  const isOnline = isRunning(agent)
 
   // Group consecutive tool-only messages into collapsible bursts
   const groupedItems = useMemo(() => withDividers(groupMessages(messages, chatMode), find.found), [messages, chatMode, find.found])
 
-  // Activity state derived from hookState + messages + pending.
-  // "thinking" = user sent something and no assistant text response yet.
-  // We scan backwards from the end: metadata messages (system, attachment, etc.)
-  // are invisible — keep looking until we find user or assistant.
-  const activityState = useMemo(() => {
-    if (hookState?.status === 'permission_request') return 'permission' as const
-    // F004 Phase 2: codex reports 'working' from its transcript turn-lifecycle
-    // (it has no hook). Show the same amber "working" pulse Claude gets from the
-    // message heuristic below.
-    if (hookState?.status === 'working') return 'thinking' as const
-    if (hookState?.status === 'waiting_for_input') return 'waiting' as const
-    if (isSending) return 'sending' as const
-    if (pendingMessages.length > 0) return 'thinking' as const
-    if (messages.length > 0) {
-      for (let i = messages.length - 1; i >= 0; i--) {
-        const t = messages[i].type
-        if (t === 'user' || t === 'queue-operation' || t === 'system_notice' || t === 'device_message') return 'thinking' as const
-        if (t === 'assistant') return 'idle' as const
-      }
-    }
-    return 'idle' as const
-  }, [hookState, pendingMessages.length, isSending, messages])
-
   // The status is the shared store's (hooks/useSessionActivity.ts), the same
   // value the sidebar and the terminal show. The chat's own data only adds the
   // detail wording ("Working · Bash · yarn test", "Needs you · approval").
-  const presence: AgentPresence = presenceOf(agent, { online: !!isOnline })
+  const presence: AgentPresence = presenceOf(agent)
   const presenceStyle = PRESENCE_STYLE[presence]
 
   return (
@@ -1012,10 +1020,11 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
       <AgentHeaderBar
         hostId={agent.hostId}
         remote={getAgentBaseUrl(agent) !== ''}
-        name={agent.label || agent.name || agent.alias || 'Agent'}
+        name={agent.label || agent.name || 'Agent'}
         roleLine={agentRoleLine(agent.tags)}
         workingDirectory={agentWorkingDirectory(agent)}
         address={primaryAmpAddress(agent as any)}
+        account={accountOf(agent)}
         snapshot={snapshotOf(agent)}
         presence={presence}
         avatar={{ agentId: agent.id, src: agent.avatar, hostUrl: getAgentBaseUrl(agent), state: avatarStateForPresence(presence) }}
@@ -1023,7 +1032,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
           presence === 'working'
             ? (liveActivity ? `Working · ${liveActivity.label}${liveActivity.detail ? ` · ${liveActivity.detail}` : ''}…` : 'Working…')
             : presence === 'needs-you'
-              ? (activityState === 'permission' ? 'Needs you · approval' : 'Needs you')
+              ? (hookState?.status === 'permission_request' ? 'Needs you · approval' : 'Needs you')
               : presenceStyle.label
         }
         actions={
@@ -1071,7 +1080,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         {!isLoading && messages.length === 0 && !error && secretRequests.length === 0 && sqlWriteRequests.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-gray-500">
             <MessageSquare className="w-16 h-16 mb-4 opacity-30" />
-            <p className="text-base text-gray-400">Talk to {agent.label || agent.name || agent.alias || 'this agent'}</p>
+            <p className="text-base text-gray-400">Talk to {agent.label || agent.name || 'this agent'}</p>
             <p className="text-xs mt-1">Send instructions, approve permissions, or ask questions</p>
           </div>
         )}
@@ -1385,25 +1394,6 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
           )
         })}
 
-        {/* Live activity indicator — shows what the agent is doing right now */}
-        {activityState === 'thinking' && liveActivity && hookState?.status !== 'permission_request' && (
-          <div className="flex justify-start">
-            <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-gray-800/60 border border-gray-700/50">
-              <div className="flex gap-0.5">
-                <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-bounce" style={{ animationDelay: '0ms' }} />
-                <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-bounce" style={{ animationDelay: '150ms' }} />
-                <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-bounce" style={{ animationDelay: '300ms' }} />
-              </div>
-              <span className="text-xs text-gray-300">
-                {liveActivity.label}
-                {liveActivity.detail && (
-                  <span className="text-gray-500 font-mono ml-1">{liveActivity.detail}</span>
-                )}
-              </span>
-            </div>
-          </div>
-        )}
-
         {/* SECRET REQUESTS (F033): a credential an agent asked for. Not a chat message; the value goes to the vault. */}
         {secretRequests.map((r) => (
           <SecretRequestCard key={r.id} agentId={agent.id} request={r} onDone={refreshSecretRequests} />
@@ -1489,32 +1479,41 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
           <div key={pending.id} className="flex justify-end">
             <div className="max-w-[85%] min-w-0 overflow-hidden">
               <div className={`rounded-2xl px-4 py-3 text-white border ${
-                pending.status === 'failed'
+                pending.status === 'failed' || pending.status === 'rejected'
                   ? 'bg-red-900/60 border-red-600/60'
-                  : 'bg-blue-600/70 border-blue-500/50'
+                  : pending.status === 'quarantined'
+                    ? 'bg-amber-900/60 border-amber-600/60'
+                    : 'bg-blue-600/70 border-blue-500/50'
               }`}>
                 <div className="flex items-center gap-2 mb-1">
-                  {pending.status === 'failed' ? (
+                  {pending.status === 'quarantined' ? (
+                    <Clock className="w-3.5 h-3.5 text-amber-300" />
+                  ) : pending.status === 'failed' || pending.status === 'rejected' ? (
                     <AlertCircle className="w-3.5 h-3.5 text-red-300" />
+                  ) : pending.status === 'delivered' ? (
+                    <Check className="w-3.5 h-3.5" />
                   ) : (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   )}
                   <span className="text-xs opacity-70">
-                    {pending.status === 'failed' ? 'Not confirmed — may not have reached the agent' : 'Sending...'}
+                    {pending.status === 'quarantined' ? 'Held for approval' : pending.status === 'rejected' ? 'Not delivered' : pending.status === 'failed' ? 'Not delivered yet — it may not have reached the agent' : pending.status === 'delivered' ? 'Delivered' : 'Sending...'}
                   </span>
                   <span className="text-xs opacity-50 ml-auto">
                     {formatTimestamp(pending.timestamp)}
                   </span>
                 </div>
                 <div className="text-sm whitespace-pre-wrap break-words">{pending.text}</div>
-                {pending.status === 'failed' && (
+                {pending.note && <div className="text-xs opacity-80 mt-1 break-words">{pending.note}</div>}
+                {(pending.status === 'failed' || pending.status === 'quarantined' || pending.status === 'rejected') && (
                   <div className="flex items-center gap-2 mt-2">
-                    <button
-                      onClick={() => retryPendingMessage(pending.id)}
-                      className="px-2 py-1 text-xs rounded bg-red-700/60 hover:bg-red-600/60 border border-red-500/50 transition-colors"
-                    >
-                      Retry
-                    </button>
+                    {pending.status === 'failed' && (
+                      <button
+                        onClick={() => retryPendingMessage(pending.id)}
+                        className="px-2 py-1 text-xs rounded bg-red-700/60 hover:bg-red-600/60 border border-red-500/50 transition-colors"
+                      >
+                        Retry
+                      </button>
+                    )}
                     <button
                       onClick={() => dismissPendingMessage(pending.id)}
                       className="px-2 py-1 text-xs rounded bg-gray-800/60 hover:bg-gray-700/60 border border-gray-600/50 transition-colors"
@@ -1527,6 +1526,9 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
             </div>
           </div>
         ))}
+
+        {/* What the agent is doing now, from the shared status (B038), under the message just sent */}
+        <ChatWorkingIndicator working={presence === 'working' && hookState?.status !== 'permission_request'} activity={liveActivity} />
 
         <div ref={messagesEndRef} />
       </div>
@@ -1559,13 +1561,15 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         )}
 
         <div className="flex items-end gap-3">
+          <AttachButton onFiles={attach.uploadFiles} busy={attach.isUploading} className="py-3" />
           <textarea
             ref={inputRef}
             data-chat-input
             value={input}
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
-            placeholder={isOnline ? `Message ${agent.label || agent.name || agent.alias || 'agent'}... (Enter to send)` : "Agent is offline"}
+            onPaste={attach.onPaste}
+            placeholder={isOnline ? `Message ${agent.label || agent.name || 'agent'}... (Enter to send)` : "Agent is offline"}
             className="flex-1 bg-gray-900 text-gray-200 text-sm rounded-lg px-4 py-3 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 border border-gray-700 disabled:opacity-50"
             rows={1}
             style={{ maxHeight: '160px' }}
@@ -1585,7 +1589,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         </div>
 
         <div className="mt-2 text-xs text-gray-500">
-          Enter = Send &bull; Shift+Enter = New Line
+          Enter = Send &bull; Shift+Enter = New Line &bull; Paste an image or use the clip to attach files
         </div>
       </div>
     </div>

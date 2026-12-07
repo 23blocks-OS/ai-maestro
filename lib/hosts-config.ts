@@ -26,7 +26,7 @@ function loadStoredSelfAliases(): void {
     const configPath = path.join(os.homedir(), '.aimaestro', 'hosts.json')
     if (!fs.existsSync(configPath)) { storedSelfAliasesCache = []; return }
     const config = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as HostsConfig
-    const selfId = getSelfHostId()
+    const selfId = hostnameId()
 
     // Pass 1: Match by hostname or legacy 'local' (guaranteed safe)
     for (const host of config.hosts) {
@@ -136,8 +136,17 @@ async function withLock<T>(fn: () => T | Promise<T>): Promise<T> {
  * Always returns lowercase for case-insensitive consistency
  * Strips .local suffix (macOS Bonjour/mDNS) for cross-platform consistency
  */
-export function getSelfHostId(): string {
+/** This machine's OS hostname as an id. macOS changes it when the network does (e.g. "mac.attlocal.net"). */
+function hostnameId(): string {
   return os.hostname().toLowerCase().replace(/\.local$/, '')
+}
+
+/**
+ * This host's id: the id hosts.json gives it (found by hostname, or by IP when the hostname drifted), else the
+ * hostname. Peers know us by that id; a drifted hostname sent as X-Forwarded-From got every mesh forward refused.
+ */
+export function getSelfHostId(): string {
+  return storedSelfAliasesCache[0] || hostnameId()
 }
 
 /**
@@ -231,8 +240,8 @@ export function isSelf(hostId: string): boolean {
   const selfId = getSelfHostId()
   const hostIdLower = hostId.toLowerCase()
 
-  // Direct hostname match
-  if (hostIdLower === selfId.toLowerCase()) return true
+  // Direct match: our id, or the OS hostname now
+  if (hostIdLower === selfId.toLowerCase() || hostIdLower === hostnameId()) return true
 
   // Legacy 'local' value (DEPRECATED)
   if (hostId === 'local') return true
@@ -485,7 +494,8 @@ function validateHosts(hosts: Host[]): Host[] {
       }
       // Persist the migration so it doesn't repeat every load
       setImmediate(() => {
-        saveHosts(validHosts)
+        const all = loadAllHostsRaw()
+        saveHosts(all.length ? all.map(h => (h.id === oldId ? validHosts[selfIdx] : h)) : validHosts)
         console.log('[Hosts] Persisted hostname migration to hosts.json')
       })
     }
@@ -768,7 +778,7 @@ function isSameHost(host1: Host, host2: Host): boolean {
  */
 export function addHost(host: Host): { success: boolean; host?: Host; error?: string; existingHost?: Host } {
   try {
-    const currentHosts = getHosts()
+    const currentHosts = allHostsForWrite()
 
     // Check for duplicate by ID
     const existingById = currentHosts.find(h => h.id.toLowerCase() === host.id.toLowerCase())
@@ -822,7 +832,7 @@ export function updateHost(
   updates: Partial<Host>
 ): { success: boolean; host?: Host; error?: string } {
   try {
-    const currentHosts = getHosts()
+    const currentHosts = allHostsForWrite()
 
     const hostIndex = currentHosts.findIndex(h => h.id === hostId)
     if (hostIndex === -1) {
@@ -871,6 +881,15 @@ export function updateHost(
  * Load ALL hosts from hosts.json without filtering by enabled status.
  * Used by circuit breaker reactivation flow where we need to find disabled hosts.
  */
+/**
+ * The list a write starts from: every host in the file, disabled ones included. getHosts() hides disabled hosts,
+ * and saving its list erased them (how Leonidas, an offline host kept on purpose, left two hosts' lists).
+ */
+function allHostsForWrite(): Host[] {
+  const raw = loadAllHostsRaw()
+  return raw.length ? raw : getHosts()
+}
+
 export function loadAllHostsRaw(): Host[] {
   try {
     if (!fs.existsSync(HOSTS_CONFIG_PATH)) {
@@ -931,7 +950,7 @@ export function updateHostRaw(
  */
 export function deleteHost(hostId: string): { success: boolean; error?: string } {
   try {
-    const currentHosts = getHosts()
+    const currentHosts = allHostsForWrite()
 
     const host = currentHosts.find(h => h.id === hostId)
     if (!host) {

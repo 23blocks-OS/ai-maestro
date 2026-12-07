@@ -9,7 +9,8 @@ import { TerminalProvider } from '@/contexts/TerminalContext'
 import { ArrowLeft, Loader2, RefreshCw, AlertCircle, X, ExternalLink, Search, Mail } from 'lucide-react'
 import { VersionChecker } from '@/components/VersionChecker'
 import { agentToSession, getAgentBaseUrl } from '@/lib/agent-utils'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
+import { isRunning, isHibernated as isHibernatedAgent } from '@/lib/agent-presence'
 import './zoom.css'
 
 // Dynamic import for AgentCard to reduce initial bundle
@@ -80,7 +81,7 @@ export default function ZoomPage() {
 
   // Compute selectable agents: online + hibernated (offline with session config)
   const selectableAgents = useMemo(
-    () => agents.filter(a => a.session?.status === 'online' || (a.sessions && a.sessions.length > 0)),
+    () => agents.filter(a => isRunning(a) || (a.sessions && a.sessions.length > 0)),
     [agents]
   )
 
@@ -108,7 +109,7 @@ export default function ZoomPage() {
   const selectedAgent = selectedAgentId ? agents.find(a => a.id === selectedAgentId) : null
   const selectedSession = selectedAgent ? agentToSession(selectedAgent) : null
   const isSelectedHibernated = selectedAgent
-    ? selectedAgent.session?.status !== 'online' && (selectedAgent.sessions && selectedAgent.sessions.length > 0)
+    ? isHibernatedAgent(selectedAgent)
     : false
 
   const handleCardClick = (agentId: string) => {
@@ -149,7 +150,7 @@ export default function ZoomPage() {
   }
 
   const displayName = selectedAgent
-    ? selectedAgent.label || selectedAgent.name || selectedAgent.alias || 'Agent'
+    ? selectedAgent.label || selectedAgent.name || 'Agent'
     : ''
 
   const isAvatarUrl = selectedAgent?.avatar &&
@@ -282,7 +283,7 @@ export default function ZoomPage() {
               <div className="zoom-grid">
                 {filteredAgents.map(agent => {
                   const session = agentToSession(agent)
-                  const isHibernated = agent.session?.status !== 'online' && (agent.sessions && agent.sessions.length > 0)
+                  const isHibernated = isHibernatedAgent(agent)
 
                   return (
                     <AgentCard

@@ -5,15 +5,20 @@ import { useSecretRequests } from '@/hooks/useSecretRequests'
 import SqlWriteRequestCard from '@/components/chat/SqlWriteRequestCard'
 import ReactionBar from '@/components/chat/ReactionBar'
 import DeviceMessage, { SpeakingMessage } from '@/components/chat/DeviceMessage'
+import ChatWorkingIndicator from '@/components/chat/ChatWorkingIndicator'
+import AttachButton from '@/components/chat/AttachButton'
+import { useAttachFiles } from '@/hooks/useAttachFiles'
 import { useChatReactions } from '@/hooks/useChatReactions'
 import { useSqlWriteRequests } from '@/hooks/useSqlWriteRequests'
 import { PRESENCE_STYLE } from '@/lib/agent-presence'
 import { useSessionActivity } from '@/hooks/useSessionActivity'
 import AgentStatusRow from './AgentStatusRow'
+import AccountChip from './AccountChip'
+import type { accountOf } from '@/lib/credential-words'
 import AgentIdentityLine from './AgentIdentityLine'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { SendHorizontal, ChevronDown, ChevronRight, Loader2, Wrench, Copy, Check } from 'lucide-react'
-import { reconcilePending } from '@/lib/pending-reconcile.mjs'
+import { SendHorizontal, ChevronDown, ChevronRight, Loader2, Wrench, Copy, Check, AlertCircle, Clock } from 'lucide-react'
+import { reconcilePending, markQuarantined, quarantineOutcome, expireQuarantined } from '@/lib/pending-reconcile.mjs'
 import {
   isQuestionAnswered as sharedIsAnswered,
   isQuestionCurrent as sharedIsCurrent,
@@ -35,6 +40,7 @@ interface MobileChatViewProps {
   baseUrl?: string      // getAgentBaseUrl(agent): REST goes to the agent's host, '' for this one
   workingDirectory?: string | null  // shown under the status, like the desktop header
   address?: string | null           // the agent's AMP address
+  account?: ReturnType<typeof accountOf> // the account it is set to use (#65 part 2)
 }
 
 interface ChatMessage {
@@ -267,7 +273,7 @@ function ThinkingBlock({ text }: { text: string }) {
   )
 }
 
-export default function MobileChatView({ agentId, agentName, sessionName: sessionNameProp, hostId, baseUrl = '', workingDirectory, address }: MobileChatViewProps) {
+export default function MobileChatView({ agentId, agentName, sessionName: sessionNameProp, hostId, baseUrl = '', workingDirectory, address, account }: MobileChatViewProps) {
   const { requests: secretRequests, refresh: refreshSecretRequests } = useSecretRequests(agentId)
   const { requests: sqlWriteRequests, refresh: refreshSqlWriteRequests } = useSqlWriteRequests(agentId)
   // One status for every view (the sidebar and terminal read the same feed)
@@ -296,9 +302,13 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const chatReactions = useChatReactions(agentId, baseUrl, messages, setError)
-  const [pendingMessages, setPendingMessages] = useState<Array<{ text: string; timestamp: string }>>([])
+  // delivered: the server read the pane and saw it submitted (chat:sent); failed: no confirmation in time (B038);
+  // quarantined: a policy rule waits for an approver (F118, AMP 07); rejected: rejected, expired or not delivered after approval
+  type Pending = { text: string; timestamp: string; status: 'sending' | 'delivered' | 'failed' | 'quarantined' | 'rejected'; note?: string; quarantineId?: string; expiresAt?: string }
+  const [pendingMessages, setPendingMessages] = useState<Pending[]>([])
   const [answeredQuestions, setAnsweredQuestions] = useState<Set<string>>(new Set())
   const [liveActivity, setLiveActivity] = useState<{ label: string; detail?: string } | null>(null)
+  const attach = useAttachFiles(agentId, baseUrl)
 
   const [chatWsConnected, setChatWsConnected] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -455,6 +465,25 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
             }
 
             case 'chat:sent': {
+              // The server saw the text submitted in the pane: mark that bubble delivered (B038)
+              const sentText = (data.message || '').trim()
+              setPendingMessages(prev => {
+                const idx = prev.findIndex(p => p.status !== 'delivered' && (!sentText || p.text.trim() === sentText))  // a host before this fix sends no text: the oldest one
+                if (idx === -1) return prev
+                const next = [...prev]
+                next[idx] = { ...next[idx], status: 'delivered' }
+                return next
+              })
+              break
+            }
+
+            case 'chat:quarantined': {
+              setPendingMessages(prev => markQuarantined(prev, data) as Pending[])
+              break
+            }
+
+            case 'chat:quarantineOutcome': {
+              setPendingMessages(prev => quarantineOutcome(prev, data) as Pending[])
               break
             }
 
@@ -593,7 +622,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
       textareaRef.current.style.height = 'auto'
     }
 
-    const pendingMsg = { text, timestamp: new Date().toISOString() }
+    const pendingMsg = { text, timestamp: new Date().toISOString(), status: 'sending' as const }
     setPendingMessages(prev => [...prev, pendingMsg])
 
     const sent = sendChatWs('chat:send', { message: text })
@@ -604,6 +633,32 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
     }
 
     setSending(false)
+  }
+
+  // No confirmation in time: show it as not delivered, with Retry (B038). Same 15 s as ChatView.
+  useEffect(() => {
+    if (!pendingMessages.some(p => p.status === 'sending' || p.status === 'quarantined')) return
+    const timer = setInterval(() => {
+      const now = Date.now()
+      setPendingMessages(prev => {
+        let changed = false
+        const next = prev.map(p => {
+          if (p.status === 'sending' && now - new Date(p.timestamp).getTime() > 15000) { changed = true; return { ...p, status: 'failed' as const } }
+          return p
+        })
+        return expireQuarantined(changed ? next : prev, now) as Pending[]
+      })
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [pendingMessages])
+
+  const retryPending = (timestamp: string) => {
+    const p = pendingMessages.find(x => x.timestamp === timestamp)
+    if (!p) return
+    const sent = sendChatWs('chat:send', { message: p.text })
+    if (!sent) setError('Not connected — reconnecting...')
+    const fresh = new Date().toISOString()
+    setPendingMessages(prev => prev.map(x => x.timestamp === timestamp ? { ...x, status: sent ? 'sending' as const : 'failed' as const, timestamp: sent ? fresh : x.timestamp } : x))
   }
 
   // Send quick response (for permission prompts)
@@ -656,12 +711,8 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
   // "Allow Edit?" prompts match no transcript question and still show.
   // See paneCardBelongsToTranscriptQuestion. Mirrors ChatView exactly.
   const showPermission = isPermission && !paneCardBelongsToTranscriptQuestion(messages, hookState)
-  const isWaiting = hookState?.status === 'waiting_for_input'
-  const isSendingMsg = sending
-  // F004 Phase 2: codex reports 'working' from its transcript (no hook).
-  const isCodexWorking = hookState?.status === 'working'
-  const isWorking = isCodexWorking || (!sending && (pendingMessages.length > 0 || (messages.length > 0 && !isWaiting && !showPermission &&
-    (messages[messages.length - 1]?.type === 'user' || messages[messages.length - 1]?.type === 'human'))))
+  // The shared store's status: the same value every other view shows (B038: the dots follow it)
+  const presence = presenceOf({ name: sessionNameProp || agentName, id: agentId })
 
   return (
     <div className="flex flex-col h-full bg-gray-900">
@@ -963,35 +1014,31 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
         {pendingMessages.map((pending, idx) => (
           <div key={`pending-${idx}`} className="flex justify-end mx-3 my-1.5">
             <div className="max-w-[85%]">
-              <div className="px-3 py-2 rounded-2xl rounded-br-sm bg-blue-600/70 text-white text-sm border border-blue-500/50 select-text">
+              <div className={`px-3 py-2 rounded-2xl rounded-br-sm text-white text-sm border select-text ${pending.status === 'quarantined' ? 'bg-amber-900/60 border-amber-600/60' : pending.status === 'rejected' ? 'bg-red-900/60 border-red-600/60' : 'bg-blue-600/70 border-blue-500/50'}`}>
                 <div className="flex items-center gap-1.5 mb-1">
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  <span className="text-xs opacity-70">Sending...</span>
+                  {pending.status === 'quarantined' ? <Clock className="w-3 h-3 text-amber-300" />
+                    : pending.status === 'failed' || pending.status === 'rejected' ? <AlertCircle className="w-3 h-3 text-red-300" />
+                    : pending.status === 'delivered' ? <Check className="w-3 h-3" />
+                    : <Loader2 className="w-3 h-3 animate-spin" />}
+                  <span className="text-xs opacity-70">
+                    {pending.status === 'quarantined' ? 'Held for approval' : pending.status === 'rejected' ? 'Not delivered' : pending.status === 'failed' ? 'Not delivered yet' : pending.status === 'delivered' ? 'Delivered' : 'Sending...'}
+                  </span>
                 </div>
                 <p className="whitespace-pre-wrap">{pending.text}</p>
+                {pending.note && <p className="text-xs opacity-80 mt-1 break-words">{pending.note}</p>}
+                {(pending.status === 'failed' || pending.status === 'quarantined' || pending.status === 'rejected') && (
+                  <div className="flex items-center gap-2 mt-2">
+                    {pending.status === 'failed' && <button onClick={() => retryPending(pending.timestamp)} className="px-2 py-1 text-xs rounded bg-blue-800/60 border border-blue-400/50">Retry</button>}
+                    <button onClick={() => setPendingMessages(prev => prev.filter(p => p.timestamp !== pending.timestamp))} className="px-2 py-1 text-xs rounded bg-gray-800/60 border border-gray-600/50">Dismiss</button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
         ))}
 
-        {/* Live activity indicator */}
-        {liveActivity && !showPermission && (
-          <div className="mx-3 my-1">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-gray-800/60 border border-gray-700/50">
-              <div className="flex gap-0.5">
-                <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-bounce" style={{ animationDelay: '0ms' }} />
-                <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-bounce" style={{ animationDelay: '150ms' }} />
-                <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-bounce" style={{ animationDelay: '300ms' }} />
-              </div>
-              <span className="text-xs text-gray-300">
-                {liveActivity.label}
-                {liveActivity.detail && (
-                  <span className="text-gray-500 font-mono ml-1">{liveActivity.detail}</span>
-                )}
-              </span>
-            </div>
-          </div>
-        )}
+        {/* What the agent is doing now, from the shared status (B038) */}
+        <ChatWorkingIndicator compact working={presence === 'working' && !showPermission} activity={liveActivity} />
 
         <div ref={messagesEndRef} />
       </div>
@@ -1065,13 +1112,11 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
             {/* One rule for every view (lib/agent-presence.ts): a permission
                 prompt is "needs you"; idle_prompt / a finished turn is "ready" */}
             {(() => {
-              // The shared store's status: the same value every other view shows
-              const presence = presenceOf({ name: sessionNameProp || agentName, id: agentId }, { online: true })
               const style = PRESENCE_STYLE[presence]
               return (
                 <>
                   <div className={`w-2 h-2 rounded-full flex-shrink-0 ${style.dot}`} title={style.title} />
-                  <span className={`text-xs ${style.text}`}>
+                  <span className={`min-w-0 truncate text-xs ${style.text}`}>
                     {presence === 'working' && liveActivity
                       ? `Working · ${liveActivity.label}${liveActivity.detail ? ` · ${liveActivity.detail}` : ''}`
                       : style.label}
@@ -1087,6 +1132,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
         {(workingDirectory || address) && (
           <div className="px-3 pb-1"><AgentIdentityLine workingDirectory={workingDirectory} address={address} /></div>
         )}
+        {account && <div className="px-3 pb-1 text-[11px] leading-tight"><AccountChip account={account} /></div>}
 
         {/* The terminal status bar's facts (F025): context + /compact hint, the rest behind the chevron */}
         {(() => {
@@ -1104,11 +1150,23 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
           </div>
         )}
         <div className="flex items-end gap-2">
+          <AttachButton onFiles={attach.uploadFiles} busy={attach.isUploading} className="p-2" />
+          {/* Shift+Tab, which a phone keyboard can't type: Claude Code changes mode (manual, accept edits, plan, auto) */}
+          <button
+            onClick={() => sendChatWs('chat:cycleMode')}
+            disabled={!chatWsConnected}
+            aria-label="Change mode (Shift+Tab)"
+            title="Change mode (Shift+Tab)"
+            className="flex-shrink-0 px-2 py-2 rounded-xl text-xs font-medium text-gray-400 hover:text-gray-200 hover:bg-gray-800 disabled:opacity-30 transition-colors"
+          >
+            ⇧Tab
+          </button>
           <textarea
             ref={textareaRef}
             value={input}
             onChange={handleTextareaChange}
             onKeyDown={handleKeyDown}
+            onPaste={attach.onPaste}
             placeholder={`Message ${agentName}...`}
             rows={1}
             className="flex-1 bg-gray-800 text-gray-200 text-sm rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-blue-500 placeholder-gray-500"

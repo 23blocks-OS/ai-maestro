@@ -25,7 +25,10 @@
  *   POST   /api/agents/health             -> proxyHealthCheck
  */
 
+import { noteStartup } from '@/lib/startup-watch'
 import { checkCopilotFields } from '@/lib/transcript-copilot.mjs'
+import { CEREBELLUM_WARMTH, cerebellumOf, typeProblem } from '@/lib/agent-brain.mjs'
+import { installedBases } from '@/lib/agent-types.mjs'
 import fs from 'fs'
 import { parseManagerPatch, wouldLoop } from '@/lib/agent-manager'
 import path from 'path'
@@ -34,6 +37,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { AGENT_VOICE_ENGINES, type AgentVoice } from '@/types/agent'
 import type {
   Agent,
+  AgentView,
   AgentSession,
   AgentSessionStatus,
   AgentStats,
@@ -67,13 +71,14 @@ import {
   folderOwner,
 } from '@/lib/agent-registry'
 import { resolveAgentIdentifier } from '@/lib/messageQueue'
-import { getHosts, getSelfHost, getSelfHostId, isSelf, updateHostRaw } from '@/lib/hosts-config'
+import { getHosts, getPeerHosts, getSelfHost, getSelfHostId, isSelf, updateHostRaw } from '@/lib/hosts-config'
+import { askPeer } from '@/lib/peer-fallback'
 import { persistSession, unpersistSession } from '@/lib/session-persistence'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
 import { initializeAllAgents, getStartupStatus } from '@/lib/agent-startup'
-import { sessionActivity, agentActivity } from '@/services/shared-state'
-import { runtimeOf, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId } from '@/lib/agent-runtime-kind.mjs'
-import { stopStreamSessions } from '@/lib/streaming-bridge.mjs'
+import { sessionActivity, agentActivity, peerAgents, peerActivity } from '@/services/shared-state'
+import { runtimeOf, liveRuntime, lifecycleOf, canStart, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId, liveClaudeSessions, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
+import { stopStreamSessions, streamClients } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
 import { resolveProgramCommand, isNoProgram, type ResolvedProgram } from '@/lib/program-command'
 import { buildLaunchCommand } from '@/lib/launch-command'
@@ -91,7 +96,17 @@ import {
 import type { Host } from '@/types/host'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { resolveWorkingDirectory } from '@/lib/working-directory'
+import { agentParty, governanceCheck } from '@/lib/policy-check'
+import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
+import { raisesMode } from '@/lib/freedom'
 import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict } from '@/services/service-errors'
+import { parseCredential, settingsWarnings, describeCredential, credentialCheck, forgetCredentialSeen, grantedNames, credentialLauncherPath } from '@/lib/agent-credential'
+import { loginFor } from '@/lib/claude-login'
+import { meetingOf } from '@/lib/agent-holds'
+import type { AgentCredential as AgentCredentialRecord } from '@/types/agent'
+import { agentEnvLine, paneShell, sequence, setEnv, unsetEnv } from '@/lib/pane-shell'
+import { runAmpInit } from '@/lib/amp-init-runner'
+import { withPaneLock } from '@/lib/chat-verify.mjs'
 
 // ---------------------------------------------------------------------------
 // Circuit breaker — half-open pattern with exponential backoff
@@ -107,6 +122,10 @@ const circuitStates = new Map<string, CircuitBreakerState>()
 const CIRCUIT_BREAKER_THRESHOLD = parseInt(process.env.CIRCUIT_BREAKER_THRESHOLD || '3', 10)
 const INITIAL_BACKOFF_MS = 30_000   // 30 seconds
 const MAX_BACKOFF_MS = 300_000      // 5 minutes
+
+// A shell startup question that reads one key (oh-my-zsh's "update? [Y/n]") eats the
+// first character of the launch line; a leading space is a key it can eat harmlessly.
+const LAUNCH_LINE_LEAD = ' '
 
 export function isCircuitOpen(hostId: string): boolean {
   const state = circuitStates.get(hostId)
@@ -373,6 +392,20 @@ export const MESH_PRIMER = [
  *
  * Exported for direct unit testing; the wake flow calls it internally.
  */
+/**
+ * The first prompt for an agent's very first launch (B040), or null. Only when the program started, the agent
+ * has never launched, has no on-wake hook, and has a real task: the default "Agent for <name>" is not one.
+ */
+export function firstPromptFor(
+  agent: Pick<Agent, 'name' | 'launchCount' | 'taskDescription' | 'hooks'>,
+  programStarted: boolean,
+): string | null {
+  if (!programStarted || (agent.launchCount || 0) > 0 || agent.hooks?.['on-wake']) return null
+  const task = (agent.taskDescription || '').trim()
+  if (!task || task === `Agent for ${agent.name}`) return null
+  return task
+}
+
 export function loadMeshPrimer(agent: Agent): string {
   if (agent.meshAware === false) return ''
   return MESH_PRIMER
@@ -402,16 +435,18 @@ async function executeHook(
   // Wait for the CLI to be ready instead of a fixed delay
   await waitForPrompt(sessionName, runtime)
 
-  if (resolved.startsWith('prompt:')) {
-    const userPrompt = resolved.slice('prompt:'.length).trim()
-    const finalPrompt = meshPrimer ? `${meshPrimer}\n\n${userPrompt}` : userPrompt
-    await runtime.sendKeys(sessionName, finalPrompt, { literal: true, enter: true })
-  } else {
-    const sanitized = sanitizeArgs(resolved)
-    if (sanitized) {
-      await runtime.sendKeys(sessionName, `"${sanitized}"`, { enter: true })
+  await withPaneLock(sessionName, async () => {
+    if (resolved.startsWith('prompt:')) {
+      const userPrompt = resolved.slice('prompt:'.length).trim()
+      const finalPrompt = meshPrimer ? `${meshPrimer}\n\n${userPrompt}` : userPrompt
+      await runtime.sendKeys(sessionName, finalPrompt, { literal: true, enter: true })
+    } else {
+      const sanitized = sanitizeArgs(resolved)
+      if (sanitized) {
+        await runtime.sendKeys(sessionName, `"${sanitized}"`, { enter: true })
+      }
     }
-  }
+  })
 }
 
 /**
@@ -652,7 +687,7 @@ function mergeAgentWithSession(
   hostName: string,
   hostUrl: string,
   isOrphan: boolean
-): Agent {
+): AgentView {
   return {
     ...agent,
     hostId,
@@ -701,6 +736,55 @@ export function missingWorkingDirectory(dir: string): string | null {
     return `Working directory ${dir} is not a folder. Create it, then wake the agent again.`
   } catch {
     return `Working directory ${dir} does not exist. Create it, then wake the agent again (otherwise the session would start in the home folder).`
+  }
+}
+
+/**
+ * This host's agents plus every peer's, as each peer published them over /mesh
+ * (docs/SPEC-MESH-SYNC.md, step 3). A page asks its own host once instead of every host.
+ * A peer not connected over /mesh (down, or an older version) is asked by this host, once for every page and with a
+ * backoff (lib/peer-fallback, F107); one that does not answer is listed in `unreachable`, and the page never asks it.
+ */
+export async function listAgentsWithPeers(): Promise<ServiceResult<any>> {
+  const own = await listAgents()
+  if (!own.data) return own
+  const peers: Array<{ hostId: string; version?: string; okAt: number; agents: Agent[] }> = []
+  peerAgents.forEach((copy, hostId) => {
+    if (copy.connected) peers.push({ hostId, version: copy.version, okAt: copy.okAt, agents: Object.values(copy.items) as Agent[] })
+  })
+  const unreachable: string[] = []
+  const have = new Set(peers.map(p => p.hostId))
+  await Promise.all(getPeerHosts().filter(h => h.enabled !== false && !have.has(h.id)).map(async host => {
+    // Its own list only (no ?mesh=1): a fallback never fans out again
+    const a = await askPeer(host, '/api/agents', { timeoutMs: 8000 })
+    if (a.ok && Array.isArray(a.data?.agents)) peers.push({ hostId: host.id, okAt: Date.now(), agents: a.data.agents })
+    else unreachable.push(host.id)
+  }))
+  // Peers on another mesh protocol: the page asks them directly, but gets no status for their agents
+  const oldVersionHosts: Record<string, string> = {}
+  peerActivity.forEach((copy, hostId) => { if (copy.oldVersion && !copy.connected) oldVersionHosts[hostId] = copy.oldVersion })
+  return { data: { ...own.data, peers, oldVersionHosts, unreachable }, status: 200 }
+}
+
+/** Counts for a host's agent list */
+/**
+ * When an online agent was last really active: its newest online session's activity, else its
+ * heartbeat. Not "now": that changed every listing, so the list never answered 304 (#102).
+ */
+export function activeAt(sessions: AgentSession[], heartbeatTs: number | undefined, fallback?: string): string {
+  const times = sessions.filter(s => s.status === 'online' && s.lastActive).map(s => Date.parse(s.lastActive!))
+  if (heartbeatTs) times.push(heartbeatTs)
+  const newest = Math.max(...times.filter(Number.isFinite))
+  return Number.isFinite(newest) ? new Date(newest).toISOString() : (fallback || new Date().toISOString())
+}
+
+export function agentStats(agents: AgentView[]): AgentStats {
+  return {
+    total: agents.length,
+    online: agents.filter(a => a.session?.status === 'online').length,
+    offline: agents.filter(a => a.session?.status === 'offline').length,
+    orphans: agents.filter(a => a.isOrphan).length,
+    newlyRegistered: 0,
   }
 }
 
@@ -788,6 +872,7 @@ export async function listAgents(): Promise<ServiceResult<{
     if (shouldLogChange('core.discovered', discoveredSessions.length)) console.log(`[Agents] Found ${discoveredSessions.length} local tmux session(s)`)
 
     const seenRuntimes = new Map<string, NonNullable<Agent['lastRuntime']>>()
+    const claudeSessions = liveClaudeSessions() // one read per listing
 
     // 3. Group discovered sessions by agent name (NORMALIZED TO LOWERCASE)
     const sessionsByAgentName = new Map<string, DiscoveredSession[]>()
@@ -801,7 +886,7 @@ export async function listAgents(): Promise<ServiceResult<{
     }
 
     // 4. Process agents and update their session status
-    const resultAgents: Agent[] = []
+    const resultAgents: AgentView[] = []
     const newOrphanAgents: Agent[] = []
     const processedAgentNames = new Set<string>()
 
@@ -813,6 +898,12 @@ export async function listAgents(): Promise<ServiceResult<{
       processedAgentNames.add(normalizedAgentName)
 
       const agentSessions = sessionsByAgentName.get(normalizedAgentName) || []
+      // Record a live session the stored list lacks (or holds as offline): readers of agent.sessions (a chat send,
+      // a pane notification) otherwise refuse a running agent. Writes only on that change, so rarely
+      for (const session of agentSessions) {
+        const { index } = parseSessionName(session.name)
+        if (!(agent.sessions || []).some(s => s.index === index && s.status === 'online')) linkSession(agent.id, session.name, session.workingDirectory)
+      }
 
       // Build updated sessions array from discovered tmux sessions
       const updatedSessions: AgentSession[] = []
@@ -841,13 +932,8 @@ export async function listAgents(): Promise<ServiceResult<{
 
       updatedSessions.sort((a, b) => a.index - b.index)
 
-      const hasOnlineSession = updatedSessions.some(s => s.status === 'online')
-
       // Check for standalone agent heartbeat (agents without tmux sessions)
       const heartbeatTs = agentActivity.get(agent.id)
-      const heartbeatAge = heartbeatTs ? (Date.now() - heartbeatTs) / 1000 : Infinity
-      const hasRecentHeartbeat = heartbeatAge < 120 // 2 minutes
-      const isOnline = hasOnlineSession || hasRecentHeartbeat
       // Standalone = registered by heartbeat: no tmux session now or in its history (a hibernated agent has one), not cloud
       const isStandalone = agentSessions.length === 0 && (agent.sessions || []).length === 0 && agent.deployment?.type !== 'cloud'
 
@@ -858,8 +944,10 @@ export async function listAgents(): Promise<ServiceResult<{
         ? agentSessions.find(s => parseSessionName(s.name).index === onlineSession.index)
         : undefined
 
-      // A recent heartbeat with no tmux session is a Claude session running elsewhere
-      const runtime = runtimeOf(agent, { tmuxLive: !!onlineSession }) ?? (hasRecentHeartbeat ? 'outside' : null)
+      // One verdict: tmux, a stream, or a session outside (its process, or a fresh heartbeat). Running means online:
+      // an idle stream or outside session sent no heartbeat for minutes and read as offline, with a Wake that refused.
+      const runtime = liveRuntime(agent, { tmuxLive: !!onlineSession, heartbeatTs })
+      const isOnline = runtime !== null
       const lastRuntime = lastRuntimeOf(agent, runtime)
       if (runtime && agent.lastRuntime !== runtime) seenRuntimes.set(agent.id, runtime)
 
@@ -874,11 +962,11 @@ export async function listAgents(): Promise<ServiceResult<{
             runtime,
             lastRuntime,
           }
-        : hasRecentHeartbeat
+        : isOnline
         ? {
             status: 'online',
             workingDirectory: agent.workingDirectory || primarySession?.workingDirectory,
-            lastActivity: new Date(heartbeatTs!).toISOString(),
+            lastActivity: new Date(heartbeatTs || Date.now()).toISOString(),
             hostId,
             hostName,
             standalone: true,
@@ -895,14 +983,33 @@ export async function listAgents(): Promise<ServiceResult<{
             lastRuntime,
           }
 
-      const updatedAgent: Agent = {
+      const updatedAgent: AgentView = {
         ...agent,
         name: agentName,
         sessions: updatedSessions,
         status: isOnline ? 'active' : 'offline',
-        lastActive: isOnline ? new Date().toISOString() : agent.lastActive,
+        lifecycle: lifecycleOf(agent, runtime),
+        lastActive: isOnline ? activeAt(updatedSessions, heartbeatTs, agent.lastActive) : agent.lastActive,
+      }
+      // #65 part 2: what the running session signs in with, against its profile (only while it runs)
+      const credCheck = isOnline || runtime === 'streaming' ? credentialCheck(agent.credential, agent.id) : null
+      if (credCheck) updatedAgent.credentialCheck = credCheck
+      // A second Claude in the agent's folder acts as the agent too (same mailbox), and only one remembers what it read
+      const inFolder = (!agent.hostId || isSelf(agent.hostId)) ? claudesInFolder(agent, claudeSessions) : []
+      if (inFolder.length > 1) {
+        const shared: { pid: number; where: string }[] = inFolder.map((s: { pid: number; tmux: string | null }) => ({ pid: s.pid, where: whereClaudeRuns(s) }))
+        updatedAgent.sharedFolder = shared
+        const what = shared.map(s => `pid ${s.pid} (${s.where})`).join(', ')
+        if (shouldLogChange(`shared-folder.${agent.id}`, what)) console.warn(`[Agents] ${agentName}: ${inFolder.length} Claude programs run in its folder and share its mailbox: ${what}`)
+      } else shouldLogChange(`shared-folder.${agent.id}`, '')
+      // Which account the host's own login (or the agent's login folder) is, for the header
+      if (!agent.credential || agent.credential.kind === 'host-login' || agent.credential.kind === 'config-dir') {
+        const login = loginFor(agent.credential?.kind === 'config-dir' ? agent.credential.dir : undefined)
+        if (login) updatedAgent.credentialLogin = login
       }
 
+      const room = meetingOf(agent.id)
+      if (room) updatedAgent.inMeeting = room
       resultAgents.push(mergeAgentWithSession(updatedAgent, sessionStatus, hostId, hostName, hostUrl, false))
     }
 
@@ -955,8 +1062,8 @@ export async function listAgents(): Promise<ServiceResult<{
 
     // 6. Save registry updates (orphan agents)
     if (newOrphanAgents.length > 0) {
-      const updatedAgents = [...agents, ...newOrphanAgents]
-      saveAgents(updatedAgents)
+      // Read again: the sessions linked above were saved after `agents` was loaded
+      saveAgents([...loadAgents(), ...newOrphanAgents])
       console.log(`[Agents] Auto-registered ${newOrphanAgents.length} orphan session(s) as agents`)
     }
 
@@ -973,14 +1080,9 @@ export async function listAgents(): Promise<ServiceResult<{
 
     return {
       data: {
-        agents: resultAgents.map(a => ({ ...a, kind: memberKind(a), platform: memberPlatform(a) })),
-        stats: {
-          total: resultAgents.length,
-          online: resultAgents.filter(a => a.session?.status === 'online').length,
-          offline: resultAgents.filter(a => a.session?.status === 'offline').length,
-          orphans: resultAgents.filter(a => a.isOrphan).length,
-          newlyRegistered: newOrphanAgents.length,
-        },
+        // shortcut: experiments.speakingSide is a read-only copy for phone app builds up to 1.0.6; drop once the app reads brain.cerebellum
+        agents: resultAgents.map(a => ({ ...a, kind: memberKind(a), platform: memberPlatform(a), ...(cerebellumOf(a) ? { experiments: { speakingSide: cerebellumOf(a) === 'always' ? 'always' : true } } : {}) })),
+        stats: { ...agentStats(resultAgents), newlyRegistered: newOrphanAgents.length },
         hostInfo: {
           id: hostId,
           name: hostName,
@@ -1009,7 +1111,7 @@ export function searchAgentsByQuery(query: string): ServiceResult<{ agents: Agen
 // POST /api/agents -- create new agent
 // ---------------------------------------------------------------------------
 
-export function createNewAgent(body: CreateAgentRequest): ServiceResult<{ agent: Agent }> {
+export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): ServiceResult<{ agent: Agent }> {
   try {
     const copilotProblem = checkCopilotFields(body)
     if (copilotProblem) return invalidRequest(copilotProblem)
@@ -1018,6 +1120,18 @@ export function createNewAgent(body: CreateAgentRequest): ServiceResult<{ agent:
       if (!parsed.ok) return invalidRequest(parsed.message)
       body = { ...body, humanManager: parsed.value.humanManager, managerAgentId: parsed.value.managerAgentId }
     }
+    // Which account or key the agent uses (#65), set before its first launch
+    if (body.credential !== undefined && body.credential !== null) {
+      const parsed = parseCredential(body.credential)
+      if ('error' in parsed) return invalidRequest(parsed.error)
+      body = { ...body, credential: parsed.credential ?? undefined }
+    }
+    const badType = typeProblem(body.type, body.brain, installedBases())
+    if (badType) return invalidRequest(badType)
+    const party = agentParty({ name: body.name, hostId: body.hostId })
+    const refused = governanceCheck('agent.create', party, caller)
+      || (grantedNames(null, body.credential).length ? governanceCheck('secret.grant', party, caller) : null)
+    if (refused) return policyDeniedResult(refused)
     const agent = createAgent(body)
     return { data: { agent }, status: 201 }
   } catch (error) {
@@ -1050,7 +1164,7 @@ export function getAgentById(id: string): ServiceResult<{ agent: Agent }> {
 /** An agent's title, as shown after its name: "George (AI Maestro product owner)" */
 export const AGENT_TITLE_MAX = 80
 
-export function updateAgentById(id: string, body: UpdateAgentRequest): ServiceResult<{ agent: Agent }> {
+export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: PolicyParty): ServiceResult<{ agent: Agent }> {
   try {
     // Check if agent exists and is not soft-deleted
     const existing = getAgent(id, true) // include deleted to distinguish 404 vs 410
@@ -1063,6 +1177,10 @@ export function updateAgentById(id: string, body: UpdateAgentRequest): ServiceRe
 
     const copilotProblem = checkCopilotFields(body)
     if (copilotProblem) return invalidRequest(copilotProblem)
+    if (raisesMode(existing.permissionMode, body.permissionMode)) {
+      const refused = governanceCheck('agent.mode', agentParty(existing), caller)
+      if (refused) return policyDeniedResult(refused)
+    }
 
     // A title is shown in notifications on a phone: plain text, one line, kept short
     if (body.title !== undefined && body.title !== null) {
@@ -1073,19 +1191,46 @@ export function updateAgentById(id: string, body: UpdateAgentRequest): ServiceRe
     }
 
     if (body.voice !== undefined && body.voice !== null) {
-      const { engine, voiceId, ...other } = body.voice as AgentVoice
+      const { engine, voiceId, localVoiceId, hearingLanguage, ...other } = body.voice as AgentVoice
       if (!AGENT_VOICE_ENGINES.includes(engine)) return invalidRequest(`voice.engine must be one of: ${AGENT_VOICE_ENGINES.join(', ')}`)
       if (voiceId !== undefined && (typeof voiceId !== 'string' || !/^[\w.-]{1,80}$/.test(voiceId))) {
         return invalidRequest('voice.voiceId must be letters, digits, dots, dashes or underscores, at most 80')
       }
-      if (Object.keys(other).length) return invalidRequest('voice has only engine and voiceId: a key belongs to the host')
+      if (localVoiceId !== undefined && (typeof localVoiceId !== 'string' || !/^[\w.-]{1,80}$/.test(localVoiceId))) {
+        return invalidRequest('voice.localVoiceId must be letters, digits, dots, dashes or underscores, at most 80')
+      }
+      if (hearingLanguage !== undefined && (typeof hearingLanguage !== 'string' || !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(hearingLanguage))) {
+        return invalidRequest('voice.hearingLanguage must be a language code such as en, es or pt-BR')
+      }
+      if (Object.keys(other).length) return invalidRequest('voice has only engine, voiceId, localVoiceId and hearingLanguage: a key belongs to the host')
     }
 
-    if (body.experiments !== undefined && body.experiments !== null) {
-      const { speakingSide, ...other } = body.experiments as { speakingSide?: unknown }
-      if (typeof body.experiments !== 'object' || Array.isArray(body.experiments)) return invalidRequest('experiments must be an object')
-      if (speakingSide !== undefined && speakingSide !== true && speakingSide !== false && speakingSide !== 'always') return invalidRequest("experiments.speakingSide must be true, false or 'always'")
-      if (Object.keys(other).length) return invalidRequest('experiments has only speakingSide')
+    // Which account or key the agent uses (#65): names of vault entries only, never a value
+    if (body.credential !== undefined) {
+      const parsed = parseCredential(body.credential)
+      if ('error' in parsed) return invalidRequest(parsed.error)
+      body = { ...body, credential: parsed.credential }
+      // Giving the agent a name it could not use before (its credential or a fallback) is `secret.grant`
+      if (grantedNames(existing.credential, parsed.credential).length) {
+        const refused = governanceCheck('secret.grant', agentParty(existing), caller)
+        if (refused) return policyDeniedResult(refused)
+      }
+    }
+
+    const wakeOnMessage = (body.preferences as { wakeOnMessage?: unknown } | undefined)?.wakeOnMessage
+    if (wakeOnMessage !== undefined && typeof wakeOnMessage !== 'boolean') return invalidRequest('preferences.wakeOnMessage must be true or false')
+    const idleHours = (body.preferences as { hibernateAfterIdleHours?: unknown } | undefined)?.hibernateAfterIdleHours
+    if (!(idleHours === undefined || idleHours === null || idleHours === 0 || (Number.isInteger(idleHours) && (idleHours as number) >= 1 && (idleHours as number) <= 168))) return invalidRequest('preferences.hibernateAfterIdleHours must be a whole number of hours from 1 to 168, or 0 for never')
+
+    const installed = installedBases()
+    const badType = typeProblem(body.type, undefined, installed)
+    if (badType) return invalidRequest(badType)
+    if (body.brain !== undefined && body.brain !== null) {
+      const { cerebellum, ...other } = body.brain as { cerebellum?: unknown }
+      if (typeof body.brain !== 'object' || Array.isArray(body.brain)) return invalidRequest('brain must be an object')
+      if (cerebellum !== undefined && !(CEREBELLUM_WARMTH as unknown[]).includes(cerebellum)) return invalidRequest("brain.cerebellum must be 'when-used' or 'always'")
+      if (Object.keys(other).length) return invalidRequest('brain has only cerebellum')
+      if ((body.type !== undefined ? (installed[body.type as string] ?? body.type) : existing?.type) !== 'jarvis') return invalidRequest('brain parts need a Jarvis type')
     }
 
     if (body.devicePeople !== undefined && body.devicePeople !== null) {
@@ -1119,7 +1264,7 @@ export function updateAgentById(id: string, body: UpdateAgentRequest): ServiceRe
 
     // The mode and its switch time decide what may resume a conversation: only the mode switch sets them
     // The same goes for who a member is: registration and approval set those
-    const { runtimeMode: _mode, runtimeSwitchedAt: _switched, lastRuntime: _last, registrationStatus: _status, kind: _kind, ...patch } = body as UpdateAgentRequest
+    const { runtimeMode: _mode, runtimeSwitchedAt: _switched, lastRuntime: _last, registrationStatus: _status, kind: _kind, deviceNetworks: _networks, ...patch } = body as UpdateAgentRequest
     const agent = updateAgent(id, patch)
     if (!agent) {
       return notFound('Agent', id)
@@ -1136,7 +1281,7 @@ export function updateAgentById(id: string, body: UpdateAgentRequest): ServiceRe
 // DELETE /api/agents/[id] -- delete agent (soft or hard)
 // ---------------------------------------------------------------------------
 
-export async function deleteAgentById(id: string, hard: boolean): Promise<ServiceResult<{ success: boolean; hard: boolean }>> {
+export async function deleteAgentById(id: string, hard: boolean, caller?: PolicyParty): Promise<ServiceResult<{ success: boolean; hard: boolean }>> {
   try {
     const agent = getAgent(id, true) // include deleted to distinguish 404 vs 410
     if (!agent) {
@@ -1145,6 +1290,8 @@ export async function deleteAgentById(id: string, hard: boolean): Promise<Servic
     if (agent.deletedAt && !hard) {
       return gone('Agent')
     }
+    const refused = governanceCheck('agent.delete', agentParty(agent), caller)
+    if (refused) return policyDeniedResult(refused)
 
     // ─── Cloud (containerized) agents: tear down the docker container ────────
     // Fixes issue #84 — without this, hard-delete clears the registry + AMP
@@ -1351,6 +1498,13 @@ export async function getUnifiedAgents(params: UnifiedAgentsParams): Promise<Ser
 
   // Fetch agents from all hosts in parallel
   const fetchPromises: Promise<HostFetchResult>[] = hosts.map(async (host) => {
+    // A host connected over /mesh has already sent its agents (a search still asks it)
+    const copy = !query && !isSelf(host.id) ? peerAgents.get(host.id) : undefined
+    if (copy?.connected) {
+      const agents = Object.values(copy.items) as Agent[]
+      return { host, success: true, agents, stats: agentStats(agents) }
+    }
+
     // Skip hosts with open circuit breaker (cooldown not yet expired)
     if (!isSelf(host.id) && isCircuitOpen(host.id)) {
       const state = circuitStates.get(host.id)
@@ -1651,8 +1805,10 @@ export async function sendAgentSessionCommand(
       }
     }
 
-    await runtime.cancelCopyMode(sessionName)
-    await runtime.sendKeys(sessionName, command, { literal: true, enter: addNewline })
+    await withPaneLock(sessionName, async () => {
+      await runtime.cancelCopyMode(sessionName)
+      await runtime.sendKeys(sessionName, command, { literal: true, enter: addNewline })
+    })
 
     // Update activity timestamp
     sessionActivity.set(sessionName, Date.now())
@@ -1700,6 +1856,8 @@ export async function unlinkOrDeleteAgentSession(
     const sessionName = agent.name || agent.alias
 
     if (shouldDeleteAgent) {
+      const refused = governanceCheck('agent.delete', agentParty(agent))
+      if (refused) return policyDeniedResult(refused)
       // Kill tmux session if requested and exists
       if (sessionName && killSession) {
         const exists = await runtime.sessionExists(sessionName)
@@ -1777,7 +1935,15 @@ export async function wakeAgent(agentId: string, params: WakeAgentParams): Promi
   }
 }
 
-async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): Promise<ServiceResult<{
+/** Wake, then watch a started program until it reports or shows its input box ("startup blocked", F044 item 8) */
+async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): ReturnType<typeof wakeAgentStart> {
+  const result = await wakeAgentStart(agentId, params)
+  const d = result.data as { programStarted?: boolean; sessionName?: string; workingDirectory?: string } | undefined
+  if (result.status === 200 && d?.programStarted && d.sessionName) noteStartup(agentId, d.sessionName, d.workingDirectory)
+  return result
+}
+
+async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise<ServiceResult<{
   success: boolean
   agentId: string
   name: string
@@ -1961,13 +2127,9 @@ async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): Prom
     // Never a terminal while the agent runs as a streaming session: two processes on one conversation
     // corrupt it. Switching modes stops the stream first (switchRuntimeMode).
     const elsewhere = runtimeOf(agent)
-    if (elsewhere === 'streaming' && !params.automatic) {
-      return runtimeConflict(`"${agentName}" is running as a streaming session. Switch it to terminal mode instead, which stops the stream first.`)
-    }
-    // Nor beside its own session outside tmux: a second copy under the same identity
-    if (elsewhere === 'outside' && !params.automatic) {
-      return runtimeConflict(`"${agentName}" is running outside AI Maestro (its own terminal or app). Close that session first.`)
-    }
+    // Nor beside its own session outside tmux: a second copy under the same identity (one rule: canStart)
+    const refused = params.automatic ? null : canStart(agent, 'terminal')
+    if (refused) return runtimeConflict(refused)
     // An automatic wake must not start a second copy of an agent that runs elsewhere: outside tmux
     // (its own terminal or app) or as a streaming session (restore cloned Dahlia this way, 2026-10-30).
     // Nor a terminal for an agent set to run streaming: it starts when its streaming tab opens.
@@ -2002,7 +2164,7 @@ async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): Prom
 
     // Claude Code asks "Do you trust this folder?" the first time it opens one, and
     // the woken agent sits at that prompt. Accept it up front, as createAgent does.
-    trustProjectDirectory(workingDirectory)
+    trustProjectDirectory(workingDirectory, agent.credential)
 
     // Create new tmux session
     try {
@@ -2037,7 +2199,8 @@ async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): Prom
     const ampDir = await setupAMPForSession(sessionName, agentName, agentId)
 
     // Start the AI program if requested
-    let launchVerdict: LaunchVerdict = { started: true }
+  let credentialWarnings: string[] = []
+  let launchVerdict: LaunchVerdict = { started: true }
     if (startProgram) {
       const program = (programOverride || agent.program || 'claude code').toLowerCase()
       console.log(`[Wake] Final program selection: "${program}" (override: ${programOverride}, agent.program: ${agent.program})`)
@@ -2045,7 +2208,7 @@ async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): Prom
       if (isNoProgram(program)) {
         // Export env vars for terminal-only mode
         try {
-          await runtime.sendKeys(sessionName, `"export AMP_DIR='${ampDir}' AIM_AGENT_NAME='${agentName}' AIM_AGENT_ID='${agentId}'; unset CLAUDECODE"`, { enter: true })
+          await runtime.sendKeys(sessionName, `"${LAUNCH_LINE_LEAD}${agentEnvLine(paneShell(), { AMP_DIR: ampDir, AIM_AGENT_NAME: agentName, AIM_AGENT_ID: agentId })}"`, { enter: true })
         } catch { /* non-fatal */ }
         console.log(`[Wake] Terminal only mode - no AI program started`)
       } else {
@@ -2084,6 +2247,13 @@ async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): Prom
         // One builder for waking and creating (lib/launch-command): the tool, the agent's extra arguments and model,
         // the permission flags, the tool's declared options, and for Claude Code the fixed AI Maestro additions.
         // This wake's options win, else the ones remembered on the agent.
+        const launchOptions = params.launchOptions ?? agent.launchOptions
+        // "Continue the last conversation" (Claude Code): its own conversation, when it is safe to reopen
+        let resumeSessionId = params.resumeSessionId
+        if (!resumeSessionId && resolved.kind === 'claude' && launchOptions?.continue === true) {
+          resumeSessionId = resumableSessionId(agent, { dir: workingDirectory, switchedAt: confirmedStops.get(agent.id) }) || undefined
+          console.log(`[Wake] ${agentName}: ${resumeSessionId ? `continuing conversation ${resumeSessionId.slice(0, 8)}` : 'no conversation to continue, starting a new one'}`)
+        }
         const fullCommand = buildLaunchCommand({
           command: startCommand,
           kind: resolved.kind,
@@ -2091,19 +2261,34 @@ async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): Prom
           programArgs: agent.programArgs,
           model: agent.model,
           permissionMode: params.permissionMode || agent.permissionMode,
-          launchOptions: params.launchOptions ?? agent.launchOptions,
-          resumeSessionId: params.resumeSessionId,
+          launchOptions,
+          resumeSessionId,
+          credential: agent.credential,
+          launcher: credentialLauncherPath(),
         })
+        // A settings file that would defeat the credential profile (the #65 incident): said at every wake
+        credentialWarnings = settingsWarnings(workingDirectory, agent.credential)
+        forgetCredentialSeen(agent.id) // the new session reports what it signs in with
+        for (const w of credentialWarnings) console.warn(`[Wake] ${agentName}: ${w}`)
 
         // Small delay to let the session initialize
         await new Promise(resolve => setTimeout(resolve, 300))
 
         // Single send-keys: export env vars, unset CLAUDECODE, then launch program
         try {
+          // The line is written for the pane's shell (lib/pane-shell): POSIX, or PowerShell on native Windows (F041)
+          const shell = paneShell()
           const envExport = ampDir
-            ? `export AMP_DIR='${ampDir}' AIM_AGENT_NAME='${agentName}' AIM_AGENT_ID='${agentId}'; `
+            ? setEnv(shell, { AMP_DIR: shell === 'powershell' ? ampDir.replace(/\\/g, '/') : ampDir, AIM_AGENT_NAME: agentName, AIM_AGENT_ID: agentId })
             : ''
-          await runtime.sendKeys(sessionName, `"${envExport}unset CLAUDECODE; ${fullCommand}"`, { enter: true })
+          // B040: an agent with no keys yet woke with no AMP identity. amp-init.sh exits early when one exists.
+          // It is a bash script: a PowerShell pane (native Windows, F041) cannot run it, so the server runs it in Git Bash.
+          const needsIdentity = Boolean(ampDir) && !fs.existsSync(path.join(ampDir!, 'keys', 'private.pem'))
+          if (needsIdentity && shell === 'powershell') await runAmpInit({ ampDir: ampDir!, agentName, agentId, cwd: workingDirectory })
+          const ampInit = needsIdentity && shell === 'posix'
+            ? 'command -v amp-init.sh >/dev/null 2>&1 && amp-init.sh --auto >/dev/null 2>&1'
+            : ''
+          await runtime.sendKeys(sessionName, `"${LAUNCH_LINE_LEAD}${sequence(shell, [envExport, ampInit, unsetEnv(shell, 'CLAUDECODE'), fullCommand])}"`, { enter: true })
         } catch (error) {
           console.error(`[Wake] Failed to start program:`, error)
         }
@@ -2121,6 +2306,9 @@ async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): Prom
       }
     }
 
+    // B040: decide before the registry update, which bumps launchCount on the same cached object `agent` points to
+    const firstPrompt = firstPromptFor(agent, startProgram && launchVerdict.started)
+
     // Update agent status in registry
     updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory, true)
 
@@ -2136,6 +2324,10 @@ async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): Prom
       const meshPrimer = loadMeshPrimer(agent)
       executeHook(sessionName, agent.hooks['on-wake'], runtime, hookVars, meshPrimer)
         .catch(err => console.warn(`[Wake] on-wake hook failed for ${agentName}:`, err))
+    } else if (firstPrompt) {
+      // B040: a new agent woke blank. Its first launch gets its task as the first prompt, once.
+      executeHook(sessionName, `prompt:${firstPrompt}`, runtime, {}, loadMeshPrimer(agent))
+        .catch(err => console.warn(`[Wake] first prompt failed for ${agentName}:`, err))
     }
 
     return {
@@ -2151,6 +2343,7 @@ async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): Prom
         woken: true,
         programStarted: startProgram && launchVerdict.started,
         ...(launchVerdict.error ? { programError: launchVerdict.error } : {}),
+        ...(credentialWarnings.length ? { credentialWarnings } : {}),
         message: launchVerdict.started
           ? `Agent "${agentName}" session ${sessionIndex} has been woken up and is ready to use.`
           : `Agent "${agentName}" session ${sessionIndex} is awake, but its program did not start. ${launchVerdict.error}`,
@@ -2166,6 +2359,9 @@ async function wakeAgentUnlocked(agentId: string, params: WakeAgentParams): Prom
 // ---------------------------------------------------------------------------
 // POST /api/agents/[id]/hibernate -- hibernate an agent
 // ---------------------------------------------------------------------------
+
+/** agentId -> when a hibernate saw its terminal end (in memory: after a server restart the quiet rule applies) */
+const confirmedStops: Map<string, string> = ((globalThis as { _aimConfirmedStops?: Map<string, string> })._aimConfirmedStops ??= new Map())
 
 export async function hibernateAgent(agentId: string, params: HibernateAgentParams): Promise<ServiceResult<{
   success: boolean
@@ -2296,12 +2492,14 @@ export async function hibernateAgent(agentId: string, params: HibernateAgentPara
 
     // Remove from session persistence
     unpersistSession(sessionName)
+    // A stop seen to finish: the next wake may reopen a conversation not written since (resumableSessionId)
+    if (!(await runtime.sessionExists(sessionName))) confirmedStops.set(agentId, new Date().toISOString())
 
     // Update agent status in registry
     updateAgentSessionInRegistry(agentId, sessionIndex, 'offline')
 
     // Clear the in-memory heartbeat so /api/agents stops counting this agent
-    // as online via hasRecentHeartbeat (line ~597). Without this, the UI keeps
+    // as online through a fresh heartbeat (liveRuntime). Without this, the UI keeps
     // the hibernate button instead of flipping to wake for up to 120s while
     // the stale timestamp ages out — symptom Shane saw on cloud agents but
     // the host/tmux path has the same shape so we clear it here too.
@@ -2331,6 +2529,48 @@ export async function hibernateAgent(agentId: string, params: HibernateAgentPara
 // POST /api/agents/startup -- initialize all agents
 // ---------------------------------------------------------------------------
 
+
+/**
+ * Stop the agent's session and start it again in the same conversation, under the agent's start lock. Used by the
+ * credential fallback (F128) and the crash restart: the launcher reads the agent's credential only at start.
+ * A streaming agent is stopped and marked switched; its stream starts again, resuming, when its tab reconnects.
+ */
+export async function restartAgentResuming(agentId: string): Promise<ServiceResult<{ resumed: boolean; restartsOnConnect?: boolean }>> {
+  const agent = getAgent(agentId)
+  if (!agent) return notFound('Agent', agentId)
+  const name = agent.name || agent.alias
+  if (!name) return invalidField('name', 'Agent has no name configured')
+  const runtime = getRuntime()
+  const sessionName = computeSessionName(name, 0)
+  if (!claimStart(agentId)) return runtimeConflict('This agent is being started right now; try again in a moment')
+  try {
+    // Also a stream that ended on its own (a crash): it no longer counts as running, but it is still a streaming agent
+    if (runtimeOf(agent) === 'streaming' || (agent.runtimeMode === 'streaming' && !(await runtime.sessionExists(sessionName)))) {
+      const views = streamClients(agent)
+      if (!(await stopStreamSessions(agent))) return operationFailed('stop the streaming session', 'it did not end in time')
+      for (let i = 0; i < 50 && runningOutsideTmux(agent); i++) await new Promise(r => setTimeout(r, 100))
+      if (runningOutsideTmux(agent)) return operationFailed('stop the streaming session', 'its Claude process is still running')
+      // The switch time lets the next stream resume the conversation the stopped one wrote
+      updateAgent(agentId, { runtimeSwitchedAt: new Date().toISOString() })
+      // An open view reconnects now, which starts the stream again in the same conversation
+      for (const ws of views) if (ws.readyState === 1) { try { ws.send(JSON.stringify({ type: 'stream:restarted' })) } catch { /* gone */ } }
+      return { data: { resumed: false, restartsOnConnect: true }, status: 200 }
+    }
+    if (await runtime.sessionExists(sessionName)) {
+      const stopped = await hibernateAgent(agentId, {})
+      if (stopped.status !== 200) return stopped as ServiceResult<never>
+      if (await runtime.sessionExists(sessionName)) return operationFailed('stop the terminal', `tmux session ${sessionName} is still running`)
+    }
+    // Taken after the stop: the conversation file is not written after this, so it is safe to resume
+    const switchedAt = new Date().toISOString()
+    const resumeSessionId = resumableSessionId(getAgent(agentId) || agent, { switchedAt }) || undefined
+    const woke = await wakeAgentUnlocked(agentId, { startProgram: true, resumeSessionId })
+    if (woke.status !== 200) return woke as ServiceResult<never>
+    return { data: { resumed: !!resumeSessionId }, status: 200 }
+  } finally {
+    releaseStart(agentId)
+  }
+}
 
 /**
  * Switch how the agent runs: its terminal (tmux) or a streaming (Agent SDK) session. Only one runs at a
@@ -2466,4 +2706,16 @@ export async function proxyHealthCheck(url: string): Promise<ServiceResult<any>>
     }
     return operationFailed('connect to agent', (error as Error).message)
   }
+}
+
+
+/**
+ * GET /api/agents/:id/credential (#65): the agent's credential profile, in words, and what in its folder's Claude
+ * settings would defeat it (names only, never values). The dashboard shows it on the agent's profile.
+ */
+export function getCredentialStatus(agentId: string): ServiceResult<{ credential: AgentCredentialRecord | null; description: string; warnings: string[]; check: ReturnType<typeof credentialCheck>; lastSwitch: Agent['credentialSwitch'] | null }> {
+  const agent = getAgent(agentId) || getAgentByName(agentId)
+  if (!agent) return notFound('Agent', agentId)
+  const workingDirectory = agent.workingDirectory || agent.sessions?.[0]?.workingDirectory
+  return { data: { credential: agent.credential || null, description: describeCredential(agent.credential), warnings: settingsWarnings(workingDirectory, agent.credential), check: credentialCheck(agent.credential, agent.id), lastSwitch: agent.credentialSwitch || null }, status: 200 }
 }

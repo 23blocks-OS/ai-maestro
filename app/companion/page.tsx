@@ -1,25 +1,21 @@
 'use client'
 
 import { useSessionActivity } from '@/hooks/useSessionActivity'
-import { PRESENCE_STYLE } from '@/lib/agent-presence'
-import { useState, useEffect, useRef, useCallback, Suspense } from 'react'
+import { PRESENCE_STYLE, isRunning } from '@/lib/agent-presence'
+import { useState, useEffect, useRef, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAgents } from '@/hooks/useAgents'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  ArrowLeft, UserCircle, Volume2, VolumeX, WifiOff,
-  PhoneOff, Settings, ExternalLink, RotateCcw,
+  ArrowLeft, UserCircle, WifiOff, PhoneOff, ExternalLink,
 } from 'lucide-react'
 import Link from 'next/link'
-import type { Agent } from '@/types/agent'
-import { useTTS } from '@/hooks/useTTS'
-import { useSpeechLevel } from '@/hooks/useSpeechLevel'
+import type { AgentView as Agent } from '@/types/agent'
 import AgentFace from '@/components/AgentFace'
-import { useCompanionWebSocket } from '@/hooks/useCompanionWebSocket'
-import type { VoiceCommandMatch } from '@/lib/voice-commands'
 import { getAvatarThumbUrl } from '@/lib/hash-utils'
 import CompanionInput from '@/components/CompanionInput'
-import FloatingVoiceSettings from '@/components/FloatingVoiceSettings'
+import ChatView from '@/components/ChatView'
+import ChatTerminalSwitch, { useChatOrTerminal } from '@/components/ChatTerminalSwitch'
 
 import '@xterm/xterm/css/xterm.css'
 
@@ -38,11 +34,11 @@ function CompanionContent() {
   const searchParams = useSearchParams()
   const agentParam = searchParams.get('agent')
   const { agents, onlineAgents, loading } = useAgents()
+  const [paneMode, setPaneMode] = useChatOrTerminal('companion')
 
   const [activeAgentId, setActiveAgentId] = useState<string | null>(null)
   const [showAgentDialog, setShowAgentDialog] = useState(false)
   const [activityState, setActivityState] = useState<ActivityState>('offline')
-  const [showVoiceSettings, setShowVoiceSettings] = useState(false)
 
   // Terminal refs
   const terminalRef = useRef<HTMLDivElement>(null)
@@ -57,71 +53,6 @@ function CompanionContent() {
   const lastOutputRef = useRef<number>(0)
   const lastInputRef = useRef<number>(0)
   const activityIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
-  // TTS voice system (pure speech player, server handles summarization)
-  const tts = useTTS({
-    agentId: activeAgentId || '',
-  })
-
-  // Speech energy for the animated face. Analysed off the real waveform when
-  // the provider renders to an <audio> element; a synthetic envelope otherwise
-  // (web-speech exposes no stream at all — see lib/speech-level).
-  const speechLevel = useSpeechLevel({
-    isSpeaking: tts.isSpeaking,
-    getAudioElement: tts.getAudioElement,
-  })
-
-  // Companion WebSocket - receives speech events, sends user messages
-  const { send: sendToCompanion } = useCompanionWebSocket({
-    agentId: activeAgentId,
-    onSpeech: (text) => tts.speak(text),
-    onInterrupt: () => tts.stop(),
-  })
-
-  // Forward user messages to voice subsystem for conversation context
-  const handleMessageSent = useCallback((text: string) => {
-    sendToCompanion({ type: 'user_message', text })
-  }, [sendToCompanion])
-
-  // Repeat last spoken message
-  const handleRepeat = useCallback(() => {
-    sendToCompanion({ type: 'repeat' })
-  }, [sendToCompanion])
-
-  // Handle intercepted voice commands from CompanionInput
-  const handleCommandMatched = useCallback((match: VoiceCommandMatch) => {
-    switch (match.command.action) {
-      case 'repeat':
-        handleRepeat()
-        break
-      case 'stop':
-        tts.stop()
-        break
-      case 'mute':
-        if (!tts.isMuted) {
-          tts.stop()
-          tts.toggleMute()
-        }
-        break
-      case 'unmute':
-        if (tts.isMuted) {
-          tts.toggleMute()
-        }
-        break
-      case 'louder':
-        tts.setConfig({ volume: Math.min(1.0, tts.config.volume + 0.2) })
-        break
-      case 'quieter':
-        tts.setConfig({ volume: Math.max(0.1, tts.config.volume - 0.2) })
-        break
-      case 'faster':
-        tts.setConfig({ rate: Math.min(2.0, tts.config.rate + 0.2) })
-        break
-      case 'slower':
-        tts.setConfig({ rate: Math.max(0.5, tts.config.rate - 0.2) })
-        break
-    }
-  }, [handleRepeat, tts])
 
   // Find agent from URL param or selection
   useEffect(() => {
@@ -146,11 +77,11 @@ function CompanionContent() {
   const activeAgent = agents.find(a => a.id === activeAgentId)
   const { presenceOf } = useSessionActivity()
   const tmuxSessionName = activeAgent?.session?.tmuxSessionName
-  const isOnline = activeAgent?.session?.status === 'online'
+  const isOnline = !!activeAgent && isRunning(activeAgent)
 
   // Display name helpers
   const displayName = activeAgent
-    ? activeAgent.label || activeAgent.name || activeAgent.alias || 'Agent'
+    ? activeAgent.label || activeAgent.name || 'Agent'
     : 'Agent'
 
   const isAvatarUrl = activeAgent?.avatar &&
@@ -379,7 +310,7 @@ function CompanionContent() {
   }, [activeAgent, displayName])
 
   const getAgentDisplayName = (agent: Agent) => {
-    return agent.label || agent.name || agent.alias || agent.id
+    return agent.label || agent.name || agent.id
   }
 
   // Call duration timer
@@ -421,14 +352,12 @@ function CompanionContent() {
         {/* Full-bleed avatar */}
         <div className={`absolute inset-0 ${BORDER_GLOW[activityState]}`}>
           {isAvatarUrl ? (
-            /* Animated: blink, breathing, micro-sway, and a jaw driven by the
-               actual speech waveform. Offline desaturation is handled inside
-               the renderer, so it stays consistent with the motion state. */
+            /* Animated: blink, breathing, micro-sway. Offline desaturation is
+               handled inside the renderer, so it stays consistent with the motion state. */
             <FullBleedFace
               src={activeAgent!.avatar!}
               alt={displayName}
-              activity={tts.isSpeaking ? 'active' : activityState}
-              readLevel={speechLevel.read}
+              activity={activityState}
             />
           ) : (
             <div className={`absolute inset-0 ${
@@ -473,27 +402,6 @@ function CompanionContent() {
             )}
           </AnimatePresence>
 
-          {/* Speaking waveform */}
-          <AnimatePresence>
-            {tts.isSpeaking && (
-              <motion.div
-                className="absolute bottom-28 left-0 right-0 flex items-center justify-center gap-1 pointer-events-none"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-              >
-                {[...Array(5)].map((_, i) => (
-                  <motion.div
-                    key={i}
-                    className="w-1 rounded-full bg-teal-400/80"
-                    animate={{ height: [8, 24 + Math.random() * 16, 8] }}
-                    transition={{ duration: 0.6 + i * 0.1, repeat: Infinity, ease: 'easeInOut', delay: i * 0.08 }}
-                  />
-                ))}
-              </motion.div>
-            )}
-          </AnimatePresence>
-
           {/* Top bar - compact */}
           <div className="absolute top-0 left-0 right-0 p-3 z-20">
             <div className="flex flex-col items-center">
@@ -501,13 +409,10 @@ function CompanionContent() {
               <div className="flex items-center gap-1.5 mt-0.5">
                 {/* The shared status store: the same value every other view shows */}
                 <span className={`w-1.5 h-1.5 rounded-full ${
-                  PRESENCE_STYLE[activeAgent ? presenceOf(activeAgent, { online: !!isOnline }) : 'offline'].dot
+                  PRESENCE_STYLE[activeAgent ? presenceOf(activeAgent) : 'offline'].dot
                 }`} />
-                <span className={`text-xs drop-shadow-lg ${
-                  tts.isSpeaking ? 'text-teal-300'
-                  : isOnline ? 'text-white/70' : 'text-white/40'
-                }`}>
-                  {tts.isSpeaking ? 'Speaking...' : isOnline ? formatDuration(callDuration) : 'Offline'}
+                <span className={`text-xs drop-shadow-lg ${isOnline ? 'text-white/70' : 'text-white/40'}`}>
+                  {isOnline ? formatDuration(callDuration) : 'Offline'}
                 </span>
               </div>
             </div>
@@ -515,54 +420,12 @@ function CompanionContent() {
 
           {/* Bottom controls - compact */}
           <div className="absolute bottom-0 left-0 right-0 p-4 z-20">
-            {/* Voice input */}
+            {/* Typed or dictated input */}
             <div className="mb-3 mx-auto max-w-xs">
-              <CompanionInput agentId={activeAgentId} disabled={!isOnline} onMessageSent={handleMessageSent} onCommandMatched={handleCommandMatched} />
+              <CompanionInput agentId={activeAgentId} disabled={!isOnline} />
             </div>
 
             <div className="flex items-center justify-center gap-3">
-              {/* Mute */}
-              <button
-                onClick={() => { if (tts.isSpeaking) tts.stop(); tts.toggleMute() }}
-                disabled={!isOnline}
-                className={`w-12 h-12 rounded-full backdrop-blur-md flex items-center justify-center transition-all ${
-                  !isOnline ? 'bg-white/5 text-white/20 cursor-not-allowed'
-                  : tts.isMuted ? 'bg-white/20 text-white/60 hover:bg-white/30'
-                  : tts.isSpeaking ? 'bg-teal-500/30 text-teal-300 hover:bg-teal-500/40'
-                  : 'bg-white/10 text-white/80 hover:bg-white/20'
-                }`}
-                title={tts.isMuted ? 'Unmute' : 'Mute'}
-              >
-                {tts.isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className={`w-5 h-5 ${tts.isSpeaking ? 'animate-pulse' : ''}`} />}
-              </button>
-
-              {/* Repeat */}
-              <button
-                onClick={handleRepeat}
-                disabled={!isOnline}
-                className={`w-12 h-12 rounded-full backdrop-blur-md flex items-center justify-center transition-all ${
-                  !isOnline ? 'bg-white/5 text-white/20 cursor-not-allowed'
-                  : 'bg-white/10 text-white/80 hover:bg-white/20'
-                }`}
-                title="Say it again"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
-
-              {/* Settings */}
-              <button
-                onClick={() => isOnline && setShowVoiceSettings(!showVoiceSettings)}
-                disabled={!isOnline}
-                className={`w-12 h-12 rounded-full backdrop-blur-md flex items-center justify-center transition-all ${
-                  !isOnline ? 'bg-white/5 text-white/20 cursor-not-allowed'
-                  : showVoiceSettings ? 'bg-blue-500/30 text-blue-300'
-                  : 'bg-white/10 text-white/80 hover:bg-white/20'
-                }`}
-                title="Voice settings"
-              >
-                <Settings className="w-4 h-4" />
-              </button>
-
               {/* End call / Close popup */}
               <button
                 onClick={() => {
@@ -578,25 +441,6 @@ function CompanionContent() {
                 <PhoneOff className="w-4 h-4" />
               </button>
             </div>
-
-            {/* Voice Settings in popup */}
-            <AnimatePresence>
-              {showVoiceSettings && isOnline && (
-                <motion.div
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 20 }}
-                  transition={{ duration: 0.2 }}
-                  className="mt-3 mx-auto max-w-xs"
-                >
-                  <FloatingVoiceSettings
-                    config={tts.config}
-                    availableVoices={tts.availableVoices}
-                    onConfigChange={tts.setConfig}
-                  />
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
         </div>
 
@@ -711,27 +555,6 @@ function CompanionContent() {
           )}
         </AnimatePresence>
 
-        {/* Speaking waveform indicator */}
-        <AnimatePresence>
-          {tts.isSpeaking && (
-            <motion.div
-              className="absolute bottom-32 left-0 right-0 flex items-center justify-center gap-1 pointer-events-none"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-            >
-              {[...Array(5)].map((_, i) => (
-                <motion.div
-                  key={i}
-                  className="w-1 rounded-full bg-teal-400/80"
-                  animate={{ height: [8, 24 + Math.random() * 16, 8] }}
-                  transition={{ duration: 0.6 + i * 0.1, repeat: Infinity, ease: 'easeInOut', delay: i * 0.08 }}
-                />
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
         {/* ---- Floating Top Bar (FaceTime style) ---- */}
         <div className="absolute top-0 left-0 right-0 p-4 z-20">
           <div className="flex items-center justify-between">
@@ -749,21 +572,18 @@ function CompanionContent() {
               <div className="flex items-center gap-1.5 mt-0.5">
                 {/* The shared status store: the same value every other view shows */}
                 <span className={`w-1.5 h-1.5 rounded-full ${
-                  PRESENCE_STYLE[activeAgent ? presenceOf(activeAgent, { online: !!isOnline }) : 'offline'].dot
+                  PRESENCE_STYLE[activeAgent ? presenceOf(activeAgent) : 'offline'].dot
                 }`} />
                 <AnimatePresence mode="wait">
                   <motion.span
-                    key={tts.isSpeaking ? 'speaking' : activityState}
+                    key={activityState}
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.15 }}
-                    className={`text-xs drop-shadow-lg ${
-                      tts.isSpeaking ? 'text-teal-300'
-                      : isOnline ? 'text-white/70' : 'text-white/40'
-                    }`}
+                    className={`text-xs drop-shadow-lg ${isOnline ? 'text-white/70' : 'text-white/40'}`}
                   >
-                    {tts.isSpeaking ? 'Speaking...' : isOnline ? formatDuration(callDuration) : 'Offline'}
+                    {isOnline ? formatDuration(callDuration) : 'Offline'}
                   </motion.span>
                 </AnimatePresence>
               </div>
@@ -795,67 +615,12 @@ function CompanionContent() {
 
         {/* ---- Floating Bottom Controls (FaceTime style) ---- */}
         <div className="absolute bottom-0 left-0 right-0 p-6 z-20">
-          {/* Voice input */}
+          {/* Typed or dictated input */}
           <div className="mb-4 mx-auto max-w-sm">
-            <CompanionInput agentId={activeAgentId} disabled={!isOnline} onMessageSent={handleMessageSent} onCommandMatched={handleCommandMatched} />
+            <CompanionInput agentId={activeAgentId} disabled={!isOnline} />
           </div>
 
           <div className="flex items-center justify-center gap-4">
-            {/* Mute/Unmute */}
-            <button
-              onClick={() => {
-                if (tts.isSpeaking) tts.stop()
-                tts.toggleMute()
-              }}
-              disabled={!isOnline}
-              className={`w-14 h-14 rounded-full backdrop-blur-md flex items-center justify-center transition-all ${
-                !isOnline
-                  ? 'bg-white/5 text-white/20 cursor-not-allowed'
-                  : tts.isMuted
-                    ? 'bg-white/20 text-white/60 hover:bg-white/30'
-                    : tts.isSpeaking
-                      ? 'bg-teal-500/30 text-teal-300 hover:bg-teal-500/40'
-                      : 'bg-white/10 text-white/80 hover:bg-white/20'
-              }`}
-              title={tts.isMuted ? 'Unmute' : 'Mute'}
-            >
-              {tts.isMuted ? (
-                <VolumeX className="w-6 h-6" />
-              ) : (
-                <Volume2 className={`w-6 h-6 ${tts.isSpeaking ? 'animate-pulse' : ''}`} />
-              )}
-            </button>
-
-            {/* Repeat */}
-            <button
-              onClick={handleRepeat}
-              disabled={!isOnline}
-              className={`w-14 h-14 rounded-full backdrop-blur-md flex items-center justify-center transition-all ${
-                !isOnline
-                  ? 'bg-white/5 text-white/20 cursor-not-allowed'
-                  : 'bg-white/10 text-white/80 hover:bg-white/20 active:bg-white/30'
-              }`}
-              title="Say it again"
-            >
-              <RotateCcw className="w-5 h-5" />
-            </button>
-
-            {/* Voice Settings */}
-            <button
-              onClick={() => isOnline && setShowVoiceSettings(!showVoiceSettings)}
-              disabled={!isOnline}
-              className={`w-14 h-14 rounded-full backdrop-blur-md flex items-center justify-center transition-all ${
-                !isOnline
-                  ? 'bg-white/5 text-white/20 cursor-not-allowed'
-                  : showVoiceSettings
-                    ? 'bg-blue-500/30 text-blue-300'
-                    : 'bg-white/10 text-white/80 hover:bg-white/20'
-              }`}
-              title="Voice settings"
-            >
-              <Settings className="w-5 h-5" />
-            </button>
-
             {/* End Call / Switch Agent */}
             <button
               onClick={() => setShowAgentDialog(true)}
@@ -865,25 +630,6 @@ function CompanionContent() {
               <PhoneOff className="w-5 h-5" />
             </button>
           </div>
-
-          {/* Voice Settings Panel (slides up from bottom controls) */}
-          <AnimatePresence>
-            {showVoiceSettings && isOnline && (
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 20 }}
-                transition={{ duration: 0.2 }}
-                className="mt-4 mx-auto max-w-xs"
-              >
-                <FloatingVoiceSettings
-                  config={tts.config}
-                  availableVoices={tts.availableVoices}
-                  onConfigChange={tts.setConfig}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
         </div>
 
         {/* No agent selected state */}
@@ -935,12 +681,24 @@ function CompanionContent() {
           </button>
         </div>
 
+        {/* Chat or terminal (F111): the terminal stays mounted (the avatar reads its activity), hidden with visibility */}
+        {activeAgent && (
+          <div className="absolute right-3 z-30" style={{ top: 'calc(var(--mobile-header-h, 0px) + 8px)' }}>
+            <ChatTerminalSwitch mode={paneMode} onChange={setPaneMode} />
+          </div>
+        )}
         <div
           ref={terminalRef}
           className="absolute inset-0 md:inset-0"
-          style={{ top: 'var(--mobile-header-h, 0)' }}
+          style={{ top: 'var(--mobile-header-h, 0)', visibility: paneMode === 'terminal' ? 'visible' : 'hidden', pointerEvents: paneMode === 'terminal' ? 'auto' : 'none' }}
         />
-        {!tmuxSessionName && activeAgentId && (
+        {activeAgent && (
+          <div className="absolute inset-0 flex flex-col z-20 bg-room-bg pt-11 md:pt-11"
+            style={{ top: 'var(--mobile-header-h, 0)', visibility: paneMode === 'chat' ? 'visible' : 'hidden', pointerEvents: paneMode === 'chat' ? 'auto' : 'none' }}>
+            <ChatView key={activeAgent.id} agent={activeAgent} isActive={paneMode === 'chat'} />
+          </div>
+        )}
+        {!tmuxSessionName && activeAgentId && paneMode === 'terminal' && (
           <div className="absolute inset-0 flex items-center justify-center bg-room-bg">
             <div className="text-center text-gray-400">
               <WifiOff className="w-12 h-12 mx-auto mb-4 text-gray-600" />
@@ -1070,12 +828,10 @@ function FullBleedFace({
   src,
   alt,
   activity,
-  readLevel,
 }: {
   src: string
   alt: string
   activity: ActivityState
-  readLevel: () => number
 }) {
   const boxRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
@@ -1103,7 +859,6 @@ function FullBleedFace({
           width={size.w}
           height={size.h}
           activity={activity}
-          readLevel={readLevel}
           alt={alt}
         />
       )}

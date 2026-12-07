@@ -20,23 +20,28 @@
  *   - Doctor checks per agent and per install (services/doctor-checks.ts, docs/SPEC-DOCTOR.md)
  */
 
+import { liveClaudeSessions } from '@/lib/agent-runtime-kind.mjs'
+import { startupBlockedReason } from '@/lib/startup-watch'
+import { describeModules } from '@/lib/modules.mjs'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { getHosts, getSelfHostId, isSelf } from '@/lib/hosts-config'
-import { loadAgents } from '@/lib/agent-registry'
+import { loadAgents, getRegistryError } from '@/lib/agent-registry'
 import { agentBackupsDir } from '@/lib/agent-backup-retention'
 import { hasChannel, isChannelVerified } from '@/lib/channel-bridge.mjs'
 import { tmux } from '@/lib/tmux-safe.mjs'
 import { loadKeyPair } from '@/lib/amp-keys'
 import { deriveDidKey } from '@/lib/amp-did'
 import { type ServiceResult, invalidRequest, runtimeConflict, serviceError } from '@/services/service-errors'
+import { getPolicy, type PolicyReport } from '@/services/policy-service'
+import { quarantineHealth } from '@/lib/policy-approvals'
 import {
   type DiagnosticStatus, type DiagnosticCheck, type DiagnosticCategory,
   checkAgentFolders, checkNameHints, checkAmpMailboxes, checkGhostAgents, checkOutsideAgents,
-  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, readAppVersion, runningAppVersion,
+  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkLegacyBootEntry, checkHeadlessTokenFile, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, checkModules, readAppVersion, runningAppVersion,
   liveTmuxNames, ghostSavers, listDeletedAgentBackups, dirBytes, formatBytes,
 } from '@/services/doctor-checks'
 
@@ -150,6 +155,18 @@ function checkAgentRegistry(): DiagnosticCheck {
     // Count agents
     const agents = loadAgents()
     const activeAgents = agents.filter(a => !a.deletedAt)
+
+    // B042: the file is there but does not parse. Saves are refused until it is fixed.
+    const unreadable = getRegistryError()
+    if (unreadable) {
+      return {
+        name: 'agent-registry',
+        status: 'fail',
+        message: `${registryFile} cannot be read (${unreadable.error}). AI Maestro will not save agent changes until it is fixed.`,
+        hint: `Repair the file, or put back registry.json.last-good or a registry.backup.*.json from the same folder. Saving resumes once it reads.${unreadable.backup ? ` The unreadable file was copied to ${unreadable.backup}.` : ''}`,
+        details: { path: registryFile, ...unreadable, agentsInMemory: agents.length },
+      }
+    }
 
     return {
       name: 'agent-registry',
@@ -314,9 +331,16 @@ function checkNodeVersion(): DiagnosticCheck {
 async function checkDiskSpace(): Promise<DiagnosticCheck> {
   const targetDir = path.join(os.homedir(), '.aimaestro')
   try {
-    // argv, no shell: df's last line, 4th column is the free space in KB
-    const { stdout } = await execFileAsync('df', ['-k', targetDir], { timeout: 5000 })
-    const availableKB = parseInt(stdout.trim().split('\n').pop()?.trim().split(/\s+/)[3] ?? '', 10)
+    let availableKB: number
+    if (process.platform === 'win32') {
+      // No df on Windows (F041): Node asks the volume itself
+      const st = fs.statfsSync(fs.existsSync(targetDir) ? targetDir : os.homedir())
+      availableKB = Math.floor((st.bavail * st.bsize) / 1024)
+    } else {
+      // argv, no shell: df's last line, 4th column is the free space in KB
+      const { stdout } = await execFileAsync('df', ['-k', targetDir], { timeout: 5000 })
+      availableKB = parseInt(stdout.trim().split('\n').pop()?.trim().split(/\s+/)[3] ?? '', 10)
+    }
     if (isNaN(availableKB)) {
       return {
         name: 'disk-space',
@@ -452,10 +476,19 @@ async function buildReport(): Promise<ServiceResult<DiagnosticReport>> {
     ['outside-agents', () => checkOutsideAgents(agents, tmuxNames)],
     ['deleted-agent-backups', () => checkDeletedAgentBackups(agents, agentBackupsDir())],
     ['app-version', () => checkAppVersion(version, readAppVersion(repoDir))],
-    ['claude-hook', () => checkClaudeHook(home, repoDir)],
+    ['claude-hook', () => checkClaudeHook(home, repoDir, agents)],
+    ['crashed-agents', () => checkCrashedAgents(agents)],
+    ['startup-blocked', () => checkStartupBlocked(agents, startupBlockedReason)],
+    ['shared-folder', () => checkSharedFolder(agents, liveClaudeSessions())],
+    ['legacy-boot-entry', () => checkLegacyBootEntry()],
+    ['headless-token-file', () => checkHeadlessTokenFile()],
     ['amp-scripts', () => checkAmpScripts(home, repoDir)],
     ['agent-programs', () => checkAgentPrograms(agents, home)],
     ['amp-refusals', () => checkAmpRefusals()],
+    ['cross-origin', () => checkCrossOrigin()],
+    ['policy', () => checkPolicyRules(getPolicy().data as PolicyReport)],
+    ['policy-approvals', () => checkPolicyApprovals(quarantineHealth())],
+    ['modules', () => { const r = (globalThis as { _modules?: unknown[] })._modules; return checkModules(r ? describeModules(r) : null) }],
   ] as [string, () => DiagnosticCheck | Promise<DiagnosticCheck>][]).map(async ([name, run]): Promise<DiagnosticCheck> => {
     // One broken check must not take the report down
     try { return await run() } catch (error: any) {
@@ -565,7 +598,7 @@ async function deleteGhost(agentId: string): Promise<ServiceResult<{ ok: true; m
 
   // Dynamic: the agents service pulls in the whole runtime, which diagnostics does not otherwise need
   const { deleteAgentById } = await import('@/services/agents-core-service')
-  const deleted = await deleteAgentById(agent.id, true)
+  const deleted = await deleteAgentById(agent.id, true, { kind: 'system' }) // the Doctor's own repair
   if (deleted.status !== 200) return deleted as ServiceResult<never>
   return { data: { ok: true, message: `Deleted ${agent.name}; a backup is in ~/.aimaestro/backups/agents/` }, status: 200 }
 }

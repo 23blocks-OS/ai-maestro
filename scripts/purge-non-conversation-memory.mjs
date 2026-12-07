@@ -13,6 +13,9 @@
  *   node scripts/purge-non-conversation-memory.mjs --apply            # delete, all agents
  *   node scripts/purge-non-conversation-memory.mjs --agent <id>       # one agent
  *   node scripts/purge-non-conversation-memory.mjs --agents-dir <dir> # a copy, not ~/.aimaestro/agents
+ *   node scripts/purge-non-conversation-memory.mjs --apply --drop-backups
+ *       # deletes each backup once the kept rows are counted again and match (a 20 GB agent needs 20 GB free
+ *       # for its backup; keeping every backup of a host can need more disk than the host has)
  *
  * Dry run is the default. --apply first copies each agent.db next to itself as
  * agent.db.before-purge-<time> (it needs that much free disk), and stops for that agent if the
@@ -82,6 +85,10 @@ export async function purgeOne(dbPath, { apply = false, now = () => new Date() }
       }
     }
     stat.deleted = ids.length
+    // The kept rows, counted again: a backup is only dropped when nothing kept went missing
+    const kept = Object.fromEntries(roleRows.filter(([r]) => KEEP_ROLES.includes(r)))
+    const after = Object.fromEntries(await q('?[role, count(msg_id)] := *messages{msg_id, role}'))
+    stat.keptIntact = Object.keys(after).every((r) => KEEP_ROLES.includes(r)) && KEEP_ROLES.every((r) => (kept[r] || 0) === (after[r] || 0))
     return stat
   } finally {
     db.close()
@@ -91,6 +98,7 @@ export async function purgeOne(dbPath, { apply = false, now = () => new Date() }
 async function main() {
   const args = process.argv.slice(2)
   const APPLY = args.includes('--apply')
+  const DROP_BACKUPS = args.includes('--drop-backups')
   const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null)
   const ONLY = arg('--agent')
   const AGENTS_DIR = arg('--agents-dir') || path.join(os.homedir(), '.aimaestro', 'agents')
@@ -119,6 +127,11 @@ async function main() {
       console.log(`${id.slice(0, 8)}  ${String(r.before).padStart(8)} MB  ${String(r.total).padStart(8)} rows  ${String(r.doomed).padStart(7)} not conversation  (${roles})${r.backup ? `  backup ${path.basename(r.backup)}` : ''}`)
       if (APPLY && r.deleted) {
         try { execFileSync('sqlite3', [dbPath, 'VACUUM;'], { stdio: 'pipe' }) } catch { console.warn(`  (VACUUM skipped; run: sqlite3 ${dbPath} VACUUM;)`) }
+        console.log(`  now ${mb(dbPath)} MB; kept rows ${r.keptIntact ? 'all there' : 'CHANGED: backup kept'}`)
+        if (DROP_BACKUPS && r.keptIntact) {
+          for (const suffix of ['', '-wal', '-shm']) fs.rmSync(r.backup + suffix, { force: true })
+          console.log('  backup dropped')
+        }
       }
     } catch (e) {
       console.log(`${id.slice(0, 8)}  failed: ${e.message || e}`)

@@ -15,6 +15,8 @@ vi.mock('@/lib/hosts-config', () => ({
   getSelfHostId: () => 'test-host',
   isSelf: (hostId: string) => hostId?.toLowerCase() === 'test-host',
   isSelfHost: (host: { id: string }) => host.id?.toLowerCase() === 'test-host',
+  getPeerHosts: () => [{ id: 'mac-mini', url: 'http://mini:23000' }],
+  getHosts: () => [],
 }))
 
 vi.mock('@/lib/amp-inbox-writer', () => ({
@@ -43,6 +45,7 @@ let fileStore: Record<string, string> = {}
 let fileMtimes: Record<string, number> = {}
 let dirStore: Set<string> = new Set()
 let mtimeCounter = 0
+let openFds: string[] = []
 
 vi.mock('fs', () => {
   return {
@@ -59,10 +62,32 @@ vi.mock('fs', () => {
         }
         return fileStore[p]
       },
-      writeFileSync: (p: string, data: string, _encoding?: string) => {
-        fileStore[p] = data
-        fileMtimes[p] = ++mtimeCounter
+      writeFileSync: (p: string | number, data: string, _encoding?: string) => {
+        const file = typeof p === 'number' ? openFds[p] : p
+        fileStore[file] = data
+        fileMtimes[file] = ++mtimeCounter
       },
+      // lib/atomic-write.mjs: temp file, fsync, rename
+      lstatSync: (p: string) => {
+        if (fileStore[p] === undefined) throw Object.assign(new Error(`ENOENT: lstat '${p}'`), { code: 'ENOENT' })
+        return { isSymbolicLink: () => false, mode: 0o100644, mtimeMs: fileMtimes[p] || 0 }
+      },
+      openSync: (p: string, flag: string) => {
+        if (flag === 'wx' && fileStore[p] !== undefined) throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' })
+        if (flag === 'wx') fileStore[p] = ''
+        openFds.push(p)
+        return openFds.length - 1
+      },
+      fchmodSync: () => {},
+      fsyncSync: () => {},
+      closeSync: () => {},
+      renameSync: (from: string, to: string) => {
+        fileStore[to] = fileStore[from]
+        delete fileStore[from]
+        fileMtimes[to] = ++mtimeCounter
+      },
+      unlinkSync: (p: string) => { delete fileStore[p] },
+      copyFileSync: (from: string, to: string) => { fileStore[to] = fileStore[from] },
       statSync: (p: string) => {
         if (fileStore[p] === undefined) {
           throw new Error(`ENOENT: no such file or directory, stat '${p}'`)
@@ -101,7 +126,9 @@ import {
   addSessionToAgent,
   incrementAgentMetric,
   updateAgentWorkingDirectory,
+  checkMeshAgentExists,
 } from '@/lib/agent-registry'
+import { peerAgents } from '@/services/shared-state'
 import type { Agent, CreateAgentRequest } from '@/types/agent'
 
 // ============================================================================
@@ -188,6 +215,15 @@ describe('saveAgents / loadAgents round-trip', () => {
     expect(loaded).toHaveLength(1)
     expect(loaded[0].name).toBe('round-trip')
     expect(loaded[0].id).toBe(agent.id)
+  })
+
+  it('never stores what the agent list computes while it runs', () => {
+    createAgent(makeCreateRequest({ name: 'live-fields' }))
+    const listed = loadAgents().map(a => ({ ...a, lifecycle: 'running', inMeeting: 'room-1', sharedFolder: [{ pid: 1, where: 'x' }], session: { status: 'online' }, isOrphan: false })) as any
+    saveAgents(listed)
+    const stored = loadAgents()[0] as any
+    expect(stored.name).toBe('live-fields')
+    for (const k of ['lifecycle', 'inMeeting', 'sharedFolder', 'session', 'isOrphan']) expect(stored[k]).toBeUndefined()
   })
 
   it('invalidates cache after saveAgents', () => {
@@ -1083,5 +1119,46 @@ describe('incrementAgentMetric', () => {
   it('returns false for non-existent agent', () => {
     const result = incrementAgentMetric('nonexistent', 'totalApiCalls')
     expect(result).toBe(false)
+  })
+})
+
+describe('checkMeshAgentExists', () => {
+  beforeEach(() => { resetStore(); peerAgents.clear() })
+  afterEach(() => { peerAgents.clear(); vi.unstubAllGlobals() })
+
+  it('answers an exact name from a connected peer\'s /mesh copy without asking it', async () => {
+    peerAgents.set('mac-mini', { items: { r1: { id: 'r1', name: 'Dahlia', hostId: 'mac-mini', sessions: [] } }, seq: 1, okAt: 1, connected: true })
+    const f = vi.fn()
+    vi.stubGlobal('fetch', f)
+    const r = await checkMeshAgentExists('dahlia')
+    expect(r).toMatchObject({ exists: true, host: 'mac-mini', agent: { id: 'r1', name: 'Dahlia' } })
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('matches a session name and the last segment of a name in the copy, like the peer would', async () => {
+    peerAgents.set('mac-mini', { items: { r1: { id: 'r1', name: 'website', hostId: 'mac-mini' }, r2: { id: 'r2', name: '23blocks-api-crm', hostId: 'mac-mini' } }, seq: 1, okAt: 1, connected: true })
+    const f = vi.fn(); vi.stubGlobal('fetch', f)
+    expect((await checkMeshAgentExists('website_1')).agent?.id).toBe('r1')
+    expect((await checkMeshAgentExists('crm')).agent?.id).toBe('r2')
+    expect((await checkMeshAgentExists('r2')).agent?.id).toBe('r2')
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('a miss on a connected peer asks nobody: its list is complete', async () => {
+    peerAgents.set('mac-mini', { items: { r1: { id: 'r1', name: 'website' } }, seq: 1, okAt: 1, connected: true })
+    const f = vi.fn(); vi.stubGlobal('fetch', f)
+    const r = await checkMeshAgentExists('nobody')
+    expect(r.exists).toBe(false)
+    expect(r.checkedHosts).toContain('mac-mini')
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('asks the peers on a miss, and ignores a dropped peer\'s copy', async () => {
+    peerAgents.set('mac-mini', { items: { r1: { id: 'r1', name: 'dahlia' } }, seq: 1, okAt: 1, connected: false })
+    const f = vi.fn(async () => ({ ok: true, json: async () => ({}) }))
+    vi.stubGlobal('fetch', f)
+    const r = await checkMeshAgentExists('dahlia')
+    expect(r.exists).toBe(false)
+    expect(f).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,10 +1,10 @@
 'use client'
 
-import { Server, Stethoscope, HelpCircle, Info, Compass, FlaskConical, Webhook, Globe, Store, Brain, SquareTerminal } from 'lucide-react'
+import { ShieldCheck, Server, KeyRound, Stethoscope, HelpCircle, Info, Compass, FlaskConical, Webhook, Globe, Store, Brain, SquareTerminal, AudioLines, Shapes, Puzzle } from 'lucide-react'
 
 interface SettingsSidebarProps {
-  activeSection: 'hosts' | 'doctor' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace'
-  onSectionChange: (section: 'hosts' | 'doctor' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace') => void
+  activeSection: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules'
+  onSectionChange: (section: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules') => void
 }
 
 export default function SettingsSidebar({ activeSection, onSectionChange }: SettingsSidebarProps) {
@@ -16,10 +16,22 @@ export default function SettingsSidebar({ activeSection, onSectionChange }: Sett
       description: 'Manage remote workers',
     },
     {
+      id: 'accounts' as const,
+      label: 'Accounts',
+      icon: KeyRound,
+      description: 'Which account each agent uses',
+    },
+    {
       id: 'doctor' as const,
       label: 'Doctor',
       icon: Stethoscope,
       description: 'Check agents and hosts',
+    },
+    {
+      id: 'approvals' as const,
+      label: 'Approvals',
+      icon: ShieldCheck,
+      description: 'Messages and calls waiting',
     },
     {
       id: 'domains' as const,
@@ -44,6 +56,24 @@ export default function SettingsSidebar({ activeSection, onSectionChange }: Sett
       label: 'Terminal',
       icon: SquareTerminal,
       description: 'Copy on select, scrolling',
+    },
+    {
+      id: 'voice' as const,
+      label: 'Voice',
+      icon: AudioLines,
+      description: 'Voiceprint consent text',
+    },
+    {
+      id: 'agent-types' as const,
+      label: 'Agent types',
+      icon: Shapes,
+      description: 'Add types from a repo',
+    },
+    {
+      id: 'modules' as const,
+      label: 'Modules',
+      icon: Puzzle,
+      description: 'Features that plug in',
     },
     {
       id: 'marketplace' as const,

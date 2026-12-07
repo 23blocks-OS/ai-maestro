@@ -535,6 +535,11 @@ if [ "$MISSING_COUNT" -gt 0 ]; then
         fi
         print_success "tmux installed"
     fi
+    # tmux 3.8 or newer: Linux packages are often older, so this builds the release when needed
+    if [ -x scripts/install-tmux.sh ] && ! scripts/install-tmux.sh --check >/dev/null 2>&1; then
+        print_step "Updating tmux to 3.8 or newer..."
+        scripts/install-tmux.sh || print_warning "Could not update tmux; AI Maestro still works. Run scripts/install-tmux.sh later."
+    fi
 
     # Install jq (optional)
     if [ "$NEED_JQ" = true ]; then
@@ -941,6 +946,13 @@ if [ -n "$INSTALL_DIR" ] && [ "$SKIP_TOOLS" != true ]; then
             ./install-agent-cli.sh
         fi
         TOOLS_INSTALLED=$((TOOLS_INSTALLED + 1))
+    fi
+
+    # aim-secret on the PATH, with a store that can save on this machine (#857)
+    if [ -x "scripts/install-aim-secret.sh" ]; then
+        echo ""
+        print_step "Installing aim-secret (credentials agents use without seeing them)..."
+        ./scripts/install-aim-secret.sh || print_warning "Could not install aim-secret (re-run: ./scripts/install-aim-secret.sh)"
     fi
 
     # The way back in: the ai-maestro command, the AI Maestro app (macOS) or menu entry (Linux desktop)

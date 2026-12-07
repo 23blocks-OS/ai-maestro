@@ -19,7 +19,7 @@ import { autoPickAgent, loadLastAgent, saveLastAgent } from '@/lib/last-agent'
 import { useDeviceType } from '@/hooks/useDeviceType'
 import { AgentSubconsciousIndicator } from '@/components/AgentSubconsciousIndicator'
 import MigrationBanner from '@/components/MigrationBanner'
-import { VersionChecker } from '@/components/VersionChecker'
+import Footer from '@/components/Footer'
 import AgentSearch from '@/components/AgentSearch'
 import TranscriptExport from '@/components/TranscriptExport'
 import AgentPlayback from '@/components/AgentPlayback'
@@ -28,7 +28,8 @@ import { TerminalProvider } from '@/contexts/TerminalContext'
 import { useToast } from '@/contexts/ToastContext'
 import { Terminal, Mail, User, GitBranch, MessageSquare, Share2, FileText, Moon, Power, Loader2, Brain, Plus, Search, Download, Play, ExternalLink, PanelTop, Zap, KanbanSquare, LayoutGrid } from 'lucide-react'
 import { agentToSession, getAgentBaseUrl } from '@/lib/agent-utils'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
+import { isRunning, isHibernated as isHibernatedAgent } from '@/lib/agent-presence'
 import { buildWakeBody, type WakeChoiceOptions } from '@/lib/wake-request'
 import { canWakeInOneClick, oneClickWakeOptions, oneClickToast } from '@/lib/wake-flow'
 
@@ -153,7 +154,7 @@ export default function DashboardPage() {
 
   // Compute selectable agents: online + hibernated (offline with session config)
   const selectableAgents = useMemo(
-    () => agents.filter(a => a.session?.status === 'online' || (a.sessions && a.sessions.length > 0)),
+    () => agents.filter(a => isRunning(a) || (a.sessions && a.sessions.length > 0)),
     [agents]
   )
 
@@ -315,72 +316,9 @@ export default function DashboardPage() {
     if (pick) setActiveAgentId(pick)
   }, [hasOnlineAgents, activeAgentId, firstOnlineAgentId])
 
-  // Initialize agent memories for all agents on load
-  useEffect(() => {
-    if (agents.length === 0) return
-
-    const initKey = 'aimaestro-agents-initialized'
-    const lastInit = sessionStorage.getItem(initKey)
-    const now = Date.now()
-
-    if (lastInit && (now - parseInt(lastInit)) < 3600000) {
-      console.log('[Dashboard] Agent memories already initialized in this session')
-      return
-    }
-
-    // Timeout for memory initialization - 15s for local, 20s for remote
-    const INIT_TIMEOUT_LOCAL = 15000
-    const INIT_TIMEOUT_REMOTE = 20000
-
-    const initializeAgentMemories = async () => {
-      console.log(`[Dashboard] Initializing memory for ${agents.length} agents...`)
-
-      const initPromises = agents.map(async (agent) => {
-        const baseUrl = getAgentBaseUrl(agent)
-        const timeout = baseUrl ? INIT_TIMEOUT_REMOTE : INIT_TIMEOUT_LOCAL
-        const controller = new AbortController()
-        const timeoutId = setTimeout(() => controller.abort(), timeout)
-
-        try {
-          // Use agent's hostUrl to route to correct host for remote agents
-          const checkResponse = await fetch(`${baseUrl}/api/agents/${agent.id}/memory`, {
-            signal: controller.signal
-          })
-          clearTimeout(timeoutId)
-          const checkData = await checkResponse.json()
-
-          if (!checkData.success || (!checkData.sessions?.length && !checkData.projects?.length)) {
-            console.log(`[Dashboard] Initializing memory for agent ${agent.id}`)
-            const initController = new AbortController()
-            const initTimeoutId = setTimeout(() => initController.abort(), timeout)
-            await fetch(`${baseUrl}/api/agents/${agent.id}/memory`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ populateFromSessions: true }),
-              signal: initController.signal
-            })
-            clearTimeout(initTimeoutId)
-          }
-          return { agent: agent.id, success: true }
-        } catch (error) {
-          clearTimeout(timeoutId)
-          const errorMsg = error instanceof Error && error.name === 'AbortError'
-            ? `Timed out after ${timeout / 1000}s`
-            : error
-          console.error(`[Dashboard] Failed to initialize agent ${agent.id}:`, errorMsg)
-          return { agent: agent.id, success: false, error: errorMsg }
-        }
-      })
-
-      // Use Promise.allSettled so one slow/failed agent doesn't block others
-      const results = await Promise.allSettled(initPromises)
-      const successful = results.filter(r => r.status === 'fulfilled' && r.value?.success).length
-      console.log(`[Dashboard] Agent memory initialization complete: ${successful}/${agents.length} succeeded`)
-      sessionStorage.setItem(initKey, now.toString())
-    }
-
-    initializeAgentMemories()
-  }, [agents])
+  // No memory work from the browser: each host loads its own agents' memory at startup (lib/agent-startup.ts).
+  // The dashboard used to ask every agent on every host for its memory on load (~180 requests); each one loads the
+  // agent's memory runtime on its host, so a busy host thrashed and its other requests (canvas, terminals) queued.
 
   // Fetch unread message count for active agent
   useEffect(() => {
@@ -465,7 +403,7 @@ export default function DashboardPage() {
   const handleStartSession = async (agent: Agent) => {
     try {
       // Use agent name as session name (new schema)
-      const sessionName = agent.name || agent.alias || `${(agent.tags || []).join('-')}-unnamed`.replace(/^-/, '')
+      const sessionName = agent.name || `${(agent.tags || []).join('-')}-unnamed`.replace(/^-/, '')
       const workingDirectory = agent.workingDirectory || agent.sessions?.[0]?.workingDirectory || agent.preferences?.defaultWorkingDirectory
 
       const response = await fetch('/api/sessions/create', {
@@ -510,7 +448,7 @@ export default function DashboardPage() {
       setWakeDialogAgent(agent)
       return
     }
-    const t = oneClickToast(agent.alias || agent.name, agent)
+    const t = oneClickToast(agent.name, agent)
     addToast({ type: t.handsOff ? 'warning' : 'info', title: t.title, message: t.message, duration: 4000 })
     void performWake(agent, '', oneClickWakeOptions(agent))
   }
@@ -526,7 +464,7 @@ export default function DashboardPage() {
     setSwitchingModeId(agent.id)
     const r = await requestRuntimeMode(agent.id, mode)
     setSwitchingModeId(null)
-    addToast({ type: r.ok ? 'info' : 'error', title: r.ok ? `${agent.label || agent.name || agent.alias}: ${mode} mode` : 'Could not switch mode', message: r.message, duration: r.ok ? 4000 : 10000 })
+    addToast({ type: r.ok ? 'info' : 'error', title: r.ok ? `${agent.label || agent.name}: ${mode} mode` : 'Could not switch mode', message: r.message, duration: r.ok ? 4000 : 10000 })
     refreshAgents()
     if (r.ok) setActiveTab(mode === 'streaming' ? 'streaming' : 'terminal')
     return r.ok
@@ -573,7 +511,7 @@ export default function DashboardPage() {
       if (data?.programStarted === false && data?.programError) {
         addToast({
           type: 'warning',
-          title: `${agent.alias || agent.name} woke, but its program did not start`,
+          title: `${agent.name} woke, but its program did not start`,
           message: data.programError,
           duration: 15000,
         })
@@ -779,7 +717,7 @@ export default function DashboardPage() {
                     <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-violet-900/30 flex items-center justify-center">
                       <Terminal className="w-10 h-10 text-violet-400" />
                     </div>
-                    <p className="text-xl mb-2 text-gray-300">{activeAgent.label || activeAgent.name || activeAgent.alias}</p>
+                    <p className="text-xl mb-2 text-gray-300">{activeAgent.label || activeAgent.name}</p>
                     <p className="text-sm mb-2 text-gray-500">Standalone Agent</p>
                     <p className="text-xs text-gray-600">This agent is running outside tmux. No terminal view available.</p>
                     <button
@@ -796,7 +734,7 @@ export default function DashboardPage() {
                     <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-gray-800 flex items-center justify-center">
                       <User className="w-10 h-10 text-gray-500" />
                     </div>
-                    <p className="text-xl mb-2 text-gray-300">{activeAgent.label || activeAgent.name || activeAgent.alias}</p>
+                    <p className="text-xl mb-2 text-gray-300">{activeAgent.label || activeAgent.name}</p>
                     <p className="text-sm mb-4 text-gray-500">This agent is offline</p>
                     <button
                       onClick={() => handleStartSession(activeAgent)}
@@ -821,7 +759,7 @@ export default function DashboardPage() {
               if (!agent) return null
 
               const isActive = true  // We only render the active agent
-              const isHibernated = agent.session?.status !== 'online' && (agent.sessions && agent.sessions.length > 0)
+              const isHibernated = isHibernatedAgent(agent)
               const session = agentToSession(agent)
               const agentMode = runtimeModeOf(agent)  // 'terminal' | 'streaming', from the server
 
@@ -1037,7 +975,7 @@ export default function DashboardPage() {
                             <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-amber-900/30 flex items-center justify-center">
                               <Zap className="w-10 h-10 text-amber-400" />
                             </div>
-                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name || agent.alias}</p>
+                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
                             <p className="text-sm mb-2 text-gray-500">Terminal is disabled while this agent runs in streaming mode</p>
                             <p className="text-xs text-gray-600 mb-4">Only one mode runs at a time. Switching stops the streaming session and opens the same conversation in the terminal.</p>
                             <div className="flex gap-2 justify-center">
@@ -1063,7 +1001,7 @@ export default function DashboardPage() {
                             <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-yellow-900/30 flex items-center justify-center">
                               <Moon className="w-10 h-10 text-yellow-500" />
                             </div>
-                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name || agent.alias}</p>
+                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
                             <p className="text-sm mb-4 text-gray-500">This agent is hibernating</p>
                             <button
                               onClick={(e) => handleWakeAgent(agent, e.shiftKey)}
@@ -1100,7 +1038,7 @@ export default function DashboardPage() {
                             <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-violet-900/30 flex items-center justify-center">
                               <Terminal className="w-10 h-10 text-violet-400" />
                             </div>
-                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name || agent.alias}</p>
+                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
                             <p className="text-sm mb-2 text-gray-500">Standalone Agent</p>
                             <p className="text-xs text-gray-600 mb-4">This agent is running outside tmux (plain terminal, API-only, or remote host). No terminal view available.</p>
                             <button
@@ -1113,7 +1051,7 @@ export default function DashboardPage() {
                         </div>
                       ) : (
                         <ErrorBoundary fallbackLabel="Terminal">
-                          <TerminalView session={session} isVisible={isActive && activeTab === 'terminal'} avatar={{ src: agent.avatar, hostUrl: getAgentBaseUrl(agent) }} />
+                          <TerminalView session={session} isVisible={isActive && activeTab === 'terminal'} avatar={{ src: agent.avatar, hostUrl: getAgentBaseUrl(agent) }} agent={agent} />
                         </ErrorBoundary>
                       )
                     ) : !isActive ? (
@@ -1127,7 +1065,7 @@ export default function DashboardPage() {
                             <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-yellow-900/30 flex items-center justify-center">
                               <Moon className="w-10 h-10 text-yellow-500" />
                             </div>
-                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name || agent.alias}</p>
+                            <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
                             <p className="text-sm mb-4 text-gray-500">Wake this agent to use the chat interface</p>
                             <button
                               onClick={(e) => handleWakeAgent(agent, e.shiftKey)}
@@ -1163,11 +1101,11 @@ export default function DashboardPage() {
                           <ChatView agent={agent} isActive={true} />
                         </ErrorBoundary>
                       )
-                    ) : activeTab === 'streaming' && agentMode !== 'streaming' && agent.session?.status === 'online' && !agent.session?.standalone ? (
+                    ) : activeTab === 'streaming' && agentMode !== 'streaming' && agent.session?.runtime === 'terminal' ? (
                       // Its terminal is running: the server refuses a stream beside it, so offer the switch
                       <div className="flex-1 flex items-center justify-center text-gray-400">
                         <div className="text-center max-w-md">
-                          <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name || agent.alias}</p>
+                          <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
                           <p className="text-sm mb-2 text-gray-500">This agent is running in its terminal</p>
                           <p className="text-xs text-gray-600 mb-4">Only one mode runs at a time. Switching stops the terminal and opens the same conversation here.</p>
                           <button
@@ -1192,8 +1130,8 @@ export default function DashboardPage() {
                           agentId={agent.id}
                           allAgents={onlineAgents.map(a => ({
                             id: a.id,
-                            name: a.name || a.alias || a.id,  // Technical name for lookups
-                            alias: a.label || a.name || a.alias || a.id,  // Display name for UI
+                            name: a.name || a.id,  // Technical name for lookups
+                            alias: a.label || a.name || a.id,  // Display name for UI
                             tmuxSessionName: a.session?.tmuxSessionName,
                             hostId: a.hostId
                           }))}
@@ -1253,7 +1191,7 @@ export default function DashboardPage() {
                       <div className="flex-1 overflow-auto p-4">
                         <AgentSearch
                           agentId={agent.id}
-                          agentName={agent.label || agent.name || agent.alias}
+                          agentName={agent.label || agent.name}
                           className="max-w-4xl mx-auto"
                         />
                       </div>
@@ -1262,7 +1200,7 @@ export default function DashboardPage() {
                         <AgentPlayback
                           agentId={agent.id}
                           sessionId={session.id}
-                          agentName={agent.label || agent.name || agent.alias}
+                          agentName={agent.label || agent.name}
                           className="max-w-4xl mx-auto"
                         />
                       </div>
@@ -1270,7 +1208,7 @@ export default function DashboardPage() {
                       <div className="flex-1 overflow-auto p-4">
                         <TranscriptExport
                           agentId={agent.id}
-                          agentName={agent.label || agent.name || agent.alias}
+                          agentName={agent.label || agent.name}
                           className="max-w-4xl mx-auto"
                         />
                       </div>
@@ -1282,35 +1220,7 @@ export default function DashboardPage() {
           </main>
         </div>
 
-        {/* Footer */}
-        <footer className="border-t border-gray-800 bg-gray-950 px-4 py-2 flex-shrink-0">
-          <div className="flex flex-col md:flex-row justify-between items-center gap-1 md:gap-0 md:h-5">
-            <p className="text-xs md:text-sm text-white leading-none">
-              <VersionChecker /> • Made with <span className="text-red-500 text-lg inline-block scale-x-125">♥</span> in Boulder Colorado
-            </p>
-            <p className="text-xs md:text-sm text-white leading-none">
-              Concept by{' '}
-              <a
-                href="https://x.com/jkpelaez"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-gray-300 transition-colors"
-              >
-                Juan Peláez
-              </a>{' '}
-              @{' '}
-              <a
-                href="https://23blocks.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-red-500 hover:text-red-400 transition-colors"
-              >
-                23blocks
-              </a>
-              . Coded by Claude
-            </p>
-          </div>
-        </footer>
+        <Footer />
 
         {/* Agent Profile Panel */}
         {profileAgent && (
@@ -1351,6 +1261,7 @@ export default function DashboardPage() {
           defaultProgram={(wakeDialogAgent as any)?.program}
           defaultLaunchOptions={(wakeDialogAgent as any)?.launchOptions}
           hostUrl={(wakeDialogAgent as any)?.hostUrl}
+          agent={wakeDialogAgent}
         />
 
         {/* Help Panel */}

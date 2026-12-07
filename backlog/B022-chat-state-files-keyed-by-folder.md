@@ -1,6 +1,6 @@
 # B022 — Hook state files are keyed by folder, not by agent or session
 
-**Status:** Todo
+**Status:** Done (0.107.33, plugin 1.19.38)
 **Type:** Bug
 **Created:** 2026-11-02
 
@@ -26,3 +26,10 @@ Low frequency now, but wrong status and missed notifications are the bugs people
   hookState watchers, `pruneChatState`, the announced, notified and recalled helpers in the hook.
 - Migration: read both names for one release.
 - Effort: M. Open question: does the server always know the agent id when it reads the state?
+
+## Fixed 2026-12-02
+
+- `.announced` and `.notified` are keyed by the agent id the hook resolved (by folder when it resolved none), and the folder's file is still read when the agent's is missing (one release). This also fixes a worse case than the one above: an agent in a subfolder started from an empty list and was told about old messages again.
+- `.recalled` is keyed by session, so two sessions in one folder no longer overwrite each other's list.
+- The status file (`<cwd-hash>.json`) stays per folder on purpose: the server already keeps the hook's report per agent (`hookStatusMap`) and takes the newer of the two (B038), and it needs the folder file for the transcript path. The open question (does the server know the agent id) is moot for it.
+- Test: `tests/hook-state-by-agent.test.ts`.

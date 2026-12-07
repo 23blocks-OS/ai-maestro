@@ -3,6 +3,7 @@
 import LiveAvatar from '@/components/LiveAvatar'
 import { getAgentBaseUrl } from '@/lib/agent-utils'
 import AgentHomesSection from './AgentHomesSection'
+import AgentCredentialSection from './AgentCredentialSection'
 import ElevenLabsVoicePicker from './ElevenLabsVoicePicker'
 import React, { useState, useEffect, useRef } from 'react'
 import {
@@ -14,7 +15,8 @@ import {
   GitBranch, FolderGit2, RefreshCw, ExternalLink, AlertTriangle, AudioLines, Brain, MonitorSmartphone,
   FolderTree, Terminal
 } from 'lucide-react'
-import type { Agent, AgentDocumentation, AgentSessionStatus, Repository } from '@/types/agent'
+import type { Agent, AgentDocumentation, AgentSessionStatus, AgentType, Repository } from '@/types/agent'
+import { useAgentTypes } from '@/hooks/useAgentTypes'
 import TransferAgentDialog from './TransferAgentDialog'
 import ExportAgentDialog from './ExportAgentDialog'
 import DeleteAgentDialog from './DeleteAgentDialog'
@@ -26,6 +28,7 @@ import AvatarPicker from './AvatarPicker'
 import EmailAddressesSection from './EmailAddressesSection'
 import { ManagerSection } from './ReportsTo'
 import { useReportsTo } from '@/hooks/useReportsTo'
+import { useExperiment } from '@/hooks/useExperiment'
 
 interface AgentProfileProps {
   isOpen: boolean
@@ -42,11 +45,14 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
   // Base URL for API calls - empty for local, full URL for remote hosts
   const baseUrl = hostUrl || ''
   const [agent, setAgent] = useState<Agent | null>(null)
+  const { enabled: jarvisSupport } = useExperiment('jarvis-agents')
   // Who the agent reports to: saved on its own, like the World view, not with the Save button below
   const reportsTo = useReportsTo(agent, baseUrl, patch => setAgent(prev => (prev ? { ...prev, ...patch } : prev)))
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [hasChanges, setHasChanges] = useState(false)
+  const [typeChanged, setTypeChanged] = useState(false)
+  const agentTypes = useAgentTypes(baseUrl)
   const [editingField, setEditingField] = useState<string | null>(null)
   const [showTagDialog, setShowTagDialog] = useState(false)
   const [newTagValue, setNewTagValue] = useState('')
@@ -201,25 +207,30 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: agent.name || agent.alias,
+          name: agent.name,
           label: agent.label,
           title: agent.title ?? null,
           avatar: agent.avatar,
           voice: agent.voice ?? null,
-          experiments: agent.experiments ?? null,
+          // Only when changed: a custom type this host lacks would be refused, and the agent keeps it
+          ...(typeChanged ? { type: agent.customType || agent.type || 'simple' } : {}),
+          brain: agent.brain ?? null,
           owner: agent.owner,
           team: agent.team,
           model: agent.model,
           taskDescription: agent.taskDescription,
           programArgs: agent.programArgs,
+          credential: agent.credential ?? null,
           tags: agent.tags,
           documentation: agent.documentation,
-          metadata: agent.metadata
+          metadata: agent.metadata,
+          preferences: agent.preferences
         })
       })
 
       if (response.ok) {
         setHasChanges(false)
+        setTypeChanged(false)
         setTimeout(() => setSaving(false), 500)
       }
     } catch (error) {
@@ -451,7 +462,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         <div>
                           <EditableField
                             label="Agent Name"
-                            value={agent.name || agent.alias || ''}
+                            value={agent.name || ''}
                             onChange={(value) => updateField('name', value)}
                             icon={<User className="w-4 h-4" />}
                           />
@@ -466,7 +477,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                             value={agent.label || ''}
                             onChange={(value) => updateField('label', value)}
                             icon={<Tag className="w-4 h-4" />}
-                            placeholder={agent.name || agent.alias || 'Same as agent name'}
+                            placeholder={agent.name || 'Same as agent name'}
                           />
                           <p className="text-xs text-gray-500 mt-1">
                             Optional friendly name shown in the sidebar instead of agent name.
@@ -504,6 +515,43 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         placeholder="Team name"
                       />
                     </div>
+                    {/* The agent's type: what it is made of. simple or Lola, one session; Jarvis, the session plus brain parts (lib/agent-brain.mjs) */}
+                    {(jarvisSupport || (agent.type && agent.type !== 'simple')) && (<>
+                    <div className="grid grid-cols-2 gap-4" data-testid="agent-type">
+                      <label className="block text-xs text-gray-400">
+                        Type
+                        <select
+                          value={agent.customType || agent.type || 'simple'}
+                          onChange={(e) => {
+                            const picked = agentTypes.find(t => t.name === e.target.value)
+                            if (!picked) return
+                            setAgent({ ...agent, type: picked.base as AgentType, customType: picked.builtIn ? undefined : picked.name, brain: picked.base === 'jarvis' ? (agent.brain ?? { cerebellum: 'when-used' }) : undefined })
+                            setTypeChanged(true)
+                            setHasChanges(true)
+                          }}
+                          className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
+                        >
+                          {agentTypes.map(t => <option key={t.name} value={t.name}>{t.label}: {t.description}</option>)}
+                          {agent.customType && !agentTypes.some(t => t.name === agent.customType) && <option value={agent.customType}>{agent.customType} (not installed on this host: runs as {agent.type})</option>}
+                        </select>
+                      </label>
+                      {agent.type === 'jarvis' && (
+                        <label className="block text-xs text-gray-400">
+                          Cerebellum (fast voice at its devices)
+                          <select
+                            value={agent.brain?.cerebellum ?? ''}
+                            onChange={(e) => updateField('brain', e.target.value ? { ...agent.brain, cerebellum: e.target.value as 'when-used' | 'always' } : null)}
+                            className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
+                          >
+                            <option value="">Off</option>
+                            <option value="when-used">On, starts when a device is used</option>
+                            <option value="always">On, always warm</option>
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                    <p className="-mt-2 text-xs text-gray-500">A Jarvis agent is still one agent: its parts load its card, speak as it and have no identity of their own. The cerebellum talks, looks and listens at the agent&apos;s devices and hands real work to the main session. Needs Claude Code 2.1.224 or later.</p>
+                    </>)}
                     {reportsTo.view && (
                       <div className="rounded-lg border border-gray-800 bg-gray-900/40 p-3">
                         {/* The profile cannot open another agent, so names are labels here */}
@@ -545,7 +593,39 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                       </select>
                     </label>
                     {agent.voice?.engine === 'elevenlabs' && (
-                      <ElevenLabsVoicePicker baseUrl={baseUrl} voiceId={agent.voice.voiceId} onPick={(voiceId) => updateField('voice', { engine: 'elevenlabs', voiceId })} />
+                      <>
+                        <ElevenLabsVoicePicker baseUrl={baseUrl} voiceId={agent.voice.voiceId} onPick={(voiceId) => updateField('voice', { ...agent.voice!, engine: 'elevenlabs', voiceId })} />
+                        <label className="block text-xs text-gray-400" data-testid="backup-local-voice">
+                          Backup voice when ElevenLabs cannot be reached (local, Kokoro)
+                          <input
+                            value={agent.voice.localVoiceId ?? ''}
+                            maxLength={80}
+                            placeholder="af_heart (a woman's voice); for example am_michael, am_fenrir, bm_george"
+                            onChange={(e) => {
+                              const { localVoiceId: _old, ...rest } = agent.voice!
+                              updateField('voice', e.target.value ? { ...rest, localVoiceId: e.target.value } : rest)
+                            }}
+                            className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
+                          />
+                        </label>
+                      </>
+                    )}
+                    {agent.voice?.engine && (
+                      <label className="block text-xs text-gray-400" data-testid="hearing-language">
+                        Language it hears (on calls, in meetings, at its devices)
+                        <select
+                          value={agent.voice.hearingLanguage ?? 'en'}
+                          onChange={(e) => updateField('voice', { ...agent.voice!, hearingLanguage: e.target.value })}
+                          className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
+                        >
+                          <option value="en">English</option>
+                          <option value="es">Spanish</option>
+                          <option value="pt">Portuguese</option>
+                          <option value="fr">French</option>
+                          <option value="de">German</option>
+                          <option value="it">Italian</option>
+                        </select>
+                      </label>
                     )}
                     {agent.voice?.engine === 'local' && (
                       <label className="block text-xs text-gray-400">
@@ -563,18 +643,6 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                       </label>
                     )}
                     <p className="text-xs text-gray-500">Saved with the agent and moves with it. Devices use the local voice when the host has it (run scripts/install-voice.sh there) and the device allows agent audio; otherwise the device speaks in its own voice. ElevenLabs and calls are not built yet.</p>
-                    <label className="flex items-start gap-2 text-xs text-gray-300 pt-1" data-testid="speaking-side-experiment">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5"
-                        checked={!!agent.experiments?.speakingSide}
-                        onChange={(e) => updateField('experiments', e.target.checked ? { ...agent.experiments, speakingSide: true } : undefined)}
-                      />
-                      <span>
-                        Experiment: the cerebellum (fast voice) answers at this agent&apos;s devices
-                        <span className="block text-gray-500">A fast part of the agent itself, with its own card: it talks, looks and listens at the device. Real work still goes to the agent, behind the scenes. Needs Claude Code 2.1.224 or later.</span>
-                      </span>
-                    </label>
                   </div>
                 )}
               </section>
@@ -625,6 +693,37 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                       onChange={(value) => updateField('programArgs', value)}
                       icon={<Terminal className="w-4 h-4" />}
                     />
+
+                    <label className="flex items-start gap-2 text-xs text-gray-300" data-testid="wake-on-message">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={!!agent.preferences?.wakeOnMessage}
+                        onChange={(e) => updateField('preferences', { ...agent.preferences, wakeOnMessage: e.target.checked })}
+                      />
+                      <span>
+                        Wake for messages and board instructions
+                        <span className="block text-gray-500">When a message or a board instruction arrives while the agent is hibernated, AI Maestro starts it and hands it over. It starts a new conversation and uses memory until you hibernate it again.</span>
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2 text-xs text-gray-300" data-testid="hibernate-when-idle">
+                      <span className="flex-1">
+                        Hibernate when idle
+                        <span className="block text-gray-500">Ends the agent&apos;s session after it has waited this long with nothing to do (Claude Code agents). Never while it works or has a question open. Turn on Wake for messages so mail still reaches it.</span>
+                      </span>
+                      <select
+                        className="bg-gray-800 border border-gray-700 rounded px-1 py-0.5 text-gray-200"
+                        value={agent.preferences?.hibernateAfterIdleHours || 0}
+                        onChange={(e) => updateField('preferences', { ...agent.preferences, hibernateAfterIdleHours: Number(e.target.value) || null })}
+                      >
+                        {[0, 1, 4, 12, 24, 72].map(h => <option key={h} value={h}>{h ? `after ${h} h` : 'Never'}</option>)}
+                      </select>
+                    </label>
+
+                    {/* Which account or key the agent uses (#65) */}
+                    <AgentCredentialSection agentId={agent.id} baseUrl={baseUrl} value={agent.credential}
+                      onChange={(next) => updateField('credential', next)} />
 
                     {/* Tags - Control sidebar tree position */}
                     <div className="space-y-3">
@@ -682,7 +781,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                           </div>
                           <div className="flex items-center gap-2 pl-8">
                             <span className="text-green-400">{'>'}</span>
-                            <span className="text-green-300 font-semibold">{agent.label || agent.name || agent.alias}</span>
+                            <span className="text-green-300 font-semibold">{agent.label || agent.name}</span>
                           </div>
                         </div>
                       </div>
@@ -1209,7 +1308,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
       {showTransferDialog && agent && (
         <TransferAgentDialog
           agentId={agent.id}
-          agentAlias={agent.name || agent.alias || ''}
+          agentAlias={agent.name || ''}
           agentDisplayName={agent.label}
           currentHostId={agent.hostId}
           onClose={() => setShowTransferDialog(false)}
@@ -1230,7 +1329,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
           isOpen={showExportDialog}
           onClose={() => setShowExportDialog(false)}
           agentId={agent.id}
-          agentAlias={agent.name || agent.alias || ''}
+          agentAlias={agent.name || ''}
           agentDisplayName={agent.label}
           hostUrl={hostUrl}
         />
@@ -1247,7 +1346,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
             }
           }}
           agentId={agent.id}
-          agentAlias={agent.name || agent.alias || ''}
+          agentAlias={agent.name || ''}
           agentDisplayName={agent.label}
         />
       )}

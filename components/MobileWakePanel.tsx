@@ -6,6 +6,7 @@
  * One tap wakes it with what it already has (its tool, how freely it acts, its options); "Wake with…" opens the
  * same dialog as the desktop, for a first wake or a different choice.
  */
+import { rememberedLaunchOptions } from '@/lib/launch-options'
 import { useState } from 'react'
 import { Moon, Power, Loader2, SlidersHorizontal } from 'lucide-react'
 import WakeAgentDialog from './WakeAgentDialog'
@@ -88,8 +89,9 @@ export default function MobileWakePanel({ agent, name, hostName, onWoken }: {
         agentAlias={agent.alias}
         defaultPermissionMode={agent.permissionMode}
         defaultProgram={agent.program}
-        defaultLaunchOptions={(agent as { launchOptions?: Record<string, string | boolean> }).launchOptions}
+        defaultLaunchOptions={rememberedLaunchOptions(agent as { launchOptions?: Record<string, string | boolean>; model?: string })}
         hostUrl={agent.hostUrl}
+        agent={agent}
       />
     </div>
   )

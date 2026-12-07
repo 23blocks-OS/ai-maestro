@@ -36,6 +36,8 @@ export interface RTCCall {
   acceptedBy?: string
   acceptedAt?: string
   connectedAt?: string
+  /** The caller asked for video: the phone rings it as a video call (F033) */
+  video?: boolean
   seenEventIds: readonly string[]
 }
 

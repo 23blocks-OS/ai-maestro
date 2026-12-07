@@ -113,6 +113,11 @@ if [ ! -f "package.json" ] || [ ! -f "server.mjs" ]; then
     exit 1
 fi
 
+# Native Windows (Git Bash, F041): no pm2; the server runs as the "AI Maestro" scheduled task (scripts/windows)
+IS_WINDOWS=false
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) IS_WINDOWS=true ;; esac
+aim_windows() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$(pwd)/scripts/windows/$1")" "${@:2}"; }
+
 # Get current version
 CURRENT_VERSION=$(grep '"version"' package.json | head -1 | sed 's/.*"version": "\([^"]*\)".*/\1/')
 echo "Current version: ${CYAN}${CURRENT_VERSION}${NC}"
@@ -220,8 +225,17 @@ if [ -f scripts/use-project-node.sh ]; then . scripts/use-project-node.sh; fi
 # does not put node-gyp on PATH. Borrow the copy bundled with npm (#740).
 _npm_gyp_dir="$(dirname "$(readlink -f "$(command -v npm)" 2>/dev/null)" 2>/dev/null)/node-gyp-bin"
 if ! command -v node-gyp >/dev/null 2>&1 && [ -x "$_npm_gyp_dir/node-gyp" ]; then export PATH="$_npm_gyp_dir:$PATH"; fi
+# Windows will not replace files a running program has open (node-pty, .next): stop the server first.
+# The agents keep running in psmux.
+if [ "$IS_WINDOWS" = true ]; then
+    print_info "Stopping AI Maestro for the update (your agents keep running)..."
+    aim_windows ai-maestro.ps1 stop || true
+fi
+# An odd Node release (23, 25) runs AI Maestro but fails the engine check of its test tools (vitest)
+YARN_ENGINES=""
+case "$(node -v 2>/dev/null)" in v2[3579].*|v3[13579].*) YARN_ENGINES="--ignore-engines" ;; esac
 # Issue 7.1: Don't let yarn install failure abort the entire update under set -e
-yarn install --frozen-lockfile 2>/dev/null || yarn install || { print_warning "yarn install had warnings but continuing..."; }
+yarn install --frozen-lockfile $YARN_ENGINES 2>/dev/null || yarn install $YARN_ENGINES || { print_warning "yarn install had warnings but continuing..."; }
 print_success "Dependencies installed"
 
 # Issue 7.2: Track build failure so tool reinstallation still proceeds under set -e
@@ -242,11 +256,14 @@ if [ "$BUILD_FAILED" = true ]; then
 elif [ -f scripts/check-build-memory.sh ] && ! bash scripts/check-build-memory.sh; then
     print_warning "Skipping the build: not enough memory (the running version stays as it is)"
     BUILD_FAILED=true
-elif yarn build; then
+elif AIM_NEXT_DIST_DIR=.next-build yarn build; then
+    # Built aside: swap it in only now, so a failed build leaves the running UI's .next untouched
+    rm -rf .next.prev && { [ ! -d .next ] || mv .next .next.prev; } && mv .next-build .next && rm -rf .next.prev
     print_success "Build complete"
 else
     build_rc=$?
-    print_warning "Build failed - continuing with tool reinstallation"
+    rm -rf .next-build
+    print_warning "Build failed - the running version stays as it is; continuing with tool reinstallation"
     if [ "$build_rc" -eq 137 ]; then
         echo "         The build was KILLED (exit 137): the machine ran out of memory."
         echo "         Add swap or use 4 GB of RAM, then run this again. See docs/LINUX-DEPLOYMENT.md"
@@ -255,6 +272,12 @@ else
 fi
 
 echo ""
+# tmux 3.8 or newer. Safe with sessions running: the running server keeps its program; new clients talk to it
+if [ -x scripts/install-tmux.sh ] && ! scripts/install-tmux.sh --check >/dev/null 2>&1; then
+    print_step "$BUILD" "Updating tmux..."
+    scripts/install-tmux.sh </dev/null || print_warning "tmux not updated (run scripts/install-tmux.sh yourself)"
+fi
+
 print_step "$ROCKET" "Reinstalling scripts and skills..."
 
 # Check out the submodule content the recorded pointer references, on EVERY
@@ -283,6 +306,33 @@ else
     print_warning "Submodule update had issues (plugin scripts may be stale)"
 fi
 echo ""
+
+# Optional modules, when this host has them (each a folder in ~/.aimaestro/modules/).
+# Fast-forward only; a host without one, or without access to it, runs without that part. A module with its own
+# packages gets them installed (a host that receives the module by copy, without git access, still gets them).
+for MODULE_DIR in "$HOME"/.aimaestro/modules/*/; do
+    MODULE_DIR="${MODULE_DIR%/}"
+    [ -d "$MODULE_DIR" ] || continue
+    MODULE_NAME="$(basename "$MODULE_DIR")"
+    if [ -d "$MODULE_DIR/.git" ] && ! git -C "$MODULE_DIR" symbolic-ref -q HEAD >/dev/null 2>&1; then
+        # Pinned to a commit (added with module add): only the operator moves it, in Settings or with module update
+        print_info "Module $MODULE_NAME pinned at $(git -C "$MODULE_DIR" rev-parse --short HEAD)"
+    elif [ -d "$MODULE_DIR/.git" ]; then
+        if git -C "$MODULE_DIR" pull -q --ff-only origin main >/dev/null 2>&1; then
+            print_success "Module $MODULE_NAME at $(git -C "$MODULE_DIR" rev-parse --short HEAD)"
+        else
+            print_warning "Module $MODULE_NAME did not update (local changes, or no access): $MODULE_DIR"
+        fi
+    fi
+    if [ -f "$MODULE_DIR/package.json" ] && [ -f "$MODULE_DIR/yarn.lock" ]; then
+        if (cd "$MODULE_DIR" && yarn install --frozen-lockfile --silent >/dev/null 2>&1); then
+            print_success "Module $MODULE_NAME packages installed"
+        else
+            print_warning "Module $MODULE_NAME packages did not install: run yarn install in $MODULE_DIR"
+        fi
+    fi
+    echo ""
+done
 
 # ── v0.21.26 fix: delegate to component installers ──────────────────────
 # Previously this section iterated separate script directories.
@@ -366,12 +416,21 @@ fi
 # Log rotation (B013): cap the pm2 and hook logs at 50 MB, trim any already past the cap.
 # Idempotent, and it never fails the update.
 echo ""
-print_step "$BUILD" "Setting up log rotation..."
-bash "$(pwd)/scripts/setup-log-rotation.sh" "$(pwd)" || print_warning "Log rotation setup failed (not fatal)"
+if [ "$IS_WINDOWS" = true ]; then
+    : # scripts/windows/service.mjs caps its own log at 50 MB
+else
+    print_step "$BUILD" "Setting up log rotation..."
+    bash "$(pwd)/scripts/setup-log-rotation.sh" "$(pwd)" || print_warning "Log rotation setup failed (not fatal)"
+fi
 
 # Check if PM2 is managing ai-maestro
 echo ""
-if command -v pm2 &> /dev/null; then
+if [ "$IS_WINDOWS" = true ]; then
+    # Started again even after a failed build: it was stopped above, and the last good build may still be there
+    print_step "$RESTART" "Starting AI Maestro..."
+    if aim_windows ai-maestro.ps1 start; then print_success "AI Maestro is running"
+    else print_warning "AI Maestro did not start; look at: ai-maestro logs"; fi
+elif command -v pm2 &> /dev/null; then
     if pm2 list | grep -q "ai-maestro"; then
         if [[ "$BUILD_FAILED" != "true" ]]; then
             if [ "$ECOSYSTEM_CHANGED" = true ]; then
@@ -409,6 +468,17 @@ if command -v pm2 &> /dev/null; then
 else
     print_info "PM2 not installed - skipping automatic restart"
     echo "         Start manually with: yarn start"
+fi
+
+# A system-level boot entry from 2025 (com.aimaestro.pm2) starts pm2 before anyone logs in, where AI Maestro cannot
+# read the Keychain: after a restart every vault secret looks missing (2026-11-30). The installer now uses a login item.
+LEGACY_BOOT_PLIST="${AIM_LEGACY_BOOT_PLIST:-/Library/LaunchDaemons/com.aimaestro.pm2.plist}"
+if [ "$(uname -s)" = "Darwin" ] && [ -f "$LEGACY_BOOT_PLIST" ]; then
+    echo ""
+    print_warning "An old boot entry starts AI Maestro before you log in, where it cannot read your Keychain: $LEGACY_BOOT_PLIST"
+    echo "         Remove it in a Terminal window (it asks for your password):"
+    echo "         sudo launchctl bootout system/com.aimaestro.pm2; sudo rm $LEGACY_BOOT_PLIST"
+    VERIFICATION_WARNINGS=true
 fi
 
 # Report accumulated warnings from build/verification at the end

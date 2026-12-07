@@ -3,13 +3,1319 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased] - 2026-11-07 - aimaestro.sh reads as the install guide
+## [0.107.71] - 2026-12-07
+
+### Fixed
+- **Sidebar signals board shows every agent** — it used the list's host filter and search, so working agents outside the filter were hidden. It now shows all agents.
+
+## [0.107.70] - 2026-12-06
+
+### Added
+- **Phone widgets update within moments when an agent starts or stops needing you** — a paired phone can send
+  `widgetPush: { url, token }` (the ring relay's endpoint and its sealed widget token) with its pairing. When the number
+  of agents that need you changes, the host POSTs `{ token }` to that relay, at most once per phone per minute plus one
+  trailing push. Never for working counts. The token is never returned by the API; a 410 from the relay drops it.
+
+## [0.107.69] - 2026-12-06
+
+### Fixed
+- The signals page (`/signals`, mini-lola's screen) showed less than the sidebar's board: a short turn was a second line in the sidebar and missing or late on the page. The sidebar is pushed; the page asked every 3 s, and every `/api/agents/signals` answer waited 2 s for message events from a host that does not answer (an offline peer). The page is now pushed too: it listens to the same `/status` feed as the dashboard and fetches the board state on each change (a 15 s check only catches up after a dropped connection). The answer uses the last message events and waits for them at most 50 ms, so it takes milliseconds.
+
+## [0.107.68] - 2026-12-06
 
 ### Changed
-- The docs site served from `docs/` (aimaestro.sh) leads with the install command, the conditions the installer actually checks, and the guides that already exist. Guide pages share that frame. `docs/install` and `scripts/remote-install.sh` are unchanged.
-- Public install snippets now say `curl -fsSL aimaestro.sh/install | bash`. That address is the same file as `scripts/remote-install.sh`. A `--auto-start` flag some notes mentioned is not an installer option; boot persistence remains `pm2 startup`.
+- Agent signals board: flat lines edge to edge (98% of the width), no floor glow, and nothing drawn when nothing works. The sidebar board now draws exactly the agents the list shows (same host filter, search and status), and its count uses the same numbers as the list.
 
-The version number is unchanged. `scripts/bump-version.sh` rewrites the installer, and this change does not.
+## [0.107.67] - 2026-12-06
+
+### Changed
+- Agent signals in AI Maestro: `GET /api/agents/signals` gives every online agent on every host with the dashboard's own status, how busy it is (spend rate), unreachable hosts and recent messages, in one call. `/signals` is the board itself (moved from the visualization experiments repo), `?count=1` adds "3 working · 1 needs you", and a small copy sits at the top of the sidebar. The app and mini-lola's screen read the same page.
+
+## [0.107.66] - 2026-12-05
+
+### Fixed
+- Showing text on a plain screen (a phone, the Linux client) no longer fails when the call also asks for a face's options, such as a style or how long it stays: options the device did not declare are left out and the words show. Before, a Jarvis voice's "show" failed on these devices and it told the person the screen was unreachable. Found by the Jarvis testbed.
+- Local voice: a person who talks over the agent is heard before the rest of the agent's reply is made. Hearing waited behind every sentence the reply had queued for speech (10 s instead of 0.3 s in the Jarvis testbed). The request that is running is never stopped.
+
+## [0.107.65] - 2026-12-05
+
+### Added
+- Devices say what they are and can prove they are genuine (ADP S011). The device panel shows "Genuine maker model", "Says it is maker model", or "not verified" with the reason, plus hardware, firmware and the serial number when the owner shares it. Trusted makers and revoked batches go in `~/.aimaestro/device-makers.json` (`{ "makers": [{ "name", "key" }], "revoked": [] }`), read when the server starts. The device SDK is copied from protocol main.
+
+### Changed
+- tmux 3.8 or newer: `scripts/install-tmux.sh` installs it (Homebrew on macOS; on Linux the package when new enough, otherwise the 3.8 release built into /usr/local). The installer and `update-aimaestro.sh` run it when tmux is older. It is safe with sessions running: the running tmux server keeps its program, and newer clients work with it. tmux 3.9 will add OSC 7501 status reports (F136); they start when a new tmux server starts.
+
+## [0.107.64] - 2026-12-05
+
+### Added
+- One agent, several parts: an agent's status now combines every part of it, not only its main session. A part such as a Jarvis agent's voice part reports Working while it talks (`reportPartStatus`, `agentParts.partStatus` for modules), so the agent no longer shows Ready while it speaks. The agent shows the most pressing state of any part: Needs you, then Working, then Ready. Documented in docs/AGENT-STATUS.md.
+
+## [0.107.63] - 2026-12-05
+
+### Added
+- Agent status from OSC 7501, the Program Status Protocol (F136 steps 1–2). Agents whose program prints status reports by itself (Codex today) get a small reader on their tmux pane (`tmux pipe-pane -o`). It keeps only the reports and passes them into the existing status path: working is Working, blocked is Needs you, idle/done/error is Ready, clear ends the session. Claude Code does not report under tmux yet (it waits for a terminal answer tmux never gives; step 3).
+
+### Fixed
+- Hosts: adding, changing or deleting a host no longer erases disabled hosts from `hosts.json`. The write started from the list of enabled hosts only, so a disabled host (such as one kept offline on purpose) vanished at the next change.
+
+## [0.107.62] - 2026-12-05
+
+### Added
+- Sidebar: filter agents by status. The status legend under the search (Working, Needs you, Ready, Offline) now shows a count for each and works as a filter: click one to show only those agents, click it again for all. The choice is kept across reloads.
+
+## [0.107.61] - 2026-12-05
+
+### Added
+- Devices: the agent-devices skill and `adp-device.sh` (plugin 1.19.45) show expressions on a device's face (`express`), style and animate text (`show --style ticker|number --animation`), keep a picture for a set time (`show-image --for`), and play video (`play-video`).
+- Jarvis agents: the speaking side gets `device.express` and styled `show` (with the jarvisbot module from 2026-12-04).
+- Jarvis agents: the speaking side can show a picture on the device it is at, such as the one it just took (`device.showImage`, with the jarvisbot module from 2026-12-04).
+
+### Fixed
+- Devices: a device with a face (one that offers expressions, such as the toy's eyes) no longer gets "You said: …" after each thing heard, nor the text of everything the agent says. Words on a face are left for the moments the agent chooses.
+
+## [0.107.60] - 2026-12-04
+
+### Fixed
+- Devices: a video clip (S010 `display.video`) reaches a device that connects to AI Maestro. The device SDK's reverse hub refused any request over 800,000 bytes with 413; it now takes up to one packet (2,200,000 bytes). Copied from agent-device-protocol #78.
+
+## [0.107.59] - 2026-12-04
+
+### Added
+- **Agents can use a device's face fully** — the device SDK copy now carries expressions with emoji (S007), text styles (S008), animations (S009), pictures for a while and short video clips (S010, `display.video`). Before, AI Maestro refused a clip with "Unknown capability".
+
+## [0.107.58] - 2026-12-03
+
+### Changed
+- The server log has a line for every call event (rtc:ringing, accept, connected, end, with who sent it and the state change) and for every reply sent to the phone (call:text, its clips and size). With the ring push line, the log now shows the ring's delivery delay, the time to answer, and who ended a call.
+- **Versions move per release, not per pull request.** A PR adds a note in `changes/` instead of bumping the version and editing `CHANGELOG.md`, so PRs no longer conflict and can merge in parallel. `node scripts/release.mjs patch` bumps once and moves the notes into the changelog.
+
+### Fixed
+- A file attached in the chat reached a running agent but said "the agent was not told: Agent session is not online", and new-message pushes into its pane were skipped ("has no sessions configured"). The registry's stored session list was never refreshed for an existing agent. The agent listing now records a live tmux session the list lacks, and the chat send asks whether the tmux session is running.
+
+## [0.107.57] - 2026-12-02
+
+### Added
+- **The public list of modules** (F134 decision, 2026-12-02): https://github.com/23blocks-OS/aimaestro-modules, one JSON file that authors add to by pull request. CI checks each entry (a public repo with a licence, the manifest at the listed commit, `createParts` against the fake host). Settings → Modules links to it. Listed is not a security review.
+- **`license` in `aimaestro-module.json`** (an SPDX name, optional; the public list requires it). Settings shows each module's licence. Any licence may run; we recommend MIT.
+
+## [0.107.56] - 2026-12-02
+
+### Fixed
+- **Every other host showed "offline" in the hosts list** while it answered. The status came only from `lastSyncSuccess`, which only an old one-off sync path sets; hosts now stay in sync through live mesh connections, so every peer aged into "offline". A peer whose mesh connection is up is now online; the old time is the fallback.
+
+## [0.107.55] - 2026-12-02
+
+### Added
+- **Module Settings panels** (F134 decision, 2026-12-02): a module may declare `"provides": { "settings": "/api/<module>/settings" }`, a page under one of its own routes, and Settings → Modules shows it in a frame. A module's UI is always its own page; AI Maestro never loads module UI code into its app.
+- **`host.ui.faceScript()`** (host API 1, an addition): AI Maestro builds its live agent face (`components/AgentFace.tsx`) into one browser script, `window.AIMaestroFace.mountFace(el, { src, readLevel, activity, alt })`, using the page's own React. The meetings module uses it instead of bundling AI Maestro's source from `host.appDir`. `esbuild` is now a declared dependency (it was installed already, through `tsx`).
+
+## [0.107.54] - 2026-12-02
+
+### Added
+- **An agent type names the modules it needs** (F134 decision, 2026-12-02). `agent-type.json` takes `"requires": { "modules": { "<module>": <major> } }`, and the built-in Jarvis type needs `jarvisbot 1`. `GET /api/agent-types` returns `requiresModules` and `missingModules`, and Settings, Agent types says which modules a host lacks. A missing module never blocks the type. We did not add the word "framework" for a type plus its module: it already means AI Maestro with its protocols.
+
+## [0.107.53] - 2026-12-02
+
+### Fixed
+- **A person's call to a fast-voice agent timed out after 15 seconds, in the middle of the conversation.** The host answered for the agent (`rtc:accept`, device `agent:<id>`), but only that device may report `rtc:connected`, and nothing did, so the call stayed `accepted` and the accept-to-connect limit ended it. The phone then showed "the call is timed_out" and later turns were refused. The host now connects the call when it answers: the agent's media end is its own speaking side. The app already takes `accepted` or `connected`.
+
+## [0.107.52] - 2026-12-02
+
+### Removed
+- The old way of loading our jarvisbot and meetings folders without `aimaestro-module.json` (kept in 0.107.50 for one release). Every host has the manifests now; a folder without one is not a module.
+
+## [0.107.51] - 2026-12-02
+
+### Added
+- **Update and remove AI Maestro Modules** (F134): Settings → Modules has Check for update (the newer commit and what changed), Update, and Remove. API: `GET /api/modules/<name>/update`, `PATCH /api/modules/<name> { commit }`, `DELETE /api/modules/<name>`. The manifest at the new commit is checked before anything moves. Plugin 1.19.44 adds `aimaestro-agent.sh module update|remove`.
+
+### Fixed
+- A module added from a repo is now really pinned. It was cloned on its default branch, and `update-aimaestro.sh` pulled every module checkout, so each AI Maestro update moved someone else's module to its newest code. Added modules are now detached at a commit, and the update script pulls only checkouts on a branch (our own modules).
+- Settings → Modules shows the secrets of a module whose secrets are all optional.
+
+## [0.107.50] - 2026-12-02
+
+### Added
+- **AI Maestro Modules** (F134, `docs/SPEC-MODULES.md`): one contract for code that adds features to AI Maestro. A module is a folder in `~/.aimaestro/modules/` with `aimaestro-module.json`. `lib/modules.mjs` reads every manifest before running any code, orders modules by what they need, refuses clashes and cycles, and calls `createParts(host)` with the host API v1 (`lib/module-host.mjs`): dependency injection, so a module never imports AI Maestro's files. Extension points: routes, lifecycle, device keys, agent-type parts, capabilities and services. A module that fails is listed with the reason, and the rest run.
+- Settings → Modules, `GET /api/modules`, `POST /api/modules { repo, ref? }` (clone pinned to a commit, packages installed without install scripts, loaded at the next restart), and the doctor's `modules` check.
+- `module-kit/fake-host.mjs`: a fake host API with the same shape as the real one, for modules' own tests. The MIT example module is public at https://github.com/23blocks-OS/aimaestro-module-example.
+- Plugin 1.19.43: `aimaestro-agent.sh module list|add`.
+
+### Changed
+- Our three modules use the contract: jarvisbot 1.5.0 (`host.agentParts`), meetings 1.0.0 (its 17 imports of AI Maestro files by path replaced by the host API; it reports its own capabilities) and org-brain 1.0.0 (services that meetings reaches through `host.modules`). For one release, a jarvisbot or meetings folder without a manifest still loads the old way.
+
+### Removed
+- `lib/jarvis-module.mjs` and `lib/meetings-module.mjs`, with the `AIMAESTRO_JARVIS_MODULE` and `AIMAESTRO_MEETINGS_MODULE` overrides (use `AIMAESTRO_MODULES_DIR`).
+
+## [0.107.49] - 2026-12-02
+
+### Added
+- `docs/SPEC-MODULES.md` (draft for review) and backlog F134 describe AI Maestro Modules: one contract for code that adds features to AI Maestro, with a manifest, one loader, a versioned host API passed in by dependency injection, and named extension points. Meetings, the Jarvis cerebellum and org-brain move to it first.
+
+## [0.107.48] - 2026-12-02
+
+### Added
+- Plugin 1.19.42: `aimaestro-agent.sh update <agent> --hibernate-after <hours>|off --wake-on-message on|off` sets an agent's idle hibernation and wake-on-message preferences from the CLI. F073 is done.
+
+## [0.107.47] - 2026-12-02
+
+### Added
+- `POST /api/calls` tells the app when an agent's voice will be slow (F109). When a party is a Jarvis agent on this host and the host cannot run its speaking side (Claude Code or the Jarvis module missing), the call still starts and the agent answers through its main session, and the response carries `slowVoice: "speakingSide: <why>"`. It works like `videoRefused`. The app can read every capability, with its reason, from `GET /api/mesh/capabilities?local=1`.
+
+### Fixed
+- Settings → Hosts described the speaking side as needing only Claude Code; it also needs the Jarvis module.
+
+## [0.107.46] - 2026-12-02
+
+### Changed
+- B014 records the memory purge on the main host: 21 GB of old backups deleted, then the largest agent database went from 20.1 GB to 334 MB with every conversation row kept. Agent databases there now total 28 GB. A dry run on a second host found only 3,653 such rows, left for its next planned restart.
+
+## [0.107.45] - 2026-12-02
+
+### Changed
+- `scripts/purge-non-conversation-memory.mjs --apply --drop-backups`: after the purge, the script counts the kept user, assistant and system rows again and deletes the backup only if they all match. Without the flag, every backup is kept, and a host's backups can need more disk than it has. Measured on a copy of the largest agent database on the meeting host: 20.1 GB down to 332 MB. All 45,916 conversation messages and their vectors were kept. The search-term table went from 99.1M rows to 1.38M (97% came from `api-request-blob` records, which have not been indexed since 0.93.6), and a keyword search gave the same hits.
+- Backlog brought in line with the code (B014 audit and an In Progress review): 14 items closed as Done or Moved, and every open item lists what is left. The README no longer calls custom agent types "planned" (F133 shipped them in 0.107.0-0.107.3).
+
+## [0.107.44] - 2026-12-02
+
+### Added
+- The agent-actions skill 1.5.0 adds 3D pages (plugin 1.19.41). Agents can make opt-in explainers, presentations and simulations with three.js and cannon-es physics. Each page is one self-contained file, because a canvas page cannot load a CDN. The skill also covers a Blender pipeline for models and stills. The skill uses 3D only when a user asks for a 3D model or an animated explainer, never for reports, tables or approvals. See agentmessaging/agent-actions#6.
+
+## [0.107.43] - 2026-12-02
+
+### Fixed
+- A message held for a sleeping host keeps its id and send time when it finally arrives (B034). Before, the receiving host gave every forwarded message a new id and the time of arrival. So a message from the outbox was stored under an id the sender had never seen, and looked as if it was sent at the retry. Now the receiving host keeps the id and send time the sending host gives it. A malformed id, or a send time more than 10 minutes in the future, is replaced as before. A repeated forward overwrites the same inbox file instead of making a copy. Neither field is signed, so verification is unchanged. Found in the live test: a message to mini-lola while it was stopped reported "queued", waited in the outbox, failed one retry, and arrived 4 minutes later on the second retry, after the restart.
+
+## [0.107.42] - 2026-12-02
+
+### Fixed
+- A message shows who sent it by name, not by id (B033). When a message lands in an inbox, AI Maestro stores the sender's name from the mesh directory in `local.from_name`: an agent's label (else its name), or a person's name. This field is new in AMP 04 (agentmessaging/protocol#37). The name never comes from anything the sender wrote. The dashboard's message list and the hook's notice use it ("You have a new message from Ana Ruiz"). Older messages get it from the directory when listed. `amp-inbox` and `amp-read` show `Name <address>` (plugin 1.19.40, agentmessaging/claude-plugin#62). An unknown sender still shows its address.
+
+## [0.107.41] - 2026-12-02
+
+### Fixed
+- A message to an agent or a person whose host is asleep is kept and delivered when the host returns, instead of refused (B034, F089 step 2). When no host answers the lookup, routing takes the recipient's home host from the mesh directory. When that host does not answer the forward (network error, timeout or 5xx), the sender's host keeps the signed message in `~/.aimaestro/outbox/` and reports it as `queued`, never as delivered. It retries every minute with backoff (1, 2, 4 ... up to 30 minutes). A host that refuses the message (4xx) ends the attempt in `outbox/failed/`. After `AMP_RELAY_TTL_DAYS` (7 days) the message moves to `outbox/expired/`. Before this fix, a failed forward to an agent went to the relay queue, which is pull-only, so an agent on another AI Maestro host never got it.
+
+## [0.107.40] - 2026-12-02
+
+### Added
+- The mesh directory, step 1 of F089 (`docs/SPEC-MESH-ENTITIES.md`). Every host keeps a copy of every agent and person in the town: name, label, title, addresses and home host. It is stored in `~/.aimaestro/directory/entries.json` and read with no call to a peer. Each field carries its own stamp (version, then time, then host), so copies merge by themselves. A removed entity stays as a tombstone for 180 days, and a stamp more than 10 minutes in the future is refused. The directory travels as a new mesh feed, `directory`, whose list is a host's whole copy, so an entry reaches a host through any peer and survives its home host going to sleep. Older peers ignore the feed. Nothing reads it yet: names in messages (B033) and routing to a sleeping host (B034) come next. Public keys, teams and projects are later steps.
+
+## [0.107.39] - 2026-12-02
+
+### Fixed
+- Agent databases stop growing forever (B014). The 30-day prune of indexed conversation messages existed but nothing called it, so one agent's database reached 19 GB (99 million term rows for 103,000 messages). It now runs after every consolidation run. It removes messages older than 30 days, only from conversations already consolidated into memory, together with their embeddings, terms and code symbols. Deletes go in batches through a keyed join (a prefix scan per message), and at most 20,000 messages go per run, so a large backlog is spread over several nights. The transcripts on disk stay, and the indexer does not index pruned messages again. The file itself shrinks only after a `VACUUM`; until then, the space is reused.
+
+## [0.107.38] - 2026-12-02
+
+### Fixed
+- `remote-install.sh` update: it decided whether agent tools were installed by looking for `check-aimaestro-messages.sh`, a script removed long ago, so every update skipped reinstalling the memory, graph, docs, hook and agent CLI tools. It now looks for `aimaestro-agent.sh` (B007).
+
+### Added
+- `aimaestro-agent.sh delete <agent> --confirm --hard`: backs the agent up, removes it from the registry and deletes its data folder; the project folder stays (CLI v1.0.10, plugin 1.19.39, B007).
+
+### Security
+- agent-identity v0.4.2 and agent-files v0.1.1 publish a release tarball and `SHA256SUMS`; their READMEs lead with download, verify, then run. A piped `install.sh` takes `INSTALL_REF` and warns when unpinned (B018).
+
+## [0.107.37] - 2026-12-02
+
+### Security
+- AI Maestro's own keys live in the vault (B020). The memory classifier key and the attachment signing key move there from their plain files at server start: stored, read back, and only then removed from the file. If the vault cannot be read, they stay in the file and are used from there. `ANTHROPIC_API_KEY` is read from the vault first, then from the environment. The Claude login token file stays, because it exists for servers that cannot reach the login Keychain.
+- aimaestro-gateways: a gateway bound to a non-loopback address with no `ADMIN_TOKEN` now refuses to start (B017, aimaestro-gateways#14).
+
+## [0.107.36] - 2026-12-02
+
+### Added
+- Every device input logs how long it took to reach the agent and how: seen (with the proof), waiting behind a busy turn, announced but not proven, or in the inbox only. So the next slow turn shows its cause (B037; the 2026-11-07 case could not be read back).
+
+### Docs
+- `docs/SECRETS.md`: the vault does not separate agents on one host; use containers for that (B021).
+
+## [0.107.35] - 2026-12-02
+
+### Changed
+- `ws` 8.21.0 → 8.23.1 (B002). The wterm packages stay: the wterm view is an experiment on hold and is not mounted.
+
+## [0.107.34] - 2026-12-02
+
+### Fixed
+- Two browsers on one agent: the window you are using gets the terminal's size back (B001). A terminal that regains focus sends its size again, and the server makes tmux hear a size the PTY already has (one row and back, `lib/pty-size.mjs`); before, the other browser kept the window and this one rendered cut off. tmux session groups were tried and do not help: grouped sessions share their windows, so they share the size, and each viewer would add a session.
+
+## [0.107.33] - 2026-12-02
+
+### Fixed
+- The hook's inbox bookkeeping (which messages it announced, which ones a Stop already delivered) is kept per agent, not per folder. An agent that moved to a subfolder started from an empty list and was told about old messages again; two agents in one folder shared one list. Memory recall is kept per session. Files written by folder are still read once (B022, plugin 1.19.38).
+
+## [0.107.32] - 2026-12-02
+
+### Security
+- Plugin 1.19.37: `save_to_inbox` trusts a message only when its signature checks out against the key registered for the sender. Before, any address on the local provider domain was trusted without a check (B016).
+
+## [0.107.31] - 2026-12-02
+
+### Changed
+- Backlog: the stabilisation pause is lifted. The eleven items paused on 2026-12-01 (F012, F050, F059, F078, F080, F083, F092, F096, F098, F100, F114) are In Progress again.
+- B038 is closed: an agent on another host shows its own host's status, also with its chat or terminal open here (checked on v0.107.30).
+
+## [0.107.30] - 2026-12-01
+
+### Changed
+- This is now the one AI Maestro repository: development happens here, and optional private parts live in modules of their own (`~/.aimaestro/modules/`), never in a second copy of this code. The export script and its CI job are gone.
+- Backlog: B038, B039, B040, B045 and F115 are published, and the statuses of the items paused for stabilisation are current.
+
+## [0.107.29] - 2026-12-01
+
+### Changed
+- An organization record is the same in every installation: the "extras" hooks for optional organization fields (`lib/org-extras*.ts`, `components/org/OrgExtras.tsx`) are removed.
+- `update-aimaestro.sh` updates every folder in `~/.aimaestro/modules/`, not a fixed list.
+
+## [0.107.28] - 2026-12-01
+
+### Fixed
+- Every restart ended with pm2 killing the server (SIGKILL) after 5 seconds: `server.close()` waited for open browser and mesh connections (keep-alive and WebSockets) that never closed, and the forced exit was timed the same as pm2's `kill_timeout`. Shutdown now closes those connections, runs once when the signal arrives twice, and forces its own exit after 3 seconds.
+
+## [0.107.27] - 2026-12-01
+
+### Added
+- Agents can start video calls: `aimaestro-call.sh person <who> --video` (call-a-person skill, plugin 1.19.36).
+- `POST /api/calls` with `video: true` from an agent rings as video only when this host can open the room (`publicMeetings`) and give the agent a voice (`agentVoice`). Otherwise it rings a voice call and returns `videoRefused` with the reason.
+
+## [0.107.26] - 2026-12-01
+
+### Changed
+- Optional modules: `lib/meetings-module.mjs` loads a meetings module from `~/.aimaestro/modules/meetings/index.mjs` (or `AIMAESTRO_MEETINGS_MODULE`) the same way `lib/jarvis-module.mjs` loads the Jarvis module (`loadOptionalModule`: `apiVersion` and `createParts`). Without one, nothing changes.
+- `update-aimaestro.sh` updates every module under `~/.aimaestro/modules/` and installs a module's own packages.
+- Host capabilities: `meetings` (and so `publicMeetings`) needs the meetings module on the host, not only the vault keys.
+
+## [0.107.25] - 2026-12-01
+
+### Fixed
+- Stopping a streaming session no longer logs `unhandledRejection: Query closed before response received`: the SDK query's `interrupt()` and `return()` answer with promises, which try/catch does not catch.
+
+## [0.107.24] - 2026-12-01
+
+### Added
+- Real ringing for agent calls. A paired phone can register how it rings: `apns-voip` (the host asks the ring relay, so iOS shows a real incoming call through CallKit) or `expo-data` (a data-only push; Android posts its own ringing notification). A dead iOS token (410) is dropped until the phone pairs again; any other relay failure falls back to the alert push. `POST /api/calls` takes `video: true`.
+- A person calling a fast-voice agent on its host is answered at once: the host accepts the call for the agent and returns it `accepted`.
+
+### Changed
+- One "call" for voice turns: `call:said` may name its `callId`; the host takes it only for a live call between that agent and the phone's verified person, and otherwise answers `call:refused`. Replies (`call:heard`, `call:text`, `call:clip`, `call:done`) carry the same `callId`. A turn without one still works for older app builds.
+
+## [0.107.23] - 2026-12-01
+
+### Fixed
+- Pages no longer call every host directly. People, paired phones and board cards come through the mesh like everything else; a host that is down or on an older version is asked once by this host, with a backoff, instead of by every open page on every poll.
+- A streaming agent whose session dies is restarted like a terminal agent: the same backoff, give-up rule and notice, resuming its conversation when its view reconnects.
+- The streaming tab reads the server's runtime field instead of a session status.
+
+### Changed
+- Agent records: a one-time, versioned migration (`registry.schema.json`, backup `registry.json.pre-v1`) instead of migrations on every read. The model lives in `agent.model` only (a "Claude" placeholder is dropped), `alias` moves into `name`, and listing-only fields have their own `AgentView` type so they cannot be saved.
+- Organization records take extra fields from one optional file (`lib/org-extras.ts`, `components/org/OrgExtras.tsx`); this installation adds none.
+
+## [0.107.19] - 2026-12-01
+
+### Fixed
+- Messages: the 5-minute inbox poll follows the same backoff and cap as the sweeper, so an idle agent is no longer told about the same unread message every 5 minutes (a paid turn each time). Every path that types into a pane takes the pane lock, so a wake notice and a chat message can no longer merge in one input box.
+- Chat: one pre-send check for both send paths refuses a bare shell (a message into a pane where the agent crashed ran as a shell command) and a live permission menu. The two `/term` chat-frame handlers are one.
+- Calls: `call:said` runs the policy check first, counts the caller as a person only for a phone paired with an active key, and keys replies by agent and device.
+- Agent status: one lifecycle verdict from the server (`running`, `hibernated`, `stopped-outside`, `never-run`) that every view renders. An idle streaming or outside agent no longer shows Offline with a Wake that refuses. One `canStart` rule for every way an agent starts.
+- Streaming agents keep their model and permission mode, restart resuming their conversation, and switch to the fallback credential at the usage limit.
+- Sign-in: one mapping from an agent's credential to its environment for terminal and streaming launches. `~/.aimaestro/claude-oauth-token` is used only when the login is out of reach, so a stale token no longer overrides a working login; the doctor warns when the file is left over. Live-only fields are no longer written to the registry.
+- State that `server.mjs` and Next.js each loaded a copy of (the wake queue, the wake record, the consolidation guard) lives on `globalThis`.
+
+### Changed
+- CI lints undefined names in `server.mjs` and `lib/*.mjs` (`yarn lint:mjs`) and type-checks the source (`yarn typecheck`). Optional parts register through hooks (`lib/agent-holds.ts`), and the Jarvis module's dependencies are built in one place (`lib/jarvis-deps.mjs`).
+
+## [0.107.18] - 2026-12-01
+
+### Fixed
+- `update-aimaestro.sh` builds into `.next-build` and swaps it in only when the build passes. A failed build used to leave the running server without a usable `.next`, so the UI stopped loading while the updater said the running version stayed up.
+- Speaking sides: `server.mjs` used `cerebellumOf` without importing it and still read the old `experiments.speakingSide` gate (#878, thanks to Alejo Vargas).
+
+## [0.107.17] - 2026-11-30
+
+### Added
+- macOS: a warning when an old boot entry (`/Library/LaunchDaemons/com.aimaestro.pm2.plist`, from 2025) is still there. It starts AI Maestro before anyone logs in, where it cannot read the Keychain, so after a restart every vault secret looks missing. The doctor (`legacy-boot-entry`) and `update-aimaestro.sh` both show the command that removes it. The installer has used a login item since then.
+
+## [0.107.16] - 2026-11-30
+
+### Changed
+- Only an agent with a fast voice (a Jarvis agent with its cerebellum on) calls or is called. The host refuses any other call with 403 before a notification is sent; an agent another host owns is left to that host.
+
+## [0.107.15] - 2026-11-30
+
+### Fixed
+- Agents whose record holds the old model value "Claude" start again. That value is the product's name, not a model, and Claude Code now refuses `--model Claude` ("There's an issue with the selected model"); it is treated as "the tool's own default". A real model id is passed as before.
+
+## [0.107.14] - 2026-11-30
+
+### Added
+- A warning when more than one Claude program runs in an agent's folder. Each one acts as the agent and reads its mail, but only one remembers what it read (a `claude` left open in a terminal read an agent's messages while the agent in tmux held them). The agent card shows an amber icon with each program's process id and where it runs, the doctor has a `shared-folder` check, and the server log says it once. AI Maestro's own SDK parts are not counted.
+
+## [0.107.13] - 2026-11-30
+
+### Fixed
+- A phone call reaches a Jarvis agent's speaking side. The phone app sends call turns on its chat socket, which dropped them without a word; after 8 seconds the app fell back to plain chat, so the agent answered as text. Both sockets now take `call:said`, and the chat socket logs any frame it does not know.
+- Each call push logs which devices it rang and when each last paired.
+
+## [0.107.12] - 2026-11-30
+
+### Fixed
+- `aimaestro-agent.sh plugin install` finishes on macOS when the plugin has no skill folder (it aborted under bash 3.2 before restarting the agent). Plugin 1.19.35, fix by chronosox.
+
+## [0.107.11] - 2026-11-30
+
+### Fixed
+- An agent's last activity follows its newest hook report when an old terminal entry for the same session is still in memory (#840). The status already did.
+
+## [0.107.10] - 2026-11-29
+
+### Changed
+- The Agent Type Protocol (draft 0.1) is published at agentmessaging/agent-type-protocol and listed with the other protocols in the README; AI Maestro is its reference implementation.
+
+## [0.107.9] - 2026-11-29
+
+### Fixed
+- Messaging (AMP) and identity (AID) scripts work in Git Bash on native Windows: accents and emoji in messages survive. Plugin 1.19.34.
+
+## [0.107.8] - 2026-11-28 - AI Maestro on Windows without WSL
+
+### Added
+- AI Maestro runs on Windows without WSL (F041): agents in psmux, the native Windows tmux, with Windows PowerShell panes; the agent tools run in Git Bash. One line installs it: `irm https://raw.githubusercontent.com/23blocks-OS/ai-maestro/main/install.ps1 | iex` (no administrator rights; installs Git, Node.js 24, Yarn, psmux and jq when missing, checked by SHA-256). It adds the `ai-maestro` command (open, start, stop, restart, status, logs, update), a Start menu entry and a login task. Secrets use Windows DPAPI. WSL2 installs are unchanged. Guide: docs/WINDOWS-NATIVE.md. Ported from lolad's native Windows support.
+- `node scripts/tmux-selfcheck.mjs` (F045) runs AI Maestro's tmux calls against any tmux binary (`--bin psmux`) in a private server and names each operation that fails.
+
+### Fixed
+- Text sent to a pane that ends in `;` arrives whole (tmux read a trailing `;` as a command separator): only those characters go as hex. Long multi-line text still goes as typed text, so it stays under tmux's command length limit.
+- Agent scripts send request bodies to curl on stdin, so accents and emoji survive Git for Windows' curl; `list-agents`, `export-agent` and `import-agent` use jq instead of python3. Plugin: 23blocks-OS/ai-maestro-plugins (companion PR).
+
+## [0.107.7] - 2026-11-28 - Device commands take --agent anywhere
+
+### Fixed
+- `adp-device.sh` (plugin 1.19.33) reads `--agent <id>` after the command too. `adp-device.sh list --agent <id>` ignored it and acted as the agent in `AIM_AGENT_ID`, or failed with "Unknown option".
+
+## [0.107.6] - 2026-11-27 - A call turn says where it went
+
+### Added
+- The server logs one line per phone call turn (`call:said`): whether it went to the agent's speaking side or to its terminal, and why (no cerebellum, the Jarvis module not loaded, declined, or an error). Without it, a call that ended up in the chat could not be told apart from a phone that sent chat.
+
+## [0.107.5] - 2026-11-27 - Wake survives a shell startup question
+
+### Fixed
+- Waking an agent while its new shell asked a one-key question (oh-my-zsh's "update? [Y/n]") lost the first letter of the launch line: `export` became `xport`, and the agent started without `AIM_AGENT_ID`, so its device and secret commands could not tell which agent it was. The launch line now starts with a space, which such a question takes as "no".
+- `aimaestro-agent.sh delete --help` says what delete does: the project folder and the agent's data stay on disk (plugin 1.19.32, CLI v1.0.9).
+
+## [0.107.4] - 2026-11-27 - The agents CLI starts the session it creates
+
+### Fixed
+- `aimaestro-agent.sh create` printed `Session: <name> (tmux)` but never started it. It now wakes the new agent unless `--no-session` is given (plugin 1.19.31, CLI v1.0.8).
+
+## [0.107.3] - 2026-11-27 - Agent types ship skills
+
+### Added
+- An agent type can list skill folders (`"skills": ["skills/<name>"]`, each with a `SKILL.md`). When an agent gets the type, on create or by changing its type, they are copied to its `.claude/skills/` with a marker file; updating the type refreshes them on every agent that uses it, and an agent that leaves the type loses them. A skill the agent already has with the same name is never touched, and links inside a skill are not copied.
+
+## [0.107.2] - 2026-11-27 - The Jarvis module gets general services only
+
+### Changed
+- The Jarvis module contract is `apiVersion` 2: the module exports `async createParts(deps)`, and AI Maestro passes general services only (a package by name, the environment to run a model as an agent, the agent type's config, voice and devices). `server.mjs` no longer names the packages the module uses or passes their functions. A host with an apiVersion 1 module logs why and its Jarvis agents answer through their main session until the module is updated (jarvisbot `feat/module-api-2`, merged with this release).
+
+## [0.107.1] - 2026-11-27 - Add agent types from a repo
+
+### Added
+- Settings, Agent types: the built-in types and this host's custom types. "Add type" takes a repo address (https, ssh or git@) and an optional branch, tag or commit, clones it, checks its `agent-type.json` and keeps it at that commit. A private repo works when the host's git can read it.
+- "Check for update" shows the newer commit and what changed; the type changes only when the operator applies it, and a commit whose manifest fails is not applied.
+- A type that asks to change the safety rules (`overridesSafety`) shows a switch with a warning; it stays off until the operator turns it on. "Remove" takes a type off the host and says how many agents will run as its base.
+- API: `POST /api/agent-types`, `GET /api/agent-types/<name>/update`, `PATCH /api/agent-types/<name>` (`commit`, `allowSafety`), `DELETE /api/agent-types/<name>`; `GET /api/agent-types` also returns `problems` (listed types that failed their checks) and how many agents use each type.
+
+## [0.107.0] - 2026-11-27 - Custom agent types
+
+### Added
+- Custom agent types (F133, first part): a folder or git repo with an `agent-type.json` that builds on Simple, Lola, Jarvis or another custom type. The host lists its types in `~/.aimaestro/agent-types.json`; `lib/agent-types.mjs` checks each manifest (name, what it builds on, prompt files inside its folder) and leaves out broken ones with a warning.
+- `GET /api/agent-types`: the built-in and installed types. The create wizard and the agent profile offer them, read from the agent's host.
+- A Jarvis-based custom type can replace how the agent talks at its devices: prompt parts, start phrases and model, passed to the Jarvis module as `configFor`. Safety parts change only when the type asks (`overridesSafety`) and the host's operator allows it (`allowSafety`); the hand-off and the meeting quiet answer never change.
+
+### Changed
+- An agent of a custom type is stored as its built-in base plus `customType` (`type: 'jarvis', customType: 'acme-voice'`). A host without that type runs the agent as its base. Requests can name a custom type wherever they name a type. Import keeps `customType`.
+- The profile sends the type only when it changed, so saving an agent never drops its custom type.
+
+## [0.106.298] - 2026-11-27 - The CLI says why the server refused
+
+### Fixed
+- `aimaestro-agent.sh` printed only the server's error code (`Error: invalid_request`). It now prints the reason, for example "type must be one of: simple, lola, jarvis" (plugin 1.19.30, CLI v1.0.7).
+
+## [0.106.297] - 2026-11-27 - The CLI sets an agent's type
+
+### Added
+- `aimaestro-agent.sh create <name> --type lola`, or `--type jarvis --cerebellum always`, and `update <agent> --type <type> --cerebellum <when>`. The agents-management skill documents the types (plugin 1.19.29, CLI v1.0.6).
+
+## [0.106.296] - 2026-11-27 - Agent types work on every create path
+
+### Added
+- Docker and cloud agents can be Simple or Lola, in the create wizard and through `agentType` on `/api/agents/docker/create` and `/api/agents/cloud/create`. Jarvis stays for agents in a terminal session on a host, because its parts expect one.
+- `POST /api/sessions/create` accepts `brain` (`{ cerebellum: 'when-used' | 'always' }`) and forwards it, with the type, when it creates the agent on another host.
+
+### Changed
+- The list of types and their names live in one place, `lib/agent-brain.mjs`: the wizard, the profile, the error messages and every create path read it. Adding a type there adds it everywhere.
+
+### Fixed
+- Importing an agent with a type this host does not know stores it as simple, and keeps a Jarvis agent's cerebellum setting only when it is valid.
+
+## [0.106.295] - 2026-11-26 - The docs present agent types
+
+### Changed
+- README, docs/CONCEPTS.md and docs/ARCHITECTURE.md say what an agent is: an identity plus a type, with an optional session. They describe AI Maestro as the container and framework that agents run on, and the three types: Simple (one session running any program), Lola (skills only, one session on the lolabot framework) and Jarvis (the session plus a cerebellum at the agent's devices). Planned types from a git repo (F133) are marked as planned.
+- docs/ARCHITECTURE.md has an "Agent types" section: where the type is stored and read (`types/agent.ts`, `lib/agent-brain.mjs`), the API fields, and the Jarvis module contract (`lib/jarvis-module.mjs`, `apiVersion`, `createSpeakingSides`) with the fallback when a host has no module.
+- The README presents Lola as the Lola type that runs on AI Maestro, not as a separate framework.
+- In-app help: the glossary has an "Agent type" entry and a new "Agent" definition, the "Create Your First Agent" tutorial has a step for the type, and the help assistant knows the types.
+- The docs site (index, AI guide, agent management) has a short agent types section.
+
+## [0.106.294] - 2026-11-26 - Docs no longer describe the cerebellum's insides
+
+### Changed
+- SPEC-PEOPLE-CALLS-MEETINGS says what a Jarvis agent's cerebellum does (a fast voice part that hands real work to the main session), not how it is built: no model, session kind or hand-off mechanism. Those details live in the private Jarvis module.
+
+## [0.106.293] - 2026-11-24 - Three agent types: Simple, Lola and Jarvis
+
+### Changed
+- An agent's type is now `simple` (one session, the default), `lola` (one session that runs the lolabot framework) or `jarvis` (the session plus brain parts from the private Jarvis module). An agent with no type is simple, so existing agents need no change. Only Jarvis agents have brain parts: choosing another type clears them.
+- The agent profile and the create wizard (behind Settings, Experiments, "Jarvis agent support") offer the three types. `POST /api/agents`, `PATCH /api/agents/<id>` and `POST /api/sessions/create` (`agentType`) accept `simple`, `lola` and `jarvis`.
+
+## [0.106.292] - 2026-11-24 - The brain parts leave the public code
+
+### Removed
+- The cerebellum's subsystem framework (`lib/cerebellum/`). An agent now starts and stops its subconscious directly; memory (indexing, consolidation, cards, recall, memory search) works as before for every agent.
+- The brain inbox: `GET /api/agents/<id>/brain-inbox`, and the memory push that wrote `brain/cortex-inbox.jsonl` after indexing. Nothing ever read it (2,908 unread signals on one agent), and it repeated one snippet; the memory review recommended removing it. The planned memory part replaces it, in the private Jarvis module.
+- `docs/CEREBELLUM.md` moved to the private Jarvis module with the other brain design notes.
+
+## [0.106.291] - 2026-11-24 - The cerebellum is a private module
+
+### Changed
+- The cerebellum of Jarvis agents (the fast voice at their devices) is no longer in this repo. AI Maestro loads it from a private module on hosts that have one: `~/.aimaestro/modules/jarvisbot/aimaestro/index.mjs`, or the file `AIMAESTRO_JARVIS_MODULE` names (`lib/jarvis-module.mjs`, apiVersion 1). Without it, a Jarvis agent answers at its devices through its main session, as a Lola agent does, and the server log says why. `update-aimaestro.sh` keeps a module checkout current, fast-forward only.
+- The host capability for the cerebellum needs Claude Code and the module.
+- Its design notes and specs moved with it.
+
+## [0.106.290] - 2026-11-24 - Agent types: Lola and Jarvis
+
+### Added
+- An agent now has a type, saved with it and moving with it. A **Lola** agent is one session, the agents AI Maestro has always run. A **Jarvis** agent is the session plus brain parts beside it, on their own models. Today the part is the cerebellum, the fast voice that talks, looks and listens at the agent's devices: `brain.cerebellum` is `when-used` or `always` (warm all the time). `PATCH /api/agents/<id>` takes `type` and `brain`; `type: "lola"` clears the parts.
+- Settings → Experiments → "Jarvis agent support" shows the Type in the agent profile and in the New agent form, where a Jarvis agent starts with its cerebellum on. An agent that is already a Jarvis agent shows its Type and keeps working with the switch off.
+
+### Changed
+- The per-agent switch `experiments.speakingSide` is gone. The registry turns it into the type on load: on becomes a Jarvis agent with the cerebellum `when-used`, `always` stays `always`. `GET /api/agents` still returns a read-only `experiments.speakingSide` for phone app builds up to 1.0.6.
+
+## [0.106.289] - 2026-11-24 - The companion's old voice is gone
+
+### Removed
+- The dashboard companion no longer narrates the terminal. That was a fifth voice path: Haiku summarised terminal output and the browser spoke it with its own voices and keys. Agent voice now has one pipeline (the speech engine and the speaking side). The companion page keeps the avatar, the chat and the terminal; its mute, repeat and voice settings buttons and its spoken commands are gone.
+- The call button on the mobile dashboard. Its call only played that narration.
+- `/companion-ws` keeps one job: phone app builds before 1.0.1 send the person's words there (`voice:transcript`), and they still reach the agent.
+
+### Fixed
+- A message typed in the companion page reached the agent twice (once through the chat API, once through the companion socket).
+
+## [0.106.287] - 2026-11-24 - A voice match, in plain words
+
+### Changed
+- The note an agent gets with a device's clip no longer carries the match score. The agent read "66% match" as "two thirds sure", while 0.66 is a clear match (0.5 is the line). It now says one of three things: the voice also matches the voiceprint of the person the device is marked as; it matches someone else's, so the speaker is not verified; or, on a device marked as nobody's, it matches a person's voiceprint, which alone is not proof. The score stays in the server log.
+
+## [0.106.286] - 2026-11-24 - Enrollment marks the device as the person's
+
+### Added
+- Voice enrollment at a device ends by asking whether the device is the person's own. **Yes** marks it (the agent's Speaks as setting), so what is said there counts as that person and their voiceprint flags a different voice; **No** leaves it as before. A device already marked as theirs is not asked again. Before, this setting lived only on the agent's device list, and nothing on People led to it.
+
+### Changed
+- The agent's device card explains Speaks as in plain words, and Health, Picture, Check again and Forget say what they do when pointed at.
+
+## [0.106.285] - 2026-11-24 - Why a voice matched nobody
+
+### Added
+- When a device's clip names nobody, the server log says why in one line: too short, how many seconds of speech, or the best score against the 0.5 match line (and the next person's). A match logs its score. No audio and no names are written.
+
+## [0.106.284] - 2026-11-24 - A registered name cannot be taken over
+
+### Security
+- `POST /api/v1/register` for a name that already exists gave a new API key to anyone who sent its public key, and a public key is public: the API serves it and every message carries its fingerprint. Now, following AMP spec 03 "Registering an Existing Name", a new API key goes only to the agent itself: its own session, its own API key, or a `proof` of possession of its registered key (`401 proof_required`, then a signed timestamp; `401 invalid_proof` for a bad, old or reused one). A different key stays `409 name_taken`. An agent in the registry that never registered over AMP can be registered only from its own session. There is no key reset over the API; this server's own in-process registrations are as before. (GHSA-mmf3-jr8g-c546, F132 step 5. Reported, and the first version written, by Alejandro Vargas.)
+- The AMP scripts (claude-plugin 0.5.8, plugin 1.19.28) answer `proof_required` with the proof themselves, so agents outside their tmux session keep registering.
+
+### Fixed
+- The Claude hook opens the message a pane notice announces (by Alejandro Vargas, in plugin 1.19.27 and the public repo since 0.106.274; now in this repo's canonical hook too).
+
+## [0.106.283] - 2026-11-24 - Enrollment asks which microphone
+
+### Fixed
+- **Add a microphone** picked the first device the person was not enrolled on. With more than one (another agent's laptop and a voice board), the takes went to a device the person was not speaking into, so the sentences reached the agent as talk and the second sentence never came. Now, when more than one device is new for the person, the page asks which microphone they will speak into, and Continue waits for the choice. With only one, it is chosen as before.
+
+## [0.106.282] - 2026-11-23 - An agent knows a voice through each microphone
+
+### Fixed
+- An agent could not tell a person's voice through its voice board after the person enrolled on a laptop. Two causes, measured on real toy clips: the toy's quiet microphone made most words read as silence (0 to 1.1 s of speech in 3 to 6 s clips, and a match needs 2 s), so no match was tried; and a voice enrolled on a laptop scored 0.2 to 0.45 on the toy's microphone, under the 0.5 match line.
+- Speech is now measured against the clip's own loud part (frames within 20 dB of it, never under -54 dBFS), and the voiceprint is made from the speech frames only. The same clips now read as 1.5 to 4.7 s of speech.
+
+### Added
+- A voiceprint keeps one print per microphone (`dashboard`, or `device:<key>`): recording on another microphone adds a print, recording again on one replaces its print. A person scores as their closest microphone; "two people too close to tell apart" still compares people. Files from before read as one print. The match line stays at 0.5.
+- People: each host line says which microphones it knows the person from, and **Add a microphone** starts on a device the person is not enrolled on yet.
+
+## [0.106.281] - 2026-11-23 - One footer
+
+### Changed
+- The dashboard's footer (version, made in Boulder, credits) is now `components/Footer.tsx`, and the People page uses it instead of a bare version line.
+
+## [0.106.280] - 2026-11-23 - People, redesigned; enroll a voice on this computer
+
+### Added
+- Voice enrollment records on the computer you are at, in the browser, by default: Record, read the sentence, Done, four times. No wake phrase and no device needed. The same four takes go to every host that keeps voiceprints, so one enrollment teaches every agent the voice; a host that fails one sentence is asked again alone. A device of an agent stays an option. `POST /api/voiceprints/{personId}/samples` takes `audio` (a base64 WAV, 16 kHz mono 16-bit, at most 20 s) in place of `agentId` and `deviceKey`; only the voiceprint is kept, as before.
+
+### Changed
+- The People page uses the app header, with the current page marked, and is laid out as a searchable list beside the selected person: voice, contact, organization (reports to, direct reports, organizations) and phones, each in its own section. Editing and adding happen in that panel; phones waiting for approval stay at the top of the list. On a narrow screen the list and the person take turns.
+- The app header marks the page you are on, its title leads back to the dashboard, and its buttons scroll instead of overflowing on a narrow window.
+
+## [0.106.279] - 2026-11-23 - Voice enrollment on a board: more time, and Cancel works
+
+### Fixed
+- Enrolling a voice on a board (a toy with a wake phrase) waited 45 s for the wake phrase. The small wake model can take a few tries, and the time ran out before the toy heard it; the sentence then went to the agent as talk. The board now waits 90 s, and the page counts down ("Waiting… 72s") instead of showing "Recording…".
+- Cancel was disabled while waiting. It now works at any time: it stops the request and calls the new `DELETE /api/voiceprints/{personId}/samples`, which forgets the enrollment and frees the board, so its next clip is talk for its agent again instead of a sample.
+
+## [0.106.278] - 2026-11-23 - Refused agents are seen, not only told
+
+### Fixed
+- A refusal of an agent acting as another (`sender_mismatch`, `not_your_mailbox`, `caller_mismatch`) was only returned to the agent, so an agent whose hook or script was refused failed without anyone noticing. Each one is now recorded in `~/.aimaestro/logs/amp-refusals.jsonl` with the agent's name, and the Doctor's refusals check shows it.
+- Reading a meeting as an agent no longer builds a refusal for every other participant just to find its own.
+
+## [0.106.277] - 2026-11-23 - The server finds agent sessions again under pm2
+
+### Fixed
+- The server could not tell which agent was calling (0.106.276): pm2 starts it with no locale, and without a UTF-8 locale tmux prints a tab in a `-F` format as `_`, so the pane list read empty and every caller was anonymous. The pane list now uses `:` as the separator; tmux never allows `:` in a session name.
+- The same tab made agent discovery fall back, without an error, to one tmux call per session (the slow path fixed on 2026-09-23). It is one call again.
+
+## [0.106.276] - 2026-11-23 - An agent acts only as itself
+
+### Security
+- An agent can no longer send as another agent or read another agent's mail. The server works out who is calling the message routes (`lib/caller-identity.ts`) instead of trusting `from` and `agent` in the request: an agent by its session (the request comes from a process inside its tmux pane, found through the socket, the process tree and the registry, never from environment variables) or by its AMP API key. An identified agent sends only as itself (403 `sender_mismatch`) and reads, marks, archives, deletes and forwards only its own mail (403 `not_your_mailbox`), on `/api/messages*`, `/api/agents/<id>/messages*`, the meeting inject queue and broadcast, person mailboxes, `/api/v1/route` and `/api/v1/messages/*`, in both routers. An API key of one agent used from another agent's session is refused (`caller_mismatch`), and an agent may not send with `X-Forwarded-From`. Its alias, label and host come from the registry. The stored message records how the sender was established (`local.sender_via`: `session`, `key`, `host` or `claimed`). `GET /api/caller` answers who the server thinks is calling.
+- Requests from outside any agent session (the dashboard, scripts, the email bridge, other hosts) keep today's access: there is no login and no token. `AIMAESTRO_CALLER_AUTH=off` turns the check off.
+- An agent can no longer approve its own held message. `POST /api/v1/quarantine/{id}/approve` and `/reject` use the caller the server found instead of `by` from the body: an agent decides only an entry whose rule names it as an approver, never one it sent, and is recorded as itself. An agent lists and reads only the quarantine entries it sent, receives or approves. The dashboard decides as before, and a decision passed on by a peer host (`X-Forwarded-From` naming a host in `hosts.json`) works as before.
+- What changes: an agent (or its hooks and scripts) that read another agent's mailbox, sent as another agent, used another agent's key or `--id` from its own session, or approved an entry it was not an approver of, now gets 403.
+- Reported and fixed by Alejandro Vargas (alejo-vargas), GHSA-mmf3-jr8g-c546 (F132 steps 2 and 3).
+- Turned on in stages (this Mac first). `AIMAESTRO_CALLER_AUTH=off` turns it off on a host without a redeploy.
+
+## [0.106.275] - 2026-11-23 - Rules that agents cannot switch off
+
+### Docs
+- Backlog F132 (the decisions for advisory GHSA-mmf3-jr8g-c546 and their step log) is on main now; 0.106.273 named it, but it had not been included.
+
+### Security
+- The rules file's place is a setting: `AIMAESTRO_POLICY_FILE=/absolute/path` replaces `~/.aimaestro/policy.json` everywhere it is read and reported. The server never writes that path or a copy beside it; put it where the agents' OS user cannot write or rename it (the recipe is on the rules page). The Doctor warns while that user can still write it. Off by default.
+- `AIMAESTRO_POLICY_FAIL_CLOSED=1`: a missing, unreadable or broken rules file refuses what agents send and every governance action until it is fixed, and the Doctor fails, instead of keeping the last good version. People and AI Maestro itself may still send. Off by default.
+- Fixed: a deleted rules file applied only the saved `policy.json.last-good`, which any agent can write, so writing an allow-all there and deleting the file switched the rules off at once. The version the server loaded since it started now comes first; the saved copy is used only after a restart, and never for a configured file. What changes: a server that once loaded rules keeps them after the file is deleted, until it restarts (before, a deleted file with no saved copy meant no rules at once). To remove every rule, save `{ "version": 2, "rules": [] }`.
+
+## [0.106.274] - 2026-11-23 - Calls in the agent's voice, and the language it hears
+
+### Added
+- The Claude Code hook opens the message a pane notice announces and gives the agent the whole message, so it starts on the answer at once: one model call less per message. Only when the prompt carries exactly one notice that matches exactly one unread message in the agent's own inbox; `AIM_OPEN_ANNOUNCED_MESSAGE=0` turns it off. Contributed by Alejandro Vargas (@alejo-vargas), #863. Plugin 1.19.27.
+
+### Added
+- The language an agent hears is an agent setting (`voice.hearingLanguage`: en, es, pt-BR...; English when unset), set under the voice in its profile. Its devices, kiosks and boards hear in it (ElevenLabs and local hearing alike), and the phone app reads it for calls.
+
+### Changed
+- Phone calls through the speaking side use the messages the app asked for: `call:heard`, then for each sentence `call:text` at once and `call:clip` per clip, then `call:done` when the reply is over. See docs/CHAT-ARCHITECTURE.md. The speaking side now tells a medium when a reply ends.
+
+## [0.106.273] - 2026-11-23 - A board's setup code after a restart
+
+### Fixed
+- A board that reconnects without an "online" event (after AI Maestro restarts, it was already online) now gives its Bluetooth setup code too: listing the agent's devices asks it, in the background, at most once every 5 minutes per board.
+
+
+## [0.106.272] - 2026-11-23 - One voice for an agent, on every medium
+
+### Changed
+- An agent sounds and behaves the same on a phone call, in a meeting, on a kiosk and on a board. The shared voice engine (`speakWith` in `lib/speech.mjs`) now makes every clip louder in the same way (it was only done for devices) and makes speech ahead: the speaking side starts the next sentence while one plays, so meetings, kiosks and boards have no gap between sentences.
+
+### Added
+- Phone calls can go through the agent's speaking side, like meetings, kiosks and boards: the app sends `call:said` on the chat socket and gets the answer back as `call:say` messages (text and a WAV per clip), in the agent's own voice. A phone paired to a person is that person, as a device the operator marked. An agent without a speaking side gets the words in its pane, as before. Older apps are unchanged (they never send `call:said`). Contract in docs/CHAT-ARCHITECTURE.md.
+
+## [0.106.271] - 2026-11-23 - Voice enrollment on a board, and the setup code read in time
+
+### Added
+- Voice enrollment works on a board that has no live microphone, such as an ESP32 toy. During enrollment, AI Maestro takes the board's next recording as the sample instead of passing it to the agent (it waits up to 45 s). The People page says to press Record, then say the wake phrase (for example "Hey Bruce") and read the sentence. A board cannot be made to record by AI Maestro (ADP S004); the person starts each recording.
+
+### Fixed
+- A board's Bluetooth setup code was not learned when it connected: the online event came before its capabilities were read. AI Maestro now reads the device first.
+
+## [0.106.270] - 2026-11-23 - An agent's call rings long enough to answer
+
+### Fixed
+- The plugin's `aimaestro-call.sh` rings for 75 s by default, not 30 s (plugin 1.19.26). It sends its own ring time, so 0.106.269's new host default did not reach calls placed by agents; this does.
+
+## [0.106.269] - 2026-11-23 - Calls that a phone can reach, and steadier chat on a call
+
+### Fixed
+- A call from an agent rings for 75 s by default, not 30 s. On 2026-11-23 Lola rang Juan; the call expired 11 s after he reached her chat, while the phone was still waking and finding it. (The call script in the plugin sends its own 30 s and changes separately.)
+- The chat heartbeat drops a client only after two missed pings (about 60 s), not one. A phone on a voice call lost its chat socket three times in three minutes, and the text that arrived while it reconnected was never spoken.
+
+## [0.106.268] - 2026-11-23 - A board's Bluetooth setup code, for the phone
+
+### Added
+- When a board connects, AI Maestro asks its `network.list` once and keeps the Bluetooth setup code it returns (ADP S005), in `devices/setup.json` beside the agent's devices (readable only by this user). The device lists (`GET /api/agents/<id>/devices`, `GET /api/devices`) show it as `setup: { name, code }`, so the phone app can give a board a network away from home without a sticker. Anyone on the network can read it, like the rest of the API; Wi-Fi passwords are never in these answers.
+
+## [0.106.267] - 2026-11-23 - Speech with no gaps between sentences
+
+### Changed
+- An agent's speech on a device has no gap between sentences: the next sentence is sent about a second before the device finishes the one it is playing, and the device plays them in order (ADP: `speaker.play` calls play in the order they arrive). Before, each sentence was sent only after the last one ended, so a board paused about 1.7 s between them. A clip whose length is unknown is still sent only after the last one ends. A person who starts talking still stops the rest.
+- The device SDK copy and the kiosk fixtures are at agent-device-protocol `e8c5759` (the kiosk queues speech).
+
+## [0.106.266] - 2026-11-23 - Boards that travel: Wi-Fi networks and a tunnel
+
+### Added
+- An agent keeps a list of Wi-Fi networks for the boards it lives in, so a board that travels (a toy) joins new networks without a new build (F129, ADP S005). Add and remove them under the agent's devices ("Wi-Fi networks"), or with `GET`, `POST {ssid, password}` and `DELETE ?ssid=` on `/api/agents/<id>/devices/networks`. At most 8; the order is the priority. Each password goes to the host vault (`WIFI_<agent>_<hash>`); the agent record keeps only the name and the vault entry, and no answer or log carries a password. A change goes at once to every online device that offers `network.add` / `network.remove`, and a device that comes online gets the whole list (added only: the board's built-in network stays). Passwords with spaces at the ends or line breaks are refused, because the vault trims them. The phone (Bluetooth) setup is not done yet.
+
+- Boards on any network reach their agent through a tunnel the operator runs (F130, ADP S006), off by default. With `AIMAESTRO_DEVICE_RELAY_PORT=<port>` the device hub also takes device connections on `127.0.0.1:<port>`, for example from `cloudflared`. Only the encrypted `/v1/secure` is taken there; a plain `/v1/connect` is refused with `secure_only`, because a tunnel connects from loopback. The HTTP API is not served there. `AIMAESTRO_DEVICE_RELAY_URL=https://<name>` is the public name boards use; `GET /api/agents/<id>/devices/identity` returns it as `relay`.
+
+### Changed
+- The device SDK copy is now at agent-device-protocol `756860b` (adds `network.add`, `network.remove`, `network.list`, and the relay option of the hub).
+
+## [0.106.265] - 2026-11-23 - Louder speech on small speakers
+
+### Changed
+- Speech an agent sends to a device (`speaker.play`) is now made louder on average for small speakers: a low cut at 180 Hz, a compressor and a limiter at -1 dBFS (`lib/speech-loudness.mjs`, no new dependency). On an ESP32 board with a MAX98357A amplifier, speech that was too quiet at the board's clean volume became clearly louder and stayed clean. Speech in the browser is unchanged.
+
+### Docs
+- Backlog: a "Mobile toy (Bruce)" category with F129 (an agent's Wi-Fi networks for its devices), F130 (the device endpoint through a Cloudflare tunnel) and F131 (this change).
+
+## [0.106.264] - 2026-11-22 - Devices on the home network, encrypted
+
+### Added
+- Boards that cannot run Tailscale, such as an ESP32 camera, can connect to an agent over the home network, encrypted (S003 of the Agent Device Protocol). It is off by default. Set `AIMAESTRO_DEVICE_HOME_ADDRESS` to one of this computer's private IPv4 addresses, and the device hub also takes device connections there, on port 23112. An encrypted connection (`/v1/secure`) gets everything a Tailscale connection gets. A plain connection from the home network gets only health, screen text and "in use", as before. The hub's HTTP API is not served on the home address. `GET /api/agents/<id>/devices/identity` returns the address as `home`.
+
+### Changed
+- The device SDK copy is now at agent-device-protocol `0c055dc` (adds `secure.mjs`; the hub accepts `/v1/secure` and limits plain home network connections).
+
+## [0.106.263] - 2026-11-22 - Local voice installs on Ubuntu 26.04
+
+### Fixed
+- `scripts/install-voice.sh` failed on Ubuntu 26.04, which ships only Python 3.14: it took any Python from 3.10 up, but `kokoro-onnx` 0.6.1 supports 3.10 to 3.13, so the install stopped with "No matching distribution found". It now accepts only 3.10 to 3.13, asks `uv` for Python 3.12 (uv brings its own copy when the system has none), makes again a voice folder left with an unsupported Python, and says what to install when no supported Python is found.
+
+## [0.106.262] - 2026-11-22 - A backup voice of the agent's own
+
+### Added
+- An agent with an ElevenLabs voice can have its own backup voice for when ElevenLabs cannot be reached: `voice.localVoiceId`, a local (Kokoro) voice, set in the profile under Voice or with `PATCH /api/agents/<id>`. Until now the local fallback always used the default local voice, `af_heart`, so every agent sounded the same, and like a woman, whenever ElevenLabs failed. The host needs local speech installed (`scripts/install-voice.sh`); without it the agent stays silent when ElevenLabs fails, and the log says so.
+
+## [0.106.261] - 2026-11-22 - The fast voice and streaming use the agent's own account
+
+### Fixed
+- An agent's fast speaking side (F100) and its streaming sessions ignored the agent's credential (#65) and signed in with the computer's own Claude login. On a computer with no login of its own the speaking side failed ("Not logged in"), and on one with a login it ran on the computer's account instead of the agent's. They now use the agent's own credential, read from the vault the way the terminal launcher does: a subscription token, an API key, a gateway or a Claude config folder. The credential is read ahead for every agent with a speaking side (at server start, every minute, and when a device comes online), and a device's first turn waits for it rather than going elsewhere. A speaking side is never started on the computer's login for an agent that has its own; if its credential cannot be read, the words go to the main session and the log says why.
+- "Always warm" (`experiments.speakingSide: 'always'`) only kept a speaking side from stopping once something had started it. The server now starts it whenever the agent's main session runs, checks every minute, and starts it again on the new account when the agent's credential changes.
+- Words said at a device were lost when the speaking side's turn failed: it logged "turn failed" and nobody answered. A turn that fails before the speaking side said or handed on anything, or that is still open when the speaking side stops, now goes to the main session the usual way.
+
+## [0.106.260] - 2026-11-22 - Continue right after a hibernate
+
+### Fixed
+- "Continue the last conversation" (0.106.259) did not work for a wake within 10 minutes of a hibernate: a conversation written in the last 10 minutes is not reopened, in case a copy of the agent still runs outside AI Maestro. A hibernate that saw the terminal end is now a known stop, as a mode switch already is, so the next wake reopens a conversation not written since. After a server restart the 10-minute rule applies again.
+
+## [0.106.259] - 2026-11-22 - Continue the last conversation on a wake
+
+### Added
+- Claude Code agents can be woken into their last conversation (F073 step 4). The wake dialog now offers "Continue the last conversation" for Claude Code; with "remember" on it stays on the agent, so every wake resumes, including wakes for mail, board instructions and schedules. The agent resumes its own conversation (`--resume <its id>`), not the newest one in the folder. When there is none, or its file is still being written (another copy may be running), the wake starts a new conversation and the log says so.
+
+### Fixed
+- A wake with `launchOptions: {"continue": true}` for a Claude Code agent started a new conversation: Claude Code declared only the model, so the option was dropped without a word (#856, related).
+
+## [0.106.258] - 2026-11-22 - An imported agent belongs to its new host
+
+### Fixed
+- An agent copied or moved to another host (`POST /api/agents/<id>/transfer`, or an import) kept the source host's `hostId`, `hostName` and `hostUrl`, so the new host treated it as an agent that lives on the old one (#856). Import now sets them to the importing host.
+- Its working folder kept the source path even when the two hosts have different home folders. A folder under another user's home (`/home/<user>/…` or `/Users/<user>/…`) that does not exist on the new host is now moved to the same place under this host's home, and the import says so in its warnings. The folder's files are not copied.
+
+## [0.106.257] - 2026-11-22 - Secrets work on a fresh install
+
+### Fixed
+- A fresh install now sets up `aim-secret` (#857). `install.sh` (and so `remote-install.sh`) never ran `scripts/install-aim-secret.sh`; only the updater did, so a new host had no `aim-secret` until its first update and agents with `--secret` could not get their key.
+- On a Linux server nobody logs in to, the first secret save no longer fails. With `secret-tool` installed but no login keyring (there is none without a desktop login), the automatic choice was libsecret, which cannot save there. The installer and the updater now run `aim-secret doctor` on Linux; when the store is automatic and cannot save, they switch to the file store (an encrypted file with its key beside it, protected by file permissions) and say so. A store set by hand is never changed; `aim-secret backend auto` undoes it.
+- The "no secure store found" error now names `aim-secret backend file` for servers and `aim-secret doctor`.
+
+## [0.106.256] - 2026-11-22 - Hibernate when idle
+
+### Added
+- An agent can be hibernated by itself when it has been idle a while (F073 step 3). Pick "Hibernate when idle" in the Agent Profile (Work Configuration): never, or after 1, 4, 12, 24 or 72 hours; or `PATCH /api/agents/<id>` with `{"preferences":{"hibernateAfterIdleHours":4}}` (1 to 168, 0 for never). Every 5 minutes the server checks local Claude Code agents that opted in. One is hibernated only when Claude Code's last report says its turn ended (not working, no permission or question open) that long ago, its terminal has printed nothing for as long, it has no notices waiting and it has no streaming session. Off by default. Turn on "Wake for messages and board instructions" too, so mail and board instructions start it again.
+
+## [0.106.255] - 2026-11-21 - Wake for board instructions
+
+### Added
+- "Wake for messages" now also covers board instructions (F073 step 2). An operator comment on a card whose agent is hibernated and opted in (`preferences.wakeOnMessage`) starts the agent; the instruction is typed in once the program has reported ready (up to 2 minutes), and the comment shows as sent when it lands. Until then the comment reads "the agent was asleep and is starting". This works for an agent on another host too: that host starts it and types the instruction. The setting is now labelled "Wake for messages and board instructions".
+
+## [0.106.254] - 2026-11-20 - Wake for messages
+
+### Added
+- An agent can be woken by its mail (F073 step 1, F044 item 5). Turn on "Wake for messages" in the Agent Profile (Work Configuration), or `PATCH /api/agents/<id>` with `{"preferences":{"wakeOnMessage":true}}`. When a message arrives while the agent is hibernated (no session), AI Maestro starts it with its own wake (identity, program, credential), then hands it the message the usual way; the wake queue waits for the program to settle before typing the notice. If the start fails, the message is still in the inbox and the failure is logged. Off by default, because each start is a new program using memory; with it off, mail waits as before. A start blocked at a login or a picker shows as Needs you (0.106.249).
+
+## [0.106.253] - 2026-11-20 - Startup blocked: the reason is what the screen asks
+
+### Fixed
+- The reason for "startup blocked" was the first line on the screen, which is often the end of the echoed launch command (`… CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`). With a menu on the screen, the reason is now its question (the nearest line above the menu ending in `?` or `:`) or else the first line of the paragraph right above it, for example "Choose the text style that looks best with your terminal". Without a menu, lines that are the launch command (environment assignments, the bare program name) are skipped. Checked live on the MacBook with an agent on an empty Claude folder: the card, the feed and the Doctor show that line.
+
+## [0.106.252] - 2026-11-20 - Startup blocked: the first-run picker and the mode footer
+
+### Fixed
+- The "startup blocked" check (0.106.249) never fired on a real Claude Code screen. It took the last line that looked like a prompt as the input box, and that is the `⏵⏵ bypass permissions` mode footer, so every screen read as Ready. An unnumbered menu, such as the first-run theme picker (`❯ ✔ Auto`), also read as Ready. Now a prompt line counts as the input box only when it has a side border or the box's top rule right above it; other prompt-like lines are skipped. Found by a live test: an agent on an empty Claude folder stopped at the theme picker and was not flagged. Checked against all 56 live sessions on the MacBook: only that agent, a Codex update menu and a pane with no program read as not ready.
+
+## [0.106.251] - 2026-11-20 - Documentation: rules and approvals
+
+### Added
+- A docs page for the rules and governance structure, [aimaestro.sh/rules.html](https://aimaestro.sh/rules.html). It covers where the rules live, the fields of a rule, subjects, actions (messages, calls and the governance actions), how a decision is made, approvals (AMP quarantine, signed replies), checking your rules, a missing, broken or deleted file, and the limits. It lists only what is built; the full design stays in `docs/SPEC-POLICY-RULES.md`.
+- The docs index, the sitemap, the AI index (`ai-index.html`), the security page and the README link to it. The README has a new "Rules and Approvals" feature section.
+
+## [0.106.250] - 2026-11-20 - The agent card says why it needs you
+
+### Changed
+- When an agent needs you although no hook says so (a blocked startup, or stopped after repeated crashes, 0.106.249), the agent list now shows the reason in orange under its name, for example "startup blocked: Select login method:". The status dot's tooltip says it too, in the list and on the grid card. The reason comes from the same status feed (`blocked`), read with `blockedOf(agent)` next to `presenceOf(agent)`.
+
+## [0.106.249] - 2026-11-20 - An agent stuck at startup, or stopped after crashes, says Needs you
+
+### Fixed
+- "Startup blocked" (F044 item 8). A woken program that stopped at a login screen, the folder-trust question, a picker or a provider prompt fires no hook, so it read as Ready and nobody looked. Now every wake that starts the program is noted. If no hook report arrives within 2 minutes, the visible screen is read once a minute. An input box means Ready. A menu holding the keyboard, or no input box, is reported as "startup blocked: <first line on the screen>".
+- The status feed reports a blocked startup, and an agent stopped after repeated crashes (0.106.247), as `waiting`, with the reason in the new `blocked` field. So the card says Needs you instead of Ready. The Doctor's new `startup-blocked` check lists them.
+
+## [0.106.248] - 2026-11-20 - An agent with its own Claude folder gets the AI Maestro skills
+
+### Fixed
+- An agent on the `config-dir` credential reads its skills from `<folder>/skills`, not `~/.claude/skills`, so it had none of AI Maestro's skills (messaging, agent management, secrets and the others). `aim-launch.sh` now copies the plugin's skills there at each start (`scripts/sync-agent-skills.sh`), from the copies `install-plugin.sh` keeps in `~/.claude/skills`. A copy is marked `.aimaestro-managed` and is refreshed when the source changes; a skill of the same name that the agent has itself is never touched.
+- The Doctor's `claude-hook` check warns when such a folder has no AI Maestro skills yet.
+
+## [0.106.247] - 2026-11-20 - A crashed Claude Code agent restarts by itself
+
+### Added
+- Crash restart (F044 item 6). pm2 restarts the server, but nothing restarted an agent whose Claude Code crashed: its terminal sat at a shell and its mail waited. Once a minute, a local Claude Code agent whose terminal is at a bare shell, and whose last hook report is not a deliberate quit (`SessionEnd`), is restarted in the same conversation.
+  - It acts only on an agent it has seen running during this server run, never on a terminal someone typed in during the last minute, and on at most 3 agents a minute.
+  - Backoff 30 s, 1, 2, 4, 5 minutes. After 6 restarts in 30 minutes the agent is marked failed: the person gets a "needs you" push, the Doctor's new `crashed-agents` check fails, and it is not restarted again until its program runs again.
+  - A hibernated agent has no terminal and is never touched. `AIMAESTRO_CRASH_RESTART=0` turns the watcher off.
+
+## [0.106.246] - 2026-11-20 - A same-machine send goes through AI Maestro
+
+### Changed
+- Plugin 1.19.25 with claude-plugin 0.5.7. `amp-send` used to write straight into a recipient's inbox when the recipient was on the same machine, which skipped the message rules, the sender check and the wake. With AI Maestro registered as the agent's provider, every send now goes through `/api/v1/route` (AMP 05). Only when AI Maestro does not answer is a recipient on this machine written directly, and that is refused when the host has message rules (`~/.aimaestro/policy.json` or its saved copy).
+
+## [0.106.245] - 2026-11-20 - An agent with its own Claude folder gets the AI Maestro hook
+
+### Fixed
+- An agent on the `config-dir` credential (its own Claude folder, `CLAUDE_CONFIG_DIR`) reads that folder's `settings.json`, not `~/.claude/settings.json`, so it never had the AI Maestro hook: no message notifications and a wrong status. `aim-launch.sh` now adds the hook to that folder each time the agent starts (it writes only when something changes), through the new `install-hooks.sh --claude-config-dir DIR`.
+- The Doctor's `claude-hook` check also looks at each local agent's own Claude folder and warns when the hook is not there yet.
+
+## [0.106.244] - 2026-11-20 - Deleting the rules file no longer switches the rules off
+
+### Fixed
+- When `~/.aimaestro/policy.json` was deleted, every rule stopped applying at once, although the last version that loaded was saved next to it. Any agent on the host can delete a file, so deleting it now keeps that last good version in force, as a broken file already did; the Doctor's `policy` check reports it. To remove every rule, save the file with an empty rules list. A host that never had rules is unchanged.
+- The governance test no longer calls the real tmux server when it deletes a test agent (it is mocked; the kill was exact-name and harmless, but tests must not touch tmux).
+
+## [0.106.243] - 2026-11-19 - The credential check survives a server restart; spend limits are detected directly
+
+### Fixed
+- The live credential check was kept only in the server's memory. Every deploy or restart turned it to `null` on every agent until that session's next turn, so a crew that was on the right account read as unproven (field report: 11 of 11 after the 0.106.242 deploy). The reports are now saved to `~/.aimaestro/credential-seen.json` (names and kinds only, never a value, mode 600) and read back at start.
+
+### Changed
+- F128: a usage limit is also read from Claude Code's own error turn (`<synthetic>`, `error: rate_limit`, "You've hit your monthly spend limit · … resets 1:40pm"), with the reset time from "resets <time>". A plain transient 429 does not count. Field transcripts on 11-12 and 11-16 had this turn and the "Usage limit reached" line in the same second; now either one is enough.
+
+## [0.106.242] - 2026-11-19 - A stored message keeps what was signed, so it can always be verified again
+
+### Fixed
+- Messages from another host of the same organization were stored wrapped in `<external-content trust="none">`, although the server had verified them. Delivery decided by whether a local key was at hand, not by the verification result. A wrapped body no longer matches its signature, so 1,655 stored messages on one host could not be verified again. Wrapping now follows the AMP 07 trust level from the signature and the tenant. A verified message from this organization is never wrapped. A verified message from another organization is wrapped as `external`, which before was not wrapped at all when its key was local. An unverified message is wrapped as `untrusted`.
+- The stored copy keeps the payload exactly as signed. Before, the server added `context: null` and dropped fields it did not know. `envelope.to` is now stored as the full address the sender signed, not the forwarding host's short name.
+- Each stored message carries the AMP 04 `security` record: `trust_level`, `injection_flags`, and the `payload_hash` the signature was checked against.
+
+### Changed
+- Wrapping happens where an agent is shown the message: the pane and channel notice, the WebSocket and the webhook, the message list the sweeper and the poll use, and `amp-read`. It is never applied to the store (AMP 07 "Where wrapping applies", protocol PR #35). Messages stored before this keep their wrapped text and are not wrapped twice.
+- Plugin (claude-plugin 0.5.6): `amp-read` wraps external and untrusted content itself, checks a server-checked body against `security.payload_hash`, and reports a changed body as a bad signature.
+
+## [0.106.241] - 2026-11-19 - An agent at its usage limit moves to its next allowed credential
+
+### Added
+- F128: an agent can have a fallback list of credentials, `credential.fallback` (vault entry names, up to 5). When its Claude Code session hits the account's usage limit, AI Maestro moves it to the first entry in its own list that is in the vault and not itself at its limit. It restarts the agent in the same conversation and tells it to continue. It never uses another agent's token, a shared pool or the computer's own login. The watcher reads the line Claude Code writes into the conversation ("Usage limit reached · continuing automatically at …"), once a minute, on the agent's host. Each move is logged and shown as `lastSwitch` on `GET /api/agents/:id/credential`.
+- Giving an agent a credential it could not use before (its credential or a fallback) is the governance action `secret.grant`, so a rule can deny it or require approval.
+- Agents CLI: `--fallback A,B` on `create`, `update` and `credential switch` (plugin 1.19.23).
+
+## [0.106.240] - 2026-11-19 - F128: the first real usage-limit texts
+
+- Backlog F128 records the usage-limit text Claude Code 2.1.328 gives on a subscription token: the `claude -p` reply (exit 1) and the notice inside a running session. A field watcher matching it moved 11 agents to a fallback token, and the credential check read `match` on all 11 after restart.
+
+## [0.106.239] - 2026-11-19 - Rules can govern creating, deleting, moving and freeing agents
+
+### Added
+- F118 step 3, first part: policy rules can name the governance actions `agent.create`, `agent.delete`, `agent.move` and `agent.mode` (raising an agent's permission mode). A deny refuses the action with the reason. An ask opens a quarantine entry for the reviewers, and once one approves, the same action goes through once. The checks run in the services that do each action, on the agent's host, so the dashboard, the API and the agents CLI all meet them (`docs/SPEC-POLICY-RULES.md` section 18).
+- Existing rule files keep their meaning. A rule without `actions`, and a file's `default`, cover messages and calls only. A governance action is governed only by a rule that names it.
+
+## [0.106.238] - 2026-11-19 - One push per approval request
+
+### Fixed
+- A person reviewer got two pushes for each approval request: the `approval` push from the deciding host and a new-message push for the `approval_request` notice. Now the host that delivers the notice into the person's mailbox sends the `approval` push alone. That is also the host where their phone is paired, so a reviewer whose phone is paired on another host now gets it too. A device that takes no approval push gets the new-message push instead. `person:*` (any person) is still pushed from the deciding host.
+
+## [0.106.237] - 2026-11-19 - The credential check sees a switch that has not reached the session yet
+
+### Fixed
+- After a credential switch, an agent that was busy and not restarted showed `match` on the new profile while its session still ran on the old one. The launcher now marks which profile it started with (the vault entry name or folder, never a value), the hook reports it, and the check is `mismatch` ("started with X, restart it to switch") until the session restarts. A session started by an older launcher, which did not name the profile, is `unverified`.
+
+- The plugin (1.19.22) carries the hook change.
+
+### Added
+- Backlog F128: switch to a fallback credential when a session hits its usage limit.
+
+## [0.106.236] - 2026-11-19 - amp-read checks notices from the server with its published key
+
+- The plugin (1.19.21) brings agentmessaging/claude-plugin 0.5.5: `amp-read` checks a `_provider@…` notice (an approval request, a quarantine outcome) with the key the server publishes in `/api/v1/info`, as AMP 07 "Provider Notices" says, never with a key looked up for the `_provider` name. A notice that claims another provider is a bad signature. Other messages read exactly as before.
+
+## [0.106.235] - 2026-11-19 - Signed approval requests, and approval by signed reply
+
+### Added
+- Each host now has a provider key. AI Maestro publishes it in `/api/v1/info` and `/.well-known/agent-messaging.json` (AMP spec 06 and 07). The file is `~/.aimaestro/amp/provider-key.pem`.
+- When a rule holds a message, AI Maestro sends each reviewer an approval request. This is a signed AMP message from `_provider@<tenant>.aimaestro.local` (AMP spec 07, "Provider Notices"). A person gets it in their mailbox, and an agent gets it in its inbox.
+- A reviewer can approve or reject by replying to that request with a signed message. The reply has `in_reply_to` set to the request id and `payload.context` set to `{ "decision": "approve" or "reject", "quarantine_id": "qtn_…" }`. AI Maestro checks the signature, the reviewer and the entry, then applies the decision once. It keeps the signed reply as proof. A plain "ok" is never a decision.
+- A rule with `"proof": "signed"` can now be approved, but only by this signed reply.
+- `quarantine:policy` is now in the provider's capabilities.
+
+### Changed
+- The sender gets a signed `quarantine_outcome` notice when the entry is approved, rejected or expires, in reply to the held message. This notice replaces the unsigned "AI Maestro" inbox message. A person who sent the message now gets the notice too.
+- AI Maestro checks every received `_provider` notice with the key of the provider that sent it, found by discovery. It never uses a key that came with the message. A notice that does not verify is refused.
+- The name `_provider` is reserved. Registration with that name gets 409 `name_taken`.
+## [0.106.234] - 2026-11-19 - SECURITY.md says the real design; the Origin check refuses by default
+
+- **The Origin check now refuses** (B044). A browser request from a page that is not AI Maestro, a known host or a trusted origin gets 403. The audit ran on every host from 0.106.225 and found nothing legitimate to refuse. To go back to logging only, set `AIMAESTRO_ORIGIN_GUARD=audit`; behind a reverse proxy, list its origin in `AIMAESTRO_TRUSTED_ORIGINS`. Requests without an Origin (the CLI, scripts, agents, other hosts) are not affected.
+- **SECURITY.md is rewritten** (B043). It said only version 1.0.x was supported, told people to bind to localhost on port 3000, to run `tmux kill-server` at the end of the day, and planned a login. It now says the real model: no login by design, the network is the trust boundary, what the operator must do, the known design limits, and where data lives. `tests/security-md.test.ts` stops the old claims from coming back.
+
+## [0.106.233] - 2026-11-19 - Approvals now use AMP quarantine on the wire
+
+### Changed
+- An `ask` rule now holds a message the way the Agent Messaging Protocol says: it is an AMP **quarantine** entry with reason `policy` (AMP spec 05, 07 and 08). In 0.106.230 we used our own words and formats for this. AI Maestro is the reference implementation of AMP, so other providers must see AMP, not our own names.
+- A held message is answered with HTTP 202 and `status: "quarantined"`, with a `quarantine` object (`quarantine_id`, `reason: "policy"`, `rules_triggered`, `reason_text`, `reviewers`, `expires_at`). Before: 202 `approval_pending` with `status: "held"`.
+- A denied message is a block: HTTP 403 `forbidden`, with the plain reason in `message`. Before: 403 `policy_denied`. A host still understands `policy_denied` from a peer that has not updated yet.
+- Entries have AMP ids (`qtn_<time>_<hex>`) and AMP states: `pending`, then `approved`, `rejected` or `expired`. Before: `apr-…` ids and `refused`.
+- The API is the AMP quarantine API: `GET /api/v1/quarantine?status=&limit=`, `GET /api/v1/quarantine/{id}`, `POST /api/v1/quarantine/{id}/approve` and `/reject` (also in headless mode). An expired entry answers 410 `quarantine_expired`; an entry that was already decided answers 409 `quarantine_decided`. It still lists and decides across hosts.
+- Approve releases that one message, once. A call (not AMP) uses the same entries: approving lets the next identical call through, once.
+- Settings > Approvals has two buttons: Approve and Reject.
+- The store is now `~/.aimaestro/policy/quarantine.json`, and held messages are in `~/.aimaestro/policy/quarantine/`. The old `approvals.json` is not read.
+
+### Removed
+- `GET /api/policy/requests` and `POST /api/policy/requests/:id/answer`. Nothing outside AI Maestro used them yet.
+- The answers "for a time" and "always". They change the rules, so they are not approvals. They come back later as policy edits (F118 step 3).
+- Our own signed approval string (`aimaestro-approval/1|…`). A rule with `"proof": "signed"` cannot be approved from the dashboard; it says so plainly. The AMP way (a signed reply from the reviewer to the provider's approval request) is the next step.
+
+### Fixed
+- The chat shows a quarantined message as "Held for approval", with the reason and no Retry, in both chat views (from PR #124). Before, it showed "Not delivered yet" with Retry, and Retry made a second entry. When the entry is approved, rejected or expires, the bubble changes to "Delivered" or "Not delivered". The companion input shows "Held for approval".
+
+## [0.106.232] - 2026-11-19 - Backlog status for the registry and Origin fixes
+
+- B042 (safe registry writes) is Done: it shipped in 0.106.226.
+- B044 (the Origin check) is In Progress: audit mode shipped in 0.106.225; making `enforce` the default comes after reading each host's audit.
+- B043 (SECURITY.md) stays Todo, with a note on what is still wrong.
+
+## [0.106.231] - 2026-11-19 - Neutral host names in the newest tests
+
+- The origin guard test and a comment in `lib/policy.ts` used our own host names and a host's Tailscale address. They now use `host-a`, `host-b` and `100.64.0.2`, as the other tests do since 0.106.221.
+
+## [0.106.230] - 2026-11-18 - Approvals for ask rules
+
+### Added
+- F118 step 2 (`docs/SPEC-POLICY-RULES.md` section 17). A rule with `"effect": "ask"` now asks a person instead of refusing. A message it covers is **held**: it is not delivered, and the sender gets "Held for approval by Alice (request apr-…, expires 14:30 UTC)" (HTTP 202 `approval_pending`). When someone approves, the message is delivered once, through the same path it came by. When someone refuses, or nobody answers before it expires (30 minutes, or the rule's `"expires"`), it is not delivered and an agent sender gets a message saying why.
+- A call cannot wait, so an ask on a call is refused at once and creates a request. When it is approved, the same call goes through.
+- Answers: **once**; **for a time** (`for: "1h"`: the same sender may do the same thing until then); **always** (adds an exception for that sender to the rule in `~/.aimaestro/policy.json`; refused for a version 1 file, with "convert it to version 2 first").
+- Who approves: the rule's `approvers`. `rel:manager` is the target agent's human manager, else its manager agent; `rel:owner` its owner; `person:<id>` a person; `person:*` any person; `agent:<name>` an agent, never the agent that asked. `role:` and `org:` load but do not resolve yet: lint reports them, and an ask nobody can approve is refused with the reason.
+- `"proof": "signed"`: a click in the dashboard is not enough; the answer must carry an Ed25519 signature from a device key paired to an approver. The server side is built; the phone app does not sign approvals yet (the contract it must follow is in the spec). Refusing never needs a signature.
+- Settings > Approvals: the pending requests of every host, with Approve once, For 1 hour, Always and Refuse. The answer goes to the host that keeps the request. There is no login, so an answer there is recorded as "an unverified person", under the name you type if any.
+- API: `GET /api/policy/requests[?state=pending]` and `POST /api/policy/requests/:id/answer` (also in headless mode). A push (type `approval`) goes to the approvers' paired phones when a request is created.
+- Every ask, answer, expiry, delivery and "always" edit goes to the decision log, never the message text. The requests are in `~/.aimaestro/policy/approvals.json`, a held message in its own file under `~/.aimaestro/policy/held/` (both readable only by you). A new Doctor check, `policy-approvals`, fails when the store cannot be read and warns about requests past their expiry.
+
+### Changed
+- A device input with no screen, and a message from another provider (federation), cannot wait for an answer: an ask there is still refused, now with the reason "not possible here".
+- With no rules file nothing changes on any path.
+
+## [0.106.229] - 2026-11-18 - Policy rules, version 2: deny, ask and allow
+
+### Added
+- F118 step 1 (F042 phases 2a and 2b, `docs/SPEC-POLICY-RULES.md` section 16). The rules file (`~/.aimaestro/policy.json`) can now be version 2: every rule has an id and an effect, `allow`, `deny` or `ask`. The order of rules does not matter: if any rule that applies says deny, the answer is deny; otherwise ask; otherwise allow; otherwise the file's `default` (`allow` unless the file says `"default": "deny"`). An exception goes inside the rule (`"except": [{ "from": "person:alice" }]`).
+- **Ask does not ask anyone yet.** In this release an `ask` is refused on every send path, like a deny, with the reason "needs approval (approvals arrive in F118 step 2)". `GET /api/policy/check` reports it as `ask`. Approvals come in the next step.
+- Audit mode: `"mode": "audit"` on a rule or on the whole file. The rule is evaluated and logged but not applied, and the reason says what it would do.
+- A decision log per host, `~/.aimaestro/policy/decisions.jsonl`: one line per refusal, ask and audit hit, with both parties, the rule ids and the file's hash, never the message. Allowed decisions only when the file sets `"logAllows"`. It is kept under 10 MB.
+- Tests inside the rules file (`"tests": [{ "from", "to", "action", "expect" }]`), and lint warnings (an allow a deny always covers, a redundant rule, and for version 1 files a rule an earlier rule hides). Both are in `GET /api/policy` and in a new Doctor check, `policy`.
+- Reasons name the deciding rules by id, and the answer lists every rule that matched.
+
+### Changed
+- Version 1 files (no `version`, rules in order) keep exactly the same decisions: they are turned into version 2 rules when they load, and a test compares both on thousands of random rule lists. Reasons still say "rule 3". With no rules file, nothing changes: everyone may reach everyone.
+- A rules file that stops loading (a typo) no longer switches the rules off: the host keeps the last version that loaded until the file is fixed. That version is saved next to the file (`policy.json.last-good`), so a restart keeps it too. Only when no good version exists, in memory or saved, do no rules apply. The Doctor reports the error in both cases.
+- `GET /api/policy` returns the rules as version 2 rules, with the version, default, mode, hash, lint warnings and test results.
+
+## [0.106.226] - 2026-11-18 - The agent registry can no longer be wiped by a bad write
+
+### Fixed
+- The agent registry (`~/.aimaestro/agents/registry.json`) is written to a temporary file first and then moved into place, so a crash, restart or full disk in the middle of a save leaves the old file or the new one, never a cut-short file (B042).
+- When `registry.json` is there but cannot be read, AI Maestro no longer treats it as "no agents". Before, the next change (a new agent, a rename, a status update) saved a list with only that agent, and every other agent on the host was lost. Now saves are refused until the file reads again, the bad file is copied to `registry.json.corrupt-<time>`, creating an agent fails with a clear error, and the Doctor's `agent-registry` check fails with the path, the parse error and how to restore it. Readers keep the last list that read correctly. Saving resumes on its own once the file is fixed.
+- Before its first save, each server run keeps a copy of the registry as `registry.json.last-good`.
+- The "trust this folder" flag for a new or woken agent goes to the `.claude.json` that the agent's Claude Code reads: the agent's own login folder (a `config-dir` profile), else `$CLAUDE_CONFIG_DIR`, else the home folder. The folder is written under its real path, as Claude Code keys it. The file is re-read just before it is replaced, so a change that a running Claude Code made in between is not lost; it is written atomically; and it is left alone when it is missing, a symbolic link, or not valid JSON.
+## [0.106.225] - 2026-11-18 - The server checks which web page a request comes from (log only for now)
+
+### Security
+- B044: any web page open in your browser could open `ws://<host>:23000/term` and type into an agent's terminal, or send a POST to the server. The browser always says which page a request comes from (the `Origin` header). The server now checks it on every WebSocket upgrade and on every request that is not GET, HEAD or OPTIONS, in `lib/origin-guard.mjs` (full and headless mode).
+- Allowed: requests with no `Origin` (curl, scripts, the hook, the CLI, other hosts' servers and the mesh), the dashboard itself (`Origin` equal to the request's `Host`; the phone app's socket library sends the address it connects to, so it should match here, and the audit log will show it if not), `localhost`, `127.0.0.1` and `::1`, the dashboard of any host in Settings > Hosts (its address or aliases), and the origins in `AIMAESTRO_TRUSTED_ORIGINS` (a comma list, for a reverse proxy).
+- DNS rebinding: a request whose `Host` is a name the server does not know (not localhost, not an IP address, not `.local` or `.ts.net`, not this machine or a configured host, not a trusted origin) is also refused.
+- **This release only logs** (`AIMAESTRO_ORIGIN_GUARD=audit`, the default). One line per page and path per hour: `[origin-guard] would refuse (audit) ...`. The Doctor has a new `cross-origin` check that lists what would have been refused. Set `AIMAESTRO_ORIGIN_GUARD=enforce` to refuse now (403, and the WebSocket is closed); `off` turns the check off. The next release makes `enforce` the default.
+- CORS on `/api/*` moved from `next.config.js` to `server.mjs`. In audit mode it stays `*`; in enforce mode it names only an allowed origin.
+- A call forwarded to the host that owns an agent no longer carries the browser's `Origin` (this host already checked it).
+
+### Tests
+- `tests/origin-guard.test.ts`: the decision (no Origin, same origin, configured host and alias, trusted list, `evil.example`, `null`, rebinding `Host`, IPv6 localhost), audit against enforce, one log line per hour, the counts and the Doctor check.
+- `tests/headless-smoke.test.ts` now runs the real server in enforce mode: every route still answers clients without `Origin`, a WebSocket upgrade or POST from `https://evil.example` gets 403, and an upgrade with a rebinding `Host` gets 403.
+
+## [0.106.223] - 2026-11-18 - A spec for the policy rules and governance
+
+### Added
+- [Policy rules and governance](docs/SPEC-POLICY-RULES.md), a spec that builds on F042 phase 1 (who may reach whom). It proposes version 2 rule files: deny, ask and allow with no order (deny wins, as in AWS IAM, Cedar and Claude Code), exceptions inside a rule, and phase 1 files compiled at load with the same decisions. It adds a decision log, audit mode, lint for shadowed rules, test cases in the file, layers (organization, host, agent) kept the same across hosts, and governance actions with approvals. It ends with a research appendix (XACML, AWS IAM, Cedar, Google Cloud IAM, Kubernetes, Casbin, OPA, Gatekeeper, Zanzibar, firewall rule anomalies, Claude Code, MCP, A2A, OWASP, AgentCore Policy) and open questions.
+- Backlog F118: governance actions and approvals through the policy engine. F042 points to the spec.
+## [0.106.222] - 2026-11-18 - Who may reach whom, with a reason
+
+### Added
+- Rules for who may message or call whom (F042), per host, in `~/.aimaestro/policy.json`. Rules go in order and the first one that matches decides; when no rule matches, the message goes through. With no file, everything works as before: every person may talk to every agent and every agent may message every agent. A rule names a person (`person:alice`), an agent (`agent:backend`, or `agent:backend@host-b` for the one on that host), a team, a host, or everyone (`*`, `person:*`, `agent:*`), and can apply to messages or calls only. Example: `{ "rules": [ { "from": "*", "to": "agent:payroll", "allow": false, "note": "Payroll answers the finance team only" } ] }`.
+- A refused message is not delivered and the sender gets the reason, for example "agent:backend@host-a may not message agent:payroll@host-b: blocked by rule 1 on host host-b (* -> agent:payroll): Payroll answers the finance team only". The check runs on AMP messages (`/api/v1/route`, including messages from people and from other providers), messages sent from the dashboard and its API (`/api/messages`, forwards), the chat, the companion, device input and new calls. The refusal is recorded with the other AMP refusals (Doctor).
+- Each host checks its own rules: the sender's host before it sends, the recipient's host before it delivers. A refusal from the other host comes back to the sender as it is; before, a 403 from a peer was queued for a retry.
+- `GET /api/policy` shows this host's rules (and the error, when the file is broken: then no rules apply). `GET /api/policy/check?from=person:alice&to=agent:payroll[&action=call]` answers "why can't A reach B" on this host and on the sender's and recipient's hosts.
+- The message composer shows the reason when a send is refused, instead of "Failed to send message".
+## [0.106.221] - 2026-11-18 - Neutral test data
+
+### Changed
+- Tests use neutral examples instead of our own hosts and agents: a made-up dashboard address and agent id, `alice` instead of a real agent name, and no host names in test comments.
+
+## [0.106.220] - 2026-11-18 - A renamed person keeps their voiceprint
+
+### Fixed
+- Renaming a person in People now renames their voiceprint too, so the kiosk names them the new way. Before, it kept the name from enrollment until the person enrolled again. The People page tells each host that keeps a voiceprint for that person (new `PATCH /api/voiceprints/<personId>` with `{ name }`); the voice and the consent stay as they were.
+- `install-voice.sh` finds `uv` in `~/.local/bin` (or `~/.cargo/bin`), where uv's own installer puts it, even when the shell running the script does not have that folder on its PATH. Before, it fell back to pip.
+## [0.106.219] - 2026-11-18 - What AI Maestro gives back, updated
+
+### Changed
+- [What AI Maestro gives back](docs/CONTRIBUTIONS-UPSTREAM.md) adds our work in A2UI (a fix for renderers without a DOM, in review), the Personal Agent Protocol (the self-hosted agents guides) and Open Source Colombia. The README links the page under Open Protocols.
+
+## [0.106.217] - 2026-11-16 - The agent list says "nothing changed" when nothing did
+
+### Fixed
+- The agent list (`/api/agents/unified`) stamped every online agent's `lastActive` with the time of the request, so the list was different on every poll and the server could never answer 304 (0.106.212). `lastActive` for an online agent is now its last real activity: its newest session activity or heartbeat. On our MacBook that list is about 430 KB per poll, and between two polls 6 s apart this field was the only change, on 114 agents. The phone app already sends `If-None-Match`, so it now gets an empty 304 whenever no agent did anything.
+## [0.106.216] - 2026-11-16 - Memory indexing uses less CPU
+
+### Changed
+- The process that turns conversations into searchable memory now uses 2 threads instead of one per core, and runs at lower priority than the agents. On the two short texts it gets at a time it is about 1.6 times faster this way and uses about a third of the CPU. On a 12-core host it used about 4 cores while indexing. Set `AIMAESTRO_EMBEDDING_THREADS` to change the number of threads.
+
+## [0.106.215] - 2026-11-16 - A dead host no longer slows the agent list
+
+### Fixed
+- When a host in your hosts list is down, the session list waited 2 seconds for it on almost every refresh, so the dashboard and agents on the other hosts felt slow. Now a host that does not answer is skipped for 30 seconds, then 1, 2 and up to 5 minutes while it stays down, and it is asked again as soon as the wait ends. On our mac-mini, one host that has been off for months made about one request in ten take 2.1 s instead of 5 ms.
+
+## [0.106.212] - 2026-11-16 - Polled JSON answers 304 when nothing changed
+
+### Changed
+- `GET /api/agents/unified`, `GET /api/sessions/activity` and the canvas file list (`GET /api/agents/:id/canvas`) send a weak `ETag` (a hash of the body) and `Cache-Control: no-cache`. A request whose `If-None-Match` names that tag gets `304 Not Modified` with no body. The phone app polls the first two every 30 s (about 440 KB and 100 KB before compression) and the canvas list every 5 s while the canvas is open. Also in headless mode (`lib/etag.ts`).
+
+### Limits
+- The tag changes whenever any byte of the answer changes. On a busy host the agents list and the activity change on almost every poll (`lastActive` and status-snapshot times move), so most 304s come when the fleet is quiet.
+
+## [0.106.211] - 2026-11-16 - The Claude Code hook answers inside 5 s
+
+### Fixed
+- `ai-maestro-hook.cjs` ran past Claude Code's 5 s hook timeout on a busy host (mac-mini: 56 agents, memory indexing; 1,569 inbox-check timeouts and 616 Stop-check timeouts in its hook log since October), so Claude Code cut it off and dropped its output. Three causes: the status and heartbeat POSTs had no timeout and were awaited before the inbox check started; a timed-out inbox check then ran `amp-inbox.sh` synchronously for up to 3 s, which also stopped the injection deadline from firing; and nothing bounded the whole run. Now the POSTs time out at 1.5 s and run alongside the injection, a timeout skips the standalone check (the server is up, the next turn reads the inbox again), the standalone check runs async, and a 3.5 s watchdog answers with nothing and exits, leaving room for Node start-up on a loaded host. Plugin 1.19.20 carries the same hook.
+
+## [0.106.210] - 2026-11-16 - Voice matching at the kiosk
+
+### Added
+- A kiosk's hold-to-talk clip is now matched against the voiceprints on its host (#78). When one enrolled person clearly matches, the agent's message says the voice sounds like them, with the score, as a guess and never proof (the wording from 0.106.207); a voice match grants nothing and never makes a sender verified. Under the threshold (0.5), with less than 2 s of speech, or when the two best people are within 0.05 of each other, the agent gets no name, so it treats the speaker as unknown. A host with no voiceprints or no speaker model behaves as before. The clip is embedded in the voice worker and not kept.
+- Checked on public LibriSpeech audio (5 readers enrolled from four clips each): every test clip with enough speech named the right reader (0.73 to 0.93), and no clip from a reader who was not enrolled matched anyone (best 0.40). Three right clips under 2 s of speech were left unnamed. Not yet checked on kiosk audio.
+
+## [0.106.209] - 2026-11-16 - Voice enrollment
+
+### Added
+- People page: **enroll voice** for a person (#78). The operator picks a kiosk (a device of an agent on a host with local voice), shows the person the consent text, confirms they agree, and the person reads four sentences at the kiosk, 5 s each. Only the combined voiceprint is kept, on that host, in `~/.aimaestro/voiceprints/<personId>.json` (mode 600), with the consent text and date; the recordings stay in memory and are never written. A sentence with too little speech is asked again; four recordings that don't sound like one person are discarded. A **delete** link removes the voiceprint.
+- Settings, Voice: the consent text, per host, with a neutral default the operator should rewrite for their country and users.
+- `scripts/install-voice.sh` also installs the speaker model (WeSpeaker ResNet34, Apache-2.0, 26 MB, checksum-pinned) and `kaldi-native-fbank`. Run it again on a host that already has local voice.
+- API: `GET/PUT /api/voiceprints`, `POST /api/voiceprints/[personId]/samples`, `DELETE /api/voiceprints/[personId]` (also in headless mode).
+
+Voices are not matched at the kiosk yet: that is the next step, after the threshold is checked on real kiosk audio.
+
+## [0.106.208] - 2026-11-15 - Shift+Tab from a phone
+
+### Added
+- A phone keyboard can't type Shift+Tab, which Claude Code uses to change mode (manual, accept edits, plan, auto). The terminal's key bar on a phone has a ⇧Tab key, and the chat has a ⇧Tab button next to Attach (WebSocket `chat:cycleMode`; the server sends the fixed key).
+
+## [0.106.207] - 2026-11-15 - Agents hear who the voice sounds like
+
+### Added
+- When the host's speech-to-text also matches the voice (ADP `speaker`, #78), the agent's message says who it sounds like and how sure the match is, as a guess, never proof. A voice match never makes a sender verified. If the operator marked the device as one person's and the voice names someone else, the agent is told both and treats the speaker as not verified. The device SDK copy is updated to ADP 369b6e5. Nothing on our hosts matches voices yet, so this changes nothing until that is built.
+
+## [0.106.206] - 2026-11-15 - Backlog: Poppy access pages
+
+### Added
+- Backlog item F117: four dashboard parts the agent framework needs for Personal Agent Protocol access (held actions, device sign-in code, per-company access with Revoke, an agent key in the vault). Blocked until the shared Poppy package exists.
+
+## [0.106.205] - 2026-11-14 - A2UI pages draw icons and Markdown
+
+### Fixed
+- A2UI canvas pages drew icon names as words and Markdown as raw text. Icons now come from a Material Icons font bundled with the dashboard; Text renders Markdown with markdown-it, with images, links and raw HTML off, so a page still loads nothing from outside.
+
+## [0.106.204] - 2026-11-14 - Agents know when Siri asked
+
+### Added
+- A question asked through Siri tells the agent so. Siri reads only the agent's first reply aloud and then the phone closes the link, but the question reached the agent as ordinary typed device input. Device input can now carry `via` (Agent Device Protocol, agentmessaging/agent-device-protocol#44), and the agent's message, or its speaking side's turn (F100), adds: answer in one or two short spoken sentences, no markdown, anything longer in the chat (`lib/device-relay.mjs`). The phone app sends `via: "siri"` in a later release. The device SDK copy is updated.
+
+## [0.106.203] - 2026-11-14 - JSON answers are compressed
+
+### Changed
+- The host compresses JSON answers with gzip, or brotli when the client asks for it. `/api/agents/unified` and the status feed were sent uncompressed (about 440 KB and 100 KB per request), which cost the phone app battery and data. Answers under 1 KB and streams such as `text/event-stream` are not compressed. Uses the `compression` package (`lib/json-compression.mjs`).
+
+## [0.106.202] - 2026-11-13 - What AI Maestro gives back
+
+### Added
+- docs/CONTRIBUTIONS-UPSTREAM.md lists the fixes and proposals AI Maestro sent to the projects it builds on (agent-browser #2586, HarnessRouter UHP input requests) and the open protocols it publishes (AMP, AID, AAP, ADP, AFP). The README links it from Contributors.
+
+## [0.106.201] - 2026-11-13 - The terminal header matches the chat header
+
+### Fixed
+- The terminal tab's header now shows the same as the chat tab's: the agent's name, role, AMP address and account (with its sign-in kind and the red wrong-account warning). It got only the tmux session before, so it showed the session name and no account.
+
+## [0.106.200] - 2026-11-13 - Messages between hosts survive a renamed Mac
+
+### Fixed
+- A host now names itself by its id in hosts.json, not by its current OS hostname. macOS renamed the MacBook "mac.attlocal.net" and then "mac" (no fixed HostName, so the network named it), the other hosts did not know those names, and refused every message it forwarded to them (401), which then waited in the relay queue. Both copies of the host id (lib/hosts-config.ts and lib/hosts-config-server.mjs) find the configured id by hostname or alias, or by IP when the hostname changed.
+
+## [0.106.199] - 2026-11-13 - Agents pick the page format
+
+### Changed
+- Plugin 1.19.19: the agent-actions skill 1.4.0 tells agents which page format to write: an A2UI page when the user has to act (approve, choose, fill in a form), HTML when the user has to look (reports, charts, tables, images) and for meeting rooms. It adds a reference with a complete A2UI page.
+
+## [0.106.198] - 2026-11-13 - A new agent's first wake types its task
+
+### Fixed
+- A new agent's first wake could still skip typing its task (B040): the registry cache let the launch count rise on the object the wake had read before it decided. The wake now decides first.
+
+## [0.106.197] - 2026-11-13 - Backlog: B039 was already fixed
+
+### Fixed
+- B039 (a new agent started on the default model, and a doubled `--model`) is marked Done: it was fixed in 0.106.112 and its tests pass; the backlog had not been updated.
+
+## [0.106.193] - 2026-11-13 - A2UI pages in the Canvas tab (prototype)
+
+### Added
+- Canvas pages can be A2UI v1.0 JSON (`.a2ui.json` / `.a2ui.jsonl`) as well as HTML (F114, experimental). The dashboard draws them with its own components, in its theme, with no iframe and no code from the agent. Image, Video, AudioPlayer and `openUrl` are blocked, and a page that uses them shows why. A button's action reaches the agent like `maestro.send()`: the same interaction file and `[CANVAS]` notice. The renderer loads only when an A2UI page is opened. See docs/A2UI-CANVAS.md.
+
+## [0.106.192] - 2026-11-13 - Backlog: A2UI research
+
+### Added
+- Backlog F114: research whether Agent Actions and canvas documents can take A2UI surfaces (declarative JSON UI) beside HTML pages.
+
+## [0.106.191] - 2026-11-13 - Every agent shows its account
+
+### Changed
+- Every agent's header shows the account it runs on, not only agents with an account set. No setting is the computer's own login, shown with its email and plan, and it gets the same live check: an agent with no setting that runs on a token or key now turns red "Wrong account" instead of showing nothing.
+
+## [0.106.190] - 2026-11-13 - One message at a time into an agent's terminal
+
+### Fixed
+- Two messages sent to the same agent at the same moment (several files attached in a row, a chat message and a schedule) were typed into its input box together: they arrived glued into one prompt, and one send's clear-and-retype could erase another's text, so a file was saved but the agent was never told. Every path that types into a terminal (chat, the API and file uploads, schedules) now waits its turn per agent.
+
+## [0.106.189] - 2026-11-13 - Pick the account when you create or wake an agent
+
+### Added
+- The creation wizard has the Model access choice for a Claude Code agent (this computer's login, a subscription token, an API key, a gateway or a separate login folder). The new agent starts on it; `/api/sessions/create` takes `credential`, checks it as on update, forwards it to another host, and drops it for other tools.
+- The wake dialog shows which account the agent will use, with Change: a new choice is saved on the agent before it wakes, so this wake already starts on it, with the live check and the settings warnings of its host.
+
+## [0.106.187] - 2026-11-13 - Remove the AMP_DIR=* permission rules
+
+### Security
+- The installer no longer writes the `Bash(AMP_DIR=* amp-*.sh *)` and `Bash(CLAUDE_AGENT_NAME=* …)` allow rules, and removes the 32 it wrote before. A `*` in a variable's value also matches spaces, so they approved any command line with an AMP script later in it, and Claude Code warned about each one at every session start. Agents already get AMP_DIR and CLAUDE_AGENT_NAME in their environment, so the bare `Bash(amp-*.sh:*)` rules cover them.
+
+## [0.106.185] - 2026-11-13 - Choose an agent's account when you create it, and agents know how
+
+### Added
+- `aimaestro-agent.sh create --credential <kind> --secret NAME [--account TEXT]` (and `--base-url`, `--cred-model`, `--cred-dir`): a new agent starts on the chosen account or key from its first launch. The API takes `credential` on create and checks it as on update (agents CLI v1.0.5).
+- `aimaestro-agent.sh wake` prints the warning when a settings file would make the agent run on another account.
+- The agent management skill now covers model access: the kinds, `create`/`update --credential`, `credential switch` for a crew, why a settings `env` block is the wrong place, and how to check what the running session really uses (plugin 1.19.17).
+
+## [0.106.182] - 2026-11-11 - No "still on it" once the talk has moved on
+
+### Fixed
+- The speaking side said "I'm still on it" 20 seconds after handing a task to the main session even when the person had already moved on to something else (B041). A new turn now cancels it; the answer still comes when it is ready.
+## [0.106.178] - 2026-11-11 - The chat wherever a terminal is
+
+### Added
+- Every view that shows an agent's terminal now has its chat too, with a Chat | Terminal switch remembered per view (F111): the Zoom view (a Chat tab, first), the team meeting room (for the active agent), the companion (beside the avatar) and the immersive page (which still opens on the terminal). The terminal stays loaded while the chat shows, so switching back is instant.
+
+## [0.106.177] - 2026-11-11 - A pasted key is stored as it was meant, and exec for interactive programs
+
+### Fixed
+- `aim-secret set` and the secret card in the chat now remove the spaces and line breaks around a pasted key, and the line breaks inside one when it is a single token the terminal wrapped (a 108-character token had been stored as 110, issue #65). A value with spaces, such as a private key or a passphrase, keeps its lines.
+
+### Added
+- `aim-secret exec --tty --use NAME -- COMMAND` runs an interactive program with the secret and leaves it the terminal (no output pipe, so no scrubbing): for launching a tool like Claude Code by hand. Without `--tty`, output is scrubbed as before.
+## [0.106.176] - 2026-11-11 - Move a whole crew to another account
+
+### Added
+- `aimaestro-agent.sh credential switch --crew <tag> --credential <kind> --secret NAME [--restart]` (or name the agents): sets the model access of every agent in the crew. With `--restart`, each idle agent restarts on the new account at once; an agent at work is skipped and named, so it is not cut off mid-task (agents CLI v1.0.4, plugin 1.19.16).
+
+## [0.106.175] - 2026-11-11 - The account and plan usage of every agent, in view
+
+### Added
+- Each agent's header (desktop and mobile) shows the account it is set to use, with the login's email and plan for the computer's own login or a separate login folder (read with `claude auth status`, kept 10 minutes). It turns red when the running session uses another account.
+- Plan usage limits: the 5-hour and weekly percentages Claude Code reports for subscriptions show in the agent header's status row (`5h 42% · wk 18%`) and in the terminal status bar, and as a badge on the agent card from 80%, so a crew that is about to pause together is visible first.
+- Claude Code's status bar shows the agent's account on its first row, red when it is the wrong one (agentmessaging/claude-plugin 0.5.4, plugin 1.19.15).
+- Settings → Accounts: every agent on every host, grouped by the account it draws from, with the live check and usage limits.
+
+## [0.106.174] - 2026-11-11 - See which account an agent is really using
+
+### Added
+- Each running Claude agent now reports which sign-in its session really has (a subscription token, an API key, a gateway, a separate login folder or the computer's own login; the kind only, never the value). When the agent has a Model access setting, its card shows a red key if the session uses another account, and an amber key if the account is right but AI Maestro did not start it with that setting; the profile shows the same line. This is the check that would have caught issue #65 in a minute.
+- `aimaestro-agent.sh update <agent> --credential <kind> --secret NAME [--account TEXT]` sets an agent's model access from the command line (agents CLI v1.0.3), and prints what it will use and any settings file that would defeat it.
+
+## [0.106.173] - 2026-11-09 - Choose which account each agent uses
+
+### Added
+- Each agent now has a Model access setting (its profile): this computer's login, a subscription token, an API key, a gateway, or a separate login folder. Keys are named, never stored: the value is read from the vault when the agent wakes (scripts/aim-launch.sh), never written to a file or typed into its terminal. Wake and the profile warn when the agent's .claude/settings files would defeat the choice: sign-in variables Claude Code ignores there, or an old key that would win. This is the fix for eleven agents running on the wrong account for three hours (issue #65).
+
+## [0.106.169] - 2026-11-09 - The dashboard no longer floods other computers when it opens
+
+### Fixed
+- Opening the dashboard asked every agent on every computer for its memory, about 180 requests, each of which made that computer load the agent's memory. A busy computer took about 3 seconds per agent, and its other requests (canvas documents, terminals) waited behind them for half a minute. The dashboard no longer does this; each computer manages its agents' memory itself, and unread messages are still caught by the host's inbox sweeper.
+
+## [0.106.157] - 2026-11-09 - The speaking side shows on Linux hosts
+
+### Fixed
+- Settings → Hosts said a host could not run the agents' speaking side when Claude Code was installed somewhere other than three fixed places (on some Linux hosts it is in /usr/bin). The check now looks on the server's PATH too.
+
+## [0.106.156] - 2026-11-09 - Each host says what it can run
+
+### Added
+- Settings → Hosts now shows, for each computer, what it can run (meetings, the public meeting page, an agent's face, voice, local voice, the speaking side, heavy work) and why not when it cannot, for example a missing key or too little memory. Computers share this with each other. The operator can turn a capability off in ~/.aimaestro/host-capabilities.json, and a computer that cannot host meetings says so instead of failing.
+## [0.106.155] - 2026-11-09 - Living avatars of other computers' agents show on the HTTPS dashboard
+
+### Fixed
+- On the dashboard's HTTPS address, the moving avatars (living loops) of agents on another computer did not play: the browser blocks plain-HTTP videos on an HTTPS page. They now load through the dashboard's own host, like the panels since v0.106.152.
+
+## [0.106.152] - 2026-11-09 - Agents on other computers work on the HTTPS dashboard
+
+### Fixed
+- On the dashboard's HTTPS address (needed for the microphone), an agent's canvas, memory, docs and other panels failed for agents on another computer: the browser blocks plain-HTTP calls from an HTTPS page. Those calls now go to the dashboard's own host, which forwards them to the agent's host.
+## [0.106.147] - 2026-11-09 - Agent lookups by name never ask a host on the mesh
+
+### Changed
+- Looking up an agent by name (AMP routing) matches the other hosts' agents on `/mesh` with the same rules each host uses itself (id, name, alias, session name like "website_1", the end of a name like "crm"). A host on the mesh is never asked; only a host off it is.
+## [0.106.146] - 2026-11-09 - Opening a terminal no longer makes an idle agent look busy
+
+### Fixed
+- Opening the terminal of an agent that had been idle for a long time showed it as Working for a few seconds (the screen redraw counted as activity). An agent whose last hook report says it settled now stays idle until the hook reports a new turn. Agents with no hook report (Codex, a plain shell) still go by their terminal.
+## [0.106.145] - 2026-11-09 - Projects, tasks, orgs and teams travel over the mesh
+
+### Changed
+- Pages no longer ask every host for projects, open tasks, organizations, teams and task counts every 15 to 60 seconds: each host publishes them over `/mesh`, and a page asks its own host once (`/api/mesh/<feed>`). A host not on the mesh is still asked directly. This finishes moving host-to-host data onto the mesh (docs/SPEC-MESH-SYNC.md).
+
+## [0.106.144] - 2026-11-09 - Email lookups read the mesh
+
+### Changed
+- Looking up an agent's email address across hosts reads the other hosts' email addresses from `/mesh` (a new `emails` feed) instead of asking every host on each lookup; only a host not on the mesh is asked. New feeds now share one generic store (`peerFeed`).
+## [0.106.131] - 2026-11-09 - Finding a person's host reads the mesh
+
+### Changed
+- Finding which host holds a person's record (to deliver to their mailbox) reads the other hosts' people from `/mesh`; the people feed now includes inactive people. A device key is still asked of the person's host every time, so a revoked key stops working at once.
+## [0.106.130] - 2026-11-09 - A label finds an agent on another host
+
+### Changed
+- A directory lookup by label or alias ("Dahlia") that matches no agent on this host now searches the other hosts' agents on `/mesh`. A label used on two other hosts comes back as ambiguous with both candidates. A label that matches an agent here keeps meaning that agent.
+## [0.106.129] - 2026-11-09 - A host on an older version says so
+
+### Fixed
+- A peer on an older mesh protocol had its agents shown as Ready, because a direct fetch carries no status. Their status is now Unknown, and the agent list shows an "old version" badge with that host's version until it is updated.
+## [0.106.128] - 2026-11-09 - Agents with the same name on two hosts each show their own status
+
+### Fixed
+- An agent on another host with the same name as one here (email-gateway, piano-instructor, intercambio-ccenglish) showed this host's agent's status. Peer status is now also keyed `name@host`, the page reads that key first, and the live updates go to it.
+
+## [0.106.127] - 2026-11-09 - World events read the mesh
+
+### Changed
+- The World view's pulses (who messaged whom in the last 10 minutes) read other hosts from `/mesh` (a new `worldEvents` feed) instead of asking every host on each request. A day of history, and a host not on the mesh, are still asked directly. This finishes F107 step 4.
+
+## [0.106.126] - 2026-11-09 - Manager links read the mesh
+
+### Changed
+- Linking agents to their managers reads other hosts' people and agents from `/mesh`. A new `people` feed carries each host's active people. Only a peer not on the mesh is asked directly (F107 step 4).
+
+## [0.106.125] - 2026-11-09 - The agent directory lists other hosts again
+
+### Fixed
+- The agent directory (`/api/agents/directory/lookup/<name>`) lists the agents of every host on `/mesh`. Its peer sync was never started, so it had held only local agents since #147 (B035). The dead sync code is removed; `POST /api/agents/directory/sync` now only rebuilds the local part.
+
+## [0.106.124] - 2026-11-09 - Agent lookups read the mesh
+
+### Changed
+- Finding which host owns an agent, and finding an agent by name (AMP routing), read the peers' agent lists from `/mesh` first. A connected peer is no longer asked; only a peer not on the mesh is probed. A name the copies do not match exactly still asks every peer, because a peer also matches session names and name endings (F107 step 4).
+
+## [0.106.123] - 2026-11-09 - Snapshots travel over the mesh
+
+### Changed
+- The status snapshots of agents on other hosts (model, context, cost) now come over `/mesh` (a fourth feed, `snapshots`) instead of a 15-second poll of every host. A host that is not connected shows no snapshot for its agents. A peer on an older version sends no snapshots until it is updated (F107 step 4).
+
+## [0.106.122] - 2026-11-09 - A late tool batch no longer marks an idle agent Working
+
+### Fixed
+- A tool batch reported after the agent's turn ended counts as work only if the transcript has a new entry since; a late batch with none no longer shows an idle agent as Working for 15 minutes (3m-growth on mac-mini). When the transcript cannot be read, the old rule applies.
+## [0.106.121] - 2026-11-09 - Hosts reconnect within a minute after an update
+
+### Fixed
+- A host that met a peer mid-update (still on the older mesh protocol) retries after 1 minute instead of 5, so the mesh is whole again soon after a rolling deploy.
+
+## [0.106.120] - 2026-11-09 - The agent list and sessions travel over the mesh
+
+### Added
+- Each host also publishes its own agent list and sessions over `/mesh` (protocol 2). A page asks its own host once (`/api/agents?mesh=1`) instead of every host every 10 seconds; the session list and the unified agent list read the same copies. A host not on the mesh (down, or an older version) is still asked directly. An agent whose host cannot be reached shows **Unknown** instead of Ready (F107 step 3).
+## [0.106.119] - 2026-11-09 - The live status and the fetch agree
+
+### Fixed
+- The live status socket sends an agent's status as the feed computes it (terminal, a permission the pane showed to be over, subfolder files), not the hook's raw report, so the page no longer flips between the two (docs/AGENT-STATUS.md §6, defect 6).
+
+## [0.106.118] - 2026-11-09 - Attach files from the chat
+
+### Added
+- The chat has a paperclip to send images and documents to the agent, as the phone app does; pasting an image into the message box sends it too. The file is saved on the agent's own host and the agent is told its path (`hooks/useAttachFiles.ts`, shared with the terminal's drop and paste).
+
+## [0.106.117] - 2026-11-09 - An agent's notes open collapsed
+
+### Changed
+- An agent's notes always open collapsed; expanding them lasts for that visit only.
+
+## [0.106.116] - 2026-11-09 - The chat's working message wraps
+
+### Fixed
+- The chat's working message (the tool and its detail) wraps inside the chat instead of being cut at the edge.
+
+## [0.106.115] - 2026-11-09 - Hosts share agent status over one live channel
+
+### Added
+- `/mesh`: each host opens one WebSocket to every enabled peer and receives that host's agent status the moment it changes (a full list on connect and every 5 minutes, a ping every 20 s; 45 s of silence drops the host's agents and reconnects). Each host publishes only its own agents, as its own feed computes them (F107 step 2, `docs/SPEC-MESH-SYNC.md`, `lib/mesh-sync.mjs`).
+- The status feed includes the agents of connected peers (with `hostId`); a local agent with the same name wins, and `?local=true` stays local. Remote changes reach the page through the existing `/status` socket.
+
+### Fixed
+- An agent on another host no longer shows Ready while it works, or Working while its chat or terminal is open and it is idle: the relay no longer counts its own traffic as activity (cloud containers still do).
+
+## [0.106.114] - 2026-11-09 - Status reads the agent's subfolders
+
+### Fixed
+- An agent working in a subfolder shows the status of its latest hook event. The server read only the state file of the agent's top folder, so a report lost while the server restarted left the agent Working for up to 15 minutes (ciao-kiosk on mac-mini). It now reads the newest state file in the folder or any subfolder, except another agent's folder (docs/AGENT-STATUS.md §6, defect 2).
+
+## [0.106.113] - 2026-11-09 - Status comes from the hook, not the transcript's file time
+
+### Fixed
+- Agents that finished hours ago no longer show **Working**. The status ignored the hook and read "resumed" from the transcript file's modified time, which Claude Code changes with no new turn (11 agents across two hosts on 2026-11-09). Status now comes only from the hook's report (docs/AGENT-STATUS.md §6, defect 1).
+- With a terminal or chat open, the per-agent hook report is read too, not only the agent's top-folder state file, so an agent working in a subfolder shows its real status (defects 2 and 3).
+
+### Docs
+- `docs/AGENT-STATUS.md` (how status works today, audit, known defects), `docs/SPEC-MESH-SYNC.md` (one sync channel between hosts), `scripts/status-audit.mjs` (read-only status audit). Backlog: F107.
+
+## [0.106.112] - 2026-11-08 - The chat shows when the agent is working; wake fixes
+
+### Fixed
+- The chat shows the working dots while the agent works, also with no terminal open (the phone, the Chat tab alone). They come from the agent's status, the same as the sidebar; the tool name is added when a terminal is open, and "still working, N min" after 2 minutes.
+- A sent message shows Sending…, then Delivered when the server confirms it reached the agent, or "Not delivered yet" after 15 seconds, with Retry and Dismiss on the phone layout.
+- Creating an agent that already has a model starts it on that model, as a wake does; only one `--model` is passed.
+- A new agent with a task gets that task as its first prompt on its first wake, unless it has an on-wake hook; its messaging identity is set up if missing.
+
+### Docs
+- `docs/SPEC-CHAT-WORKING-STATE.md`.
 
 ## [0.106.108] - 2026-11-07 - A paired device can speak as its owner (F103)
 
@@ -5256,7 +6562,6 @@ The long-standing "messages arrive but agents never read them" problem. Root cau
 ### Tests & hardening [0.36.12]
 - Extracted the Stop-hook delivery decision into a pure `decideStopDelivery()` (+ `filterFreshMessages`, `buildAmpBlockReason`) so the core logic is unit-testable without stdin/fetch plumbing; guarded `main()` behind `require.main === module`. Added `tests/ai-maestro-hook.test.ts` (loop guard, claude-only gate, dedup, urgent formatting, 10-message cap) and `tests/streaming-bridge.test.ts` (push into live session, skip closed/exited, error-swallow). Suite: 812 passing.
 - Fixed `scripts/bump-version.sh`: the `package.json` update keyed on the *previous* version string, so once `package.json` drifted it was silently skipped on every bump (it had sat at 0.29.16 for many releases). Now sets the root version via `node` regardless of prior value — never touches dependency versions.
-
 
 ### Fixed
 - **AMP notifications now reach agents without manual "check your inbox"** — The single most common daily annoyance: a message would arrive, but the agent wouldn't act on it until the operator manually typed "check your inbox." Root cause: inbox delivery relied on injecting `additionalContext` at the `idle_prompt` notification, which **cannot start a turn on an already-idle agent** — so the nudge sat there unseen. Two fixes:

@@ -6,6 +6,7 @@ import { useState, useEffect, useMemo } from 'react'
 import TerminalView from './TerminalView'
 import MobileChatView from './MobileChatView'
 import { primaryAmpAddress } from '@/lib/status-format'
+import { accountOf } from '@/lib/credential-words'
 import MobileMessageCenter from './MobileMessageCenter'
 import MobileWorkTree from './MobileWorkTree'
 import MobileConversationDetail from './MobileConversationDetail'
@@ -13,7 +14,7 @@ import AgentBoardPanel from './AgentBoardPanel'
 import { Terminal, Mail, RefreshCw, Activity, KanbanSquare, Phone, MessageSquare, Plus, Settings, Monitor } from 'lucide-react'
 import InfraIcon from './InfraIcon'
 import { agentToSession, getAgentBaseUrl } from '@/lib/agent-utils'
-import type { Agent } from '@/types/agent'
+import type { AgentView as Agent } from '@/types/agent'
 import { useHosts } from '@/hooks/useHosts'
 import { autoPickAgent, loadLastAgent, saveLastAgent } from '@/lib/last-agent'
 import versionInfo from '@/version.json'
@@ -59,7 +60,7 @@ export default function TabletDashboard({
   const activeAgent = agents.find((a) => a.id === activeAgentId)
 
   const getAgentDisplayName = (agent: Agent) => {
-    return agent.label || agent.name || agent.alias || agent.id
+    return agent.label || agent.name || agent.id
   }
 
   const getAgentHostDisplay = () => {
@@ -270,11 +271,12 @@ export default function TabletDashboard({
                     <MobileChatView
                       agentId={agent.id}
                       agentName={getAgentDisplayName(agent)}
-                      sessionName={(agent as any).session?.tmuxSessionName || agent.name || agent.alias}
+                      sessionName={(agent as any).session?.tmuxSessionName || agent.name}
                       hostId={agent.hostId}
                       baseUrl={getAgentBaseUrl(agent)}
                           workingDirectory={agent.workingDirectory || (agent as any).session?.workingDirectory || null}
                           address={primaryAmpAddress(agent as any)}
+                          account={accountOf(agent)}
                     />
                   </div>
                 )}
@@ -301,8 +303,8 @@ export default function TabletDashboard({
                   agentId={activeAgent.id}
                   allAgents={onlineAgents.map(a => ({
                     id: a.id,
-                    name: a.name || a.alias || a.id,
-                    alias: a.label || a.name || a.alias || a.id,
+                    name: a.name || a.id,
+                    alias: a.label || a.name || a.id,
                     tmuxSessionName: a.session?.tmuxSessionName,
                     hostId: a.hostId
                   }))}

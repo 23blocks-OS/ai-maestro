@@ -430,6 +430,35 @@
         </div>
     </section>
 
+    <!-- Agent Types Section -->
+    <section id="agent-types" class="py-20 bg-slate-950">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-16">
+                <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-4 gradient-text">Agent Types</h2>
+                <p class="text-xl text-slate-400">Every agent has a type: skills plus composition</p>
+            </div>
+
+            <p class="max-w-3xl mx-auto text-slate-300 mb-12">AI Maestro is the container and orchestrator for agents. With the open protocols (AMP, AID, ADP, AFP and Agent Actions) it is the common framework that agents run on. Skills shape how the agent's one session works. Composition adds parts that run beside the session, on their own models, coordinated with it.</p>
+
+            <div class="grid md:grid-cols-3 gap-8">
+                <div class="bg-slate-800/50 rounded-2xl p-8 border border-slate-700">
+                    <h3 class="text-xl font-display font-bold mb-3 text-white">Simple</h3>
+                    <p class="text-slate-300">One session running any program: Claude Code, Codex, Grok Build and others. The default. An agent with no type is simple.</p>
+                </div>
+                <div class="bg-slate-800/50 rounded-2xl p-8 border border-slate-700">
+                    <h3 class="text-xl font-display font-bold mb-3 text-white">Lola</h3>
+                    <p class="text-slate-300">Skills only. One session on the open <a href="https://github.com/23blocks-OS/lolabot" class="text-cyan-400 hover:underline">lolabot framework</a>: a brain folder, memory and working habits.</p>
+                </div>
+                <div class="bg-slate-800/50 rounded-2xl p-8 border border-slate-700">
+                    <h3 class="text-xl font-display font-bold mb-3 text-white">Jarvis</h3>
+                    <p class="text-slate-300">Skills plus composition. The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. Its parts come from a private module. Without it, a Jarvis agent works through its main session.</p>
+                </div>
+            </div>
+
+            <p class="max-w-3xl mx-auto text-slate-400 mt-12">Set the type in the agent profile or the create wizard. Turn on Settings, Experiments, "Jarvis agent support" first. The type is saved with the agent and moves with it when you export, import or transfer it. Your own types: a git repo with <code>agent-type.json</code> that builds on Simple, Lola, Jarvis or another type. Add it in Settings, Agent types, from its repo URL; it is pinned to a commit, and you can check for updates, update or remove it there. A type that needs server code names the <a href="/modules.html" class="text-cyan-400">module</a> it needs.</p>
+        </div>
+    </section>
+
     <!-- Portable Agents Section -->
     <section id="portable-agents" class="py-20 bg-slate-950 relative overflow-hidden">
         <!-- Background glow -->

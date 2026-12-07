@@ -5,6 +5,7 @@
  * Routes are thin wrappers that call these functions.
  */
 
+import { typeFields } from '@/lib/agent-brain.mjs'
 import { getAgent, getAgentByAlias, getAgentByName, getAgentSkills, loadAgents, saveAgents, folderOwner, folderTakenMessage } from '@/lib/agent-registry'
 import { getSkillById } from '@/lib/marketplace-skills'
 import { hasKeyPair, getKeysDir, getRegistrationsDir, listRegisteredProviders, generateKeyPair, saveKeyPair } from '@/lib/amp-keys'
@@ -19,6 +20,8 @@ import { v4 as uuidv4 } from 'uuid'
 import { execSync, execFileSync } from 'child_process'
 import type { Agent, Repository } from '@/types/agent'
 import type { AgentExportManifest, AgentImportOptions, AgentImportResult, PortableRepository, RepositoryImportResult } from '@/types/portable'
+import { agentParty, governanceCheck } from '@/lib/policy-check'
+import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { type ServiceResult, notFound, missingField, invalidField, invalidRequest, operationFailed } from '@/services/service-errors'
 
 // ── Constants ───────────────────────────────────────────────────────────────
@@ -113,12 +116,13 @@ function detectGitRepo(dirPath: string): PortableRepository | null {
 
     let defaultBranch = 'main'
     try {
-      const remoteBranch = execSync('git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null || echo ""', {
-        cwd: dirPath,
-        encoding: 'utf-8',
-        timeout: 5000,
-        shell: '/bin/bash'
-      }).trim()
+      // argv, no shell (there is no /bin/bash on Windows); -q: no message and exit 1 when there is no origin HEAD
+      let remoteBranch = ''
+      try {
+        remoteBranch = execFileSync('git', ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], {
+          cwd: dirPath, encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
+        }).trim()
+      } catch { /* no origin HEAD */ }
       if (remoteBranch) {
         defaultBranch = remoteBranch.replace('refs/remotes/origin/', '')
       } else {
@@ -685,12 +689,26 @@ export async function importAgent(
       return invalidField('agent.id', 'The imported agent id is not a plain name')
     }
 
+    // The export carries the source host and its home folder: the agent now lives here (#856)
+    const self = getSelfHost()
+    const workingDirectory = mapHomeFolder(importedAgent.workingDirectory)
+    if (workingDirectory !== importedAgent.workingDirectory) {
+      warnings.push(`Working folder ${importedAgent.workingDirectory} is not on this host; using ${workingDirectory}`)
+    }
+    // An export from another host or version may carry a type this host does not know: it becomes simple. A custom type
+    // stays named even when this host does not have it: the agent runs as its base until the type is installed
+    const { type: _importedType, brain: _importedBrain, customType: importedCustom, ...importedRest } = importedAgent
     const agentToImport: Agent = {
-      ...importedAgent,
+      ...importedRest,
+      ...typeFields(importedAgent.type, importedAgent.brain),
+      ...(typeof importedCustom === 'string' && /^[a-z][a-z0-9-]{1,31}$/.test(importedCustom) ? { customType: importedCustom } : {}),
       id: newAgentId,
       name: newAgentName,
       alias: newAgentName,
-      workingDirectory: importedAgent.workingDirectory,
+      hostId: self.id,
+      hostName: self.name,
+      hostUrl: self.url,
+      workingDirectory,
       deployment: {
         type: 'local',
         local: {
@@ -700,6 +718,7 @@ export async function importAgent(
       },
       sessions: (importedAgent.sessions || []).map(s => ({
         ...s,
+        ...(s.workingDirectory && { workingDirectory: mapHomeFolder(s.workingDirectory) }),
         status: 'offline' as const
       })),
       status: 'offline',
@@ -1048,12 +1067,16 @@ export async function importAgent(
  */
 export async function transferAgent(
   agentIdOrName: string,
-  body: TransferRequest
+  body: TransferRequest,
+  caller?: PolicyParty
 ): Promise<ServiceResult<TransferResult>> {
   const agent = resolveAgent(agentIdOrName)
   if (!agent) {
     return notFound('Agent', agentIdOrName)
   }
+  // A clone is checked as a move too: either way the agent leaves for another host
+  const refused = governanceCheck('agent.move', agentParty(agent), caller)
+  if (refused) return policyDeniedResult(refused)
 
   const { targetHostUrl, mode, newAlias, cloneRepositories } = body
 
@@ -1161,4 +1184,16 @@ export async function transferAgent(
     },
     status: 200
   }
+}
+
+/**
+ * A folder under another user's home (`/home/<user>/…`, `/Users/<user>/…`) that does not exist here is moved to the
+ * same place under this host's home. Anything else is kept as it is.
+ */
+export function mapHomeFolder(dir: string | undefined, home: string = os.homedir(), exists: (p: string) => boolean = fs.existsSync): string | undefined {
+  if (!dir || exists(dir)) return dir
+  const m = dir.match(/^\/(?:home|Users)\/[^/]+(\/.*)?$/)
+  if (!m) return dir
+  const mapped = home + (m[1] || '')
+  return mapped === dir ? dir : mapped
 }

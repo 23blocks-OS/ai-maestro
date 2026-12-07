@@ -36,10 +36,10 @@ function startHost() {
   return host
 }
 
-async function startDevice(peer: () => any) {
+async function startDevice(peer: () => any, display?: any) {
   const device = identity()
   deviceKeys.set(device.key, device)
-  const server = bridge(device, peer, hardware)
+  const server = bridge(device, peer, hardware, display)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   servers.push(server)
@@ -264,6 +264,17 @@ describe('capture and the last picture (step 2)', () => {
     expect((await svc.captureAgentDevice('a', device.key, { kind: 'video' })).status).toBe(409)
   })
 
+  it('a plain screen shows the words when the call also asks for a face\'s options', async () => {
+    const shown: any[] = []
+    const { data } = await svc.getAgentDeviceIdentity('a') as any
+    const device = await startDevice(() => ({ key: data.key, assignedAgent: data.address, outputs: { 'display.text': true }, revision: 'r1' }), { show: (_p: any, a: any) => shown.push(a), indicatorReady: () => true })
+    expect((await svc.addAgentDevice('a', device)).status).toBe(201)
+    svc.jumpAgentDevice('a', device.key)
+    const res = await svc.invokeAgentDevice('a', device.key, { capability: 'display.text', args: { text: '42', style: 'number', durationMs: 8000 } }) as any
+    expect(res.status).toBe(200)
+    expect(shown).toEqual([{ text: '42' }])
+  })
+
   it('the last picture is only for its own agent and device', async () => {
     const device = await pair('a')
     expect((await svc.latestAgentDeviceSnapshot('a', device.key)).status).toBe(404)
@@ -351,6 +362,76 @@ describe('a device that connects in, such as a phone', () => {
     expect((await svc.getAgentDeviceIdentity('a') as any).data.hub).toBeNull()
     expect((await svc.addAgentDevice('a', { key: identity().key, endpoint: 'reverse' })).status).toBe(409)
   })
+
+  // S003: '::1' stands in for the home network address, so one computer can run it
+  it('connects encrypted, and the home listener takes device connections only, never the HTTP API', async () => {
+    const host = createDeviceHost({ agentsDir: dir, hubAddress: '127.0.0.1', homeAddress: '::1' } as any)
+    hosts.push(host)
+    g._deviceHost = host
+    const { data } = await svc.getAgentDeviceIdentity('a') as any
+    expect(data.home).toBe('http://::1:23112')
+    const device = identity()
+    deviceKeys.set(device.key, device)
+    const peer = { key: data.key, assignedAgent: data.address, revision: 'r1', camera: true }
+    const server = bridge(device, () => peer, hardware)
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    servers.push(server)
+    const origin = `http://127.0.0.1:${(server.address() as any).port}`
+    await svc.addAgentDevice('a', { key: device.key, endpoint: 'reverse', name: 'board' })
+
+    const connection = new DeviceConnection({
+      origin: data.hub, identity: device, getPeer: () => peer, retryMinMs: 10, retryMaxMs: 20, secure: true,
+      adapter: async (method: string, body: unknown, signal: AbortSignal) => {
+        const res = await fetch(`${origin}/v1/${method}`, { signal, method: method === 'challenge' ? 'GET' : 'POST', ...(body ? { body: JSON.stringify(body) } : {}) })
+        return { status: res.status, body: await res.json() }
+      },
+    })
+    await connection.ready
+    await vi.waitFor(async () => expect(((await svc.refreshAgentDevice('a', device.key)) as any).data.device.verified).toBe(true))
+    await svc.jumpAgentDevice('a', device.key)
+    expect(((await svc.invokeAgentDevice('a', device.key, { capability: 'camera.snapshot' })) as any).data.value.mime).toBe('image/jpeg')
+    await connection.stop()
+
+    // The home address: the key exchange starts there, and nothing else is served
+    const { default: WebSocket } = await import('ws')
+    const ws = new WebSocket(`ws://[::1]:23112/v1/secure/${device.key}`)
+    const [hello] = await once(ws, 'message')
+    expect(JSON.parse(hello.toString()).body).toBeTruthy()
+    ws.terminate()
+    expect((await fetch(`http://[::1]:23112/v1/devices/${device.key}`)).status).toBe(404)
+  })
+
+  it('takes boards from a tunnel on the relay port: encrypted only, never the HTTP API (S006)', async () => {
+    const host = createDeviceHost({ agentsDir: dir, hubAddress: '127.0.0.1', relayPort: 23119, relayUrl: 'https://devices.example.com' } as any)
+    hosts.push(host)
+    g._deviceHost = host
+    const { data } = await svc.getAgentDeviceIdentity('a') as any
+    expect(data.relay).toBe('https://devices.example.com')
+    const device = identity()
+    deviceKeys.set(device.key, device)
+    await svc.addAgentDevice('a', { key: device.key, endpoint: 'reverse', name: 'board' })
+    await vi.waitFor(async () => expect((await fetch('http://127.0.0.1:23119/')).status).toBe(404))
+    const { default: WebSocket } = await import('ws')
+    // A plain connection through the tunnel arrives from loopback: refused before the upgrade
+    const plain = new WebSocket(`ws://127.0.0.1:23119/v1/connect/${device.key}`)
+    const [, response] = await once(plain, 'unexpected-response')
+    expect(response.statusCode).toBe(403)
+    expect(response.headers['x-adp-refusal']).toBe('secure_only')
+    // The encrypted one: the key exchange starts
+    const ws = new WebSocket(`ws://127.0.0.1:23119/v1/secure/${device.key}`)
+    const [hello] = await once(ws, 'message')
+    expect(JSON.parse(hello.toString()).body).toBeTruthy()
+    ws.terminate()
+    expect((await fetch(`http://127.0.0.1:23119/v1/devices/${device.key}`)).status).toBe(404)
+  })
+
+  it('has no relay unless the operator names a port', async () => {
+    const host = createDeviceHost({ agentsDir: dir, hubAddress: '127.0.0.1' } as any)
+    hosts.push(host)
+    g._deviceHost = host
+    expect(((await svc.getAgentDeviceIdentity('a')) as any).data.relay).toBeNull()
+  })
 })
 
 describe('a person speaking at a device', () => {
@@ -360,7 +441,7 @@ describe('a person speaking at a device', () => {
     const voices: any[] = []
     const host = createDeviceHost({
       agentsDir: dir, hubAddress: '127.0.0.1', onEvent: (e: any) => { events.push(e) },
-      speech: { ready: () => false, transcribe: async (audio: Buffer, voice: any) => { heard.push(audio); voices.push(voice); return '  Are you there?  ' } },
+      speech: { ready: () => false, transcribe: async (audio: Buffer, voice: any) => { heard.push(audio); voices.push(voice); return '  Are you there?  ' }, identify: async () => ({ id: 'p-alice', name: 'Alice', confidence: 0.8 }) },
       voiceOf: (id: string) => agents.get(id)?.voice,
     } as any)
     agents.get('a').voice = { engine: 'elevenlabs', voiceId: 'v' }
@@ -380,7 +461,7 @@ describe('a person speaking at a device', () => {
     audio.write('WAVE', 8, 'latin1')
     await vi.waitFor(() => connection.audio(audio))
     await vi.waitFor(() => expect(events.find(e => e.type === 'device.input')).toBeTruthy())
-    expect(events.find(e => e.type === 'device.input')).toMatchObject({ text: 'Are you there?', source: 'voice', name: 'kitchen' })
+    expect(events.find(e => e.type === 'device.input')).toMatchObject({ text: 'Are you there?', source: 'voice', name: 'kitchen', speaker: { id: 'p-alice', name: 'Alice', confidence: 0.8 } })
     expect(heard[0].equals(audio)).toBe(true)
     // Heard the way the clip's own agent chose (F099)
     expect(voices[0]).toEqual({ engine: 'elevenlabs', voiceId: 'v' })
@@ -510,6 +591,28 @@ describe("the agent's own voice (F092)", () => {
     await vi.waitFor(() => expect(played).toEqual([one, two]))
   })
 
+  it('sends the next sentence before the one playing ends, and the device keeps the order', async () => {
+    // 16-bit mono at 16 kHz with real lengths, so the host can send ahead (ADP: calls play in order)
+    const clip = (seconds: number) => { const pcm = Buffer.alloc(Math.round(16000 * seconds) * 2); const h = Buffer.alloc(44); h.write('RIFF', 0, 'latin1'); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8, 'latin1'); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(16000, 24); h.writeUInt32LE(32000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36, 'latin1'); h.writeUInt32LE(pcm.length, 40); return Buffer.concat([h, pcm]) }
+    const sent: number[] = []
+    const ended: number[] = []
+    // The bridge's player is fixed when it starts, so it is swapped before the device starts
+    const realPlay = hardware.play
+    hardware.play = async (bytes: Buffer) => { played.push(bytes); await new Promise(r => setTimeout(r, 1200)); ended.push(Date.now()); return { played: true } }
+    const device = await setup([file('1.wav', clip(1.2)), file('2.wav', clip(1.1))], { 'speaker.play': true }, { engine: 'local' })
+    const realInvoke = Controller.prototype.invoke
+    const invoke = vi.spyOn(Controller.prototype, 'invoke').mockImplementation(function (this: any, ...args: any[]) { if (args[2] === 'speaker.play') sent.push(Date.now()); return realInvoke.apply(this, args as any) } as any)
+    try {
+      await svc.invokeAgentDevice('a', device.key, { capability: 'speaker.say', args: { text: 'Hello. Bye.' } })
+      await vi.waitFor(() => expect(ended.length).toBe(2), { timeout: 5000 })
+    } finally {
+      hardware.play = realPlay
+      invoke.mockRestore()
+    }
+    expect(played.map(b => b.length)).toEqual([44 + 38400, 44 + 35200])
+    expect(sent[1]).toBeLessThan(ended[0])
+   }, 10000)
+
   it('returns after the first sentence, while the rest plays', async () => {
     const one = wav(); const two = wav(); two[63] = 9
     const device = await setup([file('1.wav', one), file('2.wav', two)], { 'speaker.play': true }, { engine: 'local' })
@@ -533,6 +636,16 @@ describe("the agent's own voice (F092)", () => {
     expect(spy).toHaveBeenCalledWith(expect.anything(), device.key, 'display.text', { text: 'Hello.' })
     expect(result.status).toBe(200)
     await vi.waitFor(() => expect(played).toEqual([one]))
+  })
+
+  it('on a face (a device with expressions) what the agent says is not written on it', async () => {
+    const one = wav()
+    const device = await setup([file('1.wav', one)], { 'speaker.play': true }, { engine: 'local' })
+    vi.spyOn(g._deviceHost, 'hasFace').mockReturnValue(true)
+    const spy = vi.spyOn(g._deviceHost, 'invoke')
+    expect((await svc.invokeAgentDevice('a', device.key, { capability: 'speaker.say', args: { text: 'Hello.' } })).status).toBe(200)
+    await vi.waitFor(() => expect(played).toEqual([one]))
+    expect(spy).not.toHaveBeenCalledWith(expect.anything(), device.key, 'display.text', expect.anything())
   })
 
   it('a refusal stops the rest of the speech', async () => {
@@ -644,7 +757,7 @@ describe('agents that change (review of step 1)', () => {
     const device = await pair('a')
     const key = ((await svc.getAgentDeviceIdentity('a')).data as any).key
     agents.get('a').metadata.amp.address = 'a2@town.local'
-    expect(((await svc.getAgentDeviceIdentity('a')).data as any)).toEqual({ hub: null, address: 'a2@town.local', key })
+    expect(((await svc.getAgentDeviceIdentity('a')).data as any)).toEqual({ hub: null, home: null, relay: null, address: 'a2@town.local', key })
     expect(((await svc.listAgentDevices('a')).data as any).devices.map((d: any) => d.key)).toEqual([device.key])
     expect(svc.listHostDevices().status).toBe(200)
   })

@@ -17,6 +17,21 @@ export interface AgentHome {
   lastSeen?: number
   /** F103: the person this device speaks for, set by the operator */
   speaksAs?: { personId: string; name: string } | null
+  /** S011: what the device says it is, whether a trusted maker vouches for it, and the serial its owner shares */
+  about?: { maker: string; model: string; hardware?: string; firmware?: string } | null
+  genuine?: { state: 'genuine'; maker: string; model: string } | { state: 'says' | 'not-verified'; reason: string }
+  serial?: string | null
+}
+
+/** S011, one line: genuine, what it says it is, or why the maker's proof failed */
+export function identityLine(home: AgentHome): { text: string; tone: string } | null {
+  const g = home.genuine, a = home.about
+  const details = [a?.hardware, a?.firmware && `firmware ${a.firmware}`, home.serial && `serial ${home.serial}`].filter(Boolean).join(' · ')
+  const tail = details ? ` · ${details}` : ''
+  if (g?.state === 'genuine') return { text: `Genuine ${g.maker} ${g.model}${tail}`, tone: 'text-green-400' }
+  if (!a) return null
+  if (g?.state === 'not-verified') return { text: `Says it is ${a.maker} ${a.model} · not verified: ${g.reason}${tail}`, tone: 'text-amber-400' }
+  return { text: `Says it is ${a.maker} ${a.model}${tail}`, tone: 'text-gray-500' }
 }
 
 const STATE: Record<AgentHome['state'], { label: string; tone: string }> = {
@@ -105,6 +120,64 @@ function AddHome({ base, onAdded }: { base: string; onAdded: () => void }) {
   )
 }
 
+/** F129: the Wi-Fi networks of the agent's boards. Names only come back; the password field is write-only */
+function Networks({ base }: { base: string }) {
+  const url = `${base}/networks`
+  const [networks, setNetworks] = useState<{ ssid: string; open: boolean }[]>([])
+  const [form, setForm] = useState({ ssid: '', password: '' })
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    call(url).then((d) => setNetworks(d.networks)).catch((err) => setNote((err as Error).message))
+  }, [url])
+
+  const run = async (request: () => Promise<{ networks: typeof networks; pushed: { ok: boolean }[] }>) => {
+    setBusy(true)
+    setNote('')
+    try {
+      const data = await request()
+      setNetworks(data.networks)
+      const ok = data.pushed.filter((p) => p.ok).length
+      setNote(data.pushed.length ? `Sent to ${ok} of ${data.pushed.length} online devices. The others get it when they connect.` : 'Saved. Devices get it when they connect.')
+      return true
+    } catch (err) {
+      setNote((err as Error).message)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (await run(() => post(url, form))) setForm({ ssid: '', password: '' })
+  }
+
+  const input = 'bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-gray-100'
+  const button = 'text-xs px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-200 disabled:opacity-40'
+  return (
+    <div className="mt-4 border border-gray-700 rounded-lg p-3" data-testid="agent-networks">
+      <p className="text-sm text-gray-100">Wi-Fi networks</p>
+      <p className="text-xs text-gray-500">For boards that travel. The first one in range is joined first.</p>
+      <ul className="mt-2 space-y-1">
+        {networks.map((n) => (
+          <li key={n.ssid} className="flex items-center justify-between gap-2 text-xs text-gray-200">
+            <span className="truncate">{n.ssid}{n.open && <span className="ml-2 text-gray-500">open</span>}</span>
+            <button type="button" disabled={busy} className={button} onClick={() => void run(() => call(`${url}?ssid=${encodeURIComponent(n.ssid)}`, { method: 'DELETE' }))}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={add} className="mt-2 flex flex-wrap gap-2">
+        <input required aria-label="Network name" placeholder="Network name" maxLength={32} value={form.ssid} onChange={(e) => setForm({ ...form, ssid: e.target.value })} className={input} />
+        <input type="password" autoComplete="new-password" aria-label="Password" placeholder="Password (empty if open)" maxLength={63} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={input} />
+        <button type="submit" disabled={busy || networks.length >= 8} className={button}>Add</button>
+      </form>
+      {note && <p role="status" className="mt-2 text-xs text-gray-400 break-words">{note}</p>}
+    </div>
+  )
+}
+
 export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: string; hostUrl?: string }) {
   const base = `${hostUrl}/api/agents/${encodeURIComponent(agentId)}/devices`
   const [homes, setHomes] = useState<AgentHome[] | null>(null)
@@ -173,6 +246,7 @@ export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: 
               <span className="text-sm text-gray-100 truncate">{home.name}{home.active && <span className="ml-2 text-xs text-green-400">Active</span>}</span>
               <span className={`text-xs ${homeState(home).tone}`}>{homeState(home).label}</span>
             </div>
+            {identityLine(home) && <p data-testid="device-identity" className={`mt-1 text-xs break-words ${identityLine(home)!.tone}`}>{identityLine(home)!.text}</p>}
             <p className="mt-1 text-xs text-gray-500 break-words">{home.capabilities.join(' · ') || 'No capabilities yet'}</p>
             {(people.length > 0 || home.speaksAs) && (
               <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-400">
@@ -187,7 +261,7 @@ export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: 
                   {home.speaksAs && !people.some((p) => p.id === home.speaksAs!.personId) && <option value={home.speaksAs.personId}>{home.speaksAs.name}</option>}
                   {people.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
                 </select>
-                <span className="text-gray-500">Only for a device one person carries, like their phone: anyone holding it speaks as them.</span>
+                <span className="text-gray-500">Choose a person only if they are the one who uses this device: what is said here then counts as theirs.</span>
               </label>
             )}
             {picture[home.key] && (
@@ -196,15 +270,15 @@ export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: 
             )}
             <div className="mt-2 flex flex-wrap gap-2">
               {!home.active && <button type="button" disabled={!home.verified} className={button} onClick={() => act(home, async () => { await post(`${device(home)}/jump`) })}>Make active</button>}
-              <button type="button" className={button} onClick={() => act(home, async () => {
+              <button type="button" className={button} title="Ask the device how it is doing" onClick={() => act(home, async () => {
                 const { value } = await post(`${device(home)}/invoke`, { capability: 'device.health' })
                 return `Health: ${value.status}`
               })}>Health</button>
-              <button type="button" disabled={!home.active} title={home.active ? undefined : 'Only the active device can use the camera'} className={button} onClick={() => act(home, async () => {
+              <button type="button" disabled={!home.active} title={home.active ? 'Take a picture with its camera' : 'Only the active device can use the camera'} className={button} onClick={() => act(home, async () => {
                 await post(`${device(home)}/invoke`, { capability: 'camera.snapshot' })
                 setPicture((p) => ({ ...p, [home.key]: Date.now() }))
               })}>Picture</button>
-              <button type="button" className={button} onClick={() => act(home, async () => { await post(`${device(home)}/refresh`) })}>Check again</button>
+              <button type="button" title="Read again what the device can do and whether it is online" className={button} onClick={() => act(home, async () => { await post(`${device(home)}/refresh`) })}>Check again</button>
               {forgetting === home.key ? (
                 <>
                   <span className="text-xs text-amber-300">This removes it here only. The device stays assigned.</span>
@@ -215,13 +289,14 @@ export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: 
                   <button type="button" className={button} onClick={() => setForgetting(null)}>Keep</button>
                 </>
               ) : (
-                <button type="button" className={button} onClick={() => setForgetting(home.key)}>Forget</button>
+                <button type="button" title="Remove it from this agent on this server" className={button} onClick={() => setForgetting(home.key)}>Forget</button>
               )}
             </div>
             {status[home.key] && <p role="status" className="mt-2 text-xs text-gray-400 break-words">{status[home.key]}</p>}
           </li>
         ))}
       </ul>
+      {!!homes?.length && <Networks base={base} />}
       <AddHome base={base} onAdded={() => void load()} />
     </div>
   )

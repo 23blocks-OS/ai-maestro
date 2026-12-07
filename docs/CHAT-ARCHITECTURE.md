@@ -38,6 +38,8 @@ Verification was added to the TypeScript one, tested through the REST endpoint,
 observed returning `verified: true`, and reported as fixed. The chat UI never
 calls it. **Check which one you are editing.**
 
+The chat WebSocket also takes `chat:cycleMode`: the server sends Shift+Tab (tmux `BTab`) to the pane, so a phone, which can't type Shift+Tab, can change Claude Code's mode. The key is fixed on the server; the client sends no key.
+
 ### Why the SDK path is the one that can be right
 
 The tmux path infers agent state by reading a terminal as text and typing
@@ -345,3 +347,19 @@ Both are legitimate. Only the **proof** was duplicated, and that is now
 
 The rule this leaves behind: **share the logic, not the shape.** Every bug on
 15 September was a fork of logic; none of them was a fork of markup.
+
+
+## Phone calls and the speaking side (0.106.272; messages as of 0.106.274)
+
+An agent's voice is one agent property on every medium (phone call, meeting, kiosk, board): the same speaking side, voice engine, loudness, speech made ahead and hearing language. A phone call joins it on the chat socket of the agent's session:
+
+- Phone to host: `{ "type": "call:said", "text": "<what the person said>", "deviceId": "<the phone's paired device id>", "callId": "<the call>", "agentId": "<optional>" }`. `deviceId` is required: the words go to the speaking side only from a phone paired with an active approved key (0.107.19).
+- `callId` (F033): the call this turn belongs to. The host takes the turn only when that call is `accepted` or `connected` and its parties are this agent and the phone's person; otherwise it answers `{ "type": "call:refused", "callId", "reason" }` and does nothing else. A turn without `callId` works as before (older phone builds) and is logged once per socket; it becomes required once the app sends it everywhere.
+- Host to phone, at once: `{ "type": "call:heard", "via": "speaking-side" | "pane", "callId"? }`. With `pane` the agent has no speaking side: the host has already typed the words into its pane (as `chat:send` does) and the reply arrives as usual chat. The phone does nothing more.
+- Then, for each sentence of the reply, in order:
+  - `{ "type": "call:text", "replyId", "callId"?, "seq", "text" }` first, for the caption and the phone's echo check;
+  - `{ "type": "call:clip", "replyId", "callId"?, "seq", "part", "text", "wav": "<base64 WAV>" }` for each clip (`part` 0, 1, … when a long sentence is split).
+- `{ "type": "call:done", "replyId", "callId"? }` after the last clip of the reply. `callId` is the one the turn named, when it named one: match replies by it.
+- A new `call:said` starts a new reply (a new `replyId`). When the person starts talking, stop playing and send it.
+- The person: the phone's paired person on this host (`/api/people-devices`), passed to the speaking side as a verified person, like a device the operator marked. Nothing else about the caller is trusted.
+- Hearing language: `agent.voice.hearingLanguage` (BCP 47, such as `en`, `es`, `pt-BR`; English when unset). Every medium hears in it; the phone should use it for its recogniser and any fallback voice. Meetings stream each person to AssemblyAI live, which the shared engine (whole utterances) cannot take, so they pass it as `language_codes` (base code: `pt-BR` steers to `pt`); each agent in a room has its own streams and hears in its own language.

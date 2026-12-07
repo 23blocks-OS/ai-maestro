@@ -7,8 +7,9 @@ export interface SignalsAgent { id: string; name: string; hostId?: string; prese
 
 /**
  * The agent signals board, small, at the top of the sidebar: one line per agent that is working or needs you, and the
- * count under it. It draws exactly the agents the list below shows (same host filter, same search, same presenceOf),
- * sent to the board page by postMessage, so the board and the list never disagree. A click opens the full board.
+ * count under it. It draws every agent, whatever host filter or search the list below has (the board answers "what
+ * is working", not "what is in this view"), with the same presenceOf, sent to the board page by postMessage. A click
+ * opens the full board.
  */
 export default function SignalsPanel({ agents }: { agents: SignalsAgent[] }) {
   const frame = useRef<HTMLIFrameElement>(null)

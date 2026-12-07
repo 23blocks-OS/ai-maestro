@@ -30,6 +30,7 @@ import {
   getUnreadCount,
   getMessageStats,
   listAgentsWithMessages,
+  getUnreadCountsOnHost,
   resolveAgentIdentifier,
 } from '@/lib/messageQueue'
 import type { MessageSummary } from '@/lib/messageQueue'
@@ -113,7 +114,7 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
   }
 
   // Everything below reads a mailbox: an agent reads its own (the default when it names none)
-  if (action === 'agents' || action === 'sessions') {
+  if (action === 'agents' || action === 'sessions' || action === 'unread-counts') {
     const refused = checkNotAgent(caller)
     if (refused) return refused
   } else {
@@ -147,6 +148,11 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
   if (action === 'stats' && agentIdentifier) {
     const stats = await getMessageStats(agentIdentifier)
     return { data: stats, status: 200 }
+  }
+
+  // Unread counts of every agent on this host, one request per host (the sidebar)
+  if (action === 'unread-counts') {
+    return { data: { counts: await getUnreadCountsOnHost() }, status: 200 }
   }
 
   // List all agents with messages

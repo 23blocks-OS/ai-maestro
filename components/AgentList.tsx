@@ -367,29 +367,31 @@ export default function AgentList({
     const fetchUnreadCounts = async () => {
       if (running) return // the last round is still waiting on a slow host
       running = true
-      // Fetch for all agents in parallel (not just online ones) since messages persist
-      const results = await Promise.all(
-        unreadAgentsRef.current.map(async (agent) => {
+      // One request per host for all its agents (messages persist, so offline agents count too). A host older than
+      // the unread-counts action answers without `counts`: ask it per agent, as before.
+      const byHost = new Map<string, typeof unreadAgentsRef.current>()
+      for (const agent of unreadAgentsRef.current) {
+        const baseUrl = getAgentBaseUrl(agent)
+        byHost.set(baseUrl, [...(byHost.get(baseUrl) || []), agent])
+      }
+      const counts: Record<string, number> = {}
+      await Promise.all([...byHost].map(async ([baseUrl, hostAgents]) => {
+        try {
+          const response = await fetch(`${baseUrl}/api/messages?action=unread-counts`)
+          const data = await response.json()
+          if (data?.counts) {
+            for (const agent of hostAgents) if (data.counts[agent.id] > 0) counts[agent.id] = data.counts[agent.id]
+            return
+          }
+        } catch { /* host unreachable: its agents show no count */ return }
+        await Promise.all(hostAgents.map(async (agent) => {
           try {
-            // Use agent's hostUrl to route to the correct host for remote agents
-            const baseUrl = getAgentBaseUrl(agent)
             const response = await fetch(`${baseUrl}/api/messages?agent=${encodeURIComponent(agent.id)}&action=unread-count`)
             const data = await response.json()
-            return { agentId: agent.id, count: data.count || 0 }
-          } catch {
-            // Silently fail - return 0 count
-            return { agentId: agent.id, count: 0 }
-          }
-        })
-      )
-
-      // Build counts object from parallel results
-      const counts: Record<string, number> = {}
-      for (const { agentId, count } of results) {
-        if (count > 0) {
-          counts[agentId] = count
-        }
-      }
+            if (data.count > 0) counts[agent.id] = data.count
+          } catch { /* silently 0 */ }
+        }))
+      }))
 
       setUnreadCounts(counts)
       running = false

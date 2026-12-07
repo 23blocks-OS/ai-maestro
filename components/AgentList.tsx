@@ -356,13 +356,20 @@ export default function AgentList({
     }
   }, [expandedLevel2])
 
-  // Fetch unread message counts for all agents (using agent ID for storage)
-  // OPTIMIZED: Use Promise.all for parallel fetching instead of sequential loop
+  // Fetch unread message counts for all agents (using agent ID for storage), every 10 s. The effect keys on the
+  // agents' ids and hosts only: `agents` changes on every status update, and re-running per change sent one request
+  // per agent each time, which filled the browser's 6 connections per host (a remote agent's Canvas never loaded).
+  const unreadAgentsRef = useRef(agents)
+  unreadAgentsRef.current = agents
+  const unreadKey = agents.map((a) => `${a.id}@${getAgentBaseUrl(a)}`).join(',')
   useEffect(() => {
+    let running = false
     const fetchUnreadCounts = async () => {
+      if (running) return // the last round is still waiting on a slow host
+      running = true
       // Fetch for all agents in parallel (not just online ones) since messages persist
       const results = await Promise.all(
-        agents.map(async (agent) => {
+        unreadAgentsRef.current.map(async (agent) => {
           try {
             // Use agent's hostUrl to route to the correct host for remote agents
             const baseUrl = getAgentBaseUrl(agent)
@@ -385,12 +392,13 @@ export default function AgentList({
       }
 
       setUnreadCounts(counts)
+      running = false
     }
 
     fetchUnreadCounts()
     const interval = setInterval(fetchUnreadCounts, 10000)
     return () => clearInterval(interval)
-  }, [agents])
+  }, [unreadKey])
 
   // Persist view mode
   useEffect(() => {

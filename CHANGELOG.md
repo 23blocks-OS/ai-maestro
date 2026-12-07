@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.73] - 2026-12-07
+
+### Fixed
+- **A remote agent's Canvas (and other panels) never loaded** — the sidebar re-sent one unread-count request per agent on every status update, filling the browser's 6 connections to that host. It now polls every 10 s, keyed on the agents themselves.
+
 ## [0.107.72] - 2026-12-07
 
 ### Added

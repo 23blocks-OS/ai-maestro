@@ -100,6 +100,16 @@ function unreachable(response: AgentsApiResponse): AgentsApiResponse {
   return { ...response, agents: response.agents.map(a => ({ ...a, hostUnreachable: true })) }
 }
 
+/**
+ * A host's last good list, kept when a refresh fails. Status Unknown, unless the host is this page's own and it only
+ * answered late (busy, or waiting on a peer): it is up, and its agents' status still comes from the live feed. A timed
+ * out refresh used to show every agent here as Unknown while the terminal said Working (2026-12-07).
+ */
+export function keptAfterFailure(previous: HostFetchResult, error?: Error): HostFetchResult {
+  if (previous.response?.hostInfo?.isSelf && error?.name === 'AbortError') return previous
+  return { ...previous, fromCache: true, response: previous.response && unreachable(previous.response) }
+}
+
 /** Every peer's agents as this page's own host received them over /mesh (`?mesh=1`) */
 type MeshPeers = Array<{ hostId: string; agents: Agent[] }>
 /** Peers on an older mesh protocol (hostId -> version): their agents' status cannot be known */
@@ -272,7 +282,7 @@ export function useAgents() {
       const previous = lastGood.current.get(r.hostId)
       if (!previous) return r
       reportClientEvent('agents_fetch_failed_kept_previous', `${r.hostId}: ${r.error?.message ?? 'unknown'}`)
-      return { ...previous, fromCache: true, response: previous.response && unreachable(previous.response) }
+      return keptAfterFailure(previous, r.error)
     })
 
   const loadAgents = useCallback(async () => {

@@ -89,4 +89,22 @@ describe('askPeer: one probe for every page, with a backoff', () => {
     t += 5_000; await askPeer(host, '/p', { now, fetchImpl: ok })
     expect(ok).toHaveBeenCalledTimes(1)
   })
+
+  it('a slow peer does not hold the page: it answers not reachable (or its last answer) and the late answer is kept', async () => {
+    let t = 0
+    const now = () => t
+    let answer!: (r: unknown) => void
+    const slow = vi.fn(() => new Promise(r => { answer = r })) as any
+    const host: any = { id: 'slow', url: 'http://slow' }
+    expect(await askPeer(host, '/p', { now, fetchImpl: slow, waitMs: 10 })).toEqual({ ok: false })
+    answer(json({ a: 1 }))
+    await new Promise(r => setTimeout(r, 0))
+    // The late answer is there for the next page, without asking again
+    expect(await askPeer(host, '/p', { now, fetchImpl: slow, waitMs: 10 })).toEqual({ ok: true, status: 200, data: { a: 1 } })
+    expect(slow).toHaveBeenCalledTimes(1)
+    // Stale and slow again: the last good answer is served while it is asked again
+    t = 20_000
+    expect(await askPeer(host, '/p', { now, fetchImpl: slow, waitMs: 10 })).toEqual({ ok: true, status: 200, data: { a: 1 } })
+    expect(slow).toHaveBeenCalledTimes(2)
+  })
 })

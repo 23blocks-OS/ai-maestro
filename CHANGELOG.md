@@ -3,6 +3,18 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.78] - 2026-12-08
+
+### Added
+- **An opt-in access token for a host exposed to the internet** (F058) — set `~/.aimaestro/access-token` (or `AIMAESTRO_ACCESS_TOKEN`) and every request and WebSocket must carry it: a browser types it once on `/access` and keeps an HttpOnly cookie, apps and scripts send `Authorization: Bearer`, a peer host puts it in its `hosts.json` entry as `token`. Loopback requests without a `Forwarded` header, the signed AMP routes (`/api/v1/*`, health included) and the access page stay open by default (`AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require`, `AIMAESTRO_ACCESS_TOKEN_AMP=require` close them). Constant-time comparison; five wrong tokens in a minute slow an address down. With no token set nothing changes. See SECURITY.md, "Access token".
+- **A `verifier` extension point for modules** — one module per host may provide `verify(credential, req)`; the access token gate (F058) asks it about a credential the shared token did not match, or about every credential when no shared token is set. A verifier declared on disk turns the gate on from the first request, before the module loads: until it is loaded, module credentials are refused (503, `verifier-unavailable`), so a host that relies on a sign-in module is never open. A yes passes the request with `x-aimaestro-access-subject` set to `{ subject, role }` (`role` is not enforced by the core). The module's declared `signInRoutes` (a start page, an OAuth callback) are the only paths the gate opens for it, and only while it is loaded; a module cannot turn the shared token off. A verifier that throws or does not answer within 5 seconds fails closed with 401. The core stays a gate without accounts; the identity system is the module's (docs/SPEC-MODULES.md section 5).
+
+### Changed
+- Docs: `docs/ACCESS-MODES.md` explains the three access modes (private network, the default; access token, for a host on the internet; company sign-in through a module, not available yet), with which one to use, what each client does, what stays open, the same-machine proxy risk and what is not supported yet (the phone app, the local tools in `require` mode). SECURITY.md, README, NETWORK-ACCESS.md (its old "Phase 1" security section and the Funnel warning) and ARCHITECTURE.md point to it.
+- Settings → Hosts: set a peer's access token (F058) without editing `hosts.json`. The add-host wizard asks for it when the host answers 401 ("needs a token"), and Edit sets, replaces or removes it. The answer says only `hasToken`; the token is never sent back. The token must be 1 to 512 visible characters. Health checks from Settings now send the saved token, so a protected host shows its version and sessions.
+- Phone pairing for a host with an access token (F058): the QR code in Settings → Hosts becomes v 2 and carries a one-time pairing code (valid once, for 10 minutes; only its hash is kept, at most 20 live). The app trades it at `POST /access/pair` (`{ code }` → `{ token, deviceTokenId: null }`; a wrong code is 401 and counts like a wrong token). The QR code also lists the host's public HTTPS address (its hosts.json URL or `AIMAESTRO_PUBLIC_URL`). A host without a token keeps v 1 codes. Needs an app version with token support.
+- A file handed to an agent with no name keeps a useful extension: RTF, HTML, Markdown, CSV, JSON, XML, ZIP, Office (docx, xlsx, pptx), HEIC and common audio and video types are named from their MIME type, and a paste with no useful type is named from its first bytes (RTF, PDF, PNG). An RTF pasted into the chat was saved as `pasted_….bin`.
+
 ## [0.107.77] - 2026-12-08
 
 ### Changed

@@ -9,6 +9,8 @@ import {
   FileCode2,
   AlertCircle,
   Clock,
+  Tag,
+  Pencil,
 } from 'lucide-react'
 
 // A2UI pages (F114): the renderer loads only when one is opened
@@ -19,6 +21,7 @@ interface CanvasFile {
   path: string
   size: number
   modifiedAt: string
+  tags?: string[] // AAP page tags; missing from hosts that predate them
 }
 
 interface CanvasPanelProps {
@@ -53,6 +56,42 @@ export default function CanvasPanel({ agentId, hostUrl, isActive = false }: Canv
   const [error, setError] = useState<string | null>(null)
   const prevBlobUrl = useRef<string | null>(null)
   const baseUrl = hostUrl || ''
+  const [tagFilter, setTagFilter] = useState<string | null>(null)
+  const [tagDraft, setTagDraft] = useState<string | null>(null) // non-null while editing the open page's tags
+  const [savingTags, setSavingTags] = useState(false)
+
+  // Every tag in use, case-insensitive, first spelling wins
+  const allTags = Array.from(new Map(files.flatMap(f => f.tags || []).map(t => [t.toLowerCase(), t] as const)).values())
+    .sort((a, b) => a.localeCompare(b))
+  const shownFiles = tagFilter
+    ? files.filter(f => (f.tags || []).some(t => t.toLowerCase() === tagFilter.toLowerCase()))
+    : files
+
+  const saveTags = useCallback(async (file: CanvasFile, draft: string) => {
+    setSavingTags(true)
+    setError(null)
+    try {
+      const tags = draft.split(',').map(t => t.trim()).filter(Boolean)
+      const response = await fetch(`${baseUrl}/api/agents/${agentId}/canvas/tags`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file: file.path, tags }),
+      })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) {
+        setError(data?.message || `Failed to save tags (${response.status})`)
+        return
+      }
+      const saved: string[] = data?.tags || tags
+      setFiles(prev => prev.map(f => (f.path === file.path ? { ...f, tags: saved } : f)))
+      setSelectedFile(prev => (prev?.path === file.path ? { ...prev, tags: saved } : prev))
+      setTagDraft(null)
+    } catch {
+      setError('Failed to save tags')
+    } finally {
+      setSavingTags(false)
+    }
+  }, [agentId, baseUrl])
 
   const fetchFiles = useCallback(async () => {
     if (!agentId) return
@@ -115,6 +154,7 @@ export default function CanvasPanel({ agentId, hostUrl, isActive = false }: Canv
 
   const openFile = useCallback(async (file: CanvasFile) => {
     setSelectedFile(file)
+    setTagDraft(null)
     setLoadingFile(true)
     setError(null)
 
@@ -203,6 +243,31 @@ window.maestro = {
         </button>
       </div>
 
+      {/* Tag filter */}
+      {allTags.length > 0 && (
+        <div className="flex-shrink-0 border-b border-gray-800 px-4 py-2 flex items-center gap-1.5 flex-wrap">
+          <Tag className="w-3.5 h-3.5 text-gray-500" />
+          <button
+            onClick={() => setTagFilter(null)}
+            className={`text-xs px-2 py-0.5 rounded ${!tagFilter ? 'bg-cyan-600 text-white' : 'bg-gray-800 text-gray-400 hover:text-gray-200'}`}
+          >
+            All
+          </button>
+          {allTags.map(tag => {
+            const active = tagFilter?.toLowerCase() === tag.toLowerCase()
+            return (
+              <button
+                key={tag}
+                onClick={() => setTagFilter(active ? null : tag)}
+                className={`text-xs px-2 py-0.5 rounded ${active ? 'bg-cyan-600 text-white' : 'bg-gray-800 text-gray-400 hover:text-gray-200'}`}
+              >
+                {tag}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
       {/* Error */}
       {error && (
         <div className="flex-shrink-0 mx-4 mt-3 p-3 bg-red-900/30 border border-red-800 rounded-lg flex items-center gap-2 text-red-400 text-sm">
@@ -242,7 +307,7 @@ window.maestro = {
           <>
             {/* File list sidebar */}
             <div className="w-60 flex-shrink-0 border-r border-gray-800 overflow-y-auto">
-              {files.map((file) => (
+              {shownFiles.map((file) => (
                 <button
                   key={file.path}
                   onClick={() => openFile(file)}
@@ -263,13 +328,69 @@ window.maestro = {
                         {formatDate(file.modifiedAt)}
                       </span>
                     </div>
+                    {file.tags && file.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {file.tags.map(tag => (
+                          <span key={tag} className="text-[10px] leading-4 px-1.5 rounded bg-gray-800 text-cyan-300">{tag}</span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </button>
               ))}
             </div>
 
-            {/* Iframe area */}
-            <div className="flex-1 flex items-center justify-center min-w-0">
+            {/* Preview area: tags bar, then the page */}
+            <div className="flex-1 flex flex-col min-w-0">
+              {selectedFile && files.some(f => f.path === selectedFile.path) && (
+                <div className="flex-shrink-0 border-b border-gray-800 px-3 py-1.5 flex items-center gap-2 text-xs">
+                  <Tag className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
+                  {tagDraft !== null ? (
+                    <form
+                      className="flex-1 flex items-center gap-2"
+                      onSubmit={(e) => { e.preventDefault(); saveTags(selectedFile, tagDraft) }}
+                    >
+                      <input
+                        autoFocus
+                        value={tagDraft}
+                        onChange={(e) => setTagDraft(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Escape') setTagDraft(null) }}
+                        placeholder="report, weekly"
+                        aria-label="Tags, separated by commas"
+                        className="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-gray-100 focus:outline-none focus:border-cyan-500"
+                      />
+                      <button type="submit" disabled={savingTags} className="px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white disabled:opacity-50">
+                        {savingTags ? 'Saving...' : 'Save'}
+                      </button>
+                      <button type="button" onClick={() => setTagDraft(null)} className="px-2 py-1 rounded text-gray-400 hover:text-gray-200">
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="flex-1 flex flex-wrap gap-1 min-w-0">
+                        {(selectedFile.tags || []).length > 0
+                          ? selectedFile.tags!.map(tag => (
+                              <span key={tag} className="px-1.5 rounded bg-gray-800 text-cyan-300">{tag}</span>
+                            ))
+                          : <span className="text-gray-500">No tags</span>}
+                      </div>
+                      {/\.a2ui\.jsonl$/i.test(selectedFile.path) ? (
+                        <span className="text-gray-500" title="A2UI JSONL pages have no place for tags">Tags not editable</span>
+                      ) : (
+                        <button
+                          onClick={() => setTagDraft((selectedFile.tags || []).join(', '))}
+                          className="flex items-center gap-1 px-2 py-1 rounded text-gray-400 hover:text-gray-200 hover:bg-gray-800"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          Edit tags
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            <div className="flex-1 flex items-center justify-center min-h-0">
               {loadingFile ? (
                 <div className="flex items-center gap-2 text-gray-400">
                   <RefreshCw className="w-5 h-5 animate-spin" />
@@ -294,6 +415,7 @@ window.maestro = {
                   <p>Select a file to preview</p>
                 </div>
               )}
+            </div>
             </div>
           </>
         )}

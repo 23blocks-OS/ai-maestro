@@ -18,6 +18,7 @@ import { computeSessionName } from '@/types/agent'
 import { getRuntime } from '@/lib/agent-runtime'
 import { withPaneLock } from '@/lib/chat-verify.mjs'
 import { isA2uiFile } from '@/lib/a2ui-canvas'
+import { readPageTags, writePageTags, validateTags } from '@/lib/canvas-tags'
 
 /** HTML pages, and A2UI pages (F114) */
 const isCanvasPage = (name: string) => /\.html?$/i.test(name) || isA2uiFile(name)
@@ -37,6 +38,7 @@ export interface CanvasFile {
   path: string       // "reports/report.html" (relative to canvas dir)
   size: number
   modifiedAt: string // ISO timestamp
+  tags: string[]     // AAP page tags, read from the file
 }
 
 const AIMAESTRO_DIR = path.join(os.homedir(), '.aimaestro')
@@ -47,6 +49,18 @@ function resolveAgent(idOrName: string): Agent | null {
 
 function getCanvasDir(agentId: string): string {
   return path.join(AIMAESTRO_DIR, 'agents', agentId, 'canvas')
+}
+
+/** Tags per file, re-read only when the file's mtime or size changes. */
+const tagCache = new Map<string, { mtimeMs: number; size: number; tags: string[] }>()
+
+function tagsOf(fullPath: string, stat: fs.Stats): string[] {
+  const hit = tagCache.get(fullPath)
+  if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.tags
+  let tags: string[] = []
+  try { tags = readPageTags(fullPath, fs.readFileSync(fullPath, 'utf-8')) } catch { /* unreadable: no tags */ }
+  tagCache.set(fullPath, { mtimeMs: stat.mtimeMs, size: stat.size, tags })
+  return tags
 }
 
 /**
@@ -69,11 +83,37 @@ function scanHtmlFiles(dir: string, baseDir: string): CanvasFile[] {
         path: path.relative(baseDir, fullPath),
         size: stat.size,
         modifiedAt: stat.mtime.toISOString(),
+        tags: tagsOf(fullPath, stat),
       })
     }
   }
 
   return files
+}
+
+/** A page path inside the agent's canvas dir, or the error to return. */
+function resolveCanvasPage(agentId: string, filePath: string): { path: string } | ServiceResult<never> {
+  // Path traversal protection
+  if (typeof filePath !== 'string' || !filePath || filePath.includes('..') || path.isAbsolute(filePath)) {
+    return invalidRequest('Invalid file path')
+  }
+
+  if (!isCanvasPage(filePath)) {
+    return invalidRequest('Only .html, .htm, .a2ui.json and .a2ui.jsonl files are supported')
+  }
+
+  const canvasDir = getCanvasDir(agentId)
+  const resolvedPath = path.resolve(canvasDir, filePath)
+
+  // Defense in depth: ensure resolved path is within canvas dir
+  if (!resolvedPath.startsWith(canvasDir + path.sep)) {
+    return invalidRequest('Invalid file path')
+  }
+
+  if (!fs.existsSync(resolvedPath)) {
+    return notFound('Canvas file', filePath)
+  }
+  return { path: resolvedPath }
 }
 
 // ── Public Functions ────────────────────────────────────────────────────────
@@ -110,26 +150,9 @@ export function getCanvasFile(
     return notFound('Agent', agentIdOrName)
   }
 
-  // Path traversal protection
-  if (filePath.includes('..') || path.isAbsolute(filePath)) {
-    return invalidRequest('Invalid file path')
-  }
-
-  if (!isCanvasPage(filePath)) {
-    return invalidRequest('Only .html, .htm, .a2ui.json and .a2ui.jsonl files are supported')
-  }
-
-  const canvasDir = getCanvasDir(agent.id)
-  const resolvedPath = path.resolve(canvasDir, filePath)
-
-  // Defense in depth: ensure resolved path is within canvas dir
-  if (!resolvedPath.startsWith(canvasDir + path.sep) && resolvedPath !== canvasDir) {
-    return invalidRequest('Invalid file path')
-  }
-
-  if (!fs.existsSync(resolvedPath)) {
-    return notFound('Canvas file', filePath)
-  }
+  const resolved = resolveCanvasPage(agent.id, filePath)
+  if ('status' in resolved) return resolved
+  const resolvedPath = resolved.path
 
   const content = fs.readFileSync(resolvedPath, 'utf-8')
   const stat = fs.statSync(resolvedPath)
@@ -143,6 +166,37 @@ export function getCanvasFile(
     },
     status: 200,
   }
+}
+
+/**
+ * Set a canvas page's tags (AAP page tags). Rewrites only the aap:tags meta element (HTML)
+ * or the top-level tags member (A2UI JSON); A2UI JSONL pages are rejected.
+ */
+export function setCanvasTags(
+  agentIdOrName: string,
+  input: { file?: string; tags?: unknown }
+): ServiceResult<{ file: string; tags: string[] }> {
+  const agent = resolveAgent(agentIdOrName)
+  if (!agent) return notFound('Agent', agentIdOrName)
+  if (!input?.file) return missingField('file')
+
+  const checked = validateTags(input.tags)
+  if ('error' in checked) return invalidRequest(checked.error)
+
+  const resolved = resolveCanvasPage(agent.id, input.file)
+  if ('status' in resolved) return resolved
+
+  let next: string
+  try {
+    next = writePageTags(resolved.path, fs.readFileSync(resolved.path, 'utf-8'), checked.tags)
+  } catch (err) {
+    return invalidRequest((err as Error).message)
+  }
+  // temp file + rename, so a failed write never leaves a truncated page
+  const tmp = `${resolved.path}.${process.pid}.tags.tmp`
+  fs.writeFileSync(tmp, next)
+  fs.renameSync(tmp, resolved.path)
+  return { data: { file: input.file, tags: readPageTags(resolved.path, next) }, status: 200 }
 }
 
 // ── Canvas Interactions ───────────────────────────────────────────────────────

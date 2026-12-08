@@ -128,6 +128,7 @@ import {
   getCanvasFile,
   submitInteraction,
   listInteractions,
+  setCanvasTags,
 } from '@/services/agents-canvas-service'
 
 import {
@@ -1269,6 +1270,11 @@ const routes: Route[] = [
   }},
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/canvas\/interactions$/, paramNames: ['id'], handler: async (_req, res, params, query) => {
     sendServiceResult(res, listInteractions(params.id, parseInt(query.limit || '50', 10)))
+  }},
+
+  { method: 'PUT', pattern: /^\/api\/agents\/([^/]+)\/canvas\/tags$/, paramNames: ['id'], handler: async (req, res, params) => {
+    const body = await readJsonBody(req)
+    sendServiceResult(res, setCanvasTags(params.id, body))
   }},
 
   // Canvas

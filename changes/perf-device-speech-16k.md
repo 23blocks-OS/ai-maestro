@@ -1,2 +1,0 @@
-### Changed
-- **A toy starts talking sooner** — speech sent to a device with `speaker.play` is now 16 kHz instead of 24 kHz (16-bit mono WAV, low-pass filtered first). Each clip is a third smaller, so a board on Wi-Fi downloads, checks and decodes it faster. Bruce's first sentence of 4.3 s went from 202 KB to 135 KB (about 360 KB to 240 KB on the wire). Phone calls, meetings and other media keep 24 kHz.

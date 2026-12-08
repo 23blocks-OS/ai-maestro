@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.76] - 2026-12-08
+
+### Changed
+- **A toy starts talking sooner** — speech sent to a device with `speaker.play` is now 16 kHz instead of 24 kHz (16-bit mono WAV, low-pass filtered first). Each clip is a third smaller, so a board on Wi-Fi downloads, checks and decodes it faster. Bruce's first sentence of 4.3 s went from 202 KB to 135 KB (about 360 KB to 240 KB on the wire). Phone calls, meetings and other media keep 24 kHz.
+- **A toy's words reach the agent sooner** — speech to text of a talk clip now starts when the clip arrives, beside the check that the device is still the agent's (a round trip to the device); before, it waited for that check. The words still go to the agent only after the check passes. Device SDK copy updated from agentmessaging/agent-device-protocol.
+
 ## [0.107.75] - 2026-12-08
 
 ### Added

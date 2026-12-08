@@ -1,0 +1,1 @@
+- The Docker page's example image uses Node 24 and the real Claude Code package (`@anthropic-ai/claude-code`; it said `node:20-slim` and `claude`), and `start-with-ssh.sh` switches to nvm below Node 22, the `engines` floor (it was 18).

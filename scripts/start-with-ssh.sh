@@ -33,10 +33,10 @@ fi
 # Step 3a: Use the Node line in .nvmrc when nvm has it
 . "$(dirname "$0")/use-project-node.sh"
 
-# Step 3b: Ensure Node >= 18 (the claude-agent-sdk crash-loops on older node).
-# No-op where the ambient node is already >= 18; only reaches for nvm if it's too old.
+# Step 3b: Ensure Node >= 22 (package.json engines; the claude-agent-sdk crash-loops on older node).
+# No-op where the ambient node is already >= 22; only reaches for nvm if it's too old.
 NODE_MAJOR=$(node -v 2>/dev/null | sed 's/v\([0-9]*\).*/\1/')
-if [ -z "$NODE_MAJOR" ] || [ "$NODE_MAJOR" -lt 18 ] 2>/dev/null; then
+if [ -z "$NODE_MAJOR" ] || [ "$NODE_MAJOR" -lt 22 ] 2>/dev/null; then
     if [ -s "$HOME/.nvm/nvm.sh" ]; then
         echo "[AI Maestro] Node $(node -v 2>/dev/null || echo missing) too old — switching to nvm default/LTS"
         . "$HOME/.nvm/nvm.sh"

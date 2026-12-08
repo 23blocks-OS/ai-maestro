@@ -76,7 +76,7 @@ Index of features and bugs. Each entry links to a detail file under [`backlog/`]
 - **F055** — [Call interoperability and failure tests (#700)](./backlog/F055-amp-rtc-interoperability-tests.md) — `Wontfix` (folded into each stage)
 - **F056** — [The AMP-RTC protocol drafts (agentmessaging/protocol #22-#24, #26-#31)](./backlog/F056-amp-rtc-protocol-drafts.md) — `Blocked` (until V1 runs a real call)
 - **F057** — [A directory of humans, owned by hosts the way agents are](./backlog/F057-humans-directory.md) — `In Progress` (directory 0.106.15, app pairing 0.106.16, calls to people 0.106.20-0.106.30, person messages 0.106.53, person approvers 0.106.230, mesh copy F089; open: chat messages from the dashboard are not attributed to a person)
-- **F058** — [Optional access token for instances exposed to the internet (experiment)](./backlog/F058-optional-access-token-internet.md) — `Todo`
+- **F058** — [Optional access token for instances exposed to the internet (experiment)](./backlog/F058-optional-access-token-internet.md) — `Done`
 - **F059** — [V1: A voice call with an agent](./backlog/F059-v1-voice-call-with-an-agent.md) — `In Progress` (call turns through the fast voice 0.107.16 and 0.107.24, real ringing 0.107.27; open: live audio both ways, /api/voice/sessions, provider keys in Settings, WebRTC clients)
 - **F060** — [V2: The agent's face in a call (FaceTime with an agent)](./backlog/F060-v2-avatar-in-calls.md) — `Todo`
 - **F061** — [V3: An audio conference with people and agents](./backlog/F061-v3-audio-conference-people-and-agents.md) — `Todo`

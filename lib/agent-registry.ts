@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
+import { hostAuthHeaders } from '@/lib/access-token.mjs'
 import { migrateExperiments, typeFields } from './agent-brain.mjs'
 import { applyTypeSkills, installedBases } from './agent-types.mjs'
 import { v4 as uuidv4 } from 'uuid'
@@ -2815,7 +2816,7 @@ export async function checkMeshAgentExists(
       const timeoutId = setTimeout(() => controller.abort(), timeout)
 
       const response = await fetch(`${host.url}/api/agents/by-name/${encodeURIComponent(normalizedName)}`, {
-        signal: controller.signal
+        signal: controller.signal, headers: hostAuthHeaders(host)
       })
       clearTimeout(timeoutId)
 

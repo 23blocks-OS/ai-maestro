@@ -21,6 +21,7 @@ import {
 } from '@/types/host-sync'
 import { getHosts, getSelfHost, addHost, addHostAsync, getHostById, clearHostsCache, getSelfAliases, isSelf, getOrganizationInfo, adoptOrganization } from './hosts-config'
 import os from 'os'
+import { hostAuthHeaders } from '@/lib/access-token.mjs'
 
 // Track processed propagation IDs to prevent infinite loops
 const processedPropagations = new Set<string>()
@@ -102,6 +103,17 @@ export function getPublicUrl(host?: Host): string {
   return `http://${hostname}:${port}`
 }
 
+const sameUrl = (a: string, b: string) => a.replace(/\/+$/, '').toLowerCase() === b.replace(/\/+$/, '').toLowerCase()
+
+/**
+ * F058: the access token of the peer at this URL, from hosts.json. A host being added is not saved yet, so a caller
+ * that holds its entry passes it.
+ */
+function peerAuth(url: string, peer?: Pick<Host, 'token'> | null): Record<string, string> {
+  if (peer) return hostAuthHeaders(peer)
+  return hostAuthHeaders(getHosts().find(h => sameUrl(h.url, url) || (h.aliases || []).some(a => sameUrl(a, url))))
+}
+
 /**
  * Fetch with timeout support for peer operations
  */
@@ -138,7 +150,7 @@ async function checkHostHealth(url: string, timeoutMs: number = HEALTH_CHECK_TIM
     const timeout = setTimeout(() => controller.abort(), timeoutMs)
 
     const response = await fetch(`${url}/api/config`, {
-      signal: controller.signal,
+      signal: controller.signal, headers: peerAuth(url),
     })
     clearTimeout(timeout)
 
@@ -247,7 +259,7 @@ export async function addHostWithSync(
       const registrationResult = await registerWithPeer(host.url, selfHost, {
         propagationId,
         propagationDepth: propagationDepth + 1,
-      })
+      }, host)
       result.backRegistered = registrationResult.success
 
       if (!registrationResult.success) {
@@ -261,7 +273,8 @@ export async function addHostWithSync(
             host.url,
             selfHost,
             registrationResult.knownHosts,
-            propagationId
+            propagationId,
+            host
           )
           result.peersExchanged = exchangeResult.newlyAdded
           if (exchangeResult.errors.length > 0) {
@@ -302,7 +315,8 @@ export async function addHostWithSync(
 async function registerWithPeer(
   peerUrl: string,
   localHost: Host,
-  propagation?: { propagationId: string; propagationDepth: number }
+  propagation?: { propagationId: string; propagationDepth: number },
+  peer?: Pick<Host, 'token'> | null
 ): Promise<{
   success: boolean
   alreadyKnown: boolean
@@ -341,7 +355,7 @@ async function registerWithPeer(
       `${peerUrl}/api/hosts/register-peer`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...peerAuth(peerUrl, peer) },
         body: JSON.stringify(request),
       },
       PEER_REGISTRATION_TIMEOUT
@@ -407,7 +421,8 @@ async function processPeerExchange(
   peerUrl: string,
   localHost: Host,
   peerKnownHosts: HostIdentity[],
-  propagationId?: string
+  propagationId?: string,
+  peer?: Pick<Host, 'token'> | null
 ): Promise<{
   newlyAdded: number
   organizationAdopted?: boolean
@@ -493,7 +508,7 @@ async function processPeerExchange(
         `${peerUrl}/api/hosts/exchange-peers`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...peerAuth(peerUrl, peer) },
           body: JSON.stringify(request),
         },
         PEER_EXCHANGE_TIMEOUT
@@ -574,7 +589,7 @@ async function propagateToExistingPeers(
         `${peer.url}/api/hosts/exchange-peers`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...peerAuth(peer.url, peer) },
           body: JSON.stringify(request),
         },
         PEER_EXCHANGE_TIMEOUT
@@ -646,12 +661,12 @@ export async function syncWithAllPeers(): Promise<{
       const result = await registerWithPeer(peer.url, selfHost, {
         propagationId: generatePropagationId(),
         propagationDepth: 0,
-      })
+      }, peer)
 
       if (result.success) {
         // Exchange peers if we learned about new ones
         if (result.knownHosts.length > 0) {
-          await processPeerExchange(peer.url, selfHost, result.knownHosts)
+          await processPeerExchange(peer.url, selfHost, result.knownHosts, undefined, peer)
         }
         return { id: peer.id, success: true }
       } else {

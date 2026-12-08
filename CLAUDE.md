@@ -142,7 +142,9 @@ Read `docs/CHAT-ARCHITECTURE.md` before touching chat code. In short:
 
 No app-level authentication, by design: the server binds `0.0.0.0` for the
 local network and Tailscale, and the network is the trust boundary. Do not
-propose auth or a localhost-only bind. Do fix injection: external commands go
+propose auth or a localhost-only bind. The one exception is the opt-in access
+token for a host exposed to the internet (F058, `lib/access-token.mjs`): a
+shared token, not accounts, off unless set. Do fix injection: external commands go
 through argv, never shell strings.
 
 ## Conventions

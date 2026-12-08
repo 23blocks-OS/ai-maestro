@@ -1,6 +1,6 @@
 # F058 - Optional access token for instances exposed to the internet (experiment)
 
-**Status:** Todo
+**Status:** Done (built 2026-12-08; the release that ships it fills the version)
 **Type:** Feature
 **Created:** 2026-10-31
 
@@ -28,6 +28,19 @@ This does not reverse the no-auth design (see B005, Wontfix). The local network 
 - **Adoption:** cloud VMs (Google Cloud, a VPS) become a supported way to run AI Maestro, not an unsafe one. Teams without Tailscale can still use the app.
 - **Risk:** an AI Maestro reachable from the internet with no gate means remote command execution on that host, through the terminal sockets. A token closes that for the people who are already exposing instances anyway.
 - **Cost:** small, and invisible to everyone who does not set a token.
+
+## Decisions taken when built (2026-12-08)
+
+- `lib/access-token.mjs`; the check sits in `server.mjs` before Next and in the `upgrade` handler, so the headless router and every WebSocket are covered.
+- Local tools: the loopback allowance, with the guard this plan asked for: a loopback request passes only when it carries no `Forwarded`, `X-Forwarded-For` or `X-Real-IP` header, so a reverse proxy on the same machine does not pass. `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require` turns the allowance off for a host whose local tools read the token file (the plugin scripts learn the file in a later change).
+- AMP federation stays open by default (signed; another provider has no token; the health route is under it, so a load balancer needs no token). `AIMAESTRO_ACCESS_TOKEN_AMP=require` closes it.
+- The token file wins over the environment and is re-read every 10 s, so a rotation needs no restart.
+- Browser: `GET /access` shows the page, `POST /access` sets the cookie `aimaestro_access` (HttpOnly, SameSite=Lax, Secure over HTTPS, 180 days) and sends the browser back to `next` (same-origin paths only). A page request without a token gets the access page with 401; a fetch gets JSON 401 with `WWW-Authenticate: Bearer`.
+- Peers: `token` on a `hosts.json` entry (`types/host.ts`), sent by `hostAuthHeaders(host)` on the register-peer call, the peer config read, the agent lookup, the world events read, the health check, the AMP forward, the mesh socket and the terminal proxy socket. `listHosts`, add and update strip it from their answers.
+- Slow-down: five WRONG tokens in 60 s from one address, then 2 s per answer to a wrong token and 429, in memory, at most 2000 addresses. A missing token is not counted and a correct one always passes: behind a load balancer every client shares one address (review of PR 974).
+- `safeNext`: the path the browser returns to after the access page refuses a second slash, a backslash and control characters (open redirect and header injection, review of PR 974). `POST /access/logout` clears the cookie.
+- Tests: `tests/access-token.test.ts`.
+- Not in this change: the phone app's pairing payload (ai-maestro-app) and the plugin scripts reading the token file.
 
 ## Implementation Plan
 

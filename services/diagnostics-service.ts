@@ -23,6 +23,7 @@
 import { liveClaudeSessions } from '@/lib/agent-runtime-kind.mjs'
 import { startupBlockedReason } from '@/lib/startup-watch'
 import { describeModules } from '@/lib/modules.mjs'
+import { hostAuthHeaders } from '@/lib/access-token.mjs'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import fs from 'fs'
@@ -391,7 +392,7 @@ async function checkRemoteHost(host: { id: string; name: string; url: string }):
     // Only the peer's health, never its /api/diagnostics: that runs the peer's own remote checks,
     // which call back here, and every host calls every other one. Next 14 cached the GET, so the loop
     // stayed dormant; Next 15 runs it live, and on 2026-10-29 three hosts spawned tmux and df without end.
-    const response = await fetch(`${host.url}/api/v1/health`, { signal: AbortSignal.timeout(5000) })
+    const response = await fetch(`${host.url}/api/v1/health`, { signal: AbortSignal.timeout(5000), headers: hostAuthHeaders(host) })
 
     if (!response.ok) {
       return {

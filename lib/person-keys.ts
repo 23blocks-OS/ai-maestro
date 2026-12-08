@@ -8,6 +8,7 @@
 
 import { findDeviceKey } from '@/lib/person-devices-registry'
 import { getHostById, getPeerHosts } from '@/lib/hosts-config'
+import { hostAuthHeaders } from '@/lib/access-token.mjs'
 import type { DeviceKey } from '@/lib/person-signing'
 import { peerPeople } from '@/services/shared-state'
 import type { PersonDeviceRecord } from '@/types/person-device'
@@ -21,7 +22,7 @@ export async function personKeyFor(keyId: string, viaHostId?: string | null): Pr
   const host = viaHostId ? getHostById(viaHostId) : null
   if (!host?.url) return null
   try {
-    const res = await fetch(`${host.url.replace(/\/$/, '')}/api/people-devices`, { signal: AbortSignal.timeout(REMOTE_TIMEOUT_MS) })
+    const res = await fetch(`${host.url.replace(/\/$/, '')}/api/people-devices`, { signal: AbortSignal.timeout(REMOTE_TIMEOUT_MS), headers: hostAuthHeaders(host) })
     if (!res.ok) return null
     const { devices } = await res.json() as { devices?: PersonDeviceRecord[] }
     const d = (devices || []).find(x => x.key?.keyId === keyId)
@@ -41,7 +42,7 @@ export async function personHostFor(personId: string): Promise<{ id: string; url
   if (owner) return owner
   const found = await Promise.all(peers.filter(h => !peerPeople.get(h.id)?.connected).map(async h => {
     try {
-      const res = await fetch(`${h.url.replace(/\/$/, '')}/api/people/${encodeURIComponent(personId)}`, { signal: AbortSignal.timeout(REMOTE_TIMEOUT_MS) })
+      const res = await fetch(`${h.url.replace(/\/$/, '')}/api/people/${encodeURIComponent(personId)}`, { signal: AbortSignal.timeout(REMOTE_TIMEOUT_MS), headers: hostAuthHeaders(h) })
       return res.ok ? h : null
     } catch {
       return null

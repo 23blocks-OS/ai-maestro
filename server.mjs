@@ -9,6 +9,7 @@ import fs from 'fs'
 import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
+import { createAccessGate, accessPage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH } from './lib/access-token.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
 import { cerebellumOf } from './lib/agent-brain.mjs'
 import { parsePermissionMenu } from './lib/pane-permission.mjs'
@@ -1379,6 +1380,24 @@ async function startServer(handleRequest) {
   globalThis._originGuard = originGuard
   console.log(`[origin-guard] mode: ${originGuard.mode}`)
 
+  // F058: an opt-in access token for a host exposed to the internet (lib/access-token.mjs). Off when none is set.
+  const accessGate = createAccessGate()
+  globalThis._accessGate = accessGate
+  console.log(`[access-token] ${accessGate.enabled ? `on (loopback ${accessGate.loopback}, amp ${accessGate.amp})` : 'off: no token set'}`)
+  if (accessGate.enabled && accessGate.loopback === 'allow') {
+    console.log('[access-token] loopback requests with no X-Forwarded-For pass without the token (the hook, the scripts). A proxy on this machine that adds no such header (nginx proxy_pass without it, stunnel, HAProxy or nginx in TCP mode) would open the host: set AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require there (SECURITY.md, "Access token")')
+  }
+  const readAccessForm = (req, limit = 4096) => new Promise((resolve) => {
+    let body = ''
+    req.on('data', (c) => { body += c; if (body.length > limit) { body = body.slice(0, limit); req.destroy() } })
+    req.on('end', () => resolve(body)); req.on('error', () => resolve(body)); req.on('close', () => resolve(body))
+  })
+  const page = (res, status, html) => { res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(html) }
+  const tooMany = async (res, delay) => {
+    await new Promise((r) => setTimeout(r, delay))
+    res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '2' }); res.end(JSON.stringify({ error: 'too many failed tokens' }))
+  }
+
   // Who is calling, worked out by the server for the message routes (lib/caller-identity.ts). The routes
   // read it from a request header that is stripped from every incoming request first.
   const callerIdentity = await import('./lib/caller-identity.ts')
@@ -1392,6 +1411,41 @@ async function startServer(handleRequest) {
         res.writeHead(403, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: 'cross-origin request refused', origin: req.headers.origin || null }))
         return
+      }
+      // F058: the access token, when one is set. The access page sets the browser's cookie; everything else
+      // carries the cookie or a Bearer, or is loopback / signed AMP (see lib/access-token.mjs).
+      if (accessGate.enabled) {
+        const [pathOnly, queryPart] = String(req.url || '').split('?')
+        if (pathOnly === ACCESS_PATH) {
+          if (req.method === 'POST') {
+            const form = parseForm(await readAccessForm(req))
+            const next = safeNext(form.next)
+            if (accessGate.accepts(form.token)) {
+              res.writeHead(303, { Location: next, 'Set-Cookie': cookieHeader(form.token, { secure: isSecure(req) }), 'Cache-Control': 'no-store' })
+              res.end()
+              return
+            }
+            const m = accessGate.miss(req)
+            if (m.delay) { await tooMany(res, m.delay); return }
+            page(res, 401, accessPage({ next, error: true }))
+            return
+          }
+          page(res, 200, accessPage({ next: new URLSearchParams(queryPart || '').get('next') || '/' }))
+          return
+        }
+        if (pathOnly === LOGOUT_PATH && req.method === 'POST') {
+          res.writeHead(303, { Location: ACCESS_PATH, 'Set-Cookie': clearCookieHeader(), 'Cache-Control': 'no-store' })
+          res.end()
+          return
+        }
+        const gate = accessGate.check(req)
+        if (!gate.allow) {
+          if (gate.why === 'too-many') { await tooMany(res, gate.delay); return }
+          if (wantsPage(req.headers, req.method)) { page(res, 401, accessPage({ next: req.url || '/' })); return }
+          res.writeHead(401, { 'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer realm="AI Maestro"' })
+          res.end(JSON.stringify({ error: 'unauthorized', reason: gate.why }))
+          return
+        }
       }
       // CORS for /api (was a fixed "*" in next.config.js): enforce mode reflects only allowed origins
       if (MAESTRO_MODE !== 'headless' && req.url?.startsWith('/api/')) {
@@ -2028,6 +2082,11 @@ async function startServer(handleRequest) {
     const { pathname, query } = parse(request.url, true)
     if (!originGuard.check(request, { upgrade: true }).allow) {
       socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+      return
+    }
+    // F058: the access token covers every WebSocket too (the browser's cookie, a Bearer from apps and peers)
+    if (accessGate.enabled && !accessGate.check(request, { upgrade: true }).allow) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
       return
     }
 
@@ -2939,7 +2998,7 @@ async function startServer(handleRequest) {
             try {
               const response = await fetch(`${host.url}/api/hosts/register-peer`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...hostAuthHeaders(host) },
                 body: JSON.stringify({
                   host: selfData.host,
                   source: { initiator: selfData.host.id, timestamp: new Date().toISOString() }

@@ -9,8 +9,20 @@ Only the latest release gets security fixes. Releases are continuous (0.106.x an
 - **No app-level login, by design.** AI Maestro binds `0.0.0.0:23000` so that phones, tablets and other hosts on your network can open the dashboard.
 - **The network is the trust boundary:** your LAN plus Tailscale. Anyone who can reach port 23000 can do what you can, including typing into every agent's terminal.
 - To keep it to one machine, start it with `HOSTNAME=127.0.0.1`.
-- "Add a login" and "bind to localhost only" are not on the roadmap (B005). An opt-in access token for a host exposed to the internet is a separate experiment (F058).
+- "Add a login" and "bind to localhost only" are not on the roadmap (B005). A host exposed to the internet can set one shared access token (below, F058); it is a gate, not accounts.
 - Input validation still matters: network trust keeps outsiders out, but not a malformed request from a device that is legitimately inside (a compromised laptop, a phone, a misbehaving agent). Injection and code-execution bugs are fixed on their own merits.
+
+## Access token (opt-in, F058)
+
+A host with no trusted network around it (a cloud VM, a VPS) can ask for one shared token. Off by default: with no token set, nothing changes.
+
+- Set it in `~/.aimaestro/access-token` (one line, `chmod 600`) or in `AIMAESTRO_ACCESS_TOKEN`. The file wins and is re-read every 10 seconds, so a rotation needs no restart. Make it long and random: `openssl rand -hex 32`.
+- With a token set, every request and every WebSocket carries it or gets 401: a browser types it once on `/access` and keeps an HttpOnly cookie (`Secure` when the page came over HTTPS); the phone app and scripts send `Authorization: Bearer <token>`; another AI Maestro host that talks to this one puts it in its `hosts.json` entry as `token`, and sends it on every call and socket to it. The token never appears in an API answer.
+- Open without a token: loopback requests with no `Forwarded` header (the hook, the `amp-*.sh` scripts, the statusline, `aimaestro-call.sh`, the server itself), the signed AMP federation routes (`/api/v1/*`, so `/api/v1/health` too, and `/.well-known/*`) and the access page. `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require` closes the loopback allowance once the local tools read the token file; `AIMAESTRO_ACCESS_TOKEN_AMP=require` closes federation.
+- The comparison is constant time. After five wrong tokens in a minute an address waits two seconds per answer and gets 429.
+- The token is only as good as the transport: put HTTPS in front (Caddy, a Cloudflare Tunnel, a cloud load balancer). The server logs once when a token arrives over plain HTTP from another machine.
+- **A proxy on the same machine must add `X-Forwarded-For`**, or every request it forwards arrives from loopback and passes without the token. nginx `proxy_pass` adds nothing unless the config says so; stunnel, HAProxy in TCP mode and nginx `stream` never do. On such a host set `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require`; the server reminds you at startup while the allowance is on.
+- To sign a browser out, `POST /access/logout` clears the cookie. A peer's `token` is set by editing its entry in `hosts.json` by hand; there is no form for it yet.
 
 ## What the operator must do
 
@@ -63,7 +75,7 @@ This applies in every `AIMAESTRO_CALLER_AUTH` mode: the dashboard never register
 
 Each of these is known and is not a new finding:
 
-- No authentication on the API or the WebSockets (B005, by design; F058 for internet exposure).
+- No accounts on the API or the WebSockets (B005, by design). The access token (F058) is one shared secret per host, for internet exposure, and off by default.
 - Traffic on the LAN is plain HTTP and `ws://`. Tailscale encrypts between devices; a LAN without Tailscale does not.
 - All agents on one host run as one OS user and can read each other's files, keys and secrets (B021). Use containers to isolate agents.
 - An agent can run in a permission-bypass mode (`--dangerously-skip-permissions` or another program's equivalent) when the operator chooses it. Such an agent runs any command with the user's rights.

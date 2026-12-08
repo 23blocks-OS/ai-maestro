@@ -103,9 +103,6 @@ export function getPublicUrl(host?: Host): string {
   return `http://${hostname}:${port}`
 }
 
-/**
- * Fetch with timeout support for peer operations
- */
 const sameUrl = (a: string, b: string) => a.replace(/\/+$/, '').toLowerCase() === b.replace(/\/+$/, '').toLowerCase()
 
 /**
@@ -117,6 +114,9 @@ function peerAuth(url: string, peer?: Pick<Host, 'token'> | null): Record<string
   return hostAuthHeaders(getHosts().find(h => sameUrl(h.url, url) || (h.aliases || []).some(a => sameUrl(a, url))))
 }
 
+/**
+ * Fetch with timeout support for peer operations
+ */
 async function fetchWithTimeout(
   url: string,
   options: RequestInit = {},

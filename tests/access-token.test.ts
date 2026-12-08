@@ -5,7 +5,7 @@ import os from 'os'
 import path from 'path'
 import {
   createAccessGate, readToken, sameToken, bearerOf, cookieOf, isOpenPath, wantsPage, cookieHeader, clearCookieHeader, accessPage, parseForm,
-  safeNext, hostAuthHeaders, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH, SUBJECT_HEADER,
+  safeNext, hostAuthHeaders, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH, SUBJECT_HEADER, VERIFIER_TIMEOUT_MS,
 } from '@/lib/access-token.mjs'
 
 const TOKEN = 'tk_' + 'a'.repeat(40)
@@ -209,6 +209,41 @@ describe('the verifier module', () => {
     const g2 = createAccessGate({ getToken: () => '', getVerifier: () => async () => null, env: {}, log: () => {} })
     expect(await g2.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: false, why: 'wrong' })
     expect(SUBJECT_HEADER).toBe('x-aimaestro-access-subject')
+  })
+})
+
+describe('the verifier module: what it may and may not do (crew requirements, 2026-12-08)', () => {
+  const verify = async (cred: string) => cred === 'member-1' ? { ok: true, subject: 'm1', role: 'owner' } : { ok: false }
+  it('opens only its own declared routes, and only while it is loaded', async () => {
+    let loaded = true
+    const g = createAccessGate({ getToken: () => TOKEN, getVerifier: () => (loaded ? verify : null), getOpenPaths: () => ['/signin', '/oauth/callback'], env: {}, log: () => {} })
+    expect(await g.check(req({ url: '/signin' }))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await g.check(req({ url: '/signin/start?x=1' }))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await g.check(req({ url: '/oauth/callback?code=abc' }))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await g.check(req({ url: '/signinx' }))).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ url: '/api/agents' }))).toMatchObject({ allow: false, why: 'missing' })
+    loaded = false
+    expect(await g.check(req({ url: '/signin' }))).toMatchObject({ allow: false, why: 'missing' })
+    expect(isOpenPath('/x', { extra: ['nope', 42 as unknown as string] })).toBe(false)
+  })
+  it('cannot turn the shared token off: a request with no credential is still refused', async () => {
+    const g = createAccessGate({ getToken: () => TOKEN, getVerifier: () => async () => ({ ok: true, subject: 'anyone' }), env: {}, log: () => {} })
+    expect(await g.check(req())).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
+  })
+  it('fails closed when the verifier does not answer in time, and logs it without the credential', async () => {
+    const logs: string[] = []
+    const g = createAccessGate({ getToken: () => '', getVerifier: () => () => new Promise(() => {}), verifierTimeoutMs: 20, env: {}, log: (m: string) => logs.push(m) })
+    expect(await g.check(req({ headers: { authorization: 'Bearer secret-credential' } }))).toMatchObject({ allow: false, why: 'wrong' })
+    expect(logs.length).toBe(1)
+    expect(logs[0]).toContain('failed closed')
+    expect(logs[0]).toContain('no answer in 0.02 s')
+    expect(logs[0]).not.toContain('secret-credential')
+    expect(VERIFIER_TIMEOUT_MS).toBe(5000)
+  })
+  it('a slow verifier within the limit still answers', async () => {
+    const g = createAccessGate({ getToken: () => '', getVerifier: () => (c: string) => new Promise(r => setTimeout(() => r({ ok: c === 'member-1', subject: 'm1' }), 5)), verifierTimeoutMs: 200, env: {}, log: () => {} })
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: true, why: 'verifier', subject: 'm1' })
   })
 })
 

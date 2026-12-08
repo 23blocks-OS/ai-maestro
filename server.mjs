@@ -1382,7 +1382,11 @@ async function startServer(handleRequest) {
 
   // F058: an opt-in access token for a host exposed to the internet (lib/access-token.mjs). Off when none is set and
   // no module provides the `verifier` extension point (modules load after the server listens; the gate asks each time).
-  const accessGate = createAccessGate({ getVerifier: () => (globalThis._privateParts?.hasVerifier ? globalThis._privateParts.verify : null) })
+  const accessGate = createAccessGate({
+    getVerifier: () => (globalThis._privateParts?.hasVerifier ? globalThis._privateParts.verify : null),
+    // the verifier module's own declared routes (sign-in pages, an OAuth callback) are open; nothing else of a module is
+    getOpenPaths: () => globalThis._privateParts?.verifierOpenPaths || [],
+  })
   globalThis._accessGate = accessGate
   console.log(`[access-token] ${accessGate.enabled ? `on (loopback ${accessGate.loopback}, amp ${accessGate.amp})` : 'off: no token set (a verifier module turns it on when modules load)'}`)
   if (accessGate.enabled && accessGate.loopback === 'allow') {

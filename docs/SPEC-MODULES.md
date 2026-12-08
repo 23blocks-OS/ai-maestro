@@ -121,7 +121,16 @@ yes: the request passes with the header `x-aimaestro-access-subject` set to `{ s
 incoming request first, as the caller header is), so routes and modules can read who it was. `{ ok: false }`, `null`
 or a throw is a no, counted like a wrong token. The module never sees the shared token. The access page's form asks
 the verifier too, so a person may type a credential the module knows. Loopback, the signed AMP routes and the access
-page stay open as the gate's own rules say.
+page stay open as the gate's own rules say. Three more rules, from the AI Maestro crew's requirements (2026-12-08):
+
+- **A module adds ways in and never removes a check.** The verifier module's own declared `routes` (its sign-in pages,
+  an OAuth callback) are open paths of the gate while the module is loaded, so a person can reach them without a
+  credential; no other path opens, and the shared token stays in force for everything else. A module cannot turn the
+  token off.
+- **Fail closed.** A verifier that throws, answers nothing, or takes longer than 5 seconds is a no: the request gets 401.
+  The gate logs the failure once a minute, without the credential.
+- **No secrets in logs or answers.** The gate logs no credential, no cookie and no token; the only thing it writes about a
+  verified person is the `x-aimaestro-access-subject` header with `{ subject, role }`.
 
 **UI from modules** (decided 2026-12-02): a module's UI is always one of its own pages. AI Maestro never loads a module's
 UI code into its own app, so a module keeps its own UI tools and versions and never needs AI Maestro rebuilt. Where a

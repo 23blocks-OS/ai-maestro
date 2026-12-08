@@ -102,7 +102,7 @@ describe('the verifier point (access token gate)', () => {
     expect(checkManifest(manifest('gate', { provides: { verifier: 'yes' } }), 'gate')).toEqual(['"provides.verifier" is true or absent'])
     expect(checkManifest(manifest('gate', { provides: { verifier: true } }), 'gate')).toEqual([])
     const dir = mk()
-    add(dir, 'gate-a', manifest('gate-a', { provides: { verifier: true } }),
+    add(dir, 'gate-a', manifest('gate-a', { provides: { verifier: true, routes: ['/signin', '/oauth/callback'] } }),
       'export async function createParts() { return { verify: async (cred, req) => cred === "member-1" ? { ok: true, subject: "m1", role: "owner" } : { ok: false, why: "unknown" } } }')
     add(dir, 'gate-b', manifest('gate-b', { provides: { verifier: true } }), 'export async function createParts() { return { verify: async () => ({ ok: true }) } }')
     add(dir, 'plain', manifest('plain'))
@@ -111,10 +111,12 @@ describe('the verifier point (access token gate)', () => {
     const parts = combineParts(records)
     expect(parts.hasVerifier).toBe(true)
     expect(parts.verifierName).toBe('gate-a')
+    expect(parts.verifierOpenPaths).toEqual(['/signin', '/oauth/callback'])
     expect(await parts.verify('member-1', {})).toEqual({ ok: true, subject: 'm1', role: 'owner' })
     expect(await parts.verify('nope', {})).toEqual({ ok: false, why: 'unknown' })
     const none = combineParts(records.filter((r: any) => r.name === 'plain'))
     expect(none.hasVerifier).toBe(false)
+    expect(none.verifierOpenPaths).toEqual([])
     expect(await none.verify('member-1', {})).toBeNull()
   })
 })

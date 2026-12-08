@@ -24,7 +24,7 @@ A host with no trusted network around it (a cloud VM, a VPS) can ask for one sha
 - The comparison is constant time. After five wrong tokens in a minute an address waits two seconds per answer and gets 429.
 - The token is only as good as the transport: put HTTPS in front (Caddy, a Cloudflare Tunnel, a cloud load balancer). The server logs once when a token arrives over plain HTTP from another machine.
 - **A proxy on the same machine must add `X-Forwarded-For`**, or every request it forwards arrives from loopback and passes without the token. nginx `proxy_pass` adds nothing unless the config says so; stunnel, HAProxy in TCP mode and nginx `stream` never do. On such a host set `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require`; the server reminds you at startup while the allowance is on.
-- To sign a browser out, `POST /access/logout` clears the cookie. A peer's `token` is set by editing its entry in `hosts.json` by hand; there is no form for it yet.
+- To sign a browser out, `POST /access/logout` clears the cookie. A peer's `token` is set in Settings → Hosts (the add-host wizard, or Edit on the host); it is stored in `hosts.json`.
 
 ## What the operator must do
 

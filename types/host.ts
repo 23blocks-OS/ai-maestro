@@ -46,6 +46,9 @@ export interface Host {
    */
   token?: string
 
+  /** In API answers only: whether hosts.json holds a token for this host (the token itself is never sent) */
+  hasToken?: boolean
+
   /** Custom tags for organization */
   tags?: string[]
 

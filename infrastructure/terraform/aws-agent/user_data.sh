@@ -17,9 +17,11 @@ echo "==================================="
 echo "[1/10] Updating system packages..."
 dnf update -y
 
-# ── 2. Install Node.js 22 + build tools ──────────────────────────────────────
-echo "[2/10] Installing Node.js 22, build tools, tmux, git..."
-dnf install -y nodejs22 npm gcc gcc-c++ make python3 tmux git jq zsh
+# ── 2. Install Node.js 24 + build tools ──────────────────────────────────────
+echo "[2/10] Installing Node.js 24, build tools, tmux, git..."
+# NodeSource repo: Node 24 (the .nvmrc pin); Amazon Linux 2023 packages stop at older lines.
+curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -
+dnf install -y nodejs gcc gcc-c++ make python3 tmux git jq zsh
 
 # ── 3. Install AI CLIs ───────────────────────────────────────────────────────
 echo "[3/10] Installing AI CLIs..."

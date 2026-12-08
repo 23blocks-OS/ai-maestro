@@ -32,6 +32,7 @@
 import { lookupAddress, lookupAgentName, lookupEntity } from '@/lib/mesh-directory'
 import { enqueue as enqueueOutbox, type OutboxItem } from '@/lib/mesh-outbox'
 import { recordAmpRefusal } from '@/lib/amp-refusals'
+import { hostAuthHeaders } from '@/lib/access-token.mjs'
 import { agentParty, askNotPossible, checkPolicy, holdForApproval, resolveParty } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import crypto from 'crypto'
@@ -383,6 +384,7 @@ async function forwardToHost(
         'Content-Type': 'application/json',
         'X-Forwarded-From': selfHostId,
         'X-AMP-Envelope-Id': envelope.id,
+        ...hostAuthHeaders(remoteHost),
         ...(envelope.signature ? { 'X-AMP-Signature': envelope.signature } : {}),
       },
       body: JSON.stringify({

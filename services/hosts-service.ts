@@ -45,6 +45,10 @@ import {
 } from '@/lib/hosts-config'
 import { addHostWithSync, syncWithAllPeers, getPublicUrl, hasProcessedPropagation, markPropagationProcessed } from '@/lib/host-sync'
 import type { Host } from '@/types/host'
+import { hostAuthHeaders } from '@/lib/access-token.mjs'
+
+// F058: a peer's access token lives in hosts.json and never leaves this server in an answer
+const withoutToken = <T extends { token?: string }>(h: T): Omit<T, 'token'> => { const { token: _token, ...rest } = h; return rest }
 import type {
   PeerRegistrationRequest,
   PeerRegistrationResponse,
@@ -347,7 +351,7 @@ async function checkHostsHealthConcurrent(
 
 export async function listHosts(): Promise<ServiceResult<{ hosts: any[] }>> {
   try {
-    const hosts = getHosts()
+    const hosts = getHosts().map(withoutToken)
 
     // Start Docker + Cloud checks in parallel
     const dockerStatusPromise = getDockerStatus()
@@ -395,7 +399,7 @@ export async function listHosts(): Promise<ServiceResult<{ hosts: any[] }>> {
     const disabledHosts = allRaw
       .filter(h => h.enabled === false && !enabledIds.has(h.id.toLowerCase()))
       .map(h => ({
-        ...h,
+        ...withoutToken(h),
         isSelf: false,
         status: 'disabled' as const,
       }))
@@ -444,7 +448,7 @@ export async function addNewHost(params: AddHostParams): Promise<ServiceResult<a
       return {
         data: {
           success: syncResult.success,
-          host: syncResult.host,
+          host: syncResult.host && withoutToken(syncResult.host),
           sync: {
             localAdd: syncResult.localAdd,
             backRegistered: syncResult.backRegistered,
@@ -502,7 +506,7 @@ export async function updateExistingHost(
         : invalidRequest(result.error || 'Failed to update host')
     }
 
-    return { data: { success: true, host: result.host }, status: 200 }
+    return { data: { success: true, host: result.host && withoutToken(result.host) }, status: 200 }
   } catch (error) {
     console.error(`[Hosts API] Failed to update host:`, error)
     return operationFailed('update host')
@@ -734,7 +738,7 @@ export async function getMeshStatus(): Promise<ServiceResult<any>> {
           const timeout = setTimeout(() => controller.abort(), 5000)
 
           const response = await fetch(`${peer.url}/api/config`, {
-            signal: controller.signal,
+            signal: controller.signal, headers: hostAuthHeaders(peer),
           })
           clearTimeout(timeout)
 

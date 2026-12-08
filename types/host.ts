@@ -40,6 +40,12 @@ export interface Host {
   /** Whether this host is accessed via Tailscale VPN */
   tailscale?: boolean
 
+  /**
+   * The access token this host asks for (F058), sent as `Authorization: Bearer` on every call and WebSocket to it.
+   * Lives in hosts.json only; the API never returns it.
+   */
+  token?: string
+
   /** Custom tags for organization */
   tags?: string[]
 

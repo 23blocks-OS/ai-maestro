@@ -11,6 +11,7 @@
 import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
+import { hostAuthHeaders } from '@/lib/access-token.mjs'
 import { getHosts, isSelf } from '@/lib/hosts-config'
 import type { ServiceResult } from '@/services/service-errors'
 import { peerWorldEvents } from '@/services/shared-state'
@@ -108,7 +109,7 @@ export async function getWorldEvents(params: WorldEventsParams): Promise<Service
     const answers = await Promise.all(peers.filter(h => !onMesh(h.id)).map(async host => {
       try {
         const res = await fetch(`${host.url}/api/world/events?since=${since}&local=1${history ? '&history=1' : ''}`, {
-          signal: AbortSignal.timeout(timeoutMs), headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(timeoutMs), headers: { Accept: 'application/json', ...hostAuthHeaders(host) },
         })
         if (!res.ok) return null
         const data = await res.json()

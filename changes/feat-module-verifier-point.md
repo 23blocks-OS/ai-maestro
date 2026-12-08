@@ -1,0 +1,2 @@
+### Added
+- **A `verifier` extension point for modules** — one module per host may provide `verify(credential, req)`; the access token gate (F058) asks it about a credential the shared token did not match, or about every credential when no shared token is set, and a loaded verifier turns the gate on by itself. A yes passes the request with `x-aimaestro-access-subject` set to `{ subject, role }`. The core stays a gate without accounts; the identity system is the module's (docs/SPEC-MODULES.md section 5).

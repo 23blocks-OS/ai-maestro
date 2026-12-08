@@ -109,9 +109,19 @@ Each module has `aimaestro-module.json` at its root:
 | `capabilities` | `capabilities()` → `{ name: { can, why } }` | Host capabilities, which replace the core's own probe for those names | meetings, the example |
 | `services` | `services: { ... }` | Functions other modules call through `host.modules.get(name)` | org-brain |
 | `settings` | (a page under one of its `routes`) | A Settings panel: Settings → Modules shows that page in a frame, with `?theme=dark` | the example |
+| `verifier` | `verify(credential, req)` → `{ ok, subject?, role?, why? }` | Decides whether a credential presented to the access token gate (F058, `lib/access-token.mjs`) is valid: asked when the shared token does not match, or about every credential when no shared token is set. A loaded verifier turns the gate on by itself. One per host; the manifest says `"verifier": true` | tct-gate (The Company Tool, private) |
 
 Not added yet, because no module needs them: `feeds` (mesh feeds) and `programs` (a new agent program). A point is
 added only when a real module needs it.
+
+**The verifier** (added 2026-12-08 for tct-gate): the core's gate stays a gate, one shared token, constant time, no
+accounts. A host that wants accounts installs one module that knows them. The gate hands the module the presented
+credential (a Bearer or the `aimaestro_access` cookie) and the request, and takes `{ ok: true, subject, role }` as a
+yes: the request passes with the header `x-aimaestro-access-subject` set to `{ subject, role }` (stripped from every
+incoming request first, as the caller header is), so routes and modules can read who it was. `{ ok: false }`, `null`
+or a throw is a no, counted like a wrong token. The module never sees the shared token. The access page's form asks
+the verifier too, so a person may type a credential the module knows. Loopback, the signed AMP routes and the access
+page stay open as the gate's own rules say.
 
 **UI from modules** (decided 2026-12-02): a module's UI is always one of its own pages. AI Maestro never loads a module's
 UI code into its own app, so a module keeps its own UI tools and versions and never needs AI Maestro rebuilt. Where a
@@ -210,6 +220,10 @@ needed later, the host API can be served over HTTP or AMP to an out-of-process m
    it after checking the manifest at that commit (a branch checkout only fast-forwards), `DELETE` removes the folder.
    In Settings → Modules and with `aimaestro-agent.sh module update|remove` (plugin 1.19.44). Each takes effect at the
    next restart.
+
+5. **The verifier point** (2026-12-08). `verifier` in `POINTS`, one per host, `combineParts` exposes `hasVerifier`,
+   `verifierName` and `verify`; the access token gate asks it (`lib/access-token.mjs`, `getVerifier`). Host API stays
+   at 1: nothing was added to the host object.
 
 Each release is announced. Our own modules come first, as the proof that the contract carries real features.
 

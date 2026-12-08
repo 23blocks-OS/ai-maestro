@@ -9,7 +9,7 @@ import fs from 'fs'
 import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
-import { createAccessGate, accessPage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH } from './lib/access-token.mjs'
+import { createAccessGate, accessPage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, SUBJECT_HEADER } from './lib/access-token.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
 import { cerebellumOf } from './lib/agent-brain.mjs'
 import { parsePermissionMenu } from './lib/pane-permission.mjs'
@@ -1380,10 +1380,11 @@ async function startServer(handleRequest) {
   globalThis._originGuard = originGuard
   console.log(`[origin-guard] mode: ${originGuard.mode}`)
 
-  // F058: an opt-in access token for a host exposed to the internet (lib/access-token.mjs). Off when none is set.
-  const accessGate = createAccessGate()
+  // F058: an opt-in access token for a host exposed to the internet (lib/access-token.mjs). Off when none is set and
+  // no module provides the `verifier` extension point (modules load after the server listens; the gate asks each time).
+  const accessGate = createAccessGate({ getVerifier: () => (globalThis._privateParts?.hasVerifier ? globalThis._privateParts.verify : null) })
   globalThis._accessGate = accessGate
-  console.log(`[access-token] ${accessGate.enabled ? `on (loopback ${accessGate.loopback}, amp ${accessGate.amp})` : 'off: no token set'}`)
+  console.log(`[access-token] ${accessGate.enabled ? `on (loopback ${accessGate.loopback}, amp ${accessGate.amp})` : 'off: no token set (a verifier module turns it on when modules load)'}`)
   if (accessGate.enabled && accessGate.loopback === 'allow') {
     console.log('[access-token] loopback requests with no X-Forwarded-For pass without the token (the hook, the scripts). A proxy on this machine that adds no such header (nginx proxy_pass without it, stunnel, HAProxy or nginx in TCP mode) would open the host: set AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require there (SECURITY.md, "Access token")')
   }
@@ -1407,6 +1408,7 @@ async function startServer(handleRequest) {
   const server = createServer(async (req, res) => {
     try {
       callerIdentity.stripCallerHeader(req)
+      delete req.headers[SUBJECT_HEADER]
       if (!originGuard.check(req).allow) {
         res.writeHead(403, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: 'cross-origin request refused', origin: req.headers.origin || null }))
@@ -1420,7 +1422,7 @@ async function startServer(handleRequest) {
           if (req.method === 'POST') {
             const form = parseForm(await readAccessForm(req))
             const next = safeNext(form.next)
-            if (accessGate.accepts(form.token)) {
+            if (await accessGate.accepts(form.token, req)) {
               res.writeHead(303, { Location: next, 'Set-Cookie': cookieHeader(form.token, { secure: isSecure(req) }), 'Cache-Control': 'no-store' })
               res.end()
               return
@@ -1438,7 +1440,8 @@ async function startServer(handleRequest) {
           res.end()
           return
         }
-        const gate = accessGate.check(req)
+        const gate = await accessGate.check(req)
+        if (gate.allow && gate.why === 'verifier') req.headers[SUBJECT_HEADER] = JSON.stringify({ subject: gate.subject, role: gate.role })
         if (!gate.allow) {
           if (gate.why === 'too-many') { await tooMany(res, gate.delay); return }
           if (wantsPage(req.headers, req.method)) { page(res, 401, accessPage({ next: req.url || '/' })); return }
@@ -2078,14 +2081,14 @@ async function startServer(handleRequest) {
     } catch (err) { console.warn('[Outbox] Retry pass failed:', err.message) }
   }, 60_000).unref?.()
 
-  server.on('upgrade', (request, socket, head) => {
+  server.on('upgrade', async (request, socket, head) => {
     const { pathname, query } = parse(request.url, true)
     if (!originGuard.check(request, { upgrade: true }).allow) {
       socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
       return
     }
     // F058: the access token covers every WebSocket too (the browser's cookie, a Bearer from apps and peers)
-    if (accessGate.enabled && !accessGate.check(request, { upgrade: true }).allow) {
+    if (accessGate.enabled && !(await accessGate.check(request, { upgrade: true })).allow) {
       socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
       return
     }
@@ -2801,6 +2804,7 @@ async function startServer(handleRequest) {
         })
         globalThis._modules = records
         globalThis._privateParts = combineParts(records)
+        if (globalThis._privateParts.hasVerifier) console.log(`[access-token] on: the module ${globalThis._privateParts.verifierName} verifies credentials (loopback ${accessGate.loopback}, amp ${accessGate.amp})`)
         globalThis._speakingSides = agentTypeParts(records, 'jarvis') || undefined
         if (!globalThis._speakingSides) throw Object.assign(new Error('no module provides the Jarvis parts: Jarvis agents answer through their main session'), { quiet: true })
         // 'always' agents (a host with memory to spare): their speaking side runs whenever their main session does

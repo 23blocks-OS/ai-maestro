@@ -399,10 +399,10 @@
                     <p class="text-slate-400 mb-3">
                         Create a Dockerfile for your AI agent with all needed dependencies:
                     </p>
-                    <pre class="bg-slate-800 p-4 rounded-lg text-sm overflow-x-auto"><code>FROM node:20-slim
+                    <pre class="bg-slate-800 p-4 rounded-lg text-sm overflow-x-auto"><code>FROM node:24-slim
 RUN apt-get update && \
     apt-get install -y tmux git
-RUN npm install -g claude
+RUN npm install -g @anthropic-ai/claude-code
 WORKDIR /workspace
 CMD ["tmux", "new", "-s", "agent"]</code></pre>
                 </div>

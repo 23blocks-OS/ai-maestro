@@ -7,6 +7,7 @@
 
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult } from '@/lib/policy'
+import { hostAuthHeaders } from '@/lib/access-token.mjs'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -1220,7 +1221,7 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
       try {
         const resp = await fetch(`${targetHost.url}/api/agents/docker/create`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...hostAuthHeaders(targetHost) },
           body: JSON.stringify(forward),
           signal: AbortSignal.timeout(30000),
         })

@@ -4,8 +4,8 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import {
-  createAccessGate, readToken, sameToken, bearerOf, cookieOf, isOpenPath, wantsPage, cookieHeader, accessPage, parseForm,
-  hostAuthHeaders, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE,
+  createAccessGate, readToken, sameToken, bearerOf, cookieOf, isOpenPath, wantsPage, cookieHeader, clearCookieHeader, accessPage, parseForm,
+  safeNext, hostAuthHeaders, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH,
 } from '@/lib/access-token.mjs'
 
 const TOKEN = 'tk_' + 'a'.repeat(40)
@@ -92,7 +92,7 @@ describe('the gate with a token', () => {
 
   it('leaves signed AMP federation, the well-known document, health and the access page open by default', () => {
     const g = gate()
-    for (const url of ['/api/v1/health', '/api/v1/route', '/api/v1/messages', '/.well-known/agent-messaging.json', '/access', '/access?next=%2F']) {
+    for (const url of ['/api/v1/health', '/api/v1/route', '/api/v1/messages', '/.well-known/agent-messaging.json', '/access', '/access?next=%2F', LOGOUT_PATH]) {
       expect(g.check(req({ url }))).toMatchObject({ allow: true, why: 'open-path' })
     }
     expect(g.check(req({ url: '/api/v1health' }))).toMatchObject({ allow: false })
@@ -106,7 +106,7 @@ describe('the gate with a token', () => {
     expect(g.check(req({ url: '/access' }))).toMatchObject({ allow: true, why: 'open-path' })
   })
 
-  it('slows down an address after repeated failures, and forgets them after the window', () => {
+  it('slows down an address after repeated wrong tokens, and forgets them after the window', () => {
     let t = 1_000_000
     const g = gate(TOKEN, {}, () => t)
     const bad = req({ headers: { authorization: 'Bearer nope' } })
@@ -115,15 +115,25 @@ describe('the gate with a token', () => {
     expect(slowed).toMatchObject({ allow: false, why: 'too-many' })
     expect(slowed.delay).toBeGreaterThan(0)
     expect(slowed.delay).toBeLessThanOrEqual(FAIL_DELAY_MS)
-    // even the right token waits while the address is slowed
-    expect(g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: false, why: 'too-many' })
-    // another address is not affected
-    expect(g.check(req({ socket: { remoteAddress: '10.0.0.10' }, headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true })
-    t += FAIL_DELAY_MS + 1
+    // the right token passes even while the address is slowed (behind a load balancer the address is everyone's)
     expect(g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
+    // another address is not affected
+    expect(g.check(req({ socket: { remoteAddress: '10.0.0.10' }, headers: { authorization: 'Bearer nope' } }))).toMatchObject({ allow: false, why: 'wrong' })
+    t += FAIL_DELAY_MS + 1
+    expect(g.check(bad)).toMatchObject({ allow: false, why: 'wrong' })
     t += 61_000
     expect(g.check(bad)).toMatchObject({ allow: false, why: 'wrong' }) // the old failures are outside the window
     expect(g._failures().get('10.0.0.9').times.length).toBe(1)
+  })
+
+  it('does not count requests with no token, so bots behind a load balancer cannot lock the users out (PR 974 review)', () => {
+    let t = 0
+    const g = gate('SECRET', {}, () => t)
+    const lb = '10.0.0.5'
+    for (let i = 0; i < 5; i++) expect(g.check({ url: '/', headers: {}, socket: { remoteAddress: lb } })).toMatchObject({ allow: false, why: 'missing' })
+    t += 100
+    expect(g.check({ url: '/api/sessions', headers: { authorization: 'Bearer SECRET' }, socket: { remoteAddress: lb } })).toMatchObject({ allow: true, why: 'bearer' })
+    expect(g._failures().size).toBe(0)
   })
 
   it('miss() counts a wrong token typed on the access page', () => {
@@ -178,8 +188,18 @@ describe('the browser side', () => {
     expect(accessPage({ next: '/matrix?x=1' })).toContain('value="/matrix?x=1"')
     expect(accessPage({ next: 'https://evil.example/' })).toContain('value="/"')
     expect(accessPage({ next: '//evil.example/' })).toContain('value="/"')
+    expect(accessPage({ next: '/\\evil.example/' })).toContain('value="/"')
+    expect(accessPage({ next: '/\t/evil.example' })).toContain('value="/"')
     expect(accessPage({ next: '/"><script>' })).not.toContain('<script>')
     expect(accessPage({ error: true })).toContain('not the one')
+    expect(clearCookieHeader()).toContain('Max-Age=0')
+  })
+  it('safeNext keeps a path of this origin and nothing else (open redirect, header injection; PR 974 review)', () => {
+    expect(safeNext('/matrix?x=1&y=2')).toBe('/matrix?x=1&y=2')
+    expect(safeNext('/')).toBe('/')
+    for (const bad of ['', undefined, 'https://evil.example', '//evil.example', '/\\evil.example', '/\t/evil.example', '/x\r\nSet-Cookie: a=b', '/a\\b', 'matrix', '/\x7f']) {
+      expect(safeNext(bad)).toBe('/')
+    }
   })
 })
 

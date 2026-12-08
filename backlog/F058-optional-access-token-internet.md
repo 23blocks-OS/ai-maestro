@@ -37,7 +37,8 @@ This does not reverse the no-auth design (see B005, Wontfix). The local network 
 - The token file wins over the environment and is re-read every 10 s, so a rotation needs no restart.
 - Browser: `GET /access` shows the page, `POST /access` sets the cookie `aimaestro_access` (HttpOnly, SameSite=Lax, Secure over HTTPS, 180 days) and sends the browser back to `next` (same-origin paths only). A page request without a token gets the access page with 401; a fetch gets JSON 401 with `WWW-Authenticate: Bearer`.
 - Peers: `token` on a `hosts.json` entry (`types/host.ts`), sent by `hostAuthHeaders(host)` on the register-peer call, the peer config read, the agent lookup, the world events read, the health check, the AMP forward, the mesh socket and the terminal proxy socket. `listHosts`, add and update strip it from their answers.
-- Slow-down: five failures in 60 s from one address, then 2 s per answer and 429, in memory, at most 2000 addresses.
+- Slow-down: five WRONG tokens in 60 s from one address, then 2 s per answer to a wrong token and 429, in memory, at most 2000 addresses. A missing token is not counted and a correct one always passes: behind a load balancer every client shares one address (review of PR 974).
+- `safeNext`: the path the browser returns to after the access page refuses a second slash, a backslash and control characters (open redirect and header injection, review of PR 974). `POST /access/logout` clears the cookie.
 - Tests: `tests/access-token.test.ts`.
 - Not in this change: the phone app's pairing payload (ai-maestro-app) and the plugin scripts reading the token file.
 

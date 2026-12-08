@@ -21,6 +21,8 @@ A host with no trusted network around it (a cloud VM, a VPS) can ask for one sha
 - Open without a token: loopback requests with no `Forwarded` header (the hook, the `amp-*.sh` scripts, the statusline, `aimaestro-call.sh`, the server itself), the signed AMP federation routes (`/api/v1/*`, so `/api/v1/health` too, and `/.well-known/*`) and the access page. `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require` closes the loopback allowance once the local tools read the token file; `AIMAESTRO_ACCESS_TOKEN_AMP=require` closes federation.
 - The comparison is constant time. After five wrong tokens in a minute an address waits two seconds per answer and gets 429.
 - The token is only as good as the transport: put HTTPS in front (Caddy, a Cloudflare Tunnel, a cloud load balancer). The server logs once when a token arrives over plain HTTP from another machine.
+- **A proxy on the same machine must add `X-Forwarded-For`**, or every request it forwards arrives from loopback and passes without the token. nginx `proxy_pass` adds nothing unless the config says so; stunnel, HAProxy in TCP mode and nginx `stream` never do. On such a host set `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require`; the server reminds you at startup while the allowance is on.
+- To sign a browser out, `POST /access/logout` clears the cookie. A peer's `token` is set by editing its entry in `hosts.json` by hand; there is no form for it yet.
 
 ## What the operator must do
 

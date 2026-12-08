@@ -9,7 +9,7 @@ import fs from 'fs'
 import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
-import { createAccessGate, accessPage, parseForm, cookieHeader, isSecure, wantsPage, hostAuthHeaders, ACCESS_PATH } from './lib/access-token.mjs'
+import { createAccessGate, accessPage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH } from './lib/access-token.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
 import { cerebellumOf } from './lib/agent-brain.mjs'
 import { parsePermissionMenu } from './lib/pane-permission.mjs'
@@ -1384,6 +1384,9 @@ async function startServer(handleRequest) {
   const accessGate = createAccessGate()
   globalThis._accessGate = accessGate
   console.log(`[access-token] ${accessGate.enabled ? `on (loopback ${accessGate.loopback}, amp ${accessGate.amp})` : 'off: no token set'}`)
+  if (accessGate.enabled && accessGate.loopback === 'allow') {
+    console.log('[access-token] loopback requests with no X-Forwarded-For pass without the token (the hook, the scripts). A proxy on this machine that adds no such header (nginx proxy_pass without it, stunnel, HAProxy or nginx in TCP mode) would open the host: set AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require there (SECURITY.md, "Access token")')
+  }
   const readAccessForm = (req, limit = 4096) => new Promise((resolve) => {
     let body = ''
     req.on('data', (c) => { body += c; if (body.length > limit) { body = body.slice(0, limit); req.destroy() } })
@@ -1416,7 +1419,7 @@ async function startServer(handleRequest) {
         if (pathOnly === ACCESS_PATH) {
           if (req.method === 'POST') {
             const form = parseForm(await readAccessForm(req))
-            const next = /^\/(?!\/)/.test(form.next || '') ? form.next : '/'
+            const next = safeNext(form.next)
             if (accessGate.accepts(form.token)) {
               res.writeHead(303, { Location: next, 'Set-Cookie': cookieHeader(form.token, { secure: isSecure(req) }), 'Cache-Control': 'no-store' })
               res.end()
@@ -1428,6 +1431,11 @@ async function startServer(handleRequest) {
             return
           }
           page(res, 200, accessPage({ next: new URLSearchParams(queryPart || '').get('next') || '/' }))
+          return
+        }
+        if (pathOnly === LOGOUT_PATH && req.method === 'POST') {
+          res.writeHead(303, { Location: ACCESS_PATH, 'Set-Cookie': clearCookieHeader(), 'Cache-Control': 'no-store' })
+          res.end()
           return
         }
         const gate = accessGate.check(req)

@@ -415,7 +415,7 @@ The documentation site is **[aimaestro.sh](https://aimaestro.sh)** (install and 
 - [Use Cases](./docs/USE-CASES.md) — Real examples of what people build
 
 **Going deeper:**
-- [Multi-Machine Setup](./docs/SETUP-TUTORIAL.md) · [Network Access](./docs/NETWORK-ACCESS.md)
+- [Multi-Machine Setup](./docs/SETUP-TUTORIAL.md) · [Network Access](./docs/NETWORK-ACCESS.md) · [Access modes](./docs/ACCESS-MODES.md) — private network, access token, company sign-in
 - [Cloud Deployment (AWS)](https://aimaestro.sh/cloud-aws.html) · [Docker Agents](https://aimaestro.sh/docker-local.html)
 - [Agent Messaging Guide](./docs/AGENT-MESSAGING-GUIDE.md) · [Architecture](./docs/AGENT-COMMUNICATION-ARCHITECTURE.md)
 - [Chat Architecture](./docs/CHAT-ARCHITECTURE.md) — how messages reach an agent, and how questions come back

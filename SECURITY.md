@@ -6,6 +6,8 @@ Only the latest release gets security fixes. Releases are continuous (0.106.x an
 
 ## Security model
 
+A host uses one of three access modes: private network (the default, below), access token (for a host on the internet), or company sign-in (a module, not available yet). [docs/ACCESS-MODES.md](docs/ACCESS-MODES.md) compares them and says which one to use.
+
 - **No app-level login, by design.** AI Maestro binds `0.0.0.0:23000` so that phones, tablets and other hosts on your network can open the dashboard.
 - **The network is the trust boundary:** your LAN plus Tailscale. Anyone who can reach port 23000 can do what you can, including typing into every agent's terminal.
 - To keep it to one machine, start it with `HOSTNAME=127.0.0.1`.
@@ -26,7 +28,7 @@ A host with no trusted network around it (a cloud VM, a VPS) can ask for one sha
 
 ## What the operator must do
 
-- Never forward port 23000 from a router to the internet.
+- Never put a host on the internet (a router port forward, `tailscale funnel`, a public tunnel) without the access token and HTTPS in front.
 - Check what the port listens on: `lsof -nP -iTCP:23000 -sTCP:LISTEN` (macOS) or `ss -ltn | grep 23000` (Linux).
 - Use Tailscale ACLs to limit which devices reach the hosts.
 - Behind a reverse proxy, list its origin in `AIMAESTRO_TRUSTED_ORIGINS` (see below).

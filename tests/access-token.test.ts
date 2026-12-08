@@ -5,7 +5,7 @@ import os from 'os'
 import path from 'path'
 import {
   createAccessGate, readToken, sameToken, bearerOf, cookieOf, isOpenPath, wantsPage, cookieHeader, clearCookieHeader, accessPage, parseForm,
-  safeNext, hostAuthHeaders, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH,
+  safeNext, hostAuthHeaders, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH, SUBJECT_HEADER, VERIFIER_TIMEOUT_MS,
 } from '@/lib/access-token.mjs'
 
 const TOKEN = 'tk_' + 'a'.repeat(40)
@@ -15,7 +15,7 @@ const gate = (token = TOKEN, env: Record<string, string> = {}, now = () => 1_000
   createAccessGate({ getToken: () => token, env, log: () => {}, now })
 
 describe('readToken', () => {
-  it('reads the file first, then the environment, trimmed; nothing means off', () => {
+  it('reads the file first, then the environment, trimmed; nothing means off', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-token-'))
     const file = path.join(dir, 'access-token')
     expect(readToken({ env: {}, file })).toBe('')
@@ -27,13 +27,13 @@ describe('readToken', () => {
 })
 
 describe('sameToken and header readers', () => {
-  it('compares without leaking on empty or non-string values', () => {
+  it('compares without leaking on empty or non-string values', async () => {
     expect(sameToken(TOKEN, TOKEN)).toBe(true)
     expect(sameToken(TOKEN, TOKEN + 'x')).toBe(false)
     expect(sameToken('', '')).toBe(false)
     expect(sameToken(undefined as unknown as string, TOKEN)).toBe(false)
   })
-  it('reads a Bearer and the cookie', () => {
+  it('reads a Bearer and the cookie', async () => {
     expect(bearerOf({ authorization: `Bearer ${TOKEN}` })).toBe(TOKEN)
     expect(bearerOf({ authorization: `bearer  ${TOKEN}` })).toBe(TOKEN)
     expect(bearerOf({ authorization: 'Basic abc' })).toBeNull()
@@ -41,102 +41,102 @@ describe('sameToken and header readers', () => {
     expect(cookieOf({ cookie: 'theme=dark' })).toBeNull()
     expect(cookieOf({})).toBeNull()
   })
-  it('parses the access form', () => {
+  it('parses the access form', async () => {
     expect(parseForm(`token=${encodeURIComponent(TOKEN)}&next=%2Fmatrix`)).toEqual({ token: TOKEN, next: '/matrix' })
     expect(parseForm('a=1+2')).toEqual({ a: '1 2' })
   })
 })
 
 describe('the gate when no token is set', () => {
-  it('allows everything, as before', () => {
+  it('allows everything, as before', async () => {
     const g = gate('')
     expect(g.enabled).toBe(false)
-    expect(g.check(req())).toEqual({ allow: true, why: 'off' })
-    expect(g.check(req({ url: '/term?name=x' }), { upgrade: true })).toEqual({ allow: true, why: 'off' })
+    expect(await g.check(req())).toEqual({ allow: true, why: 'off' })
+    expect(await g.check(req({ url: '/term?name=x' }), { upgrade: true })).toEqual({ allow: true, why: 'off' })
   })
 })
 
 describe('the gate with a token', () => {
-  it('refuses a request without a credential and accepts a Bearer or the cookie', () => {
+  it('refuses a request without a credential and accepts a Bearer or the cookie', async () => {
     const g = gate()
     expect(g.enabled).toBe(true)
-    expect(g.check(req())).toMatchObject({ allow: false, why: 'missing' })
-    expect(g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
-    expect(g.check(req({ headers: { cookie: `${COOKIE}=${TOKEN}` } }))).toMatchObject({ allow: true, why: 'cookie' })
-    expect(g.check(req({ headers: { authorization: 'Bearer nope' } }))).toMatchObject({ allow: false, why: 'wrong' })
-    expect(g.check(req({ headers: { cookie: `${COOKIE}=nope` } }))).toMatchObject({ allow: false, why: 'wrong' })
+    expect(await g.check(req())).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
+    expect(await g.check(req({ headers: { cookie: `${COOKIE}=${TOKEN}` } }))).toMatchObject({ allow: true, why: 'cookie' })
+    expect(await g.check(req({ headers: { authorization: 'Bearer nope' } }))).toMatchObject({ allow: false, why: 'wrong' })
+    expect(await g.check(req({ headers: { cookie: `${COOKIE}=nope` } }))).toMatchObject({ allow: false, why: 'wrong' })
   })
 
-  it('covers a WebSocket upgrade the same way', () => {
+  it('covers a WebSocket upgrade the same way', async () => {
     const g = gate()
-    expect(g.check(req({ url: '/term?name=a' }), { upgrade: true })).toMatchObject({ allow: false, why: 'missing' })
-    expect(g.check(req({ url: '/term?name=a', headers: { cookie: `${COOKIE}=${TOKEN}` } }), { upgrade: true })).toMatchObject({ allow: true, why: 'cookie' })
-    expect(g.check(req({ url: '/mesh?from=b', headers: { authorization: `Bearer ${TOKEN}` } }), { upgrade: true })).toMatchObject({ allow: true, why: 'bearer' })
+    expect(await g.check(req({ url: '/term?name=a' }), { upgrade: true })).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ url: '/term?name=a', headers: { cookie: `${COOKIE}=${TOKEN}` } }), { upgrade: true })).toMatchObject({ allow: true, why: 'cookie' })
+    expect(await g.check(req({ url: '/mesh?from=b', headers: { authorization: `Bearer ${TOKEN}` } }), { upgrade: true })).toMatchObject({ allow: true, why: 'bearer' })
   })
 
-  it('lets loopback through without a Forwarded header, and not through a proxy on the same machine', () => {
+  it('lets loopback through without a Forwarded header, and not through a proxy on the same machine', async () => {
     const g = gate()
-    expect(g.check(req({ socket: { remoteAddress: '127.0.0.1' } }))).toMatchObject({ allow: true, why: 'loopback' })
-    expect(g.check(req({ socket: { remoteAddress: '::ffff:127.0.0.1' } }))).toMatchObject({ allow: true, why: 'loopback' })
-    expect(g.check(req({ socket: { remoteAddress: '::1' } }))).toMatchObject({ allow: true, why: 'loopback' })
-    expect(g.check(req({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-forwarded-for': '203.0.113.5' } }))).toMatchObject({ allow: false, why: 'missing' })
-    expect(g.check(req({ socket: { remoteAddress: '127.0.0.1' }, headers: { forwarded: 'for=203.0.113.5' } }))).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' } }))).toMatchObject({ allow: true, why: 'loopback' })
+    expect(await g.check(req({ socket: { remoteAddress: '::ffff:127.0.0.1' } }))).toMatchObject({ allow: true, why: 'loopback' })
+    expect(await g.check(req({ socket: { remoteAddress: '::1' } }))).toMatchObject({ allow: true, why: 'loopback' })
+    expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-forwarded-for': '203.0.113.5' } }))).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' }, headers: { forwarded: 'for=203.0.113.5' } }))).toMatchObject({ allow: false, why: 'missing' })
   })
 
-  it('AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require closes the loopback allowance', () => {
+  it('AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require closes the loopback allowance', async () => {
     const g = gate(TOKEN, { AIMAESTRO_ACCESS_TOKEN_LOOPBACK: 'require' })
     expect(g.loopback).toBe('require')
-    expect(g.check(req({ socket: { remoteAddress: '127.0.0.1' } }))).toMatchObject({ allow: false, why: 'missing' })
-    expect(g.check(req({ socket: { remoteAddress: '127.0.0.1' }, headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
+    expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' } }))).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' }, headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
   })
 
-  it('leaves signed AMP federation, the well-known document, health and the access page open by default', () => {
+  it('leaves signed AMP federation, the well-known document, health and the access page open by default', async () => {
     const g = gate()
     for (const url of ['/api/v1/health', '/api/v1/route', '/api/v1/messages', '/.well-known/agent-messaging.json', '/access', '/access?next=%2F', LOGOUT_PATH]) {
-      expect(g.check(req({ url }))).toMatchObject({ allow: true, why: 'open-path' })
+      expect(await g.check(req({ url }))).toMatchObject({ allow: true, why: 'open-path' })
     }
-    expect(g.check(req({ url: '/api/v1health' }))).toMatchObject({ allow: false })
-    expect(g.check(req({ url: '/api/agents' }))).toMatchObject({ allow: false })
+    expect(await g.check(req({ url: '/api/v1health' }))).toMatchObject({ allow: false })
+    expect(await g.check(req({ url: '/api/agents' }))).toMatchObject({ allow: false })
   })
 
-  it('AIMAESTRO_ACCESS_TOKEN_AMP=require closes federation too', () => {
+  it('AIMAESTRO_ACCESS_TOKEN_AMP=require closes federation too', async () => {
     const g = gate(TOKEN, { AIMAESTRO_ACCESS_TOKEN_AMP: 'require' })
     expect(g.amp).toBe('require')
-    expect(g.check(req({ url: '/api/v1/route', method: 'POST' }))).toMatchObject({ allow: false, why: 'missing' })
-    expect(g.check(req({ url: '/access' }))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await g.check(req({ url: '/api/v1/route', method: 'POST' }))).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ url: '/access' }))).toMatchObject({ allow: true, why: 'open-path' })
   })
 
-  it('slows down an address after repeated wrong tokens, and forgets them after the window', () => {
+  it('slows down an address after repeated wrong tokens, and forgets them after the window', async () => {
     let t = 1_000_000
     const g = gate(TOKEN, {}, () => t)
     const bad = req({ headers: { authorization: 'Bearer nope' } })
-    for (let i = 0; i < FAILS_BEFORE_DELAY; i++) expect(g.check(bad)).toMatchObject({ allow: false, why: 'wrong' })
-    const slowed = g.check(bad)
+    for (let i = 0; i < FAILS_BEFORE_DELAY; i++) expect(await g.check(bad)).toMatchObject({ allow: false, why: 'wrong' })
+    const slowed = await g.check(bad)
     expect(slowed).toMatchObject({ allow: false, why: 'too-many' })
     expect(slowed.delay).toBeGreaterThan(0)
     expect(slowed.delay).toBeLessThanOrEqual(FAIL_DELAY_MS)
     // the right token passes even while the address is slowed (behind a load balancer the address is everyone's)
-    expect(g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
+    expect(await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
     // another address is not affected
-    expect(g.check(req({ socket: { remoteAddress: '10.0.0.10' }, headers: { authorization: 'Bearer nope' } }))).toMatchObject({ allow: false, why: 'wrong' })
+    expect(await g.check(req({ socket: { remoteAddress: '10.0.0.10' }, headers: { authorization: 'Bearer nope' } }))).toMatchObject({ allow: false, why: 'wrong' })
     t += FAIL_DELAY_MS + 1
-    expect(g.check(bad)).toMatchObject({ allow: false, why: 'wrong' })
+    expect(await g.check(bad)).toMatchObject({ allow: false, why: 'wrong' })
     t += 61_000
-    expect(g.check(bad)).toMatchObject({ allow: false, why: 'wrong' }) // the old failures are outside the window
+    expect(await g.check(bad)).toMatchObject({ allow: false, why: 'wrong' }) // the old failures are outside the window
     expect(g._failures().get('10.0.0.9').times.length).toBe(1)
   })
 
-  it('does not count requests with no token, so bots behind a load balancer cannot lock the users out (PR 974 review)', () => {
+  it('does not count requests with no token, so bots behind a load balancer cannot lock the users out (PR 974 review)', async () => {
     let t = 0
     const g = gate('SECRET', {}, () => t)
     const lb = '10.0.0.5'
-    for (let i = 0; i < 5; i++) expect(g.check({ url: '/', headers: {}, socket: { remoteAddress: lb } })).toMatchObject({ allow: false, why: 'missing' })
+    for (let i = 0; i < 5; i++) expect(await g.check({ url: '/', headers: {}, socket: { remoteAddress: lb } })).toMatchObject({ allow: false, why: 'missing' })
     t += 100
-    expect(g.check({ url: '/api/sessions', headers: { authorization: 'Bearer SECRET' }, socket: { remoteAddress: lb } })).toMatchObject({ allow: true, why: 'bearer' })
+    expect(await g.check({ url: '/api/sessions', headers: { authorization: 'Bearer SECRET' }, socket: { remoteAddress: lb } })).toMatchObject({ allow: true, why: 'bearer' })
     expect(g._failures().size).toBe(0)
   })
 
-  it('miss() counts a wrong token typed on the access page', () => {
+  it('miss() counts a wrong token typed on the access page', async () => {
     let t = 5_000
     const g = gate(TOKEN, {}, () => t)
     const r = req({ url: '/access', method: 'POST' })
@@ -146,43 +146,139 @@ describe('the gate with a token', () => {
     expect(g.miss(r)).toEqual({ delay: 0 })
   })
 
-  it('accepts() is the access page check and a rotation is read within the cache window', () => {
+  it('accepts() is the access page check and a rotation is read within the cache window', async () => {
     let token = TOKEN
     let t = 0
     const g = createAccessGate({ getToken: () => token, env: {}, log: () => {}, now: () => t })
-    expect(g.accepts(TOKEN)).toBe(true)
-    expect(g.accepts('nope')).toBe(false)
+    expect(await g.accepts(TOKEN)).toBe(true)
+    expect(await g.accepts('nope')).toBe(false)
     token = 'rotated'
-    expect(g.accepts('rotated')).toBe(false) // cached
+    expect(await g.accepts('rotated')).toBe(false) // cached
     t += 11_000
-    expect(g.accepts('rotated')).toBe(true)
-    expect(g.accepts(TOKEN)).toBe(false)
+    expect(await g.accepts('rotated')).toBe(true)
+    expect(await g.accepts(TOKEN)).toBe(false)
   })
 
-  it('warns once when a token travels over plain HTTP from another machine', () => {
+  it('warns once when a token travels over plain HTTP from another machine', async () => {
     const logs: string[] = []
     const g = createAccessGate({ getToken: () => TOKEN, env: {}, log: (m: string) => logs.push(m) })
-    g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))
-    g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))
+    await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))
+    await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))
     expect(logs.length).toBe(1)
     expect(logs[0]).toContain('plain HTTP')
     const logs2: string[] = []
     const g2 = createAccessGate({ getToken: () => TOKEN, env: {}, log: (m: string) => logs2.push(m) })
-    g2.check(req({ headers: { authorization: `Bearer ${TOKEN}`, 'x-forwarded-proto': 'https' } }))
-    g2.check(req({ headers: { authorization: `Bearer ${TOKEN}` }, socket: { remoteAddress: '10.0.0.9', encrypted: true } }))
+    await g2.check(req({ headers: { authorization: `Bearer ${TOKEN}`, 'x-forwarded-proto': 'https' } }))
+    await g2.check(req({ headers: { authorization: `Bearer ${TOKEN}` }, socket: { remoteAddress: '10.0.0.9', encrypted: true } }))
     expect(logs2).toEqual([])
   })
 })
 
+describe('the verifier module', () => {
+  const verify = async (cred: string) => cred === 'member-1' ? { ok: true, subject: 'm1', role: 'owner' } : { ok: false, why: 'unknown' }
+  it('turns the gate on without a shared token and answers for credentials it knows', async () => {
+    const g = createAccessGate({ getToken: () => '', getVerifier: () => verify, env: {}, log: () => {} })
+    expect(g.enabled).toBe(true)
+    expect(await g.check(req())).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toEqual({ allow: true, why: 'verifier', subject: 'm1', role: 'owner' })
+    expect(await g.check(req({ headers: { cookie: `${COOKIE}=member-1` } }))).toMatchObject({ allow: true, why: 'verifier', subject: 'm1' })
+    expect(await g.check(req({ headers: { authorization: 'Bearer stranger' } }))).toMatchObject({ allow: false, why: 'wrong' })
+    expect(g._failures().get('10.0.0.9').times.length).toBe(1)
+    expect(await g.check(req({ url: '/api/v1/health' }))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' } }))).toMatchObject({ allow: true, why: 'loopback' })
+    expect(await g.accepts('member-1')).toBe(true)
+    expect(await g.accepts('stranger')).toBe(false)
+  })
+  it('keeps the shared token working beside the verifier, and the verifier never sees it', async () => {
+    const seen: string[] = []
+    const g = createAccessGate({ getToken: () => TOKEN, getVerifier: () => async (c: string) => { seen.push(c); return verify(c) }, env: {}, log: () => {} })
+    expect(await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer', subject: null })
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: true, why: 'verifier', subject: 'm1' })
+    expect(seen).toEqual(['member-1'])
+  })
+  it('treats a throwing or silent verifier as a no, and logs it once a minute', async () => {
+    const logs: string[] = []
+    let t = 0
+    const g = createAccessGate({ getToken: () => '', getVerifier: () => async () => { throw new Error('idp down') }, env: {}, log: (m: string) => logs.push(m), now: () => t })
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: false, why: 'wrong' })
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: false, why: 'wrong' })
+    expect(logs.filter(l => l.includes('idp down')).length).toBe(1)
+    t += 61_000
+    await g.check(req({ headers: { authorization: 'Bearer member-1' } }))
+    expect(logs.filter(l => l.includes('idp down')).length).toBe(2)
+    const g2 = createAccessGate({ getToken: () => '', getVerifier: () => async () => null, env: {}, log: () => {} })
+    expect(await g2.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: false, why: 'wrong' })
+    expect(SUBJECT_HEADER).toBe('x-aimaestro-access-subject')
+  })
+})
+
+describe('the verifier module: what it may and may not do (crew requirements, 2026-12-08)', () => {
+  const verify = async (cred: string) => cred === 'member-1' ? { ok: true, subject: 'm1', role: 'owner' } : { ok: false }
+  it('opens only its own declared routes, and only while it is loaded', async () => {
+    let loaded = true
+    const g = createAccessGate({ getToken: () => TOKEN, getVerifier: () => (loaded ? verify : null), getOpenPaths: () => ['/signin', '/oauth/callback'], env: {}, log: () => {} })
+    expect(await g.check(req({ url: '/signin' }))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await g.check(req({ url: '/signin/start?x=1' }))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await g.check(req({ url: '/oauth/callback?code=abc' }))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await g.check(req({ url: '/signinx' }))).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ url: '/api/agents' }))).toMatchObject({ allow: false, why: 'missing' })
+    loaded = false
+    expect(await g.check(req({ url: '/signin' }))).toMatchObject({ allow: false, why: 'missing' })
+    expect(isOpenPath('/x', { extra: ['nope', 42 as unknown as string] })).toBe(false)
+  })
+  it('cannot turn the shared token off: a request with no credential is still refused', async () => {
+    const g = createAccessGate({ getToken: () => TOKEN, getVerifier: () => async () => ({ ok: true, subject: 'anyone' }), env: {}, log: () => {} })
+    expect(await g.check(req())).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
+  })
+  it('fails closed when the verifier does not answer in time, and logs it without the credential', async () => {
+    const logs: string[] = []
+    const g = createAccessGate({ getToken: () => '', getVerifier: () => () => new Promise(() => {}), verifierTimeoutMs: 20, env: {}, log: (m: string) => logs.push(m) })
+    expect(await g.check(req({ headers: { authorization: 'Bearer secret-credential' } }))).toMatchObject({ allow: false, why: 'wrong' })
+    expect(logs.length).toBe(1)
+    expect(logs[0]).toContain('failed closed')
+    expect(logs[0]).toContain('no answer in 0.02 s')
+    expect(logs[0]).not.toContain('secret-credential')
+    expect(VERIFIER_TIMEOUT_MS).toBe(5000)
+  })
+  it('is on from the first request when a verifier is declared on disk, and refuses module credentials until it loads', async () => {
+    let loaded: null | ((c: string) => Promise<{ ok: boolean; subject?: string }>) = null
+    const g = createAccessGate({ getToken: () => '', getVerifier: () => loaded, getVerifierExpected: () => true, getOpenPaths: () => ['/signin'], env: {}, log: () => {} })
+    expect(g.enabled).toBe(true)
+    expect(g.verifierUnavailable).toBe(true)
+    expect(await g.check(req())).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: false, why: 'verifier-unavailable' })
+    expect(g._failures().size).toBe(0)
+    expect(await g.check(req({ url: '/signin' }))).toMatchObject({ allow: false, why: 'missing' }) // its sign-in page opens only once it serves it
+    expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' } }))).toMatchObject({ allow: true, why: 'loopback' })
+    expect(await g.check(req({ url: '/api/v1/health' }))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await g.accepts('member-1')).toBe(false)
+    loaded = async (c: string) => ({ ok: c === 'member-1', subject: 'm1' })
+    expect(g.verifierUnavailable).toBe(false)
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: true, why: 'verifier', subject: 'm1' })
+    expect(await g.check(req({ url: '/signin' }))).toMatchObject({ allow: true, why: 'open-path' })
+  })
+  it('a declared verifier beside a shared token: the token keeps working while the module is missing', async () => {
+    const g = createAccessGate({ getToken: () => TOKEN, getVerifier: () => null, getVerifierExpected: () => true, env: {}, log: () => {} })
+    expect(await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: false, why: 'verifier-unavailable' })
+    expect(await g.accepts(TOKEN)).toBe(true)
+  })
+  it('a slow verifier within the limit still answers', async () => {
+    const g = createAccessGate({ getToken: () => '', getVerifier: () => (c: string) => new Promise(r => setTimeout(() => r({ ok: c === 'member-1', subject: 'm1' }), 5)), verifierTimeoutMs: 200, env: {}, log: () => {} })
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: true, why: 'verifier', subject: 'm1' })
+  })
+})
+
 describe('the browser side', () => {
-  it('tells a page load from a fetch', () => {
+  it('tells a page load from a fetch', async () => {
     expect(wantsPage({ accept: 'text/html,application/xhtml+xml' })).toBe(true)
     expect(wantsPage({ 'sec-fetch-mode': 'navigate' })).toBe(true)
     expect(wantsPage({ accept: 'application/json' })).toBe(false)
     expect(wantsPage({ accept: 'text/html' }, 'POST')).toBe(false)
     expect(wantsPage({})).toBe(false)
   })
-  it('sets an HttpOnly cookie, Secure over HTTPS, and never puts an outside URL in next', () => {
+  it('sets an HttpOnly cookie, Secure over HTTPS, and never puts an outside URL in next', async () => {
     expect(cookieHeader(TOKEN)).toBe(`${COOKIE}=${encodeURIComponent(TOKEN)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${180 * 24 * 3600}`)
     expect(cookieHeader(TOKEN, { secure: true })).toContain('; Secure')
     expect(accessPage({ next: '/matrix?x=1' })).toContain('value="/matrix?x=1"')
@@ -194,7 +290,7 @@ describe('the browser side', () => {
     expect(accessPage({ error: true })).toContain('not the one')
     expect(clearCookieHeader()).toContain('Max-Age=0')
   })
-  it('safeNext keeps a path of this origin and nothing else (open redirect, header injection; PR 974 review)', () => {
+  it('safeNext keeps a path of this origin and nothing else (open redirect, header injection; PR 974 review)', async () => {
     expect(safeNext('/matrix?x=1&y=2')).toBe('/matrix?x=1&y=2')
     expect(safeNext('/')).toBe('/')
     for (const bad of ['', undefined, 'https://evil.example', '//evil.example', '/\\evil.example', '/\t/evil.example', '/x\r\nSet-Cookie: a=b', '/a\\b', 'matrix', '/\x7f']) {
@@ -204,13 +300,13 @@ describe('the browser side', () => {
 })
 
 describe('peers', () => {
-  it('sends a configured host token as a Bearer, and nothing otherwise', () => {
+  it('sends a configured host token as a Bearer, and nothing otherwise', async () => {
     expect(hostAuthHeaders({ token: ' abc ' })).toEqual({ Authorization: 'Bearer abc' })
     expect(hostAuthHeaders({})).toEqual({})
     expect(hostAuthHeaders(null)).toEqual({})
     expect(hostAuthHeaders({ token: 42 })).toEqual({})
   })
-  it('reads the modes from the environment', () => {
+  it('reads the modes from the environment', async () => {
     expect(loopbackMode({})).toBe('allow')
     expect(loopbackMode({ AIMAESTRO_ACCESS_TOKEN_LOOPBACK: 'REQUIRE' })).toBe('require')
     expect(ampMode({})).toBe('open')

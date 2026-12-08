@@ -7,7 +7,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
-import { checkManifest, discoverModules, orderModules, loadModules, combineParts, agentTypeParts, describeModules, addModuleFromRepo, checkModuleUpdate, updateModuleTo, removeModule } from '@/lib/modules.mjs'
+import { checkManifest, discoverModules, orderModules, loadModules, combineParts, agentTypeParts, describeModules, addModuleFromRepo, checkModuleUpdate, updateModuleTo, removeModule, verifierDeclared } from '@/lib/modules.mjs'
 
 const mk = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aim-modules-'))
 const manifest = (name: string, extra: Record<string, unknown> = {}) => ({ module: 1, name, version: '1.0.0', entry: 'index.mjs', requires: { hostApi: 1 }, ...extra })
@@ -94,6 +94,47 @@ describe('loading', () => {
     await parts.start({ x: 7 })
     expect((globalThis as any).__roomsStarted).toBe(7)
     expect(agentTypeParts(records, 'jarvis')?.handle()).toBe(true)
+  })
+})
+
+describe('the verifier point (access token gate)', () => {
+  it('is a flag, one module per host, and combineParts asks that module', async () => {
+    expect(checkManifest(manifest('gate', { provides: { verifier: 'yes' } }), 'gate')).toEqual(['"provides.verifier" is true or absent'])
+    expect(checkManifest(manifest('gate', { provides: { verifier: true } }), 'gate')).toEqual([])
+    const dir = mk()
+    expect(checkManifest(manifest('gate', { provides: { signInRoutes: ['/signin'] } }), 'gate')).toEqual(['"provides.signInRoutes" needs "provides.verifier": true'])
+    expect(checkManifest(manifest('gate', { provides: { verifier: true, routes: ['/signin'], signInRoutes: ['/elsewhere'] } }), 'gate')).toEqual(['"provides.signInRoutes" must be paths under the module\'s "routes"'])
+    expect(checkManifest(manifest('gate', { provides: { verifier: true, routes: ['/signin', '/api/gate'], signInRoutes: ['/signin', '/signin/callback'] } }), 'gate')).toEqual([])
+    add(dir, 'gate-a', manifest('gate-a', { provides: { verifier: true, routes: ['/signin', '/oauth/callback', '/api/gate'], signInRoutes: ['/signin', '/oauth/callback'] } }),
+      'export async function createParts() { return { verify: async (cred, req) => cred === "member-1" ? { ok: true, subject: "m1", role: "owner" } : { ok: false, why: "unknown" } } }')
+    add(dir, 'gate-b', manifest('gate-b', { provides: { verifier: true } }), 'export async function createParts() { return { verify: async () => ({ ok: true }) } }')
+    add(dir, 'plain', manifest('plain'))
+    const records = await loadModules({ dir, hostFor: host })
+    expect(records.find((r: any) => r.name === 'gate-b').error).toBe('verifier "*" is already provided by gate-a')
+    const parts = combineParts(records)
+    expect(parts.hasVerifier).toBe(true)
+    expect(parts.verifierName).toBe('gate-a')
+    expect(parts.verifierOpenPaths).toEqual(['/signin', '/oauth/callback'])
+    expect(await parts.verify('member-1', {})).toEqual({ ok: true, subject: 'm1', role: 'owner' })
+    expect(await parts.verify('nope', {})).toEqual({ ok: false, why: 'unknown' })
+    const none = combineParts(records.filter((r: any) => r.name === 'plain'))
+    expect(none.hasVerifier).toBe(false)
+    expect(none.verifierOpenPaths).toEqual([])
+    expect(await none.verify('member-1', {})).toBeNull()
+  })
+
+  it('verifierDeclared reads the manifests on disk before any code runs, and skips a broken one', () => {
+    const dir = mk()
+    add(dir, 'gate-ok', manifest('gate-ok', { provides: { verifier: true } }), 'export async function createParts() { throw new Error("idp down") }')
+    add(dir, 'gate-bad', '{ not json', 'export async function createParts() { return {} }')
+    // declared, but failing its other checks: still counts, so the host stays closed until a verifier loads (it never will)
+    add(dir, 'gate-routes', manifest('gate-routes', { provides: { verifier: true, routes: ['/signin'], signInRoutes: ['/elsewhere'] } }))
+    add(dir, 'gate-api', manifest('gate-api', { requires: { hostApi: 99 }, provides: { verifier: true } }))
+    add(dir, 'gate-entry', manifest('gate-entry', { entry: 'missing.mjs', provides: { verifier: true } }))
+    add(dir, 'plain', manifest('plain'))
+    expect(verifierDeclared(dir)).toEqual(['gate-api', 'gate-entry', 'gate-ok', 'gate-routes'])
+    expect(discoverModules(dir).filter((r: any) => r.error).map((r: any) => r.name).sort()).toEqual(['gate-api', 'gate-bad', 'gate-entry', 'gate-routes'])
+    expect(verifierDeclared(mk())).toEqual([])
   })
 })
 

@@ -1,6 +1,9 @@
 'use client'
 
-/** The QR code a phone scans to find a host (#798). It holds addresses only, and the app asks before connecting. */
+/**
+ * The QR code a phone scans to find a host (#798). v 1 holds addresses only, and the app asks before connecting. v 2, on a
+ * host with an access token (F058), also holds a one-time pairing code that signs the phone in.
+ */
 import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { ConnectInfo } from '@/lib/connect-info'
@@ -13,7 +16,7 @@ export default function ConnectPhoneDialog({ baseUrl = '', onClose }: { baseUrl?
     let live = true
     fetch(`${baseUrl}/api/hosts/connect-info`, { signal: AbortSignal.timeout(10000) })
       .then(async (res) => {
-        if (!res.ok) throw new Error(res.status === 404 ? 'This host needs a newer AI Maestro' : `HTTP ${res.status}`)
+        if (!res.ok) throw new Error(res.status === 404 ? 'This host needs a newer AI Maestro' : res.status === 401 ? 'That host asks for its access token: open its own dashboard to show its code' : `HTTP ${res.status}`)
         return res.json()
       })
       .then((data) => { if (live) setInfo(data) })
@@ -41,8 +44,12 @@ export default function ConnectPhoneDialog({ baseUrl = '', onClose }: { baseUrl?
                 <QRCodeSVG value={info.link} size={224} level="M" title="Connection code for the AI Maestro app" />
               </div>
             </div>
-            <p className="mt-4 text-sm text-gray-300">Install AI Maestro on your phone, open Tailscale on the phone with the same account, then scan this code with the app or the phone&apos;s camera.</p>
-            <p className="mt-3 text-xs text-gray-500">Or type one of these, best first:</p>
+            {info.v === 2 ? (
+              <p className="mt-4 text-sm text-gray-300">Scan this code with the AI Maestro app. It also signs the phone in, so it works <strong>once, for 10 minutes</strong>. Close and open this window for a new one.</p>
+            ) : (
+              <p className="mt-4 text-sm text-gray-300">Install AI Maestro on your phone, open Tailscale on the phone with the same account, then scan this code with the app or the phone&apos;s camera.</p>
+            )}
+            <p className="mt-3 text-xs text-gray-500">{info.v === 2 ? 'Or type one of these, best first, and the host\'s access token:' : 'Or type one of these, best first:'}</p>
             <ul className="mt-1 space-y-1">
               {info.urls.map((url) => <li key={url} className="text-xs font-mono text-gray-300 break-all select-all">{url}</li>)}
             </ul>

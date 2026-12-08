@@ -1,9 +1,10 @@
 /**
  * What a phone needs to find this computer: the addresses, best first, and a link the app reads from a QR code (#798).
- * No secrets: the network is the security. If authentication comes, it gets v 2 and a short-lived token.
+ * v 1: no secrets, the network is the security. v 2, on a host with an access token (F058, docs/ACCESS-MODES.md): the
+ * link also carries a one-time pairing code, which the app trades for the token at POST /access/pair.
  */
 export interface ConnectInfo {
-  v: 1
+  v: 1 | 2
   hostId: string
   name: string
   organization?: string
@@ -20,6 +21,10 @@ interface ConnectInput {
   localIPs: { ip: string; interface: string }[]
   tailscaleStatus?: any
   tailscaleServe?: any
+  /** HTTPS addresses this host is published at (its hosts.json URL, AIMAESTRO_PUBLIC_URL): a host on the internet */
+  publicUrls?: string[]
+  /** A one-time pairing code (lib/access-token.mjs): present only when the host has an access token */
+  code?: string
 }
 
 const isTailscale = (ip: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)
@@ -27,15 +32,19 @@ const isTailscale = (ip: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.t
 const isVirtual = (name: string) => /^(bridge|vmnet|vmenet|vnic|vboxnet|virbr|docker|br-|veth|tap|tun|utun)/.test(name)
 const isPrivate = (ip: string) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
 
-export function buildConnectInfo({ hostId, name, organization, port, bindHost, localIPs, tailscaleStatus, tailscaleServe }: ConnectInput): ConnectInfo {
+export function buildConnectInfo({ hostId, name, organization, port, bindHost, localIPs, tailscaleStatus, tailscaleServe, publicUrls = [], code }: ConnectInput): ConnectInfo {
   const urls: string[] = []
+  for (const u of publicUrls) {
+    const clean = String(u || '').replace(/\/+$/, '')
+    if (/^https:\/\/[^/\s]+$/.test(clean) && !urls.includes(clean)) urls.push(clean)
+  }
 
   // Only when port 443 really reaches this server: on mac-mini it is another service
   const dnsName = String(tailscaleStatus?.Self?.DNSName || '').replace(/\.$/, '')
   const proxy = dnsName && tailscaleServe?.Web?.[`${dnsName}:443`]?.Handlers?.['/']?.Proxy
   if (typeof proxy === 'string') {
     try {
-      if (Number(new URL(proxy).port) === port) urls.push(`https://${dnsName}`)
+      if (Number(new URL(proxy).port) === port && !urls.includes(`https://${dnsName}`)) urls.push(`https://${dnsName}`)
     } catch { /* not a URL: leave the address out */ }
   }
 
@@ -47,7 +56,8 @@ export function buildConnectInfo({ hostId, name, organization, port, bindHost, l
     if (listening(ip)) urls.push(`http://${ip}:${port}`)
   }
 
-  const params = [['v', '1'], ['id', hostId], ['name', name], ...(organization ? [['org', organization]] : []), ...urls.map(u => ['u', u])]
-  const link = `aimaestro://connect?${params.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`
-  return { v: 1, hostId, name, ...(organization ? { organization } : {}), urls, link }
+  const v = code ? 2 : 1
+  const params = [['v', String(v)], ['id', hostId], ['name', name], ...(organization ? [['org', organization]] : []), ...urls.map(u => ['u', u]), ...(code ? [['code', code]] : [])]
+  const link = `aimaestro://connect?${params.map(([k, val]) => `${k}=${encodeURIComponent(val)}`).join('&')}`
+  return { v, hostId, name, ...(organization ? { organization } : {}), urls, link }
 }

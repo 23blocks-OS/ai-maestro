@@ -9,7 +9,7 @@ import fs from 'fs'
 import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
-import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, SUBJECT_HEADER } from './lib/access-token.mjs'
+import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER } from './lib/access-token.mjs'
 import { verifierDeclared } from './lib/modules.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
 import { cerebellumOf } from './lib/agent-brain.mjs'
@@ -1443,6 +1443,23 @@ async function startServer(handleRequest) {
             return
           }
           page(res, 200, accessPage({ next: new URLSearchParams(queryPart || '').get('next') || '/' }))
+          return
+        }
+        // The phone app trades the QR code's one-time code for the token: { code } -> { token, deviceTokenId }.
+        // deviceTokenId stays null until per-device tokens exist. A wrong code counts like a wrong token.
+        if (pathOnly === PAIR_PATH && req.method === 'POST') {
+          let code = ''
+          try { code = String(JSON.parse(await readAccessForm(req)).code || '') } catch { /* not JSON: a wrong code */ }
+          const token = accessGate.redeemPairCode(code)
+          if (token) {
+            res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+            res.end(JSON.stringify({ token, deviceTokenId: null }))
+            return
+          }
+          const m = accessGate.miss(req)
+          if (m.delay) { await tooMany(res, m.delay); return }
+          res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+          res.end(JSON.stringify({ error: 'unauthorized', reason: 'wrong-code' }))
           return
         }
         if (pathOnly === LOGOUT_PATH && req.method === 'POST') {

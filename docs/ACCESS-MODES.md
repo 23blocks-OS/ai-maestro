@@ -55,14 +55,14 @@ Then put HTTPS in front of the host: a cloud load balancer, Caddy, a Cloudflare 
 | Browser | Opens the host, gets the access page, types the token once. The host sets an HttpOnly cookie for 180 days. `POST /access/logout` removes it. |
 | Scripts and other programs | Send `Authorization: Bearer <token>` on every request and WebSocket. |
 | Another AI Maestro host | Keeps the token as `token` in its `hosts.json` entry for this host, and sends it on every call and socket. Set it in **Settings → Hosts**: the add-host wizard asks for it when the host answers that it needs one, and **Edit** sets, replaces or removes it. The token never appears in an API answer. |
-| The phone app | **Not supported yet.** The app does not send the token, so it cannot connect to a host in this mode. The app team has the request. |
+| The phone app | Scans the host's QR code (Settings → Hosts → the QR button). On a host with a token the code also holds a one-time pairing code, valid once for 10 minutes, which the app trades for the token at `POST /access/pair`. Or the user types the address and the token. **Needs an app version with token support, in progress:** older apps cannot connect to a host in this mode. |
 | The hook, the `amp-*.sh` scripts, the statusline, `aimaestro-call.sh` on the host itself | Pass without the token (the loopback rule below). |
 
 ### What stays open without the token
 
 - Requests from the same machine (127.0.0.1 or ::1) **that have no `X-Forwarded-For`, `X-Real-IP` or `Forwarded` header**. These are the hook and the scripts of the agents on the host.
 - The signed AMP federation routes, `/api/v1/*` and `/.well-known/*`. The messages are signed, and other providers have no token. A load balancer can use `/api/v1/health` as its health check.
-- The access page, `/access`.
+- The access page, `/access`, and the phone pairing endpoint, `/access/pair` (a wrong code counts like a wrong token).
 
 `AIMAESTRO_ACCESS_TOKEN_AMP=require` closes the AMP routes too. `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require` closes the loopback rule. **Today the local tools do not send the token yet**, so with `LOOPBACK=require` the hook and the AMP scripts of the agents on that host stop working. Use it only on a host where that is acceptable, until the plugin reads the token file.
 

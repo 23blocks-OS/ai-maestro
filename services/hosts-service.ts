@@ -626,6 +626,9 @@ export async function getConnectInfo(): Promise<ServiceResult<ConnectInfo>> {
       localIPs: getLocalIPs(),
       tailscaleStatus,
       tailscaleServe,
+      publicUrls: [selfHost.url, process.env.AIMAESTRO_PUBLIC_URL || ''],
+      // F058: a host with an access token puts a one-time pairing code in the QR code (v 2)
+      code: (globalThis as { _accessGate?: { issuePairCode?: () => string | null } })._accessGate?.issuePairCode?.() || undefined,
     }),
     status: 200,
   }

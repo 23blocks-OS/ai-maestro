@@ -7,7 +7,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
-import { checkManifest, discoverModules, orderModules, loadModules, combineParts, agentTypeParts, describeModules, addModuleFromRepo, checkModuleUpdate, updateModuleTo, removeModule } from '@/lib/modules.mjs'
+import { checkManifest, discoverModules, orderModules, loadModules, combineParts, agentTypeParts, describeModules, addModuleFromRepo, checkModuleUpdate, updateModuleTo, removeModule, verifierDeclared } from '@/lib/modules.mjs'
 
 const mk = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aim-modules-'))
 const manifest = (name: string, extra: Record<string, unknown> = {}) => ({ module: 1, name, version: '1.0.0', entry: 'index.mjs', requires: { hostApi: 1 }, ...extra })
@@ -102,7 +102,10 @@ describe('the verifier point (access token gate)', () => {
     expect(checkManifest(manifest('gate', { provides: { verifier: 'yes' } }), 'gate')).toEqual(['"provides.verifier" is true or absent'])
     expect(checkManifest(manifest('gate', { provides: { verifier: true } }), 'gate')).toEqual([])
     const dir = mk()
-    add(dir, 'gate-a', manifest('gate-a', { provides: { verifier: true, routes: ['/signin', '/oauth/callback'] } }),
+    expect(checkManifest(manifest('gate', { provides: { signInRoutes: ['/signin'] } }), 'gate')).toEqual(['"provides.signInRoutes" needs "provides.verifier": true'])
+    expect(checkManifest(manifest('gate', { provides: { verifier: true, routes: ['/signin'], signInRoutes: ['/elsewhere'] } }), 'gate')).toEqual(['"provides.signInRoutes" must be paths under the module\'s "routes"'])
+    expect(checkManifest(manifest('gate', { provides: { verifier: true, routes: ['/signin', '/api/gate'], signInRoutes: ['/signin', '/signin/callback'] } }), 'gate')).toEqual([])
+    add(dir, 'gate-a', manifest('gate-a', { provides: { verifier: true, routes: ['/signin', '/oauth/callback', '/api/gate'], signInRoutes: ['/signin', '/oauth/callback'] } }),
       'export async function createParts() { return { verify: async (cred, req) => cred === "member-1" ? { ok: true, subject: "m1", role: "owner" } : { ok: false, why: "unknown" } } }')
     add(dir, 'gate-b', manifest('gate-b', { provides: { verifier: true } }), 'export async function createParts() { return { verify: async () => ({ ok: true }) } }')
     add(dir, 'plain', manifest('plain'))
@@ -118,6 +121,15 @@ describe('the verifier point (access token gate)', () => {
     expect(none.hasVerifier).toBe(false)
     expect(none.verifierOpenPaths).toEqual([])
     expect(await none.verify('member-1', {})).toBeNull()
+  })
+
+  it('verifierDeclared reads the manifests on disk before any code runs, and skips a broken one', () => {
+    const dir = mk()
+    add(dir, 'gate-ok', manifest('gate-ok', { provides: { verifier: true } }), 'export async function createParts() { throw new Error("idp down") }')
+    add(dir, 'gate-bad', '{ not json', 'export async function createParts() { return {} }')
+    add(dir, 'plain', manifest('plain'))
+    expect(verifierDeclared(dir)).toEqual(['gate-ok'])
+    expect(verifierDeclared(mk())).toEqual([])
   })
 })
 

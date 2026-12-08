@@ -241,6 +241,29 @@ describe('the verifier module: what it may and may not do (crew requirements, 20
     expect(logs[0]).not.toContain('secret-credential')
     expect(VERIFIER_TIMEOUT_MS).toBe(5000)
   })
+  it('is on from the first request when a verifier is declared on disk, and refuses module credentials until it loads', async () => {
+    let loaded: null | ((c: string) => Promise<{ ok: boolean; subject?: string }>) = null
+    const g = createAccessGate({ getToken: () => '', getVerifier: () => loaded, getVerifierExpected: () => true, getOpenPaths: () => ['/signin'], env: {}, log: () => {} })
+    expect(g.enabled).toBe(true)
+    expect(g.verifierUnavailable).toBe(true)
+    expect(await g.check(req())).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: false, why: 'verifier-unavailable' })
+    expect(g._failures().size).toBe(0)
+    expect(await g.check(req({ url: '/signin' }))).toMatchObject({ allow: false, why: 'missing' }) // its sign-in page opens only once it serves it
+    expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' } }))).toMatchObject({ allow: true, why: 'loopback' })
+    expect(await g.check(req({ url: '/api/v1/health' }))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await g.accepts('member-1')).toBe(false)
+    loaded = async (c: string) => ({ ok: c === 'member-1', subject: 'm1' })
+    expect(g.verifierUnavailable).toBe(false)
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: true, why: 'verifier', subject: 'm1' })
+    expect(await g.check(req({ url: '/signin' }))).toMatchObject({ allow: true, why: 'open-path' })
+  })
+  it('a declared verifier beside a shared token: the token keeps working while the module is missing', async () => {
+    const g = createAccessGate({ getToken: () => TOKEN, getVerifier: () => null, getVerifierExpected: () => true, env: {}, log: () => {} })
+    expect(await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
+    expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: false, why: 'verifier-unavailable' })
+    expect(await g.accepts(TOKEN)).toBe(true)
+  })
   it('a slow verifier within the limit still answers', async () => {
     const g = createAccessGate({ getToken: () => '', getVerifier: () => (c: string) => new Promise(r => setTimeout(() => r({ ok: c === 'member-1', subject: 'm1' }), 5)), verifierTimeoutMs: 200, env: {}, log: () => {} })
     expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toMatchObject({ allow: true, why: 'verifier', subject: 'm1' })

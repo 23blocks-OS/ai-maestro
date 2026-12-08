@@ -109,7 +109,8 @@ Each module has `aimaestro-module.json` at its root:
 | `capabilities` | `capabilities()` → `{ name: { can, why } }` | Host capabilities, which replace the core's own probe for those names | meetings, the example |
 | `services` | `services: { ... }` | Functions other modules call through `host.modules.get(name)` | org-brain |
 | `settings` | (a page under one of its `routes`) | A Settings panel: Settings → Modules shows that page in a frame, with `?theme=dark` | the example |
-| `verifier` | `verify(credential, req)` → `{ ok, subject?, role?, why? }` | Decides whether a credential presented to the access token gate (F058, `lib/access-token.mjs`) is valid: asked when the shared token does not match, or about every credential when no shared token is set. A loaded verifier turns the gate on by itself. One per host; the manifest says `"verifier": true` | tct-gate (The Company Tool, private) |
+| `verifier` | `verify(credential, req)` → `{ ok, subject?, role?, why? }` | Decides whether a credential presented to the access token gate (F058, `lib/access-token.mjs`) is valid: asked when the shared token does not match, or about every credential when no shared token is set. A verifier **declared on disk** turns the gate on from the server's first request, before the module loads. One per host; the manifest says `"verifier": true` | tct-gate (The Company Tool, private) |
+| `signInRoutes` | (paths under the module's `routes`) | The verifier module's sign-in pages (a start page, an OAuth callback): the only paths the gate leaves open for a module, and only while the module is loaded. Needs `verifier` | a company sign-in module |
 
 Not added yet, because no module needs them: `feeds` (mesh feeds) and `programs` (a new agent program). A point is
 added only when a real module needs it.
@@ -123,10 +124,18 @@ or a throw is a no, counted like a wrong token. The module never sees the shared
 the verifier too, so a person may type a credential the module knows. Loopback, the signed AMP routes and the access
 page stay open as the gate's own rules say. Three more rules, from the AI Maestro crew's requirements (2026-12-08):
 
-- **A module adds ways in and never removes a check.** The verifier module's own declared `routes` (its sign-in pages,
-  an OAuth callback) are open paths of the gate while the module is loaded, so a person can reach them without a
-  credential; no other path opens, and the shared token stays in force for everything else. A module cannot turn the
-  token off.
+- **A module adds ways in and never removes a check.** The verifier module's `signInRoutes` (its start page, an OAuth
+  callback; each under one of its `routes`) are open paths of the gate while the module is loaded, so a person can
+  reach them without a credential; its other routes, its settings page and its API stay behind the gate; no other path
+  opens, and the shared token stays in force for everything else. A module cannot turn the token off.
+- **Never open while the module is missing.** The server reads the manifests on disk before it listens
+  (`verifierDeclared`): if any module declares a verifier, the gate is on from the first request. Until a verifier is
+  loaded, and for as long as it fails to load (a manifest error, a throw in `createParts`, a clash, a missing secret),
+  a credential the shared token does not match is refused with `verifier-unavailable`: 503 on HTTP, 401 on an upgrade.
+  Loopback, the open paths and the shared token keep working.
+- **`role` is passed through, not enforced.** The gate sets it in the subject header and nothing in the core reads it:
+  a verified person can do what the operator can, as with the shared token. A module that needs a "viewer" to see less
+  must enforce that in its own routes.
 - **Fail closed.** A verifier that throws, answers nothing, or takes longer than 5 seconds is a no: the request gets 401.
   The gate logs the failure once a minute, without the credential.
 - **No secrets in logs or answers.** The gate logs no credential, no cookie and no token; the only thing it writes about a

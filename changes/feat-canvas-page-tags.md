@@ -1,2 +1,0 @@
-### Added
-- **Canvas page tags** — agents tag their canvas pages inside the file (Agent Actions page tags: `<meta name="aap:tags" content="report, weekly">` in HTML, a top-level `tags` array in an A2UI page). The Canvas tab shows each page's tags, filters the list by tag, and lets a person edit a page's tags; the edit (`PUT /api/agents/:id/canvas/tags`) rewrites only that meta element or JSON member. The page list returns `tags` per page, cached by file modification time.

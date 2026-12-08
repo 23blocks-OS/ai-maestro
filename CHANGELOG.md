@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.75] - 2026-12-08
+
+### Added
+- **Canvas page tags** — agents tag their canvas pages inside the file (Agent Actions page tags: `<meta name="aap:tags" content="report, weekly">` in HTML, a top-level `tags` array in an A2UI page). The Canvas tab shows each page's tags, filters the list by tag, and lets a person edit a page's tags; the edit (`PUT /api/agents/:id/canvas/tags`) rewrites only that meta element or JSON member. The page list returns `tags` per page, cached by file modification time.
+
+### Changed
+- Plugin 1.19.47: the agent-actions skill explains canvas page tags, so agents can tag the pages they write.
+
 ## [0.107.74] - 2026-12-07
 
 ### Fixed

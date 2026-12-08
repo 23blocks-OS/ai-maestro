@@ -54,7 +54,7 @@ Then put HTTPS in front of the host: a cloud load balancer, Caddy, a Cloudflare 
 |---|---|
 | Browser | Opens the host, gets the access page, types the token once. The host sets an HttpOnly cookie for 180 days. `POST /access/logout` removes it. |
 | Scripts and other programs | Send `Authorization: Bearer <token>` on every request and WebSocket. |
-| Another AI Maestro host | Keeps the token as `token` in its `hosts.json` entry for this host, and sends it on every call and socket. Edit `hosts.json` by hand; there is no form for it yet. The token never appears in an API answer. |
+| Another AI Maestro host | Keeps the token as `token` in its `hosts.json` entry for this host, and sends it on every call and socket. Set it in **Settings → Hosts**: the add-host wizard asks for it when the host answers that it needs one, and **Edit** sets, replaces or removes it. The token never appears in an API answer. |
 | The phone app | **Not supported yet.** The app does not send the token, so it cannot connect to a host in this mode. The app team has the request. |
 | The hook, the `amp-*.sh` scripts, the statusline, `aimaestro-call.sh` on the host itself | Pass without the token (the loopback rule below). |
 

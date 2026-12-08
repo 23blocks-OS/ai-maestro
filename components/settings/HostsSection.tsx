@@ -626,6 +626,7 @@ function AddHostWizard({
   const [url, setUrl] = useState('')
   const [discovering, setDiscovering] = useState(false)
   const [discoveryError, setDiscoveryError] = useState<string | null>(null)
+  const [needsToken, setNeedsToken] = useState(false)
   const [syncResult, setSyncResult] = useState<SyncResult | null>(null)
   const [hostData, setHostData] = useState<Partial<Host>>({
     id: '',
@@ -660,6 +661,8 @@ function AddHostWizard({
       if (!response.ok) {
         throw new Error('Host is not reachable or is not an AI Maestro instance')
       }
+      const health = await response.json().catch(() => ({}))
+      setNeedsToken(!!health.needsToken)
 
       // Generate suggested ID from hostname
       const hostname = parsedUrl.hostname.replace(/\./g, '-')
@@ -832,6 +835,22 @@ function AddHostWizard({
                 />
               </div>
 
+              <div>
+                <label htmlFor="token-wizard" className="block text-sm font-medium text-gray-300 mb-2">
+                  Access token {needsToken ? <span className="text-red-400">*</span> : <span className="text-gray-500">(Optional)</span>}
+                </label>
+                <input
+                  id="token-wizard"
+                  type="password"
+                  autoComplete="off"
+                  value={hostData.token || ''}
+                  onChange={(e) => setHostData({ ...hostData, token: e.target.value || undefined })}
+                  placeholder={needsToken ? 'This host asks for its access token' : 'Only if that host asks for one'}
+                  className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                />
+                {needsToken && <p className="mt-1 text-xs text-amber-300">This host is protected by an access token. Ask its operator for it (docs/ACCESS-MODES.md).</p>}
+              </div>
+
               <div className="flex items-center gap-3">
                 <input
                   type="checkbox"
@@ -862,7 +881,7 @@ function AddHostWizard({
               </button>
               <button
                 onClick={handleSave}
-                disabled={!hostData.id || !hostData.name || !hostData.url}
+                disabled={!hostData.id || !hostData.name || !hostData.url || (needsToken && !hostData.token)}
                 className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50"
               >
                 <CheckCircle className="w-4 h-4" />
@@ -1030,6 +1049,33 @@ function EditHostForm({
 
         {!isLocal && (
           <>
+            {/* F058: the token this host asks for (docs/ACCESS-MODES.md). Never shown back: only whether one is set. */}
+            <div className="col-span-2">
+              <label htmlFor="token-edit" className="block text-sm font-medium text-gray-300 mb-2">
+                Access token
+              </label>
+              <input
+                id="token-edit"
+                type="password"
+                autoComplete="off"
+                value={formData.token || ''}
+                onChange={(e) => setFormData({ ...formData, token: e.target.value || undefined })}
+                placeholder={formData.hasToken ? 'Set. Type a new one to replace it' : 'Only if that host asks for one'}
+                className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+              />
+              {formData.hasToken && (
+                <label className="mt-2 flex items-center gap-2 text-xs text-gray-400">
+                  <input
+                    type="checkbox"
+                    checked={formData.token === ''}
+                    onChange={(e) => setFormData({ ...formData, token: e.target.checked ? '' : undefined })}
+                    className="w-4 h-4 rounded border-gray-700 bg-gray-900 text-blue-600"
+                  />
+                  Remove the saved token
+                </label>
+              )}
+            </div>
+
             <div className="flex items-center gap-3">
               <input
                 type="checkbox"

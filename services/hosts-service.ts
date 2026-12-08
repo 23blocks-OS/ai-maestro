@@ -43,12 +43,19 @@ import {
   loadAllHostsRaw,
   updateHostRaw,
 } from '@/lib/hosts-config'
-import { addHostWithSync, syncWithAllPeers, getPublicUrl, hasProcessedPropagation, markPropagationProcessed } from '@/lib/host-sync'
+import { addHostWithSync, syncWithAllPeers, getPublicUrl, hasProcessedPropagation, markPropagationProcessed, peerAuth } from '@/lib/host-sync'
 import type { Host } from '@/types/host'
 import { hostAuthHeaders } from '@/lib/access-token.mjs'
 
 // F058: a peer's access token lives in hosts.json and never leaves this server in an answer
-const withoutToken = <T extends { token?: string }>(h: T): Omit<T, 'token'> => { const { token: _token, ...rest } = h; return rest }
+const withoutToken = <T extends { token?: string }>(h: T): Omit<T, 'token'> & { hasToken: boolean } => { const { token, ...rest } = h; return { ...rest, hasToken: !!token } }
+
+/** A peer's access token as an operator typed it: visible ASCII, no spaces, sent as a Bearer header. '' removes it. */
+function tokenError(token: unknown): string | null {
+  if (token === undefined || token === '') return null
+  if (typeof token !== 'string' || !/^[\x21-\x7e]{1,512}$/.test(token)) return 'The access token must be 1 to 512 visible characters, with no spaces'
+  return null
+}
 import type {
   PeerRegistrationRequest,
   PeerRegistrationResponse,
@@ -204,7 +211,7 @@ function getKnownHostIdentities(excludeId?: string): HostIdentity[] {
 async function makeHealthCheckRequest(
   url: URL,
   timeout: number
-): Promise<{ success: boolean; error?: string; sessionCount?: number }> {
+): Promise<{ success: boolean; error?: string; sessionCount?: number; needsToken?: boolean }> {
   try {
     // local=true: the peer's own sessions only; without it every health check made the peer ask all of its peers
     const sessionsUrl = `${url.protocol}//${url.host}/api/sessions?local=true`
@@ -213,11 +220,15 @@ async function makeHealthCheckRequest(
       method: 'GET',
       headers: {
         'User-Agent': 'AI-Maestro-Health-Check',
-        'Accept': 'application/json'
+        'Accept': 'application/json',
+        ...peerAuth(`${url.protocol}//${url.host}`),
       },
       signal: AbortSignal.timeout(timeout),
       cache: 'no-store'
     })
+
+    // F058: the host is up and asks for an access token that this host does not have (or has wrong)
+    if (response.status === 401) return { success: true, needsToken: true }
 
     if (response.ok || response.status < 500) {
       let sessionCount: number | undefined
@@ -258,7 +269,8 @@ async function fetchVersionInfo(
       method: 'GET',
       headers: {
         'User-Agent': 'AI-Maestro-Health-Check',
-        'Accept': 'application/json'
+        'Accept': 'application/json',
+        ...peerAuth(`${url.protocol}//${url.host}`),
       },
       signal: AbortSignal.timeout(timeout),
       cache: 'no-store'
@@ -288,7 +300,8 @@ async function fetchDockerInfo(
       method: 'GET',
       headers: {
         'User-Agent': 'AI-Maestro-Health-Check',
-        'Accept': 'application/json'
+        'Accept': 'application/json',
+        ...peerAuth(`${url.protocol}//${url.host}`),
       },
       signal: AbortSignal.timeout(timeout),
       cache: 'no-store'
@@ -441,6 +454,11 @@ export async function addNewHost(params: AddHostParams): Promise<ServiceResult<a
       return invalidField('url', 'Invalid URL format')
     }
 
+    const badToken = tokenError(host.token)
+    if (badToken) return invalidField('token', badToken)
+    if (host.token === '') delete host.token
+    delete (host as Partial<Host> & { hasToken?: boolean }).hasToken
+
     // Use sync-enabled add for remote hosts, regular add for local
     if (syncEnabled && host.type !== 'local') {
       const syncResult = await addHostWithSync(host)
@@ -499,7 +517,12 @@ export async function updateExistingHost(
       }
     }
 
-    const result = updateHost(id, hostData)
+    const badToken = tokenError(hostData.token)
+    if (badToken) return invalidField('token', badToken)
+    const { hasToken: _hasToken, ...updates } = hostData as Partial<Host> & { hasToken?: boolean }
+    if (updates.token === '') updates.token = undefined // removed: JSON drops it from hosts.json
+
+    const result = updateHost(id, updates)
     if (!result.success) {
       return result.error?.includes('not found')
         ? notFound('Host', id)
@@ -629,6 +652,10 @@ export async function checkRemoteHealth(hostUrl: string): Promise<ServiceResult<
     // Make health check request using fetch
     // Note: /api/sessions can take 5+ seconds on remote hosts due to tmux queries
     const result = await makeHealthCheckRequest(parsedUrl, 10000)
+
+    if (result.needsToken) {
+      return { data: { success: true, status: 'online', url: hostUrl, needsToken: true, version: null, sessionCount: null }, status: 200 }
+    }
 
     if (result.success) {
       // Also fetch version info and Docker capabilities

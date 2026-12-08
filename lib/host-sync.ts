@@ -109,7 +109,7 @@ const sameUrl = (a: string, b: string) => a.replace(/\/+$/, '').toLowerCase() ==
  * F058: the access token of the peer at this URL, from hosts.json. A host being added is not saved yet, so a caller
  * that holds its entry passes it.
  */
-function peerAuth(url: string, peer?: Pick<Host, 'token'> | null): Record<string, string> {
+export function peerAuth(url: string, peer?: Pick<Host, 'token'> | null): Record<string, string> {
   if (peer) return hostAuthHeaders(peer)
   return hostAuthHeaders(getHosts().find(h => sameUrl(h.url, url) || (h.aliases || []).some(a => sameUrl(a, url))))
 }

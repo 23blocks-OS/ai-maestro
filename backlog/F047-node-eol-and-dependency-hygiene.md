@@ -26,3 +26,4 @@ An unpatched Node on every host, and installs that run arbitrary package scripts
 ## Progress
 
 - 2026-11-06, 0.106.72: Node 24 pinned (`.nvmrc`), installers updated, CI runs on 24. All three hosts on Node 24.22.2 the same day; 0.106.73 adds `engines` and drops 20 from CI. Still on Node 20: `Containerfile`, `agent-container/Dockerfile`, `infrastructure/terraform/aws-agent/user_data.sh`.
+- 2026-12-08: those three moved off Node 20. `Containerfile` and `agent-container/Dockerfile` install Node 24 (the `.nvmrc` pin); `user_data.sh` installs `nodejs22` (Amazon Linux 2023 package). Found when a `yarn install` on a Node 20 image refused `engines` (tct-cto, Heyo build job us5~job-0cb764cf4588).

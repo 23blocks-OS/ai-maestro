@@ -2,7 +2,7 @@
 # Build: podman build -t ai-maestro-dev -f Containerfile .
 # Test:  podman run --rm ai-maestro-dev yarn test
 
-FROM docker.io/library/node:20.19.2-bookworm-slim
+FROM docker.io/library/node:24-bookworm-slim
 
 # Install system deps for native modules (node-pty, cozo-node)
 RUN apt-get update && apt-get install -y --no-install-recommends \

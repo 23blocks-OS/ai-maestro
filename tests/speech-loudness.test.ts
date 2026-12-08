@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 // @ts-expect-error plain ESM module
-import { louder } from '../lib/speech-loudness.mjs'
+import { atRate, louder } from '../lib/speech-loudness.mjs'
 // @ts-expect-error plain ESM module
 import { wavFrom } from '../lib/speech-elevenlabs.mjs'
 
@@ -46,5 +46,34 @@ describe('speech for small speakers (F131)', () => {
     expect(louder(stereo)).toBe(stereo)
     const junk = Buffer.from('not a wav at all, just some bytes here for the test')
     expect(louder(junk)).toBe(junk)
+  })
+})
+
+describe('speech for a device at 16 kHz', () => {
+  const tone = (hz: number, rate = 24000) => { // 24 kHz, as wavFrom writes it
+    const pcm = Buffer.alloc(rate * 2)
+    for (let i = 0; i < rate; i++) pcm.writeInt16LE(Math.round(0.5 * 32767 * Math.sin((2 * Math.PI * hz * i) / rate)), i * 2)
+    return wavFrom(pcm)
+  }
+
+  it('a third fewer bytes, the same length in time, the header says 16 kHz', () => {
+    const out = atRate(tone(440), 16000)
+    expect(out.readUInt32LE(24)).toBe(16000)
+    expect(out.readUInt32LE(28)).toBe(32000)
+    expect(out.readUInt32LE(40)).toBe(32000)
+    expect(out.length).toBe(44 + 32000)
+  })
+
+  it('keeps speech frequencies and removes what 16 kHz cannot carry', () => {
+    expect(levels(atRate(tone(1000), 16000)).rms).toBeCloseTo(levels(tone(1000)).rms, 0)
+    // 11 kHz would fold back to 5 kHz as noise: it is cut instead
+    expect(levels(atRate(tone(11000), 16000)).rms).toBeLessThan(levels(tone(11000)).rms - 30)
+  })
+
+  it('leaves a rate that is not higher, and anything not 16-bit mono PCM, unchanged', () => {
+    const low = atRate(tone(440), 16000)
+    expect(atRate(low, 16000)).toBe(low)
+    const junk = Buffer.from('not a wav file at all, just some bytes here....')
+    expect(atRate(junk, 16000)).toBe(junk)
   })
 })

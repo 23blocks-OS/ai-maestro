@@ -44,6 +44,8 @@ describe('naming a clipboard blob', () => {
   it.each([
     ['image/jpeg', 'jpg'], ['image/gif', 'gif'], ['image/webp', 'webp'],
     ['application/pdf', 'pdf'], ['text/plain', 'txt'],
+    ['text/rtf', 'rtf'], ['application/rtf', 'rtf'], ['text/html', 'html'], ['text/markdown', 'md'], ['text/csv', 'csv'],
+    ['application/json', 'json'], ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx'],
   ])('maps %s to .%s', async (mime, ext) => {
     const { defaultNameFor } = await lib()
     expect(defaultNameFor(mime, new Date())).toMatch(new RegExp(`\\.${ext}$`))
@@ -52,6 +54,20 @@ describe('naming a clipboard blob', () => {
   it('falls back to .bin for an unknown type rather than guessing', async () => {
     const { defaultNameFor } = await lib()
     expect(defaultNameFor('application/x-whatever', new Date())).toMatch(/\.bin$/)
+  })
+
+  it('names a typeless paste from its first bytes: the RTF that arrived as .bin', async () => {
+    const { defaultNameFor } = await lib()
+    const rtf = Buffer.from('{\\rtf1\\ansi\\ansicpg1252\\cocoartf2908\n')
+    expect(defaultNameFor('application/octet-stream', new Date(), rtf)).toMatch(/\.rtf$/)
+    expect(defaultNameFor('', new Date(), Buffer.from('%PDF-1.7'))).toMatch(/\.pdf$/)
+    expect(defaultNameFor('application/octet-stream', new Date(), Buffer.from('random bytes'))).toMatch(/\.bin$/)
+  })
+
+  it('stores a nameless RTF paste as .rtf', async () => {
+    const { storeUpload } = await lib()
+    const r = storeUpload(AGENT, Buffer.from('{\\rtf1\\ansi hello}'), { contentType: 'application/octet-stream' }) as any
+    expect(r.filename).toMatch(/^pasted_.*\.rtf$/)
   })
 
   it('tolerates a charset parameter on the MIME type', async () => {

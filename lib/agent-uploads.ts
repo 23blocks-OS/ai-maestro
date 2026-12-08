@@ -50,17 +50,33 @@ export function agentUploadDir(agentId: string): string {
 /**
  * A pasted screenshot has no filename — the clipboard gives a blob and a MIME
  * type. Generate something readable and sortable rather than a uuid, because
- * the agent quotes this path back to a human.
+ * the agent quotes this path back to a human. A paste can also come with no
+ * useful type (an RTF from TextEdit arrived as .bin): then the first bytes
+ * name the common text formats.
  */
-export function defaultNameFor(contentType: string, now: Date): string {
-  const ext = ({
-    'image/png': 'png',
-    'image/jpeg': 'jpg',
-    'image/gif': 'gif',
-    'image/webp': 'webp',
-    'application/pdf': 'pdf',
-    'text/plain': 'txt',
-  } as Record<string, string>)[contentType.toLowerCase().split(';')[0].trim()] || 'bin'
+const EXTENSIONS: Record<string, string> = {
+  'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic',
+  'application/pdf': 'pdf',
+  'text/plain': 'txt', 'text/markdown': 'md', 'text/csv': 'csv', 'text/html': 'html',
+  'text/rtf': 'rtf', 'application/rtf': 'rtf',
+  'application/json': 'json', 'application/xml': 'xml', 'text/xml': 'xml', 'application/zip': 'zip',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'video/mp4': 'mp4', 'video/quicktime': 'mov',
+}
+
+function sniffExtension(bytes?: Buffer): string | null {
+  if (!bytes || bytes.length === 0) return null
+  const head = bytes.subarray(0, 8).toString('latin1')
+  if (head.startsWith('{\\rtf')) return 'rtf'
+  if (head.startsWith('%PDF-')) return 'pdf'
+  if (head.startsWith('\x89PNG')) return 'png'
+  return null
+}
+
+export function defaultNameFor(contentType: string, now: Date, bytes?: Buffer): string {
+  const ext = EXTENSIONS[contentType.toLowerCase().split(';')[0].trim()] || sniffExtension(bytes) || 'bin'
 
   const stamp = now.toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19)
   return `pasted_${stamp}.${ext}`
@@ -102,8 +118,8 @@ export function storeUpload(
   // A pasted image has no name; a dropped file does. Either way the result must
   // survive being used as a filename.
   const filename = declared.filename
-    ? sanitizeFilename(declared.filename) || defaultNameFor(contentType, now)
-    : defaultNameFor(contentType, now)
+    ? sanitizeFilename(declared.filename) || defaultNameFor(contentType, now, bytes)
+    : defaultNameFor(contentType, now, bytes)
 
   const blocked = isBlockedType(contentType, filename)
   if (blocked) return { reason: blocked }

@@ -1,0 +1,1 @@
+- A file handed to an agent with no name keeps a useful extension: RTF, HTML, Markdown, CSV, JSON, XML, ZIP, Office (docx, xlsx, pptx), HEIC and common audio and video types are named from their MIME type, and a paste with no useful type is named from its first bytes (RTF, PDF, PNG). An RTF pasted into the chat was saved as `pasted_….bin`.

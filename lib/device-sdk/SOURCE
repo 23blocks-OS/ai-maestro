@@ -1,9 +1,9 @@
 # Copied unchanged from agentmessaging/agent-device-protocol (MIT, see LICENSE here). Do not edit: fix it there, then copy again.
-commit 2f40af203c1f69373cb659836ffc1a8b2efcd6fa
+commit 947320f4dd42dd17d8b20bf4f10435854e0c9f20
 1a74bc22c3301c7ee79bb41e5b5a2befec7ce21304d82e2959c443f457154ec1  lib/device-sdk/capabilities.mjs
 d5aed1e3723202f012350027a4a67ca1967ad069055e75fa75e61fe16438f701  lib/device-sdk/changes.mjs
 51f5688e2c167c03a2adbb70478d7e4e7755abd9db3d4efd56edae311085a276  lib/device-sdk/controller-state.mjs
-c2078e1eaaa95c28ce89be3113ac586594ada33c62b4acd7ec3f8fcb2a516360  lib/device-sdk/controller.mjs
+fce06704d8d003251603224f8438aa7a29e1cc9a68f6d0d7d9239f0d19459947  lib/device-sdk/controller.mjs
 e85eaf690a7a2e0850209657e526fb4c291a0fde7dba9085bb58896aabb26229  lib/device-sdk/index.mjs
 adb2f9a93432c4f3b34d1416ecb371f87c3b27dc92e9643b9a4826d64d4e61f6  lib/device-sdk/identity.mjs
 1a5d60a2922af0603523476f588758435156acd906977bef60007fe2b8cad0bc  lib/device-sdk/media.mjs

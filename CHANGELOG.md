@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.77] - 2026-12-08
+
+### Changed
+- The Docker page's example image uses Node 24 and the real Claude Code package (`@anthropic-ai/claude-code`; it said `node:20-slim` and `claude`), and `start-with-ssh.sh` switches to nvm below Node 22, the `engines` floor (it was 18).
+- The dev `Containerfile`, the agent image (`agent-container/Dockerfile`) and the AWS agent install (`user_data.sh`) install Node 24; they installed Node 20, so `yarn install` refused the `engines` check in any image built from them (#971, tct-cto).
+
 ## [0.107.76] - 2026-12-08
 
 ### Changed

@@ -1,0 +1,1 @@
+- Plugin 1.19.47: the agent-actions skill explains canvas page tags, so agents can tag the pages they write.

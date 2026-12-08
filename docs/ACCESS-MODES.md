@@ -10,7 +10,7 @@ AI Maestro has three ways to control who can open a host. Every host uses one of
 | **Per-person identity** | No | No: everyone shares one token | Yes |
 | **Setup** | None | Put a token in one file, put HTTPS in front | Install the sign-in module |
 | **Cost** | Free | Free | Premium module |
-| **Status** | Available | Available in the release after 0.107.77 (already on `main`) | **Not available yet.** The extension point is in progress |
+| **Status** | Available | Available in the release after 0.107.77 (already on `main`) | **Not available yet.** The extension point is on `main`; the sign-in module is not released |
 
 All three modes keep the same rule inside the host: the agents on one host run as one OS user, and a person who gets in can do what the operator can, including typing into every agent's terminal. No mode gives per-person permissions inside AI Maestro.
 
@@ -94,10 +94,17 @@ Each person signs in with the company's identity provider (for example Google Wo
 
 This mode needs two parts:
 
-1. **The extension point in AI Maestro** (open source). It lets an installed module decide which credentials the access gate accepts, for HTTP and WebSockets. It can only add ways in. It cannot remove a check or open other paths. When the module fails, the request is refused. In progress.
-2. **The sign-in module** (premium, private). It talks to the identity provider and gives each person a session. Planned after the extension point.
+1. **The extension point in AI Maestro** (open source, on `main`): the `verifier` point of the module contract (docs/SPEC-MODULES.md section 5). One installed module per host may decide which credentials the access gate accepts, for HTTP and every WebSocket, in full and headless mode. It can only add ways in: it may accept its own credential (a session cookie, a Bearer from the provider) and declare its sign-in pages open (`signInRoutes`, for example the OAuth callback); it cannot open other paths or turn the shared token off. When the module throws or does not answer within 5 seconds, the request is refused.
+2. **The sign-in module** (premium, private). It talks to the identity provider and gives each person a session. Not released.
 
-Until both are released, use mode 2. This section will describe the setup when the module is available.
+### What happens once a sign-in module is installed
+
+- The gate is on from the server's first request, read from the module's manifest on disk, so the host is never open while the module loads or if it fails to load. Until the module is loaded, a credential that is not the shared token gets `503` (a page for a browser, JSON for a fetch) and a WebSocket gets `401`.
+- The module's sign-in pages are open without a credential; everything else needs the module's credential or the shared token (mode 2), if one is set. Both can be on at once: a person signs in, a script keeps its Bearer.
+- Loopback without a `Forwarded` header, the signed AMP routes (`/api/v1/*`, health included) and `/access` stay open as in mode 2.
+- A verified person can do what the operator can, as in every mode: the module's `role` is passed to routes in the `x-aimaestro-access-subject` header and not enforced by AI Maestro.
+
+Until the module is released, use mode 2. This section gains the setup steps with the module.
 
 ## See also
 

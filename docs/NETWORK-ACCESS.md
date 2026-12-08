@@ -264,12 +264,12 @@ tailscale funnel 23000
 **Disadvantages:**
 - **SECURITY WARNING:** Exposes AI Maestro to the public internet
 - Anyone with the URL can access it
-- Not recommended unless you add authentication
+- Set the access token first ([Access modes](./ACCESS-MODES.md#mode-2-access-token)); without it, anyone with the URL gets in
 
 **When to use:**
 - Sharing with collaborators temporarily
 - Demo purposes
-- Only if you're comfortable with public access
+- Only with the access token set
 
 **To disable:**
 ```bash
@@ -309,51 +309,13 @@ tailscale serve --https=443 off
 
 ## Security Considerations
 
-### Current Security Model
+Who can open a host depends on its access mode. [Access modes](./ACCESS-MODES.md) compares the three and says which one to use:
 
-AI Maestro Phase 1 has **no authentication** - it's designed for localhost-only use.
+1. **Private network** (default): no login. Anyone who can reach port 23000 can do what you can, including typing into every agent's terminal. On a LAN that is everyone on the Wi-Fi; on Tailscale, only your tailnet's devices (limit them with Tailscale ACLs).
+2. **Access token**: for a host on the internet, including Tailscale Funnel. One shared token, with HTTPS in front.
+3. **Company sign-in**: each person signs in with a company account, through a module. Not available yet.
 
-**Security assumptions:**
-- Application runs on localhost (127.0.0.1)
-- OS-level user security protects access
-- All sessions accessible to local user
-
-### Risks When Exposing to Network
-
-When you expose AI Maestro to your network or the internet:
-
-**Local Network Exposure:**
-- ⚠️ Anyone on your WiFi can access it
-- ⚠️ All tmux sessions visible
-- ⚠️ Full terminal access to your Mac
-
-**Tailscale Exposure:**
-- ✅ Encrypted VPN connection
-- ✅ Only your Tailscale devices can access
-- ⚠️ Still no authentication within the app
-
-**Public Exposure (Tailscale Funnel):**
-- ❌ **NOT RECOMMENDED** without authentication
-- ❌ Public internet can access your terminals
-- ❌ Major security risk
-
-### Recommendations
-
-**For local network access:**
-1. Use WPA3 encryption on your WiFi
-2. Trust all devices on your network
-3. Consider MAC address filtering on your router
-
-**For Tailscale access:**
-1. Use Tailscale's built-in ACLs (Access Control Lists)
-2. Limit which Tailscale devices can access your Mac
-3. Enable key expiry for added security
-
-**Future improvements (Phase 2+):**
-- User authentication
-- Session-level permissions
-- HTTPS/TLS support
-- OAuth integration
+Never use Funnel, a router port forward or a public tunnel in mode 1. The full security model is in [SECURITY.md](../SECURITY.md).
 
 ---
 

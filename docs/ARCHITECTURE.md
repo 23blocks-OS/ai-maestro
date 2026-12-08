@@ -561,8 +561,8 @@ A caller is one of:
 - **anonymous**: none of these. It keeps today's access (the dashboard, scripts, other hosts).
 
 `AIMAESTRO_CALLER_AUTH` is `session` (the default) or `off` (no caller is worked out). There is no mode
-that refuses anonymous callers: AI Maestro has no app-level authentication by design; an opt-in token
-is F058.
+that refuses anonymous callers: AI Maestro has no app-level authentication by design. A host on the
+internet uses the opt-in access token (F058); the three access modes are in `docs/ACCESS-MODES.md`.
 
 What an identified agent may do on the message routes (`/api/messages*`, `/api/agents/<id>/messages*`,
 `/api/meetings/inject-queue`, `/api/meetings/<id>/broadcast`, `/api/people/<id>/messages*`,

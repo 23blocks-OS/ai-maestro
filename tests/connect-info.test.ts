@@ -41,3 +41,20 @@ describe('buildConnectInfo', () => {
     expect(info).not.toHaveProperty('organization')
   })
 })
+
+describe('buildConnectInfo v 2 (a host with an access token, F058)', () => {
+  it('puts the public HTTPS address first and the one-time code last; v 1 without a code', () => {
+    const info = buildConnectInfo({ ...base, publicUrls: ['https://maestro.acme.test/', 'http://10.0.0.5:23000', ''], code: 'c0de' })
+    expect(info.v).toBe(2)
+    expect(info.urls[0]).toBe('https://maestro.acme.test')
+    expect(info.urls).not.toContain('http://10.0.0.5:23000')
+    expect(info.link.startsWith('aimaestro://connect?v=2&')).toBe(true)
+    expect(info.link.endsWith('&code=c0de')).toBe(true)
+    expect(buildConnectInfo({ ...base, publicUrls: ['https://maestro.acme.test'] }).v).toBe(1)
+  })
+
+  it('does not list the Tailscale HTTPS address twice when it is also the public one', () => {
+    const info = buildConnectInfo({ ...base, publicUrls: [`https://${dns}`], tailscaleStatus: status, tailscaleServe: serve('http://localhost:23000') })
+    expect(info.urls.filter(u => u === `https://${dns}`)).toHaveLength(1)
+  })
+})

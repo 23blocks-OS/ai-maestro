@@ -97,6 +97,8 @@ resource "aws_instance" "agent" {
     ssl_email          = var.ssl_email
     agent_server_js    = file("${path.module}/agent-server.js")
     agent_package_json = file("${path.module}/agent-package.json")
+    agent_access_token = file("${path.module}/agent-lib-access-token.mjs")
+    agent_origin_guard = file("${path.module}/agent-lib-origin-guard.mjs")
     nginx_config       = templatefile("${path.module}/nginx.conf.tpl", {
       domain_name = var.domain_name
       agent_name  = var.agent_name

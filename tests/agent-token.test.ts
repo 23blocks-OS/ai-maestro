@@ -21,6 +21,17 @@ describe('agent token', () => {
       fs.rmSync(home, { recursive: true, force: true })
     }
   })
+  it('gives the file to the container uid only when the host runs as root', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-agent-token-'))
+    try {
+      createAgentToken('a2', home, { ownerUid: 4242 })
+      const st = fs.statSync(path.join(home, '.aimaestro', 'agents', 'a2', 'agent-token'))
+      expect(st.uid).toBe(process.getuid?.() === 0 ? 4242 : process.getuid?.())
+      expect(st.mode & 0o777).toBe(0o600)
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true })
+    }
+  })
   it('refuses an id that is not a plain id', () => {
     for (const id of ['../x', 'a/b', '', '.', 'a b']) {
       expect(agentTokenFile(id)).toBeNull()

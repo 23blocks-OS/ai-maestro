@@ -45,6 +45,16 @@ cat > /app/package.json << 'PACKAGEJSONEOF'
 ${agent_package_json}
 PACKAGEJSONEOF
 
+# agent-server.js loads these from /app/lib (copies of the repository's lib/ files)
+mkdir -p /app/lib
+cat > /app/lib/access-token.mjs << 'ACCESSTOKENEOF'
+${agent_access_token}
+ACCESSTOKENEOF
+
+cat > /app/lib/origin-guard.mjs << 'ORIGINGUARDEOF'
+${agent_origin_guard}
+ORIGINGUARDEOF
+
 # ── 5. Install Node.js dependencies ──────────────────────────────────────────
 echo "[5/10] Installing Node.js dependencies (ws, node-pty)..."
 cd /app && npm install --production

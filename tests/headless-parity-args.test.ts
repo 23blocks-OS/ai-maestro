@@ -74,11 +74,11 @@ vi.mock('@/lib/hosts-config', async (o) => ({ ...(await o<any>()), isSelf: m.isS
 
 import { createHeadlessRouter } from '@/services/headless-router'
 
-async function call(method: string, url: string, body?: unknown, raw?: string) {
+async function call(method: string, url: string, body?: unknown, raw?: string, headers: Record<string, string> = {}) {
   const req: any = new PassThrough()
   req.method = method
   req.url = url
-  req.headers = { 'content-type': 'application/json' }
+  req.headers = { 'content-type': 'application/json', ...headers }
   const res: any = {
     headersSent: false,
     status: 0,
@@ -220,7 +220,13 @@ describe('B012 item 11: POST /api/agents/:id/heartbeat', () => {
   it('passes claudeSessionId and the sign-in the session reports', async () => {
     m.heartbeat.mockReturnValue(ok)
     await call('POST', '/api/agents/a1/heartbeat', { status: 'active', claudeSessionId: 'sess-1', credentialSeen: { via: 'oauth-token' } })
-    expect(m.heartbeat).toHaveBeenCalledWith('a1', 'active', 'sess-1', { via: 'oauth-token' })
+    // Fifth argument: the Authorization header, which heartbeat() checks for an agent with a token
+    expect(m.heartbeat).toHaveBeenCalledWith('a1', 'active', 'sess-1', { via: 'oauth-token' }, undefined)
+  })
+  it('passes the Authorization header to heartbeat()', async () => {
+    m.heartbeat.mockReturnValue(ok)
+    await call('POST', '/api/agents/a1/heartbeat', { status: 'active' }, undefined, { authorization: 'Bearer agent-token' })
+    expect(m.heartbeat).toHaveBeenCalledWith('a1', 'active', undefined, undefined, 'Bearer agent-token')
   })
 })
 

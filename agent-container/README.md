@@ -96,6 +96,9 @@ Agent can now:
 | `AIMAESTRO_HOST_URL` | - | The host's URL, for the heartbeat (which carries the agent's token). Empty disables the heartbeat |
 | `AMP_DIR` | `~/.agent-messaging/agents/<AGENT_ID>` | The agent's AMP folder: its registration (the AMP key) and `messages/inbox/` |
 | `AMP_PROVIDER` | - | Which registration in `AMP_DIR/registrations/` to pull with, when there are several |
+| `AMP_PRIVATE_KEY_FILE`, `AMP_PUBLIC_KEY_FILE`, `AMP_API_KEY_FILE` | - | The agent's Ed25519 keypair and AMP API key, written by the machine driver. At start, when `AMP_DIR` has no identity, the server installs them in `amp-init.sh`'s layout (all files 0600). It never overwrites an identity and never logs a key |
+| `AMP_AGENT_ADDRESS` | - | The agent's AMP address (`name@tenant.aimaestro.local`), with the files above |
+| `AMP_AGENT_ID` | - | The agent's id on the host, stored as `agent.id` and `providerAgentId` |
 | `AIMAESTRO_TRUSTED_ORIGINS` | - | Extra browser origins allowed on the `/term` upgrade, comma-separated (a reverse proxy), as in AI Maestro |
 | `ANTHROPIC_API_KEY` | - | Claude API key (required) |
 | `GITHUB_TOKEN` | - | GitHub Personal Access Token for git push (recommended) |
@@ -114,7 +117,7 @@ JSON in and out. `GET /health` is open; everything else needs the token off loop
 |-------|------|
 | `GET /health` | `{"status":"ok"}` |
 | `GET /term` | Terminal WebSocket (node-pty bridge to tmux) |
-| `POST /api/input` | `{text, enter=true, literal=true}`: tmux send-keys into the session |
+| `POST /api/input` | `{text, enter=true, literal=true, repeat=1}`: tmux send-keys into the session; `repeat` (1 to 200) sends the keys that many times in one call, for example `{text:'BSpace', literal:false, repeat:n}` |
 | `GET /api/capture?lines=200` | `{text}`: the pane's last lines |
 | `GET /api/status` | `{agentId, session, program, running, lastActivity}` |
 | `POST /api/wake` | `{program, args=[], cwd}`: create the session if missing and start the program (`claude`, `codex`, `gemini`, `grok`, `copilot`, `pi`, `opencode`, `openclaw`, `cursor`, `aider`, or `none` for a shell). `{started, program}` |
@@ -124,7 +127,7 @@ JSON in and out. `GET /health` is open; everything else needs the token off loop
 
 ## Messages
 
-Messages arrive through AMP, not through a route of this server. Every 60 s, after the heartbeat, the server pulls `GET /api/v1/messages/pending` from `AIMAESTRO_HOST_URL` with the agent's own AMP key (from its registration in `AMP_DIR/registrations/`), writes each message to `AMP_DIR/messages/inbox/<sender>/<id>.json` the way AI Maestro's inbox writer does (so `amp-inbox.sh` reads it), types the same notification line a local agent gets into the session, and then acknowledges with `POST /api/v1/messages/pending/ack`. A message written but not acknowledged comes back on the next pull and is recognised by its file.
+Messages arrive through AMP, not through a route of this server. Every 60 s, after the heartbeat, the server pulls `GET /api/v1/messages/pending` from `AIMAESTRO_HOST_URL` with the agent's own AMP key (from its registration in `AMP_DIR/registrations/`), writes each message to `AMP_DIR/messages/inbox/<sender>/<id>.json` the way AI Maestro's inbox writer does (so `amp-inbox.sh` reads it), types the same notification line a local agent gets into the session, and then acknowledges with `POST /api/v1/messages/pending/ack`. A message written but not acknowledged comes back on the next pull and is recognised by its file. The trust the host recorded on the relay entry (`verification`, with `operator`; `security`; `sender_via`; `from_name`) is stored where a local delivery stores it. An entry without `security` is stored as untrusted, and the body of anything not verified reaches the pane inside the same `<external-content>` wrapper a local agent gets.
 
 **The loopback allowance and forwarders.** Inside the container, a request from loopback with no proxy header (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) needs no token. A forwarder that dials the server again from inside the container's network namespace and drops those headers therefore bypasses the token: `kubectl port-forward`, `docker exec ... curl`, a sidecar that strips headers. Treat access to the container's namespace as access to the agent.
 

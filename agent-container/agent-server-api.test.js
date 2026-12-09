@@ -9,7 +9,8 @@ const http = require('http')
 const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
-const { createAgentServer } = require('./agent-server')
+const crypto = require('crypto')
+const { createAgentServer, installAmpIdentity } = require('./agent-server')
 
 const TOKEN = 'test-token-' + Math.random().toString(36).slice(2)
 const AMP_KEY = 'amp_live_sk_test_' + Math.random().toString(36).slice(2)
@@ -211,6 +212,117 @@ test('without an AMP registration nothing is pulled', async () => {
   assert.equal(host.queue.length, 1)
 })
 
+test('/api/input refuses a repeat outside 1 to 200', async () => {
+  for (const repeat of [0, 201, 1.5, '3', -1]) {
+    assert.equal((await post('/api/input', { text: 'BSpace', literal: false, repeat })).status, 400, String(repeat))
+  }
+})
+
+// ── Trust fields from the relay entry ──
+
+test('the trust and operator fields of a relay entry reach the stored message', async () => {
+  const verification = { state: 'verified', trust: 'verified', method: 'ed25519', payload_sha256: 'h', checked_at: '2026-12-09T00:00:02Z', sender_kind: 'person', person_id: 'p1', operator: true }
+  const security = { trust_level: 'verified', injection_flags: [], payload_hash: 'h', verified_at: '2026-12-09T00:00:02Z' }
+  host.queue = [{ ...pending('msg_t1'), verification, security, sender_via: 'session', from_name: 'Alice' }]
+  await server.pullMessages()
+  const stored = JSON.parse(fs.readFileSync(inboxFile('msg_t1'), 'utf8'))
+  assert.deepEqual(stored.local.verification, verification)
+  assert.equal(stored.local.verification.operator, true)
+  assert.deepEqual(stored.security, security)
+  assert.equal(stored.local.sender_via, 'session')
+  assert.equal(stored.local.from_name, 'Alice')
+})
+
+test('a relay entry without trust fields is stored as untrusted, never as verified', async () => {
+  host.queue = [pending('msg_t2')]
+  await server.pullMessages()
+  const stored = JSON.parse(fs.readFileSync(inboxFile('msg_t2'), 'utf8'))
+  assert.deepEqual(stored.security, { trust_level: 'untrusted', injection_flags: [] })
+  assert.equal(stored.local.verification, undefined)
+})
+
+// ── AMP identity from the machine driver ──
+
+function driverFiles(dir, { mismatch = false } = {}) {
+  fs.mkdirSync(dir, { recursive: true })
+  const a = crypto.generateKeyPairSync('ed25519')
+  const b = crypto.generateKeyPairSync('ed25519')
+  const priv = path.join(dir, 'private.pem'), pub = path.join(dir, 'public.pem'), key = path.join(dir, 'api-key')
+  fs.writeFileSync(priv, a.privateKey.export({ type: 'pkcs8', format: 'pem' }))
+  fs.writeFileSync(pub, (mismatch ? b : a).publicKey.export({ type: 'spki', format: 'pem' }))
+  fs.writeFileSync(key, 'amp_live_sk_fixture_0123456789\n')
+  return { ampPrivateKeyFile: priv, ampPublicKeyFile: pub, ampApiKeyFile: key, privatePem: fs.readFileSync(priv, 'utf8'), publicPem: fs.readFileSync(pub, 'utf8') }
+}
+
+test('installAmpIdentity writes amp-init.sh\'s layout, 0600, and the pull uses it', async () => {
+  const dir = path.join(tmp, 'id1')
+  const f = driverFiles(path.join(dir, 'driver'))
+  const amp = path.join(dir, 'amp')
+  const cfg = { ...f, ampDir: amp, ampAgentAddress: 'rita@acme.aimaestro.local', ampAgentId: 'remote-uuid', hostUrl: host.url }
+  const r = installAmpIdentity(cfg, new Date('2026-12-09T01:02:03.456Z'))
+  assert.deepEqual(r, { installed: true, address: 'rita@acme.aimaestro.local' })
+
+  assert.equal(fs.readFileSync(path.join(amp, 'keys', 'private.pem'), 'utf8'), f.privatePem)
+  assert.equal(fs.readFileSync(path.join(amp, 'keys', 'public.pem'), 'utf8'), f.publicPem)
+  for (const rel of ['keys/private.pem', 'keys/public.pem', 'config.json', 'registrations/acme.aimaestro.local.json']) {
+    assert.equal(fs.statSync(path.join(amp, rel)).mode & 0o777, 0o600, rel)
+  }
+  assert.equal(fs.statSync(path.join(amp, 'keys')).mode & 0o777, 0o700)
+  for (const d of ['messages/inbox', 'messages/sent']) assert.ok(fs.statSync(path.join(amp, d)).isDirectory())
+
+  // The fingerprint as amp-helper.sh computes it: sha256 of the public key's DER, base64
+  let expected
+  try {
+    expected = 'SHA256:' + execFileSync('sh', ['-c', 'openssl pkey -pubin -in "$1" -outform DER | openssl dgst -sha256 -binary | base64', 'sh', f.ampPublicKeyFile]).toString().trim()
+  } catch {
+    const der = crypto.createPublicKey(f.publicPem).export({ type: 'spki', format: 'der' })
+    expected = 'SHA256:' + crypto.createHash('sha256').update(der).digest('base64')
+  }
+  const config = JSON.parse(fs.readFileSync(path.join(amp, 'config.json'), 'utf8'))
+  assert.deepEqual(config, {
+    version: '1.1',
+    agent: { name: 'rita', tenant: 'acme', address: 'rita@acme.aimaestro.local', fingerprint: expected, createdAt: '2026-12-09T01:02:03Z', id: 'remote-uuid' },
+    provider: { domain: 'aimaestro.local', maestro_url: host.url },
+  })
+  const reg = JSON.parse(fs.readFileSync(path.join(amp, 'registrations', 'acme.aimaestro.local.json'), 'utf8'))
+  assert.deepEqual(reg, {
+    provider: 'acme.aimaestro.local', apiUrl: `${host.url}/api/v1`, agentName: 'rita', tenant: 'acme',
+    address: 'rita@acme.aimaestro.local', apiKey: 'amp_live_sk_fixture_0123456789', providerAgentId: 'remote-uuid',
+    fingerprint: expected, registeredAt: '2026-12-09T01:02:03Z',
+  })
+
+  // A second start keeps what is there
+  assert.equal(installAmpIdentity(cfg).installed, false)
+
+  // The pull authenticates with the installed key
+  const s2 = await createAgentServer({ port: 0, agentId: 'rita', sessionName: 'x', workspace: tmp, token: TOKEN, hostUrl: host.url, ampDir: amp, home })
+  const seen = []
+  const orig = host.server.listeners('request')[0]
+  host.server.removeAllListeners('request')
+  host.server.on('request', (req, res) => { seen.push(req.headers.authorization); orig(req, res) })
+  try { await s2.pullMessages() } catch { /* the fake host knows only its own key */ }
+  host.server.removeAllListeners('request')
+  host.server.on('request', orig)
+  assert.equal(seen[0], 'Bearer amp_live_sk_fixture_0123456789')
+})
+
+test('installAmpIdentity refuses a private key that does not match its public key, without printing a key', () => {
+  const dir = path.join(tmp, 'id2')
+  const f = driverFiles(path.join(dir, 'driver'), { mismatch: true })
+  const cfg = { ...f, ampDir: path.join(dir, 'amp'), ampAgentAddress: 'rita@acme.aimaestro.local', hostUrl: host.url }
+  assert.throws(() => installAmpIdentity(cfg), (err) => {
+    assert.match(err.message, /does not match/)
+    assert.ok(!err.message.includes('PRIVATE KEY') && !err.message.includes('amp_live_sk'))
+    return true
+  })
+  assert.ok(!fs.existsSync(path.join(dir, 'amp', 'keys', 'private.pem')))
+})
+
+test('installAmpIdentity does nothing without driver files and refuses a partial set', () => {
+  assert.equal(installAmpIdentity({ ampDir: path.join(tmp, 'id3') }).installed, false)
+  assert.throws(() => installAmpIdentity({ ampDir: path.join(tmp, 'id3'), ampPrivateKeyFile: '/x' }), /needs/)
+})
+
 // ── tmux ──
 
 test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !hasTmux && 'tmux not installed' }, async () => {
@@ -232,12 +344,30 @@ test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !h
   }
   assert.ok((await waitFor(`\n${marker}`)).includes(marker))
 
+  // repeat: three keys in one call
+  const rmark = 'r' + Math.random().toString(36).slice(2, 6)
+  assert.equal((await post('/api/input', { text: `echo ${rmark}`, enter: false })).status, 200)
+  assert.equal((await post('/api/input', { text: 'z', repeat: 3 })).status, 200)
+  assert.ok((await waitFor(`${rmark}zzz`)).includes(`${rmark}zzz`))
+  // and BSpace repeated clears what was typed
+  assert.equal((await post('/api/input', { text: 'echo qqqqq', enter: false })).status, 200)
+  assert.equal((await post('/api/input', { text: 'BSpace', literal: false, repeat: 5, enter: false })).status, 200)
+  assert.equal((await post('/api/input', { text: 'k' })).status, 200)
+  assert.ok((await waitFor('\nk\n')).includes('\nk\n'), 'echo qqqqq became echo k')
+
   // A pulled message reaches the pane with notification-service's line: [#ref] [MESSAGE] subject — from sender — body
-  host.queue = [pending('msg_notify_77777777')]
-  const r = await server.pullMessages()
+  host.queue = [{ ...pending('msg_notify_77777777'), security: { trust_level: 'verified', injection_flags: [] } }]
+  let r = await server.pullMessages()
   assert.equal(r.notified, 1)
   const pane = await waitFor('[#77777777] [MESSAGE] Subject msg_notify_77777777 — from alice@acme.aimaestro.local — Body of')
   assert.ok(pane.includes('[#77777777] [MESSAGE] Subject msg_notify_77777777 — from alice@acme.aimaestro.local — Body of msg_notify_77777777'))
+
+  // Not verified: the body reaches the pane inside the backstop wrapper, as for a local agent
+  host.queue = [pending('msg_notify_88888888')]
+  r = await server.pullMessages()
+  assert.equal(r.notified, 1)
+  const pane2 = await waitFor('[#88888888]')
+  assert.match(pane2.replace(/\s+/g, ' '), /\[#88888888\] \[MESSAGE\] Subject msg_notify_88888888 — from alice@acme\.aimaestro\.local — <external-content source="unknown" sender="alice@acme\.aimaestro\.local" trust="untrusted"/)
 
   res = await post('/api/hibernate', {})
   assert.deepEqual(await res.json(), { stopped: true })

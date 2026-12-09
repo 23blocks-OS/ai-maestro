@@ -1,0 +1,2 @@
+### Fixed
+- **Terminals that show the screen but take no input, after the tmux 3.8 upgrade.** A running tmux server keeps its old version until every session on it ends, and a 3.8 client cannot attach to a 3.4 or 3.5a server ("open terminal failed: not a terminal"). The terminal now attaches with an installed tmux that matches the running server (the distribution's package, Homebrew's Cellar, or a saved copy), and `scripts/install-tmux.sh` keeps the old program in `~/.aimaestro/bin/tmux-<version>` before it upgrades. Hit on mac-mini (server 3.5a) and mini-lola (server 3.4).

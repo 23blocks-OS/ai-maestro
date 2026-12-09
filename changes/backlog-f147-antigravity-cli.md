@@ -1,0 +1,1 @@
+- Backlog: F147, Antigravity CLI (agy) as a first-class agent program (Gemini CLI no longer serves personal accounts).

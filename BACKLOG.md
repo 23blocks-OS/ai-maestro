@@ -159,6 +159,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F144** — [Canvas pages: full screen, download, and editing](./backlog/F144-canvas-full-screen-download-edit.md) — `Todo` (edit in three levels, asking the agent first)
 - **F145** — [Where canvas pages live: in the agent's data, optionally published to its repository](./backlog/F145-canvas-pages-live-with-the-agent.md) — `Todo` (today not in the repo; check they survive a move)
 - **F146** — [Canvas apps: pages that link to each other, with the agent behind them](./backlog/F146-canvas-apps-linked-pages.md) — `Todo` (AAP proposal first)
+- **F147** — [Antigravity CLI (`agy`) as a first-class agent program](./backlog/F147-antigravity-cli-support.md) — `Todo` (Gemini CLI no longer serves personal accounts; needs a Google login to test)
 
 ## Bugs
 

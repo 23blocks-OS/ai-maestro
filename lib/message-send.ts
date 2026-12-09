@@ -30,6 +30,7 @@ import { agentParty, checkPolicy, holdForApproval, resolveParty } from '@/lib/po
 import { PolicyDeniedError, type PolicyParty } from '@/lib/policy'
 import type { Message } from '@/lib/messageQueue'
 import type { SenderVia } from '@/lib/caller-identity'
+import { isRemoteAgent } from '@/lib/remote-agent-client'
 
 // Re-export Message type for consumers
 export type { Message } from '@/lib/messageQueue'
@@ -356,7 +357,8 @@ export async function sendFromUI(options: SendFromUIOptions): Promise<SendOutcom
     const hasNoActiveSession = !toResolved.sessionName ||
       !recipientFullAgent?.sessions?.some((s: any) => s.status === 'online')
 
-    if (isAMPExternalAgent && hasNoActiveSession) {
+    // A remote agent (another machine) always pulls from the relay; deliver() refuses it
+    if (isRemoteAgent(recipientFullAgent) || (isAMPExternalAgent && hasNoActiveSession)) {
       // Queue to AMP relay for external agent to poll
       console.log(`[MessageSend] Recipient ${toResolved.alias} is AMP external agent - queuing to relay`)
       const { envelope, payload } = buildAMPEnvelope(message)

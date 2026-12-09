@@ -60,6 +60,7 @@ import type { SignatureCheck, VerificationRecord } from '@/lib/amp-trust'
 import { canonicalStringify } from '@/lib/amp-canonical-json'
 import { queueMessage, getPendingMessages, acknowledgeMessage, acknowledgeMessages, cleanupAllExpiredMessages } from '@/lib/amp-relay'
 import { deliver } from '@/lib/message-delivery'
+import { isRemoteAgent } from '@/lib/remote-agent-client'
 import { initAgentAMPHome, isSafeMessageId } from '@/lib/amp-inbox-writer'
 import { deliverViaWebSocket } from '@/lib/amp-websocket'
 import { resolveAgentIdentifier } from '@/lib/messageQueue'
@@ -1672,6 +1673,17 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
       }
     }
 
+    // A remote agent runs in another machine and pulls its messages with its own AMP key
+    // (GET /api/v1/messages/pending). Queue it: the answer is 'queued', never 'delivered'.
+    if (isRemoteAgent(localAgent)) {
+      queueMessage(localAgent.id, envelope, body.payload, senderKeyPair?.publicHex || '')
+      return {
+        data: { id: messageId, status: 'queued', method: 'relay', queued_at: now } as AMPRouteResponse,
+        status: 200,
+        headers: rateLimitHeaders
+      }
+    }
+
     const recipientAgentName = localAgent.name || localAgent.alias || recipientName
     // A person's message carries operator authority only for agents they manage; to any other agent it is data
     const operator = !!personSender && localAgent.humanManager === personSender
@@ -2554,6 +2566,15 @@ async function deliverFederatedUnrecorded(
     // F042: an outside sender, named by its address and its provider
     const refused = policyRefusal(resolveParty(envelope.from, providerName || undefined), agentParty(localAgent), envelope.from)
     if (refused) return refused
+
+    // A remote agent pulls its messages from the relay queue (as in the route's local branch)
+    if (isRemoteAgent(localAgent)) {
+      queueMessage(localAgent.id, envelope, payload, fwdKeyHex)
+      return {
+        data: { id: envelope.id, status: 'queued', method: 'relay', queued_at: new Date().toISOString() },
+        status: 200
+      }
+    }
 
     // ── Local Delivery ──────────────────────────────────────────────────
     const localResult = await deliver({

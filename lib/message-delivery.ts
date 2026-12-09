@@ -24,6 +24,7 @@ import { runWakeChain, describeWakeResult } from '@/lib/wake-chain'
 import { enqueueWake } from '@/lib/wake-queue'
 import { computeSessionName, cannotBeStarted } from '@/types/agent'
 import { getAgent } from '@/lib/agent-registry'
+import { isRemoteAgent } from '@/lib/remote-agent-client'
 import { getRuntime } from '@/lib/agent-runtime'
 import { hasStreamSession } from '@/lib/streaming-bridge.mjs'
 import { senderAddressOf, senderLabel } from '@/lib/sender-label'
@@ -81,6 +82,12 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
   const recipient = recipientAgentId ? getAgent(recipientAgentId) : null
   if (recipient?.registrationStatus === 'pending') {
     return { delivered: false, notified: false, error: 'The recipient is waiting for the owner to approve it' }
+  }
+  // A remote agent (another machine) reads its own inbox there: a file written here never reaches it.
+  // Its messages go to the relay queue and it pulls them (GET /api/v1/messages/pending). Refused here as a
+  // guard, so no path can report delivered for a message the agent cannot see.
+  if (isRemoteAgent(recipient)) {
+    return { delivered: false, notified: false, error: 'The recipient is a remote agent: queue the message for it to pull (relay), never deliver it here' }
   }
 
   // The sender as the envelope signs it. Shown wherever the agent reads a sender,

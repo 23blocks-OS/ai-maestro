@@ -34,6 +34,15 @@ function getAgentRelayDir(agentId: string): string {
 }
 
 /**
+ * The file of one queued message, or null when the id is not a plain file name. The id comes from the
+ * caller (ack, envelope): without this check '../<other agent>/<id>' reaches another agent's queue.
+ */
+function messageFile(agentId: string, messageId: string): string | null {
+  if (typeof messageId !== 'string' || !messageId || messageId.startsWith('.') || path.basename(messageId) !== messageId || messageId.includes('\\')) return null
+  return path.join(getAgentRelayDir(agentId), `${messageId}.json`)
+}
+
+/**
  * Ensure relay directories exist
  */
 function ensureRelayDir(agentId: string): void {
@@ -133,9 +142,9 @@ export function getPendingMessages(
  * Acknowledge receipt of a message (delete from relay queue)
  */
 export function acknowledgeMessage(agentId: string, messageId: string): boolean {
-  const filePath = path.join(getAgentRelayDir(agentId), `${messageId}.json`)
+  const filePath = messageFile(agentId, messageId)
 
-  if (!fs.existsSync(filePath)) {
+  if (!filePath || !fs.existsSync(filePath)) {
     return false
   }
 
@@ -168,9 +177,9 @@ export function acknowledgeMessages(agentId: string, messageIds: string[]): numb
  * Get a specific pending message
  */
 export function getPendingMessage(agentId: string, messageId: string): AMPPendingMessage | null {
-  const filePath = path.join(getAgentRelayDir(agentId), `${messageId}.json`)
+  const filePath = messageFile(agentId, messageId)
 
-  if (!fs.existsSync(filePath)) {
+  if (!filePath || !fs.existsSync(filePath)) {
     return null
   }
 
@@ -196,9 +205,9 @@ export function getPendingMessage(agentId: string, messageId: string): AMPPendin
  * Update delivery attempt count for a message
  */
 export function recordDeliveryAttempt(agentId: string, messageId: string): boolean {
-  const filePath = path.join(getAgentRelayDir(agentId), `${messageId}.json`)
+  const filePath = messageFile(agentId, messageId)
 
-  if (!fs.existsSync(filePath)) {
+  if (!filePath || !fs.existsSync(filePath)) {
     return false
   }
 

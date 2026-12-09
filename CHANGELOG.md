@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.81] - 2026-12-09
+
+### Added
+- **Settings → Hosts shows each host's access model.** A shield next to each host's name: green (protected by an access token), grey (open: the network is the trust boundary), amber (needs action: no valid token saved, a token this address cannot carry, or a saved token never sent over plain HTTP), dim (not known yet). Click it for the explanation in words: how the address travels (HTTPS, Tailscale, this machine, plain HTTP) and, for this host, what its gate asks of browsers, programs on the machine and AMP messages. `/api/hosts` now gives each host's `transport` and this host's `access` (token on, loopback and AMP modes); never a token.
+
+### Fixed
+- **Settings: the sidebar scrolls by itself.** On a short window its list ran past the bottom and stretched the whole page, so the header scrolled away and a grey area showed below. Now only the sidebar (and the section on the right) scroll; the header and footer stay.
+
 ## [0.107.80] - 2026-12-09
 
 ### Added

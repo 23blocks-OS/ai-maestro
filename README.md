@@ -6,7 +6,9 @@
 
 *I was running 35 AI agents across multiple terminals and became the human mailman between them. So I built AI Maestro.*
 
-**The OS for AI-first organizations — orchestrate any AI agent with persistent memory, agent-to-agent messaging, and multi-machine support.**
+**Run a company of AI agents and people, from anywhere.**
+
+Every agent gets a role, memory, an inbox and a schedule. Agents and people message each other, hand off work and ask for approval, across all your computers and from your phone. Works with Claude Code, Codex, Grok Build and any terminal agent.
 
 [![Version](https://img.shields.io/badge/version-0.107.82-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/23blocks-OS/ai-maestro)

@@ -1,4 +1,5 @@
 import fs from 'fs'
+import { REMOTE_PROVIDER, validateRemoteDeployment, type RemoteCloudConfig } from '@/lib/remote-agent-client'
 import path from 'path'
 import os from 'os'
 import { hostAuthHeaders } from '@/lib/access-token.mjs'
@@ -674,8 +675,14 @@ export function createAgent(request: CreateAgentRequest): Agent {
   // AMP 03 "Reserved names": _provider is the provider's own address
   if (agentName === '_provider') throw new Error("The name '_provider' is reserved for the provider's own notices")
 
-  // Determine deployment type
-  const deploymentType: DeploymentType = request.deploymentType || 'local'
+  // Determine deployment type. A remote agent (another machine, driven over its API) brings its cloud block
+  let remoteCloud: RemoteCloudConfig | null = null
+  if (request.deployment?.cloud?.provider === REMOTE_PROVIDER) {
+    const checked = validateRemoteDeployment(request.deployment.cloud)
+    if (!checked.ok) throw new Error(checked.error)
+    remoteCloud = checked.cloud
+  }
+  const deploymentType: DeploymentType = remoteCloud ? 'cloud' : (request.deploymentType || 'local')
 
   // Get host information FIRST (needed for uniqueness check)
   // Use hostname as hostId for cross-host compatibility
@@ -696,7 +703,8 @@ export function createAgent(request: CreateAgentRequest): Agent {
     throw new Error(`Agent "${agentName}" already exists on host "${hostId}"`)
   }
   // The folder is on the agent's own host; a docker agent's folder is only mounted into its container
-  if (isSelf(hostId) && request.runtime !== 'docker') assertFolderFree(request.workingDirectory, undefined, agents)
+  // A remote agent's folder is in its own machine
+  if (isSelf(hostId) && request.runtime !== 'docker' && !remoteCloud) assertFolderFree(request.workingDirectory, undefined, agents)
 
   // Create initial sessions array
   const sessions: AgentSession[] = []
@@ -773,6 +781,7 @@ export function createAgent(request: CreateAgentRequest): Agent {
     metadata: request.metadata,
     deployment: {
       type: deploymentType,
+      ...(remoteCloud && { cloud: { ...remoteCloud, status: 'stopped' as const } }),
       ...(deploymentType === 'local' && {
         local: {
           hostname: os.hostname(),

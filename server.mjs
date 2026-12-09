@@ -1590,6 +1590,7 @@ async function startServer(handleRequest) {
   // With retry logic for flaky networks
   // trackActivity: only for cloud containers, which have no status of their own. A peer host
   // reports its agents' status over /mesh; counting relay traffic made them flicker Working.
+  // upstreamHeaders: sent on the upstream WebSocket only (an agent's bearer); never logged, never sent to the client
   function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', trackActivity = false, upstreamHeaders = undefined) {
     const MAX_RETRIES = 5
     const RETRY_DELAYS = [500, 1000, 2000, 3000, 5000] // Exponential backoff
@@ -2360,12 +2361,31 @@ async function startServer(handleRequest) {
         if (query.rows) cloudParams.push(`rows=${query.rows}`)
         if (query.socket) cloudParams.push(`socket=${encodeURIComponent(query.socket)}`)
         const cloudExtraParams = cloudParams.length > 0 ? `&${cloudParams.join('&')}` : ''
-        console.log(`☁️  [CLOUD] Routing ${sessionName} (resolved to ${containerSessionName}) to container at ${containerBaseUrl}`)
-        // A container agent's server asks for its token off loopback (lib/agent-token.mjs)
-        const { readAgentToken } = await import('./lib/agent-token.mjs')
-        const agentToken = readAgentToken(cloudAgent.id)
-        handleRemoteWorker(ws, containerSessionName, containerBaseUrl, cloudExtraParams, true,
-          agentToken ? { Authorization: `Bearer ${agentToken}` } : undefined)
+        // The agent's bearer on the upstream socket, never logged or sent to the client. A remote agent (another
+        // machine): from the vault by the name in the registry. A container agent: its token file (lib/agent-token.mjs),
+        // which its server asks for off loopback.
+        let upstreamHeaders = undefined
+        if (cloudAgent.deployment.cloud?.provider === 'remote') {
+          const tokenName = cloudAgent.deployment.cloud.tokenSecret
+          let token = null
+          try {
+            token = tokenName ? await (await import('./lib/secret-vault.mjs')).getSecret(tokenName) : null
+          } catch (err) {
+            console.error(`☁️  [CLOUD] Remote agent ${sessionName}: the vault could not be read for its token: ${err.message}`)
+          }
+          if (!token) {
+            console.error(`☁️  [CLOUD] Remote agent ${sessionName} has no token in the vault (deployment.cloud.tokenSecret)`)
+            ws.close(1011, 'Remote agent token missing')
+            return
+          }
+          upstreamHeaders = { Authorization: `Bearer ${token}` }
+        } else {
+          const { readAgentToken } = await import('./lib/agent-token.mjs')
+          const agentToken = readAgentToken(cloudAgent.id)
+          if (agentToken) upstreamHeaders = { Authorization: `Bearer ${agentToken}` }
+        }
+        console.log(`☁️  [CLOUD] Routing ${sessionName} (resolved to ${containerSessionName}) to ${cloudAgent.deployment.cloud?.provider === 'remote' ? 'remote agent' : 'container'} at ${containerBaseUrl}`)
+        handleRemoteWorker(ws, containerSessionName, containerBaseUrl, cloudExtraParams, true, upstreamHeaders)
         return
       }
     } catch (error) {

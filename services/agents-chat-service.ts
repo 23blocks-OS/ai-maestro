@@ -18,10 +18,12 @@ import {
   wrapAsBracketedPaste,
 } from '@/lib/meeting-inject-queue'
 import * as fs from 'fs'
-import { type ServiceResult, notFound, invalidRequest, missingField } from '@/services/service-errors'
+import { type ServiceResult, notFound, invalidRequest, missingField, operationFailed } from '@/services/service-errors'
 // Shared transcript logic — single source of truth with server.mjs (do not fork;
 // the underscore path-encoding bug had to be fixed in 3 copies once already)
-import { resolveJsonlPath, parseJsonlLines, readHookState } from '@/lib/chat-transcript.mjs'
+import { resolveJsonlPath, parseJsonlLines, readHookState, encodeProjectDirName } from '@/lib/chat-transcript.mjs'
+import { isRemoteAgent, remoteClientFor, type RemoteAgentClient } from '@/lib/remote-agent-client'
+import type { Agent } from '@/types/agent'
 import { withSpeaking, speakingEntries } from '@/lib/speaking-log.mjs'
 
 // ── Public Functions ────────────────────────────────────────────────────────
@@ -39,6 +41,8 @@ export async function getConversationMessages(
   }
 
   const { since, limit = 100 } = options
+
+  if (isRemoteAgent(agent)) return getRemoteConversationMessages(agent, { since, limit })
 
   const workingDir = agent.workingDirectory ||
                      agent.sessions?.[0]?.workingDirectory ||
@@ -159,6 +163,62 @@ export async function getConversationMessages(
   }
 }
 
+/** A remote agent works in /workspace in its machine unless its record names another folder */
+export const REMOTE_DEFAULT_CWD = '/workspace'
+
+/**
+ * Pick the current Claude Code conversation from a remote agent's transcript list: the newest .jsonl directly in
+ * .claude/projects/<encoded cwd>/. Codex, Gemini and the other programs are not read for remote agents yet.
+ */
+export function pickRemoteClaudeTranscript(
+  list: { path: string; size: number; mtime: string | number }[],
+  cwd: string
+): { path: string; mtime: Date } | null {
+  const dir = `.claude/projects/${encodeProjectDirName(cwd)}/`
+  const found = list
+    .filter(t => typeof t?.path === 'string' && t.path.startsWith(dir) && t.path.endsWith('.jsonl') && !t.path.slice(dir.length).includes('/'))
+    .map(t => ({ path: t.path, mtime: new Date(t.mtime) }))
+    .filter(t => !Number.isNaN(t.mtime.getTime()))
+    .sort((a, b) => b.mtime.getTime() - a.mtime.getTime())
+  return found[0] || null
+}
+
+/** The chat view of a remote agent, read through its API (Claude Code transcripts only) */
+async function getRemoteConversationMessages(
+  agent: Agent,
+  { since, limit, client }: { since?: string | null; limit: number; client?: RemoteAgentClient }
+): Promise<ServiceResult<Record<string, unknown>>> {
+  try {
+    const remote = client ?? remoteClientFor(agent)
+    const current = pickRemoteClaudeTranscript(await remote.listTranscripts(), agent.workingDirectory || REMOTE_DEFAULT_CWD)
+    if (!current) {
+      return { data: { success: true, messages: [], conversationFile: null, message: 'No conversation found for this project' }, status: 200 }
+    }
+    const lines = (await remote.readTranscript(current.path)).split('\n')
+    let messages: any[] = withSpeaking(parseJsonlLines(lines, Number.MAX_SAFE_INTEGER), speakingEntries(agent.id))
+    if (since) {
+      const sinceTime = new Date(since).getTime()
+      messages = messages.filter(m => !m.timestamp || new Date(m.timestamp).getTime() > sinceTime)
+    }
+    return {
+      data: {
+        success: true,
+        messages: messages.slice(-limit),
+        conversationFile: current.path,
+        totalMessages: messages.length,
+        lastModified: current.mtime.toISOString(),
+        hookState: null,
+        terminalPrompt: null,
+        promptType: null,
+      },
+      status: 200,
+    }
+  } catch (err) {
+    console.error(`[Chat Service] Remote agent ${agent.name}: transcript read failed: ${(err as Error).message}`)
+    return operationFailed("read the remote agent's transcript", (err as Error).message)
+  }
+}
+
 /**
  * Send a message to the agent's Claude session via tmux.
  */
@@ -199,6 +259,25 @@ export async function sendChatMessage(
   const sessionName = agent.name || agent.alias
   if (!sessionName) {
     return invalidRequest('Agent has no session name')
+  }
+
+  // A remote agent's pane is in its machine: the same checks and proof, through its API
+  if (isRemoteAgent(agent)) {
+    try {
+      const remote = remoteClientFor(agent)
+      if (!(await remote.sessionExists())) return invalidRequest('Agent session is not online')
+      const refusal = chatPreflight({ atShell: false, paneText: await remote.capture(200), program: agent.program })
+      if (refusal) return invalidRequest(refusal)
+      const { submitted } = await withPaneLock(`remote:${agent.id}`, () => deliverAndVerify(message, {
+        capture: () => remote.capture(200),
+        deliver: () => remote.input(message, { literal: true, enter: true }),
+        clear: async (count: number) => { for (let i = 0; i < count; i++) await remote.input('BSpace', { literal: false, enter: false }) },
+      }))
+      if (submitted) return { data: { success: true, message: 'Message sent to session', sessionName, verified: true }, status: 200 }
+      return invalidRequest(NOT_SUBMITTED_MESSAGE)
+    } catch (err) {
+      return operationFailed('reach the remote agent', (err as Error).message)
+    }
   }
 
   // The live tmux session decides, not the registry's stored list: that list is not refreshed for an existing agent,

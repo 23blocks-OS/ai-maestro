@@ -417,7 +417,8 @@ export interface AgentDeployment {
 
   // Cloud deployment details (container-based agents)
   cloud?: {
-    provider: 'aws' | 'gcp' | 'digitalocean' | 'azure' | 'local-container'
+    // 'remote': an agent in another machine, driven through its own HTTP API (lib/remote-agent-client.ts)
+    provider: 'aws' | 'gcp' | 'digitalocean' | 'azure' | 'local-container' | 'remote'
     region?: string
     instanceType?: string
     instanceId?: string
@@ -428,6 +429,10 @@ export interface AgentDeployment {
     containerName?: string            // Docker container name
     status?: 'provisioning' | 'running' | 'stopped' | 'error'
     runtime?: string                  // Runtime variant (e.g., 'ec2-native', 'ecs-fargate')
+    // provider 'remote' only. The registry holds vault entry NAMES, never a token's value.
+    apiUrl?: string                   // The agent server's HTTP base (e.g., http://10.0.0.5:23000)
+    tokenSecret?: string              // Vault entry with the bearer this host presents to the agent
+    hostTokenSecret?: string          // Vault entry with the bearer the agent presents to this host (heartbeat)
   }
 
   // Sandbox configuration (currently consumed by cloud/container deployments)
@@ -640,6 +645,9 @@ export interface CreateAgentRequest {
   createSession?: boolean       // Auto-create tmux session
   sessionIndex?: number         // Session index to create (default 0)
   deploymentType?: DeploymentType // Where to deploy (local or cloud)
+  // A remote agent (provider 'remote'): apiUrl, tokenSecret, hostTokenSecret, optional websocketUrl.
+  // Checked by validateRemoteDeployment (lib/remote-agent-client.ts)
+  deployment?: { type?: DeploymentType; cloud?: Record<string, unknown> }
   hostId?: string               // Target host for agent creation (defaults to 'local')
   owner?: string
   role?: AgentRole              // Messaging role (default: 'member')

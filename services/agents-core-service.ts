@@ -69,6 +69,7 @@ import {
   unlinkSession,
   trustProjectDirectory,
   folderOwner,
+  setRemoteCloudStatus,
 } from '@/lib/agent-registry'
 import { resolveAgentIdentifier } from '@/lib/messageQueue'
 import { getHosts, getPeerHosts, getSelfHost, getSelfHostId, isSelf, updateHostRaw } from '@/lib/hosts-config'
@@ -95,6 +96,7 @@ import {
   stopContainer,
   tmuxHasSessionInContainer,
 } from '@/lib/container-utils'
+import { isRemoteAgent, remoteClientFor, remoteProgramName, remoteSessionExists, remoteTokenNames, ampPublicKeyProblem, newRemoteToken, validateRemoteDeployment, REMOTE_PROVIDER, type RemoteAgentClient } from '@/lib/remote-agent-client'
 import type { Host } from '@/types/host'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { resolveWorkingDirectory } from '@/lib/working-directory'
@@ -453,19 +455,50 @@ async function executeHook(
 }
 
 /**
+ * The agent's tmux pane when it is not on this host: inside a local container (docker exec) or in another machine
+ * (a remote agent's HTTP API). The wake-time helpers below poll and type through it.
+ */
+interface AgentPane {
+  label: string
+  hasSession(): Promise<boolean>
+  /** The pane's last lines; '' when it cannot be read, so a poll keeps going */
+  capture(lines: number): Promise<string>
+  sendKeys(text: string, opts: { literal?: boolean; enter?: boolean }): Promise<void>
+}
+
+function containerPane(containerName: string, sessionName: string): AgentPane {
+  return {
+    label: `${containerName}/${sessionName}`,
+    hasSession: () => tmuxHasSessionInContainer(containerName, sessionName),
+    capture: (lines) => capturePaneFromContainer(containerName, sessionName, lines),
+    sendKeys: (text, opts) => sendKeysToContainer(containerName, sessionName, text, opts),
+  }
+}
+
+function remotePane(client: RemoteAgentClient, label: string): AgentPane {
+  return {
+    label: `remote ${label}`,
+    hasSession: () => client.sessionExists().catch(() => false),
+    capture: (lines) => client.capture(lines).catch(() => ''),
+    async sendKeys(text, opts) {
+      await client.input(text, { literal: opts.literal !== false, enter: !!opts.enter })
+    },
+  }
+}
+
+/**
  * Poll until the in-container tmux server has the named session ready, or
  * give up. agent-server.js inside the container creates the session within
  * ~1s of `docker start`; 5s ceiling leaves headroom without slowing the
  * happy-path wake. Returns true if the session appeared.
  */
 async function waitForContainerTmux(
-  containerName: string,
-  sessionName: string,
+  pane: AgentPane,
   { timeoutMs = 5000, pollIntervalMs = 250 } = {}
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (await tmuxHasSessionInContainer(containerName, sessionName)) return true
+    if (await pane.hasSession()) return true
     await new Promise(resolve => setTimeout(resolve, pollIntervalMs))
   }
   return false
@@ -498,8 +531,7 @@ export const FIRST_RUN_MODAL_PATTERN = /Trust folder|Trust this folder|Don'?t tr
  * a shell instead of the AI program.
  */
 async function waitForPromptInContainer(
-  containerName: string,
-  sessionName: string,
+  pane: AgentPane,
   { timeoutMs = 30000, pollIntervalMs = 500, initialDelayMs = 2000 } = {}
 ): Promise<boolean> {
   await new Promise(resolve => setTimeout(resolve, initialDelayMs))
@@ -509,7 +541,7 @@ async function waitForPromptInContainer(
   let modalDismissCount = 0
 
   while (Date.now() < deadline) {
-    const paneContent = await capturePaneFromContainer(containerName, sessionName, 50)
+    const paneContent = await pane.capture(50)
     const cleaned = paneContent.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g, '')
       .replace(/─[─-╿]*/g, '')
     const lines = cleaned.split('\n').filter((l: string) => l.trim().length > 0)
@@ -518,9 +550,9 @@ async function waitForPromptInContainer(
     // Cap dismisses at 3 — one per modal claude could plausibly stack
     // (theme + trust + future). Beyond that something is wrong; bail.
     if (modalDismissCount < 3 && FIRST_RUN_MODAL_PATTERN.test(tail)) {
-      console.log(`[Wake/Cloud] First-run modal detected in ${containerName} (dismiss #${modalDismissCount + 1}), pressing Enter to accept default`)
+      console.log(`[Wake/Cloud] First-run modal detected in ${pane.label} (dismiss #${modalDismissCount + 1}), pressing Enter to accept default`)
       try {
-        await sendKeysToContainer(containerName, sessionName, '', { literal: false, enter: true })
+        await pane.sendKeys('', { literal: false, enter: true })
         modalDismissCount += 1
       } catch (err) {
         console.warn(`[Wake/Cloud] Modal auto-dismiss failed:`, err)
@@ -530,14 +562,14 @@ async function waitForPromptInContainer(
     }
 
     if (promptPattern.test(tail) || tuiReadyPattern.test(tail)) {
-      console.log(`[Wake/Cloud] Prompt detected in ${containerName}/${sessionName}`)
+      console.log(`[Wake/Cloud] Prompt detected in ${pane.label}`)
       return true
     }
     await new Promise(resolve => setTimeout(resolve, pollIntervalMs))
   }
 
   console.warn(
-    `[Wake/Cloud] Prompt not detected in ${containerName}/${sessionName} after ${timeoutMs}ms ` +
+    `[Wake/Cloud] Prompt not detected in ${pane.label} after ${timeoutMs}ms ` +
     `(modalDismissCount=${modalDismissCount}). Proceeding to dispatch hook anyway. ` +
     `If this is a codex container, the hook may be lost — codex first-launch shows a non-Trust ` +
     `auth picker that this handler does not dismiss; see PR #90 known-issue.`
@@ -555,8 +587,7 @@ async function waitForPromptInContainer(
  * to unify both behind a single primitive.
  */
 async function executeHookInContainer(
-  containerName: string,
-  sessionName: string,
+  pane: AgentPane,
   hookValue: string,
   variables: Record<string, string> = {},
   meshPrimer: string = '',
@@ -566,16 +597,16 @@ async function executeHookInContainer(
     resolved = resolved.replaceAll(`\${${key}}`, value)
   }
 
-  await waitForPromptInContainer(containerName, sessionName)
+  await waitForPromptInContainer(pane)
 
   if (resolved.startsWith('prompt:')) {
     const userPrompt = resolved.slice('prompt:'.length).trim()
     const finalPrompt = meshPrimer ? `${meshPrimer}\n\n${userPrompt}` : userPrompt
-    await sendKeysToContainer(containerName, sessionName, finalPrompt, { literal: true, enter: true })
+    await pane.sendKeys(finalPrompt, { literal: true, enter: true })
   } else {
     const sanitized = sanitizeArgs(resolved)
     if (sanitized) {
-      await sendKeysToContainer(containerName, sessionName, sanitized, { literal: true, enter: true })
+      await pane.sendKeys(sanitized, { literal: true, enter: true })
     }
   }
 }
@@ -1118,6 +1149,8 @@ export function searchAgentsByQuery(query: string): ServiceResult<{ agents: Agen
 
 export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): ServiceResult<{ agent: Agent }> {
   try {
+    // A remote agent needs its tokens written to the vault first: createRemoteAgent (the routes send it there)
+    if (body?.deployment?.cloud?.provider === REMOTE_PROVIDER) return invalidRequest('A remote agent is created by createRemoteAgent')
     const copilotProblem = checkCopilotFields(body)
     if (copilotProblem) return invalidRequest(copilotProblem)
     if (body.humanManager !== undefined || body.managerAgentId !== undefined) {
@@ -1142,6 +1175,118 @@ export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): 
   } catch (error) {
     console.error('Failed to create agent:', error)
     return invalidRequest((error as Error).message || 'Failed to create agent')
+  }
+}
+
+type RemoteVault = {
+  setSecret: (name: string, value: string) => Promise<void>
+  deleteSecret: (name: string) => Promise<unknown>
+}
+
+/**
+ * POST /api/agents with deployment.cloud.provider 'remote': an agent in another machine.
+ *
+ * The caller (the machine driver) gives apiUrl, optionally websocketUrl, and ampPublicKey: the agent's Ed25519
+ * public key, generated in the agent's machine (the private key never reaches this host). It never names a vault
+ * entry. AI Maestro picks the agent's id, derives the two entry names from it (remoteTokenNames), generates both
+ * bearer values and writes them to the vault, creates the record, and registers ampPublicKey for it through
+ * registerAgent (services/amp-service.ts), the function POST /api/v1/register runs, as this host's own call: the
+ * same checks, and it adopts this registry agent. AMP is unchanged.
+ *
+ * The answer carries AGENT_TOKEN, AIMAESTRO_HOST_TOKEN and AMP_API_KEY ONCE, for the operator to place on the
+ * agent machine. No other route returns them; amp-auth stores only the API key's hash. If any step fails, the
+ * record and the vault entries are removed.
+ */
+export async function createRemoteAgent(
+  body: CreateAgentRequest,
+  caller?: PolicyParty,
+  vault?: RemoteVault
+): Promise<ServiceResult<{
+  agent: Agent
+  remoteTokens: { AGENT_TOKEN: string; AIMAESTRO_HOST_TOKEN: string; AMP_API_KEY: string }
+  amp: { address: string }
+}>> {
+  const cloudIn = (body?.deployment?.cloud || {}) as Record<string, unknown>
+  if (cloudIn.provider !== REMOTE_PROVIDER) return invalidRequest(`deployment.cloud.provider must be '${REMOTE_PROVIDER}'`)
+  if (cloudIn.tokenSecret !== undefined || cloudIn.hostTokenSecret !== undefined) {
+    return invalidRequest('tokenSecret and hostTokenSecret are set by AI Maestro; a caller cannot name a vault entry')
+  }
+  const id = uuidv4()
+  const checked = validateRemoteDeployment(cloudIn, id)
+  if (!checked.ok) return invalidRequest(checked.error)
+  const keyProblem = ampPublicKeyProblem(cloudIn.ampPublicKey)
+  if (keyProblem) return invalidRequest(keyProblem)
+  const ampPublicKey = cloudIn.ampPublicKey as string
+  // The same checks as any creation, before anything is written
+  const { deployment: _d, ...rest } = body
+  void _d
+  let dry = { ...rest, id } as CreateAgentRequest
+  const copilotProblem = checkCopilotFields(dry)
+  if (copilotProblem) return invalidRequest(copilotProblem)
+  if (dry.humanManager !== undefined || dry.managerAgentId !== undefined) {
+    const parsed = parseManagerPatch({}, { humanManager: dry.humanManager, managerAgentId: dry.managerAgentId })
+    if (!parsed.ok) return invalidRequest(parsed.message)
+    dry = { ...dry, humanManager: parsed.value.humanManager, managerAgentId: parsed.value.managerAgentId }
+  }
+  const badType = typeProblem(dry.type, dry.brain, installedBases())
+  if (badType) return invalidRequest(badType)
+  const party = agentParty({ name: body.name, hostId: body.hostId })
+  // Creating it writes two vault entries: the same gate as naming one (lib/agent-credential.ts)
+  const refused = governanceCheck('agent.create', party, caller) || governanceCheck('secret.grant', party, caller)
+  if (refused) return policyDeniedResult(refused)
+  if (body.credential !== undefined && body.credential !== null) return invalidRequest('A remote agent keeps its own credentials in its machine')
+
+  const v: RemoteVault = vault ?? (await import('@/lib/secret-vault.mjs'))
+  const names = remoteTokenNames(id)
+  const agentToken = newRemoteToken()
+  const hostToken = newRemoteToken()
+  let created = false
+  const undo = async () => {
+    if (created) { try { deleteAgent(id, true) } catch { /* the record stays; the error below says why */ } }
+    for (const n of [names.tokenSecret, names.hostTokenSecret]) await v.deleteSecret(n).catch(() => {})
+  }
+  try {
+    await v.setSecret(names.tokenSecret, agentToken)
+    await v.setSecret(names.hostTokenSecret, hostToken)
+  } catch (err) {
+    await undo()
+    return operationFailed('store the remote agent tokens in the vault', (err as Error).message)
+  }
+  let agent: Agent
+  try {
+    agent = createAgent({ ...dry, deployment: { type: 'cloud', cloud: { ...checked.cloud } } })
+    created = true
+  } catch (error) {
+    await undo()
+    return invalidRequest((error as Error).message || 'Failed to create agent')
+  }
+  // Its AMP identity: the key made in its machine, through the same function and checks as POST /api/v1/register
+  try {
+    const { registerAgent } = await import('@/services/amp-service')
+    const { getOrganization } = await import('@/lib/hosts-config-server.mjs')
+    const reg = await registerAgent({
+      tenant: getOrganization() || '',
+      name: agent.name,
+      public_key: ampPublicKey,
+      key_algorithm: 'Ed25519',
+      ...(agent.program ? { program: agent.program } : {}),
+    }, null)
+    const d = reg.data as { api_key?: string; address?: string; error?: string; message?: string }
+    if (reg.status >= 300 || !d?.api_key) {
+      await undo()
+      return { data: { error: (d?.error || 'operation_failed') as any, message: `AMP registration refused: ${d?.message || reg.status}` }, status: reg.status >= 300 ? reg.status : 500 }
+    }
+    return {
+      data: {
+        agent: getAgent(id) || agent,
+        remoteTokens: { AGENT_TOKEN: agentToken, AIMAESTRO_HOST_TOKEN: hostToken, AMP_API_KEY: d.api_key },
+        amp: { address: d.address || '' },
+      },
+      status: 201,
+    }
+  } catch (error) {
+    await undo()
+    return operationFailed('register the remote agent with AMP', (error as Error).message)
   }
 }
 
@@ -1305,6 +1450,25 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
     // Mirrors hibernateAgent's cloud branch shape (line ~1804); soft-delete is
     // intentionally skipped — it's recoverable, and nuking the container would
     // defeat that.
+    // A remote agent's machine is not this host's to remove: a hard delete stops its program and session, best effort
+    if (hard && isRemoteAgent(agent)) {
+      try {
+        await remoteClientFor(agent).hibernate()
+      } catch (err) {
+        console.warn(`[Delete] remote agent ${agent.name} could not be stopped: ${(err as Error).message}`)
+      }
+      // Its two tokens go with it
+      try {
+        const vault = await import('@/lib/secret-vault.mjs')
+        const names = remoteTokenNames(agent.id)
+        for (const n of [names.tokenSecret, names.hostTokenSecret]) {
+          await vault.deleteSecret(n).catch((err: Error) => console.warn(`[Delete] vault entry ${n} not removed: ${err.message}`))
+        }
+      } catch (err) {
+        console.warn(`[Delete] remote agent ${agent.name}: tokens not removed: ${(err as Error).message}`)
+      }
+    }
+
     if (hard && agent.deployment?.type === 'cloud' && agent.deployment.cloud?.provider === 'local-container') {
       const containerName = agent.deployment.cloud.containerName
       if (containerName) {
@@ -2016,6 +2180,68 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
     // stops the wake, and only a program that will really launch is stored.
     if (remember) rememberLaunchChoice(agentId, { program: programOverride, permissionMode: params.permissionMode, launchOptions: params.launchOptions })
 
+    // ─── Remote agents: another machine, driven through its own API; never a host tmux fallback ───
+    if (isRemoteAgent(agent)) {
+      let client: RemoteAgentClient
+      try {
+        client = remoteClientFor(agent)
+      } catch (err) {
+        return invalidField('deployment.cloud', (err as Error).message)
+      }
+      let program: ReturnType<typeof remoteProgramName>
+      try {
+        program = startProgram ? remoteProgramName(programOverride || agent.program) : 'none'
+      } catch (err) {
+        return invalidField('program', (err as Error).message)
+      }
+      try {
+        const state = await client.status()
+        if (remoteSessionExists(state) && (state.running || program === 'none')) {
+          console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent already running`)
+          updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory)
+          setRemoteCloudStatus(agentId, 'running')
+          return {
+            data: {
+              success: true, agentId, name: agentName, sessionName, sessionIndex, workingDirectory,
+              woken: true, alreadyRunning: true,
+              message: `Agent "${agentName}" is already running in its machine`,
+            },
+            status: 200,
+          }
+        }
+        const started = await client.wake({ program, args: [], ...(agent.workingDirectory ? { cwd: agent.workingDirectory } : {}) })
+        console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent woken (program ${started.program || program})`)
+        updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory, true)
+        setRemoteCloudStatus(agentId, 'running')
+        if (agent.hooks?.['on-wake'] && program !== 'none') {
+          const hookVars: Record<string, string> = { projectDirectory: params.projectDirectory || workingDirectory, agentName }
+          const meshPrimer = loadMeshPrimer(agent)
+          const pane = remotePane(client, agentName)
+          ;(async () => {
+            if (!(await waitForContainerTmux(pane))) {
+              console.warn(`[Wake/Remote] session not ready in ${agentName}'s machine after timeout — skipping on-wake hook`)
+              return
+            }
+            await executeHookInContainer(pane, agent.hooks!['on-wake']!, hookVars, meshPrimer)
+          })().catch(err => console.warn(`[Wake/Remote] on-wake hook failed for ${agentName}:`, err))
+        }
+        return {
+          data: {
+            success: true, agentId, name: agentName, sessionName, sessionIndex, workingDirectory,
+            woken: true,
+            programStarted: program !== 'none' && started.started !== false,
+            hooksExecuted: !!agent.hooks?.['on-wake'] && program !== 'none',
+            message: `Agent "${agentName}" has been woken in its machine${program !== 'none' ? ` (${started.program || program})` : ''}`,
+          },
+          status: 200,
+        }
+      } catch (err) {
+        console.error(`[Wake] Remote agent ${agentName} (${agentId}) could not be woken: ${(err as Error).message}`)
+        setRemoteCloudStatus(agentId, 'error')
+        return operationFailed(`wake remote agent ${agentName}`, (err as Error).message)
+      }
+    }
+
     // ─── Cloud (containerized) agents: dispatch to docker before host tmux ───
     // Fixes swickson/ai-maestro#6 — without this branch, wakeAgent silently runs
     // every cloud agent on the host via tmux, bypassing the container sandbox.
@@ -2065,12 +2291,13 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
             }
             const meshPrimer = loadMeshPrimer(agent)
             ;(async () => {
-              const tmuxReady = await waitForContainerTmux(containerName, sessionName)
+              const pane = containerPane(containerName, sessionName)
+              const tmuxReady = await waitForContainerTmux(pane)
               if (!tmuxReady) {
                 console.warn(`[Wake/Cloud] tmux session ${sessionName} not ready in ${containerName} after timeout — skipping on-wake hook`)
                 return
               }
-              await executeHookInContainer(containerName, sessionName, agent.hooks!['on-wake']!, hookVars, meshPrimer)
+              await executeHookInContainer(pane, agent.hooks!['on-wake']!, hookVars, meshPrimer)
             })().catch(err => console.warn(`[Wake/Cloud] on-wake hook failed for ${agentName}:`, err))
           }
 
@@ -2405,6 +2632,27 @@ export async function hibernateAgent(agentId: string, params: HibernateAgentPara
 
     const runtime = getRuntime()
     const sessionName = computeSessionName(agentName, sessionIndex)
+
+    // ─── Remote agents: ask the agent's machine to stop the program and the session ───
+    if (isRemoteAgent(agent)) {
+      try {
+        const r = await remoteClientFor(agent).hibernate()
+        console.log(`[Hibernate] Agent ${agentName} (${agentId}) — REMOTE agent stopped (${r.stopped ? 'was running' : 'nothing ran'})`)
+        updateAgentSessionInRegistry(agentId, sessionIndex, 'offline')
+        setRemoteCloudStatus(agentId, 'stopped')
+        agentActivity.delete(agentId)
+        return {
+          data: {
+            success: true, agentId, name: agentName, sessionName, sessionIndex, hibernated: true,
+            message: `Agent "${agentName}" has been hibernated in its machine`,
+          },
+          status: 200,
+        }
+      } catch (err) {
+        console.error(`[Hibernate] Remote agent ${agentName} (${agentId}) could not be hibernated: ${(err as Error).message}`)
+        return operationFailed(`hibernate remote agent ${agentName}`, (err as Error).message)
+      }
+    }
 
     // ─── Cloud (containerized) agents: stop the docker container ─────────────
     // Mirrors wakeAgent's cloud branch (line ~1413). Without this, hibernate of

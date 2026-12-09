@@ -1105,6 +1105,19 @@ async function sendChatMessage(sessionName, message, approved) {
 }
 
 async function sendChatMessageNow(sessionName, message) {
+  // A remote agent (another machine) has no pane here: type through its API, with the same guard and proof
+  try {
+    const { getAgentByName } = await import('./lib/agent-registry.ts')
+    const agent = getAgentByName(sessionName)
+    if (agent?.deployment?.type === 'cloud' && agent.deployment.cloud?.provider === 'remote') {
+      const { sendRemoteChat } = await import('./lib/remote-agent-chat.ts')
+      const r = await sendRemoteChat(agent, message)
+      if (!r.ok) console.log(`[Chat] ${sessionName}: remote send failed: ${r.error.slice(0, 120)}`)
+      return r.ok ? { ok: true } : { ok: false, error: r.error }
+    }
+  } catch (err) {
+    console.error(`[Chat] ${sessionName}: remote agent lookup failed: ${err.message}`)
+  }
   // An agent that runs outside tmux (its own terminal or app) has no pane to type into. Say so:
   // tmux used to read the name as a prefix and typed the reply into another agent (2026-10-30).
   if (!tmuxRt.hasSessionSync(sessionName, { timeout: 2000 })) {
@@ -1590,6 +1603,7 @@ async function startServer(handleRequest) {
   // With retry logic for flaky networks
   // trackActivity: only for cloud containers, which have no status of their own. A peer host
   // reports its agents' status over /mesh; counting relay traffic made them flicker Working.
+  // upstreamHeaders: sent on the upstream WebSocket only (an agent's bearer); never logged, never sent to the client
   function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', trackActivity = false, upstreamHeaders = undefined) {
     const MAX_RETRIES = 5
     const RETRY_DELAYS = [500, 1000, 2000, 3000, 5000] // Exponential backoff
@@ -2349,7 +2363,7 @@ async function startServer(handleRequest) {
         }
         // websocketUrl is shape "ws://localhost:<port>/term"; strip the /term
         // path and convert to http so handleRemoteWorker can rebuild it.
-        const containerBaseUrl = cloudWsUrl
+        let containerBaseUrl = cloudWsUrl
           .replace(/\/term.*$/, '')
           .replace(/^ws:/, 'http:')
           .replace(/^wss:/, 'https:')
@@ -2360,12 +2374,29 @@ async function startServer(handleRequest) {
         if (query.rows) cloudParams.push(`rows=${query.rows}`)
         if (query.socket) cloudParams.push(`socket=${encodeURIComponent(query.socket)}`)
         const cloudExtraParams = cloudParams.length > 0 ? `&${cloudParams.join('&')}` : ''
-        console.log(`☁️  [CLOUD] Routing ${sessionName} (resolved to ${containerSessionName}) to container at ${containerBaseUrl}`)
-        // A container agent's server asks for its token off loopback (lib/agent-token.mjs)
-        const { readAgentToken } = await import('./lib/agent-token.mjs')
-        const agentToken = readAgentToken(cloudAgent.id)
-        handleRemoteWorker(ws, containerSessionName, containerBaseUrl, cloudExtraParams, true,
-          agentToken ? { Authorization: `Bearer ${agentToken}` } : undefined)
+        // The agent's bearer on the upstream socket, never logged or sent to the client. A remote agent (another
+        // machine): lib/remote-agent-client.ts checks the stored record again (same origin as apiUrl, no metadata
+        // address, its own vault entry) and reads the token. A container agent: its token file (lib/agent-token.mjs),
+        // which its server asks for off loopback.
+        let upstreamHeaders = undefined
+        if (cloudAgent.deployment.cloud?.provider === 'remote') {
+          try {
+            const { remoteUpstream } = await import('./lib/remote-agent-client.ts')
+            const up = await remoteUpstream(cloudAgent)
+            upstreamHeaders = up.headers
+            containerBaseUrl = up.websocketUrl.replace(/\/term.*$/, '').replace(/^ws:/, 'http:').replace(/^wss:/, 'https:')
+          } catch (err) {
+            console.error(`☁️  [CLOUD] Remote agent ${sessionName} refused: ${err.message}`)
+            ws.close(1011, 'Remote agent not reachable')
+            return
+          }
+        } else {
+          const { readAgentToken } = await import('./lib/agent-token.mjs')
+          const agentToken = readAgentToken(cloudAgent.id)
+          if (agentToken) upstreamHeaders = { Authorization: `Bearer ${agentToken}` }
+        }
+        console.log(`☁️  [CLOUD] Routing ${sessionName} (resolved to ${containerSessionName}) to ${cloudAgent.deployment.cloud?.provider === 'remote' ? 'remote agent' : 'container'} at ${containerBaseUrl}`)
+        handleRemoteWorker(ws, containerSessionName, containerBaseUrl, cloudExtraParams, true, upstreamHeaders)
         return
       }
     } catch (error) {

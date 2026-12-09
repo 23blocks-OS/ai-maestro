@@ -98,9 +98,9 @@ That's deliberate, and it follows from the one thing that defines this product: 
 
 ## Quick Start
 
-**Step 1. Get the iPhone app** to run your agents from your phone.
+**Step 1. Get the phone app** to run your agents from your phone.
 
-**[Coming soon on the App Store](https://getaimaestro.com/iphone.html)**. Free for 30 days, then $19.99 once; it funds AI Maestro.
+**[App Store (iPhone)](https://apps.apple.com/us/app/id6823011943)** · **[Google Play (Android)](https://play.google.com/store/apps/details?id=com.twentythreeblocks.aimaestro)**. Free for 30 days, then $19.99 once; it funds AI Maestro. [More about the app](https://getaimaestro.com/iphone.html).
 
 **Step 2. Install AI Maestro** on the computer where your agents run:
 
@@ -407,7 +407,7 @@ AI Maestro uses the open protocols under [github.com/agentmessaging](https://git
 
 ## Documentation
 
-The documentation site is **[aimaestro.sh](https://aimaestro.sh)** (install and guides). The project home, the iPhone app and the blog are at **[getaimaestro.com](https://getaimaestro.com)**. The Markdown files below are the same guides in this repository.
+The documentation site is **[aimaestro.sh](https://aimaestro.sh)** (install and guides). The project home, the phone app (iPhone and Android) and the blog are at **[getaimaestro.com](https://getaimaestro.com)**. The Markdown files below are the same guides in this repository.
 
 **New here?**
 - [Quick Start Guide](./docs/QUICKSTART.md) — Get up and running

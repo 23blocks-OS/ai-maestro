@@ -94,6 +94,8 @@ Agent can now:
 | `AGENT_PORT` | `23000` | HTTP and WebSocket port |
 | `AI_TOOL` | - | Program to start in the session at boot (empty = shell only) |
 | `AIMAESTRO_HOST_URL` | - | The host's URL, for the heartbeat (which carries the agent's token). Empty disables the heartbeat |
+| `AMP_DIR` | `~/.agent-messaging/agents/<AGENT_ID>` | The agent's AMP folder: its registration (the AMP key) and `messages/inbox/` |
+| `AMP_PROVIDER` | - | Which registration in `AMP_DIR/registrations/` to pull with, when there are several |
 | `AIMAESTRO_TRUSTED_ORIGINS` | - | Extra browser origins allowed on the `/term` upgrade, comma-separated (a reverse proxy), as in AI Maestro |
 | `ANTHROPIC_API_KEY` | - | Claude API key (required) |
 | `GITHUB_TOKEN` | - | GitHub Personal Access Token for git push (recommended) |
@@ -104,7 +106,27 @@ Agent can now:
 
 The agent server follows AI Maestro's access model (F058, `lib/access-token.mjs`): the network is the trust boundary, so a request from loopback needs no token, and every other request, including the `/term` WebSocket upgrade, must carry `Authorization: Bearer <AGENT_TOKEN>`, compared in constant time; otherwise `401`. The server listens beyond loopback only when a token is configured; without one it listens on `127.0.0.1` and logs a warning. A browser page from another site is refused on the upgrade (`lib/origin-guard.mjs`). `GET /health` is open and answers `{"status":"ok"}` and nothing else. AI Maestro creates one random token per container agent, publishes the port on `127.0.0.1` only, and presents the token when it opens the terminal. If you run the image yourself, give each agent its own random token (`openssl rand -hex 32`) and put TLS in front of the port when it crosses a network you do not control.
 
-`lib/access-token.mjs` and `lib/origin-guard.mjs` in this folder are copies of the repository's files, because the image is built from this folder; `tests/agent-container-libs.test.ts` fails when they drift. Tests: `npm install` here, then `node --test agent-server.test.js`.
+## HTTP API
+
+JSON in and out. `GET /health` is open; everything else needs the token off loopback.
+
+| Route | Does |
+|-------|------|
+| `GET /health` | `{"status":"ok"}` |
+| `GET /term` | Terminal WebSocket (node-pty bridge to tmux) |
+| `POST /api/input` | `{text, enter=true, literal=true}`: tmux send-keys into the session |
+| `GET /api/capture?lines=200` | `{text}`: the pane's last lines |
+| `GET /api/status` | `{agentId, session, program, running, lastActivity}` |
+| `POST /api/wake` | `{program, args=[], cwd}`: create the session if missing and start the program (`claude`, `codex`, `gemini`, `grok`, `copilot`, `pi`, `opencode`, `openclaw`, `cursor`, `aider`, or `none` for a shell). `{started, program}` |
+| `POST /api/hibernate` | Stop the program and the session. `{stopped}` |
+| `GET /api/transcripts` | `[{path, size, mtime}]` under `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini` (paths relative to `$HOME`) |
+| `GET /api/transcripts/file?path=<relative>` | The file's bytes, only inside those folders (max 50 MB) |
+
+## Messages
+
+Messages arrive through AMP, not through a route of this server. Every 60 s, after the heartbeat, the server pulls `GET /api/v1/messages/pending` from `AIMAESTRO_HOST_URL` with the agent's own AMP key (from its registration in `AMP_DIR/registrations/`), writes each message to `AMP_DIR/messages/inbox/<sender>/<id>.json` the way AI Maestro's inbox writer does (so `amp-inbox.sh` reads it), types the same notification line a local agent gets into the session, and then acknowledges with `POST /api/v1/messages/pending/ack`. A message written but not acknowledged comes back on the next pull and is recognised by its file.
+
+`lib/access-token.mjs` and `lib/origin-guard.mjs` in this folder are copies of the repository's files, because the image is built from this folder; `tests/agent-container-libs.test.ts` fails when they drift. Tests: `npm install` here, then `node --test agent-server.test.js agent-server-api.test.js`.
 
 ## Deploy to AWS
 

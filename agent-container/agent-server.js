@@ -5,6 +5,14 @@
  * Runs INSIDE an agent container next to the agent's tmux session and gives the AI Maestro host:
  *   - GET /term    the terminal WebSocket (node-pty bridge to tmux), unchanged protocol
  *   - GET /health  an open liveness probe that answers {"status":"ok"} and nothing else
+ *   - /api/*       the remote-agent API, so a host can drive an agent that shares no folder with it: input, capture,
+ *                  status, wake, hibernate, transcripts.
+ *
+ * Messages arrive through AMP, not through a route here: on the heartbeat's 60 s cycle the server pulls
+ * GET /api/v1/messages/pending from the host with the agent's own AMP key, writes each message into the agent's
+ * inbox as lib/amp-inbox-writer.ts lays it out, notifies the session with the line lib/notification-service.ts types
+ * for a local agent, and only then acknowledges (POST /api/v1/messages/pending/ack). A message that was written but
+ * not acknowledged comes back on the next pull and is recognised by its file, so it is neither lost nor notified twice.
  *
  * Access (the F058 model, lib/access-token.mjs): the network is the trust boundary, so a request from loopback needs
  * no token. Every other request needs `Authorization: Bearer <AGENT_TOKEN>`, compared in constant time
@@ -22,12 +30,88 @@
 
 const http = require('http')
 const fs = require('fs')
+const fsp = require('fs/promises')
 const os = require('os')
 const path = require('path')
+const crypto = require('crypto')
 const { execFile } = require('child_process')
 const { WebSocketServer } = require('ws')
 
 const HEARTBEAT_INTERVAL_MS = 60_000
+const JSON_BODY_LIMIT = 1024 * 1024            // 1 MB on JSON routes
+const TRANSCRIPT_FILE_LIMIT = 50 * 1024 * 1024 // 50 MB per transcript file
+const TRANSCRIPT_LIST_LIMIT = 5000
+const CAPTURE_LINES_DEFAULT = 200
+const CAPTURE_LINES_MAX = 50000
+const SUBMIT_DELAY_MS = 150
+const SHELLS = new Set(['bash', 'zsh', 'sh', 'dash', 'fish', 'ksh', 'tcsh', 'csh', 'login'])
+
+// ── Program names ───────────────────────────────────────────────────────────
+// Same mapping as lib/program-names.ts (matchProgramName / isNoProgramName). Paths to wrappers are not accepted
+// here: a remote caller names a program, it does not choose a binary.
+const PI_NAMES = new Set(['pi', 'pi-agent', 'pi-coding-agent'])
+const COPILOT_NAMES = new Set(['copilot', 'copilot-cli', 'github-copilot', 'github-copilot-cli'])
+
+function isNoProgramName(program) {
+  const lower = (program || '').trim().toLowerCase()
+  return lower === 'none' || lower === 'terminal'
+}
+
+function matchProgramName(program) {
+  const lower = (program || '').trim().toLowerCase()
+  if (!lower) return null
+  if (lower.includes('claude')) return 'claude'
+  if (lower.includes('codex')) return 'codex'
+  if (lower.includes('aider')) return 'aider'
+  if (lower.includes('cursor')) return 'cursor'
+  if (lower.includes('gemini')) return 'gemini'
+  if (lower.includes('opencode')) return 'opencode'
+  if (lower.includes('openclaw')) return 'openclaw'
+  if (lower.includes('grok')) return 'grok'
+  const whole = lower.replace(/\s+/g, '-')
+  if (PI_NAMES.has(whole)) return 'pi'
+  if (COPILOT_NAMES.has(whole)) return 'copilot'
+  return null
+}
+
+/** Single-quote one word for a POSIX shell. */
+function shellQuote(s) {
+  return `'${String(s).replace(/'/g, `'\\''`)}'`
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status }
+}
+
+function sendJson(res, status, body) {
+  const data = JSON.stringify(body)
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) })
+  res.end(data)
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    if (Number(req.headers['content-length'] || 0) > JSON_BODY_LIMIT) return reject(new HttpError(413, 'Body too large'))
+    const chunks = []
+    let size = 0
+    let failed = false
+    req.on('data', (chunk) => {
+      if (failed) return
+      size += chunk.length
+      if (size > JSON_BODY_LIMIT) { failed = true; req.resume(); return reject(new HttpError(413, 'Body too large')) }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      if (failed) return
+      const text = Buffer.concat(chunks).toString('utf8')
+      if (!text.trim()) return resolve({})
+      try { resolve(JSON.parse(text)) } catch { reject(new HttpError(400, 'Body is not valid JSON')) }
+    })
+    req.on('error', (err) => { if (!failed) { failed = true; reject(err) } })
+  })
+}
 
 let libs = null
 async function loadLibs() {
@@ -61,15 +145,19 @@ function loadToken(env) {
 }
 
 function configFromEnv(env = process.env) {
+  const agentId = env.AGENT_ID || 'agent-' + Math.random().toString(36).substring(7)
   return {
     port: env.AGENT_PORT !== undefined ? Number(env.AGENT_PORT) : 23000,
-    agentId: env.AGENT_ID || 'agent-' + Math.random().toString(36).substring(7),
+    agentId,
     sessionName: env.TMUX_SESSION_NAME || 'agent-session',
     workspace: env.WORKSPACE || '/workspace',
     aiTool: env.AI_TOOL || '',
     token: loadToken(env),
     hostUrl: env.AIMAESTRO_HOST_URL || '',
     trustedOrigins: env.AIMAESTRO_TRUSTED_ORIGINS || '',
+    home: os.homedir(),
+    ampDir: env.AMP_DIR || path.join(os.homedir(), '.agent-messaging', 'agents', agentId),
+    ampProvider: env.AMP_PROVIDER || '',
   }
 }
 
@@ -103,26 +191,325 @@ async function createAgentServer(cfg) {
     return access.sameToken(access.bearerOf(req.headers) || '', token)
   }
 
+  // ── tmux ──
+  const TARGET = `${SESSION_NAME}:0.0`
+
+  async function sessionExists() {
+    try { await run('tmux', ['has-session', '-t', `=${SESSION_NAME}`]); return true } catch { return false }
+  }
+
+  async function paneInfo() {
+    try {
+      const out = await run('tmux', ['display-message', '-p', '-t', TARGET, '#{pane_current_command}\t#{session_activity}'])
+      const [command, activity] = out.trim().split('\t')
+      const name = (command || '').replace(/^-/, '')
+      return {
+        program: name || null,
+        running: !!name && !SHELLS.has(name),
+        lastActivity: activity ? new Date(Number(activity) * 1000).toISOString() : null,
+      }
+    } catch {
+      return { program: null, running: false, lastActivity: null }
+    }
+  }
+
+  async function sendText(text, { enter = true, literal = true } = {}) {
+    if (text) await run('tmux', literal ? ['send-keys', '-t', TARGET, '-l', text] : ['send-keys', '-t', TARGET, text])
+    if (enter) {
+      if (text) await sleep(SUBMIT_DELAY_MS) // a TUI must see the text before the Enter
+      await run('tmux', ['send-keys', '-t', TARGET, 'Enter'])
+    }
+  }
+
+  // ── Transcripts ──
+  const home = cfg.home || os.homedir()
+  const transcriptRoots = [
+    path.join(home, '.claude', 'projects'),
+    path.join(home, '.codex', 'sessions'),
+    path.join(home, '.gemini'),
+  ]
+
+  async function listTranscripts() {
+    const files = []
+    for (const root of transcriptRoots) {
+      const stack = [root]
+      while (stack.length && files.length < TRANSCRIPT_LIST_LIMIT) {
+        const dir = stack.pop()
+        let entries
+        try { entries = await fsp.readdir(dir, { withFileTypes: true }) } catch { continue }
+        for (const e of entries) {
+          const p = path.join(dir, e.name)
+          if (e.isDirectory()) stack.push(p) // symlinks are neither followed nor listed
+          else if (e.isFile()) {
+            try {
+              const st = await fsp.stat(p)
+              files.push({ path: path.relative(home, p), size: st.size, mtime: st.mtime.toISOString() })
+            } catch { /* vanished */ }
+            if (files.length >= TRANSCRIPT_LIST_LIMIT) break
+          }
+        }
+      }
+    }
+    files.sort((a, b) => (a.mtime < b.mtime ? 1 : -1))
+    return files
+  }
+
+  /** Resolve a HOME-relative path; null unless its real path stays inside a transcript root. */
+  async function resolveTranscript(rel) {
+    if (typeof rel !== 'string' || !rel || rel.includes('\0') || path.isAbsolute(rel)) return null
+    if (rel.split(/[\\/]/).includes('..')) return null
+    let real
+    try { real = await fsp.realpath(path.join(home, rel)) } catch { return null }
+    for (const r of transcriptRoots) {
+      let root
+      try { root = await fsp.realpath(r) } catch { continue }
+      if (real.startsWith(root + path.sep)) return real
+    }
+    return null
+  }
+
+  // ── AMP delivery: pull, write, notify, acknowledge ──
+  // isSafeMessageId and sanitizeAddressForPath, as in lib/amp-inbox-writer.ts
+  const SAFE_MESSAGE_ID = /^[A-Za-z0-9_-]{1,128}$/
+  const senderDirOf = (address) => String(address || '').replace(/[@.]/g, '_').replace(/[^a-zA-Z0-9_-]/g, '')
+  const PULL_LIMIT = 100
+  const PULL_ROUNDS = 10
+
+  /**
+   * The agent's AMP registration with its host: AMP_PROVIDER when set, else the one whose apiUrl is on the host's
+   * origin, else the AI Maestro provider (*.aimaestro.local), else the only one. Null when there is none.
+   */
+  function ampRegistration() {
+    if (!cfg.ampDir) return null
+    const dir = path.join(cfg.ampDir, 'registrations')
+    let regs = []
+    try {
+      regs = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => {
+        try { return { provider: f.slice(0, -5), ...JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) } } catch { return null }
+      }).filter((r) => r && typeof r.apiKey === 'string' && r.apiKey)
+    } catch { return null }
+    const originOf = (u) => { try { return new URL(u).origin } catch { return '' } }
+    const reg = (cfg.ampProvider && regs.find((r) => r.provider === cfg.ampProvider)) ||
+      (cfg.hostUrl && regs.find((r) => originOf(r.apiUrl) === originOf(cfg.hostUrl))) ||
+      regs.find((r) => /\.aimaestro\.local$/.test(r.provider)) ||
+      (regs.length === 1 ? regs[0] : null)
+    if (!reg) return null
+    // The agent reaches its host at AIMAESTRO_HOST_URL; the registration's apiUrl may name the host differently.
+    const base = cfg.hostUrl ? `${cfg.hostUrl.replace(/\/$/, '')}/api/v1` : String(reg.apiUrl || '').replace(/\/$/, '')
+    return base ? { provider: reg.provider, apiKey: reg.apiKey, base } : null
+  }
+
+  function inboxHas(inbox, id) {
+    if (fs.existsSync(path.join(inbox, `${id}.json`))) return true
+    let dirs = []
+    try { dirs = fs.readdirSync(inbox, { withFileTypes: true }).filter((d) => d.isDirectory()) } catch { return false }
+    return dirs.some((d) => fs.existsSync(path.join(inbox, d.name, `${id}.json`)))
+  }
+
+  /** The stored message, in lib/amp-inbox-writer.ts's shape */
+  function storedMessage(m, provider) {
+    const e = m.envelope
+    return {
+      envelope: {
+        version: e.version || 'amp/0.1',
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        subject: e.subject,
+        priority: e.priority || 'normal',
+        timestamp: e.timestamp,
+        thread_id: e.thread_id || e.in_reply_to || e.id,
+        in_reply_to: e.in_reply_to || null,
+        reply_to: e.reply_to || e.from,
+        expires_at: e.expires_at || null,
+        signature: e.signature || null,
+      },
+      payload: m.payload,
+      metadata: { status: 'unread', queued_at: m.queued_at || e.timestamp, delivery_attempts: 1 },
+      local: { received_at: new Date().toISOString(), delivery_method: 'fetch', fetched_from: provider, status: 'unread' },
+      ...(m.sender_public_key ? { sender_public_key: m.sender_public_key } : {}),
+    }
+  }
+
+  // The notification line, as lib/notification-service.ts formats it for a local agent
+  const messageRef = (id) => (String(id || '').replace(/[^a-zA-Z0-9]/g, '').slice(-8) || 'nomsgid')
+  const toSingleLine = (text, max) => {
+    const flat = String(text).replace(/\s+/g, ' ').trim()
+    return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+  }
+  const ADDRESS_RE = /^[A-Za-z0-9._-]{1,128}@[A-Za-z0-9._:-]{1,255}$/
+  function formatNotification(stored) {
+    const e = stored.envelope
+    const payload = stored.payload || {}
+    const from = typeof e.from === 'string' ? e.from.trim() : ''
+    const sender = ADDRESS_RE.test(from) ? from : toSingleLine(from.split('@')[0] || 'unknown', 128)
+    const priorityPrefix = e.priority === 'urgent' ? '🔴 [URGENT] ' : e.priority === 'high' ? '🟠 [HIGH] ' : ''
+    const format = process.env.NOTIFICATION_FORMAT || '[MESSAGE] {subject} — from {from}'
+    const line = format.replace('{from}', sender).replace('{subject}', toSingleLine(e.subject || '', 200))
+    const body = typeof payload.message === 'string' ? payload.message
+      : payload.message != null ? JSON.stringify(payload.message) : ''
+    const tail = body ? ` — ${toSingleLine(body, 400)}` : ''
+    return `${priorityPrefix}[#${messageRef(e.id)}] ${line}${tail}`
+  }
+
+  async function notifySession(stored) {
+    if (process.env.NOTIFICATIONS_ENABLED === 'false') return false
+    const skip = (process.env.NOTIFICATION_SKIP_TYPES || 'system,heartbeat').split(',')
+    const type = stored.payload && stored.payload.type
+    if (type && skip.includes(type)) return false
+    if (!(await sessionExists())) return false
+    const text = formatNotification(stored)
+    // A program in the pane takes the text as a prompt; a bare shell would run it, so wrap it in echo.
+    const { running } = await paneInfo()
+    await sendText(running ? text : `echo '${text.replace(/'/g, `'\\''`)}'`)
+    return true
+  }
+
+  let pulling = null
+  /**
+   * One pull cycle. Resolves { written, notified, acknowledged, skipped } or rejects on a network or HTTP error;
+   * whatever was written before the error stays written and unacknowledged, and the next pull finishes it.
+   */
+  function pullMessages() {
+    if (pulling) return pulling
+    pulling = (async () => {
+      const result = { written: 0, notified: 0, acknowledged: 0, skipped: 0 }
+      const reg = ampRegistration()
+      if (!reg) return { ...result, reason: 'no AMP registration' }
+      const inbox = path.join(cfg.ampDir, 'messages', 'inbox')
+      const headers = { Authorization: `Bearer ${reg.apiKey}`, Accept: 'application/json' }
+      for (let round = 0; round < PULL_ROUNDS; round++) {
+        const res = await fetch(`${reg.base}/messages/pending?limit=${PULL_LIMIT}`, { headers, signal: AbortSignal.timeout(10_000) })
+        if (!res.ok) throw new Error(`pending: HTTP ${res.status}`)
+        const { messages = [], remaining = 0 } = await res.json()
+        const ack = []
+        for (const m of messages) {
+          const id = m && m.envelope && m.envelope.id
+          const senderDir = senderDirOf(m && m.envelope && m.envelope.from)
+          // Left in the queue, not acknowledged: the relay's TTL removes it, and nothing is lost by our hand.
+          if (typeof id !== 'string' || !SAFE_MESSAGE_ID.test(id) || !senderDir) { result.skipped++; continue }
+          if (!inboxHas(inbox, id)) {
+            const stored = storedMessage(m, reg.provider)
+            const dir = path.join(inbox, senderDir)
+            await fsp.mkdir(dir, { recursive: true })
+            const tmp = path.join(dir, `.${id}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`)
+            await fsp.writeFile(tmp, JSON.stringify(stored, null, 2), { mode: 0o600 })
+            await fsp.rename(tmp, path.join(dir, `${id}.json`))
+            result.written++
+            try { if (await notifySession(stored)) result.notified++ } catch (err) {
+              console.error(`✗ Notification for ${id} failed: ${err.message}`)
+            }
+          }
+          ack.push(id)
+        }
+        if (ack.length) {
+          const r = await fetch(`${reg.base}/messages/pending/ack`, {
+            method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: ack }), signal: AbortSignal.timeout(10_000),
+          })
+          if (!r.ok) throw new Error(`ack: HTTP ${r.status}`)
+          result.acknowledged += ack.length
+        }
+        if (!remaining || !ack.length) break
+      }
+      return result
+    })().finally(() => { pulling = null })
+    return pulling
+  }
+
+  // ── Routes behind the token ──
+  async function api(req, res, url) {
+    switch (`${req.method} ${url.pathname}`) {
+      case 'GET /': {
+        res.writeHead(200, { 'Content-Type': 'text/plain' })
+        return res.end(`AI Maestro Agent: ${cfg.agentId}\n`)
+      }
+
+      case 'POST /api/input': {
+        const body = await readJsonBody(req)
+        if (typeof body.text !== 'string') throw new HttpError(400, 'text must be a string')
+        if (!(await sessionExists())) throw new HttpError(409, 'No session')
+        await sendText(body.text, { enter: body.enter !== false, literal: body.literal !== false })
+        return sendJson(res, 200, { ok: true })
+      }
+
+      case 'GET /api/capture': {
+        const n = Number(url.searchParams.get('lines') || CAPTURE_LINES_DEFAULT)
+        const lines = Number.isFinite(n) ? Math.min(Math.max(Math.trunc(n), 1), CAPTURE_LINES_MAX) : CAPTURE_LINES_DEFAULT
+        if (!(await sessionExists())) throw new HttpError(409, 'No session')
+        return sendJson(res, 200, { text: await run('tmux', ['capture-pane', '-p', '-J', '-t', TARGET, '-S', `-${lines}`]) })
+      }
+
+      case 'GET /api/status': {
+        const exists = await sessionExists()
+        const info = exists ? await paneInfo() : { program: null, running: false, lastActivity: null }
+        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity })
+      }
+
+      case 'POST /api/wake': {
+        const body = await readJsonBody(req)
+        const name = typeof body.program === 'string' ? body.program : ''
+        const none = isNoProgramName(name)
+        const command = none ? null : matchProgramName(name)
+        if (!none && !command) throw new HttpError(400, 'Unknown program')
+        const args = body.args === undefined ? [] : body.args
+        if (!Array.isArray(args) || args.some((a) => typeof a !== 'string' || /[\x00-\x1f\x7f]/.test(a))) {
+          throw new HttpError(400, 'args must be an array of single-line strings')
+        }
+        let cwd = null
+        if (body.cwd !== undefined) {
+          if (typeof body.cwd !== 'string' || !path.isAbsolute(body.cwd)) throw new HttpError(400, 'cwd must be an absolute path')
+          const st = await fsp.stat(body.cwd).catch(() => null)
+          if (!st || !st.isDirectory()) throw new HttpError(400, 'cwd is not a directory')
+          cwd = body.cwd
+        }
+        const existed = await sessionExists()
+        if (!existed) await run('tmux', ['new-session', '-d', '-s', SESSION_NAME, '-c', cwd || cfg.workspace])
+        if (!command) return sendJson(res, 200, { started: !existed, program: 'none' })
+        if ((await paneInfo()).running) return sendJson(res, 200, { started: false, program: command, reason: 'A program is already running' })
+        // CI is unset so the program sees an interactive environment (the image sets CI=true for its build).
+        const cd = existed && cwd ? `cd ${shellQuote(cwd)} && ` : ''
+        await sendText(`${cd}unset CI && ${[command, ...args.map(shellQuote)].join(' ')}`)
+        return sendJson(res, 200, { started: true, program: command })
+      }
+
+      case 'POST /api/hibernate': {
+        if (!(await sessionExists())) return sendJson(res, 200, { stopped: false })
+        for (const s of sessions.values()) s.clients.forEach((c) => c.close(1000, 'Hibernated'))
+        await run('tmux', ['kill-session', '-t', `=${SESSION_NAME}`])
+        return sendJson(res, 200, { stopped: true })
+      }
+
+      case 'GET /api/transcripts':
+        return sendJson(res, 200, await listTranscripts())
+
+      case 'GET /api/transcripts/file': {
+        const real = await resolveTranscript(url.searchParams.get('path'))
+        const st = real ? await fsp.stat(real).catch(() => null) : null
+        if (!st || !st.isFile()) return sendJson(res, 404, { error: 'Not found' })
+        if (st.size > TRANSCRIPT_FILE_LIMIT) return sendJson(res, 413, { error: 'File larger than 50 MB' })
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': st.size })
+        if (st.size === 0) return res.end()
+        fs.createReadStream(real, { start: 0, end: st.size - 1 }).pipe(res)
+        return
+      }
+
+      default:
+        return sendJson(res, 404, { error: 'Not found' })
+    }
+  }
+
   const httpServer = http.createServer((req, res) => {
-    const { pathname } = new URL(req.url, 'http://agent.invalid')
-    if (req.method === 'GET' && pathname === '/health') {
-      res.writeHead(200, { 'Content-Type': 'application/json' })
-      return res.end(JSON.stringify({ status: 'ok' }))
-    }
-    if (!originGuard.check(req).allow) {
-      res.writeHead(403, { 'Content-Type': 'application/json' })
-      return res.end(JSON.stringify({ error: 'cross-origin request refused' }))
-    }
-    if (!authorized(req)) {
-      res.writeHead(401, { 'Content-Type': 'application/json' })
-      return res.end(JSON.stringify({ error: 'Unauthorized' }))
-    }
-    if (req.method === 'GET' && pathname === '/') {
-      res.writeHead(200, { 'Content-Type': 'text/plain' })
-      return res.end(`AI Maestro Agent: ${cfg.agentId}\n`)
-    }
-    res.writeHead(404, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ error: 'Not found' }))
+    const url = new URL(req.url, 'http://agent.invalid')
+    if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, 200, { status: 'ok' })
+    if (!originGuard.check(req).allow) return sendJson(res, 403, { error: 'cross-origin request refused' })
+    if (!authorized(req)) return sendJson(res, 401, { error: 'Unauthorized' })
+    api(req, res, url).catch((err) => {
+      const status = err instanceof HttpError ? err.status : 500
+      if (status === 500) console.error(`✗ ${req.method} ${url.pathname}: ${err.message}`)
+      if (!res.headersSent) sendJson(res, status, { error: status === 500 ? 'Internal error' : err.message })
+      else res.destroy()
+    })
   })
 
   // ── Terminal WebSocket ──
@@ -292,7 +679,7 @@ async function createAgentServer(cfg) {
     return new Promise((resolve) => httpServer.close(() => resolve()))
   }
 
-  return { httpServer, listen, close }
+  return { httpServer, listen, close, pullMessages }
 }
 
 // ── Startup tasks (only when run as a program) ─────────────────────────────
@@ -336,28 +723,37 @@ async function initializeTmuxSession(cfg) {
   }
 }
 
-// Periodic heartbeat so the host's agent list reports this agent online (hasRecentHeartbeat). It carries the
-// agent's token; the host's heartbeat route checks it for an agent that has one.
-function startHeartbeat(cfg) {
-  if (!cfg.hostUrl) {
-    console.log(`ℹ AIMAESTRO_HOST_URL not set — heartbeat disabled`)
-    return null
-  }
-  const url = `${cfg.hostUrl.replace(/\/$/, '')}/api/agents/${encodeURIComponent(cfg.agentId)}/heartbeat`
+// Every 60 s: the heartbeat, so the host's agent list reports this agent online (hasRecentHeartbeat), carrying the
+// agent's token, which the host's heartbeat route checks; then a pull of pending AMP messages.
+function startHeartbeat(cfg, server) {
+  const url = cfg.hostUrl
+    ? `${cfg.hostUrl.replace(/\/$/, '')}/api/agents/${encodeURIComponent(cfg.agentId)}/heartbeat` : null
+  if (url) console.log(`ℹ Heartbeat enabled: POST ${url} every ${HEARTBEAT_INTERVAL_MS / 1000}s`)
+  else console.log(`ℹ AIMAESTRO_HOST_URL not set — heartbeat disabled`)
   const headers = { 'Content-Type': 'application/json' }
   if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`
-  console.log(`ℹ Heartbeat enabled: POST ${url} every ${HEARTBEAT_INTERVAL_MS / 1000}s`)
   let lastErrorMessage = null
+  let lastPullError = null
   const beat = async () => {
+    if (url) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST', headers, body: JSON.stringify({ status: 'active' }), signal: AbortSignal.timeout(10_000),
+        })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        if (lastErrorMessage) { console.log(`✓ Heartbeat recovered`); lastErrorMessage = null }
+      } catch (err) {
+        const msg = err.message || String(err)
+        if (msg !== lastErrorMessage) { console.error(`✗ Heartbeat failed: ${msg}`); lastErrorMessage = msg }
+      }
+    }
     try {
-      const res = await fetch(url, {
-        method: 'POST', headers, body: JSON.stringify({ status: 'active' }), signal: AbortSignal.timeout(10_000),
-      })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      if (lastErrorMessage) { console.log(`✓ Heartbeat recovered`); lastErrorMessage = null }
+      const r = await server.pullMessages()
+      if (r.written) console.log(`✓ AMP: ${r.written} message(s) delivered to the inbox`)
+      lastPullError = null
     } catch (err) {
       const msg = err.message || String(err)
-      if (msg !== lastErrorMessage) { console.error(`✗ Heartbeat failed: ${msg}`); lastErrorMessage = msg }
+      if (msg !== lastPullError) { console.error(`✗ AMP pull failed: ${msg}`); lastPullError = msg }
     }
   }
   beat()
@@ -372,7 +768,7 @@ async function main() {
   console.log(`✓ Agent server listening on ${addr.address}:${addr.port} (${cfg.token ? 'token required off loopback' : 'loopback only'})`)
   await configureGit()
   await initializeTmuxSession(cfg)
-  const heartbeatTimer = startHeartbeat(cfg)
+  const heartbeatTimer = startHeartbeat(cfg, server)
 
   process.on('SIGTERM', async () => {
     console.log('\nReceived SIGTERM, shutting down gracefully...')
@@ -390,4 +786,4 @@ if (require.main === module) {
   })
 }
 
-module.exports = { createAgentServer, configFromEnv }
+module.exports = { createAgentServer, configFromEnv, matchProgramName, isNoProgramName }

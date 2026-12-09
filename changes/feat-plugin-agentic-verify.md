@@ -1,0 +1,1 @@
+- Plugin 1.19.49: the agentic-verify skill, an independent checker that verifies finished work meets its goal without seeing the builder's claims.

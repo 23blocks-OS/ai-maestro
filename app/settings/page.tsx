@@ -55,7 +55,8 @@ export default function SettingsPage() {
         <SettingsSidebar activeSection={activeSection} onSectionChange={setActiveSection} />
 
         {/* Content Area */}
-        <div className="flex-1 overflow-y-auto">
+        {/* relative: hidden screen-reader labels (sr-only, absolute) stay inside the scroll box instead of stretching the page */}
+        <div className="relative flex-1 min-w-0 overflow-y-auto">
           {activeSection === 'hosts' && <HostsSection />}
           {activeSection === 'accounts' && <AccountsSection />}
           {activeSection === 'doctor' && <DoctorSection />}

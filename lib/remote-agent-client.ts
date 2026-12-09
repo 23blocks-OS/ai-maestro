@@ -111,15 +111,25 @@ function embeddedV4(h: string): string | null {
   if (zero(0, 4) && g[4] === 0xffff && g[5] === 0) return v4(g[6], g[7])       // ::ffff:0:a.b.c.d
   if (zero(0, 6) && (g[6] !== 0 || g[7] > 1)) return v4(g[6], g[7])           // ::a.b.c.d
   if (g[0] === 0x64 && g[1] === 0xff9b && (zero(2, 6) || g[2] === 1)) return v4(g[6], g[7]) // NAT64
-  if (g[0] === 0x2002) return v4(g[1], g[2])                                    // 6to4
   return null
+}
+
+/** The IPv4 address in a 6to4 literal (2002::/16, bits 16-47), else null */
+function sixToFourV4(h: string): string | null {
+  const g = ipv6Groups(h)
+  return g && g[0] === 0x2002 ? `${g[1] >> 8}.${g[1] & 255}.${g[2] >> 8}.${g[2] & 255}` : null
 }
 
 type HostClass = 'blocked' | 'local' | 'public'
 
 /** Classify a URL hostname: blocked (link-local, metadata), local (cleartext allowed) or public (TLS required) */
 export function classifyHost(hostname: string): HostClass {
-  let h = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
+  // Every trailing dot: 'metadata.google.internal..' is the same name to a resolver
+  let h = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '')
+  // 6to4 reaches its IPv4 address through a relay on the public internet: a blocked address stays blocked, and a
+  // private one is not local (it needs TLS)
+  const via6to4 = sixToFourV4(h)
+  if (via6to4) return classifyHost(via6to4) === 'blocked' ? 'blocked' : 'public'
   const v4 = embeddedV4(h)
   if (v4) h = v4
   if (METADATA_HOSTS.has(h)) return 'blocked'
@@ -322,7 +332,8 @@ export function createRemoteAgentClient(
         return (opts.text ? await res.text() : await res.json()) as T
       } catch (err) {
         if (ctrl.signal.aborted) throw new RemoteAgentError(`${method} ${path} on ${label} timed out after ${limit} ms`, 'timeout')
-        throw new RemoteAgentError(`${method} ${path} on ${label} sent a body that could not be read: ${(err as Error).message}`, 'response')
+        // Not the parser's message: V8 quotes the start of the body in it
+        throw new RemoteAgentError(`${method} ${path} on ${label} sent a body that could not be read`, 'response')
       }
     } finally {
       clearTimeout(timer)

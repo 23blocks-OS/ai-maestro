@@ -107,6 +107,7 @@ describe('remote agent client', () => {
     const agentSrv = http.createServer((q, r) => {
       if (q.url === '/api/status') { r.writeHead(302, { Location: `http://127.0.0.1:${tport}/latest/meta-data` }); return r.end() }
       if (q.url === '/api/input') { r.writeHead(307, { Location: `http://127.0.0.1:${tport}/api/agents` }); return r.end() }
+      if (q.url === '/api/transcripts') { r.writeHead(200, { 'Content-Type': 'application/json' }); return r.end('<html>SECRET-BODY-FROM-THE-AGENT</html>') }
       r.writeHead(500); r.end('SECRET-BODY-FROM-THE-AGENT')
     })
     await new Promise<void>(ok => agentSrv.listen(0, '127.0.0.1', ok))
@@ -117,6 +118,11 @@ describe('remote agent client', () => {
       const err = await client.capture(5).catch(e => e)
       expect(err).toMatchObject({ code: 'http', status: 500 })
       expect(err.message).not.toContain('SECRET-BODY')
+      // A 200 whose body is not JSON: the parser's message would quote the body (review 2)
+      const bad = await client.listTranscripts().catch(e => e)
+      expect(bad).toMatchObject({ code: 'response' })
+      expect(bad.message).not.toContain('SECR')
+      expect(bad.message).not.toContain('<html>')
       expect(leaked).toBe(0)
     } finally {
       agentSrv.close(); target.close()
@@ -216,6 +222,15 @@ describe('validateRemoteDeployment', () => {
     expect(classifyHost('[::1]')).toBe('local')
     expect(classifyHost('[::ffff:127.0.0.1]')).toBe('local')
     expect(classifyHost('[2001:db8::1]')).toBe('public')
+    // Trailing dots name the same host (review, optional 1)
+    expect(classifyHost('metadata.google.internal..')).toBe('blocked')
+    expect(classifyHost('169.254.169.254...')).toBe('blocked')
+    expect(validateRemoteDeployment({ ...good, apiUrl: 'https://metadata.google.internal../' }, ID).ok).toBe(false)
+    // 6to4 goes through a public relay: an embedded private address needs TLS (review, optional 2)
+    expect(classifyHost('[2002:a00:5::1]')).toBe('public')
+    expect(classifyHost('[2002:c0a8:104::1]')).toBe('public')
+    expect(validateRemoteDeployment({ ...good, apiUrl: 'http://[2002:a00:5::1]:23000' }, ID).ok).toBe(false)
+    expect(validateRemoteDeployment({ ...good, apiUrl: 'https://[2002:a00:5::1]:23000' }, ID).ok).toBe(true)
     expect(classifyHost('8.8.8.8')).toBe('public')
   })
 })

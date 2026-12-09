@@ -12,7 +12,23 @@ import os from 'os'
 import path from 'path'
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-remote-'))
-const { store } = vi.hoisted(() => ({ store: new Map<string, string>() }))
+const { store, tmux } = vi.hoisted(() => ({
+  store: new Map<string, string>(),
+  // Tests never touch the real tmux server: every tmux call the registry and the services make is a spy here
+  tmux: { kill: vi.fn(), rename: vi.fn(), exists: vi.fn(() => false) },
+}))
+vi.mock('@/lib/agent-runtime', async (orig) => {
+  const real = (await orig()) as typeof import('@/lib/agent-runtime')
+  const none = async () => false
+  const runtime = new Proxy({}, { get: (_t, k) => (k === 'listSessions' ? async () => [] : k === 'capturePane' || k === 'capturePaneRaw' ? async () => '' : none) })
+  return {
+    ...real,
+    getRuntime: () => runtime as any,
+    sessionExistsSync: tmux.exists,
+    killSessionSync: tmux.kill,
+    renameSessionSync: tmux.rename,
+  }
+})
 vi.mock('os', async (orig) => {
   const real = (await orig()) as typeof os
   return { ...real, default: { ...real, homedir: () => home }, homedir: () => home }
@@ -298,8 +314,11 @@ describe('hard delete', () => {
     expect(names).toHaveLength(2)
     expect([...store.keys()].filter(k => k.includes(d.agent.id.toUpperCase().replace(/-/g, '_')))).toHaveLength(2)
     fetchMock.mockResolvedValue(json({ stopped: true }))
+    tmux.kill.mockClear()
     const r = await core.deleteAgentById(d.agent.id, true)
     expect(r.status).toBe(200)
+    // The registry's session cleanup ran, against the spy and not the developer's tmux server
+    expect(tmux.kill).toHaveBeenCalledWith('max-delete')
     expect(fetchMock.mock.calls.some(c => routeOf(c) === 'POST /api/hibernate')).toBe(true)
     expect([...store.keys()].filter(k => k.includes(d.agent.id.toUpperCase().replace(/-/g, '_')))).toHaveLength(0)
   })

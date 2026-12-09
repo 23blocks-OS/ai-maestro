@@ -11,6 +11,7 @@ HOSTS_CONFIG="${HOME}/.aimaestro/hosts.json"
 _HOSTS_LOADED=""
 _SELF_HOST_ID=""
 _SELF_HOST_URL=""
+_SELF_API_BASE=""
 
 # Get this machine's host ID and URL from the identity API or hosts.json
 # Sets: _SELF_HOST_ID, _SELF_HOST_URL
@@ -27,6 +28,9 @@ _init_self_host() {
         _SELF_HOST_ID=$(echo "$identity" | jq -r '.host.id // empty' 2>/dev/null)
         _SELF_HOST_URL=$(echo "$identity" | jq -r '.host.url // empty' 2>/dev/null)
         if [ -n "$_SELF_HOST_ID" ] && [ -n "$_SELF_HOST_URL" ]; then
+            # The server answered on loopback: call it there. Its mesh URL (Tailscale address) counts as
+            # a remote caller, which a host with an access token refuses (B047).
+            _SELF_API_BASE="http://127.0.0.1:23000"
             return 0
         fi
     fi
@@ -59,12 +63,14 @@ get_self_host_url() {
     echo "$_SELF_HOST_URL"
 }
 
-# API_BASE - dynamically determined, never localhost
+# API base for calls to this host's own server: AIMAESTRO_API_BASE, else loopback when the server
+# answers there, else this host's mesh URL. Other hosts are reached with get_host_url.
 get_api_base() {
     if [ -n "$AIMAESTRO_API_BASE" ]; then
         echo "$AIMAESTRO_API_BASE"
     else
-        get_self_host_url
+        _init_self_host
+        echo "${_SELF_API_BASE:-$_SELF_HOST_URL}"
     fi
 }
 

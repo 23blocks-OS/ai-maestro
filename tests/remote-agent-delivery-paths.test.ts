@@ -42,7 +42,7 @@ import { sendFromUI, forwardFromUI } from '@/lib/message-send'
 import { registerAgent, routeMessage, deliverFederated, listPendingMessages } from '@/services/amp-service'
 import { sendMessage } from '@/services/messages-service'
 
-const cloud = { provider: 'remote', apiUrl: 'http://10.0.0.5:23000', tokenSecret: 'RITA_TOKEN', hostTokenSecret: 'RITA_HOST_TOKEN' }
+const cloud = { provider: 'remote', apiUrl: 'http://10.0.0.5:23000' }
 const inboxFiles = (id: string) => {
   const dir = path.join(home, '.agent-messaging', 'agents', id, 'messages', 'inbox')
   return fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true } as any).map(String).filter(f => f.endsWith('.json')) : []
@@ -61,7 +61,7 @@ const pending = () => (listPendingMessages(rita.bearer).data as any).messages as
 
 beforeAll(async () => {
   expect(os.homedir()).toBe(home)
-  const a = createAgent({ name: 'rita', program: 'claude', taskDescription: 't', workingDirectory: '/workspace', deployment: { type: 'cloud', cloud } } as any)
+  const a = createAgent({ id: crypto.randomUUID(), name: 'rita', program: 'claude', taskDescription: 't', workingDirectory: '/workspace', deployment: { type: 'cloud', cloud } } as any)
   // This host's own in-process registration adopts the remote agent's record and gives it its AMP key
   const r = await register('rita')
   expect(r.data.agent_id).toBe(a.id)

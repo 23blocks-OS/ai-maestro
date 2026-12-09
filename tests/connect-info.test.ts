@@ -57,4 +57,21 @@ describe('buildConnectInfo v 2 (a host with an access token, F058)', () => {
     const info = buildConnectInfo({ ...base, publicUrls: [`https://${dns}`], tailscaleStatus: status, tailscaleServe: serve('http://localhost:23000') })
     expect(info.urls.filter(u => u === `https://${dns}`)).toHaveLength(1)
   })
+
+  it('lists only the addresses that can carry the token; the LAN ones go to insecureUrls, out of the link', () => {
+    const info = buildConnectInfo({ ...base, tailscaleStatus: status, tailscaleServe: serve('http://localhost:23000'), code: 'c0de' })
+    expect(info.urls).toEqual([`https://${dns}`, 'http://100.104.178.57:23000'])
+    expect(info.insecureUrls).toEqual(['http://192.168.1.20:23000'])
+    expect(info.link).not.toContain('192.168.1.20')
+    // without a token (v 1) the LAN address stays, and nothing is marked
+    const v1 = buildConnectInfo({ ...base, tailscaleStatus: status })
+    expect(v1.urls).toContain('http://192.168.1.20:23000')
+    expect(v1).not.toHaveProperty('insecureUrls')
+  })
+
+  it('a LAN-only host with a token has no address for the token', () => {
+    const info = buildConnectInfo({ ...base, localIPs: [{ ip: '192.168.1.20', interface: 'en0' }], code: 'c0de' })
+    expect(info.urls).toEqual([])
+    expect(info.insecureUrls).toEqual(['http://192.168.1.20:23000'])
+  })
 })

@@ -8,9 +8,9 @@ AI Maestro has three ways to control who can open a host. Every host uses one of
 | **Who gets in** | Every device that can reach the port | Every person or program that has the one token | Each person who signs in with a company account |
 | **Login** | None | The token, typed once in a browser or sent as a Bearer | Your identity provider (OAuth / OIDC) |
 | **Per-person identity** | No | No: everyone shares one token | Yes |
-| **Setup** | None | Put a token in one file, put HTTPS in front | Install the sign-in module |
+| **Setup** | None | Put a token in one file; clients use HTTPS or Tailscale | Install the sign-in module |
 | **Cost** | Free | Free | Premium module |
-| **Status** | Available | Available in the release after 0.107.77 (already on `main`) | **Not available yet.** The extension point is on `main`; the sign-in module is not released |
+| **Status** | Available | Available since 0.107.78 | **Not available yet.** The extension point is on `main`; the sign-in module is not released |
 
 All three modes keep the same rule inside the host: the agents on one host run as one OS user, and a person who gets in can do what the operator can, including typing into every agent's terminal. No mode gives per-person permissions inside AI Maestro.
 
@@ -19,6 +19,45 @@ All three modes keep the same rule inside the host: the agents on one host run a
 1. Is the host reachable only from your LAN or your tailnet? Use **mode 1**. Do nothing.
 2. Is the host reachable from the internet? Use **mode 2** now. Never put a host on the internet in mode 1.
 3. Do you need each person to sign in with a company account, and to remove a person's access without changing a shared secret? You need **mode 3**. Until it is available, use mode 2 and change the token when a person leaves.
+
+## Which case are you?
+
+Find your setup in the left column. "Token" is mode 2. The phone column is the AI Maestro app.
+
+| Your setup | Token | Plain `http://` works? | Phone app | Browser on another device |
+|---|---|---|---|---|
+| One computer, nothing else connects | Not needed | Yes (`http://localhost:23000`) | — | — |
+| Home or office Wi-Fi, **no Tailscale** | Off (mode 1) | Yes, on the Wi-Fi | Works on the same Wi-Fi | Works; microphone and camera need HTTPS |
+| Home or office Wi-Fi, **no Tailscale**, token on | On | **No** | **Does not work**: the token must not travel as plain HTTP on the Wi-Fi | Shows "This address cannot take the access token" |
+| **Tailscale**, by its address (`http://100.x.y.z:23000`) | Optional | Yes: Tailscale encrypts it | Works | Works; microphone and camera need HTTPS |
+| **Tailscale**, by its full name (`http://name.tailnet.ts.net:23000`) | Optional | Yes | Works | Works; microphone and camera need HTTPS |
+| **Tailscale** with `tailscale serve` (`https://name.tailnet.ts.net`) | Optional | HTTPS | Works, preferred | Everything works |
+| From outside, **no Tailscale**: Cloudflare Tunnel, a cloud VM, a reverse proxy, Tailscale Funnel | **Required** | **No: HTTPS only** | Works over the HTTPS address | Works over the HTTPS address |
+| Router port forward of plain port 23000 | — | — | **Never do this** | **Never do this** |
+
+What this means:
+
+- **Tailscale users do not need HTTPS certificates or computer names.** Tailscale encrypts all traffic between your devices, so `http://100.x.y.z:23000` is safe, also with a token. Use `tailscale serve` only if you want HTTPS in the browser: the browser allows the microphone and the camera (voice, meetings) only on HTTPS pages or on `localhost`. Short names such as `http://my-mac:23000` are not recognised as Tailscale: use the 100.x address or the full `.ts.net` name.
+- **Without Tailscale, at home:** use mode 1 on a network you trust. A token does not help on plain HTTP on a Wi-Fi: anyone on that Wi-Fi could read it. HTTPS on a home network needs a certificate that every phone and browser trusts, which is difficult. Install Tailscale instead.
+- **Without Tailscale, from outside home:** you need an HTTPS address and the token. The simplest way is a Cloudflare Tunnel: no port forward, and Cloudflare gives the certificate.
+
+### Which addresses can carry the token
+
+One rule, in `lib/access-token.mjs` (`tokenSafeUrl` for an address, `tokenTransportSafe` for a request). The server, the QR code, Settings and the phone app all use it.
+
+- **Yes:** any `https://` address. Plain `http://` only to the same machine (`localhost`, `127.x`, `::1`) or over Tailscale (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`, or a `*.ts.net` name).
+- **No:** plain `http://` to any other address: a LAN address (`10.x`, `192.168.x`, `172.16–31.x`), a short computer name, a public name or a public address.
+
+What each part does with the rule:
+
+| Part | When the address cannot carry the token |
+|---|---|
+| The server | Refuses a token that arrives over plain HTTP from a LAN or the internet, right or wrong, with `403 {"error":"https required","reason":"insecure-transport"}` (`403` on a WebSocket). A browser gets the page "This address cannot take the access token" instead of the token prompt. `/access` and `/access/pair` refuse such addresses too. The refusal does not count as a wrong token. The server logs it at most once a minute, without the token. |
+| A proxy | Counts as HTTPS when it sends `X-Forwarded-Proto: https` (Caddy, Cloudflare Tunnel, `tailscale serve`, nginx with `proxy_set_header X-Forwarded-Proto $scheme;`). A proxy that forwards plain HTTP is refused. |
+| The QR code (Connect phone) | Lists only the addresses that can carry the token. It names the others below the code as "not listed". A host with only LAN addresses shows no code and tells you to use Tailscale or HTTPS. |
+| Settings → Hosts | Will not save a token for an address that cannot carry it, and will not change a host's address to such an address while a token is saved. When you add a host, a token host on a plain LAN address gets the message to use its HTTPS or Tailscale address. |
+| Calls between hosts | A host sends a peer's token only to an address that can carry it. |
+| The phone app | Sends the token only to these addresses. It tries HTTPS first when it pairs. |
 
 ## Mode 1: private network (default)
 
@@ -46,7 +85,7 @@ chmod 600 ~/.aimaestro/access-token
 
 Or set `AIMAESTRO_ACCESS_TOKEN` in the server's environment. When both are set, the file wins. The server reads the file again every 10 seconds, so you can change the token without a restart.
 
-Then put HTTPS in front of the host: a cloud load balancer, Caddy, a Cloudflare Tunnel or Tailscale Funnel. The token is only as safe as the connection it travels on. The server logs a warning when a token arrives over plain HTTP from another machine. If the HTTPS address is new to the host, add it to `AIMAESTRO_TRUSTED_ORIGINS` (see [SECURITY.md](../SECURITY.md#requests-from-other-web-pages)).
+Then make sure every client reaches the host over an address that can carry the token (see [Which addresses can carry the token](#which-addresses-can-carry-the-token)): Tailscale, or HTTPS in front of the host (a cloud load balancer, Caddy, a Cloudflare Tunnel or Tailscale Funnel). The server refuses a token that arrives as plain HTTP from a LAN or the internet. If the HTTPS address is new to the host, add it to `AIMAESTRO_TRUSTED_ORIGINS` (see [SECURITY.md](../SECURITY.md#requests-from-other-web-pages)).
 
 ### How each client gets in
 
@@ -55,7 +94,7 @@ Then put HTTPS in front of the host: a cloud load balancer, Caddy, a Cloudflare 
 | Browser | Opens the host, gets the access page, types the token once. The host sets an HttpOnly cookie for 180 days. `POST /access/logout` removes it. |
 | Scripts and other programs | Send `Authorization: Bearer <token>` on every request and WebSocket. |
 | Another AI Maestro host | Keeps the token as `token` in its `hosts.json` entry for this host, and sends it on every call and socket. Set it in **Settings → Hosts**: the add-host wizard asks for it when the host answers that it needs one, and **Edit** sets, replaces or removes it. The token never appears in an API answer. |
-| The phone app | Scans the host's QR code (Settings → Hosts → the QR button). On a host with a token the code also holds a one-time pairing code, valid once for 10 minutes, which the app trades for the token at `POST /access/pair`. Or the user types the address and the token. **Needs an app version with token support, in progress:** older apps cannot connect to a host in this mode. |
+| The phone app | Scans the host's QR code (Settings → Hosts → the QR button). On a host with a token the code also holds a one-time pairing code, valid once for 10 minutes, which the app trades for the token at `POST /access/pair`. The code lists only addresses that can carry the token. Or the user types the address and the token. **Needs an app version with token support:** older apps cannot connect to a host in this mode. A phone that was connected before the token was set must scan the code again. |
 | The hook, the `amp-*.sh` scripts, the statusline, `aimaestro-call.sh` on the host itself | Pass without the token (the loopback rule below). |
 
 ### What stays open without the token

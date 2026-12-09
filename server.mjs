@@ -9,7 +9,7 @@ import fs from 'fs'
 import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
-import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER } from './lib/access-token.mjs'
+import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER } from './lib/access-token.mjs'
 import { verifierDeclared } from './lib/modules.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
 import { cerebellumOf } from './lib/agent-brain.mjs'
@@ -1428,6 +1428,14 @@ async function startServer(handleRequest) {
       // carries the cookie or a Bearer, or is loopback / signed AMP (see lib/access-token.mjs).
       if (accessGate.enabled) {
         const [pathOnly, queryPart] = String(req.url || '').split('?')
+        // The token never travels in the clear: no prompt for it, no pairing, on plain HTTP from a LAN or the internet
+        const safe = tokenTransportSafe(req)
+        if (!safe && (pathOnly === ACCESS_PATH || pathOnly === PAIR_PATH)) {
+          if (pathOnly === ACCESS_PATH) { page(res, 403, insecurePage()); return }
+          res.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+          res.end(JSON.stringify({ error: 'https required', reason: 'insecure-transport' }))
+          return
+        }
         if (pathOnly === ACCESS_PATH) {
           if (req.method === 'POST') {
             const form = parseForm(await readAccessForm(req))
@@ -1477,7 +1485,13 @@ async function startServer(handleRequest) {
             res.end(JSON.stringify({ error: 'sign-in unavailable', reason: gate.why }))
             return
           }
-          if (wantsPage(req.headers, req.method)) { page(res, 401, accessPage({ next: req.url || '/' })); return }
+          if (gate.why === 'insecure-transport') {
+            if (wantsPage(req.headers, req.method)) { page(res, 403, insecurePage()); return }
+            res.writeHead(403, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ error: 'https required', reason: gate.why }))
+            return
+          }
+          if (wantsPage(req.headers, req.method)) { page(res, safe ? 401 : 403, safe ? accessPage({ next: req.url || '/' }) : insecurePage()); return }
           res.writeHead(401, { 'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer realm="AI Maestro"' })
           res.end(JSON.stringify({ error: 'unauthorized', reason: gate.why }))
           return
@@ -2126,7 +2140,9 @@ async function startServer(handleRequest) {
     if (accessGate.enabled) {
       const gate = await accessGate.check(request, { upgrade: true })
       if (!gate.allow) {
-        socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+        socket.end(gate.why === 'insecure-transport'
+          ? 'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+          : 'HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
         return
       }
       if (gate.why === 'verifier') request.headers[SUBJECT_HEADER] = JSON.stringify({ subject: gate.subject, role: gate.role })

@@ -126,6 +126,12 @@ JSON in and out. `GET /health` is open; everything else needs the token off loop
 
 Messages arrive through AMP, not through a route of this server. Every 60 s, after the heartbeat, the server pulls `GET /api/v1/messages/pending` from `AIMAESTRO_HOST_URL` with the agent's own AMP key (from its registration in `AMP_DIR/registrations/`), writes each message to `AMP_DIR/messages/inbox/<sender>/<id>.json` the way AI Maestro's inbox writer does (so `amp-inbox.sh` reads it), types the same notification line a local agent gets into the session, and then acknowledges with `POST /api/v1/messages/pending/ack`. A message written but not acknowledged comes back on the next pull and is recognised by its file.
 
+**The loopback allowance and forwarders.** Inside the container, a request from loopback with no proxy header (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) needs no token. A forwarder that dials the server again from inside the container's network namespace and drops those headers therefore bypasses the token: `kubectl port-forward`, `docker exec ... curl`, a sidecar that strips headers. Treat access to the container's namespace as access to the agent.
+
+**The token file and the container user.** AI Maestro writes the token file as the user it runs as, mode 0600. The container reads it as its `claude` user (uid 1000). A host running as root gives the file to uid 1000. Any other host must run as uid 1000, the same condition the other mounts in the agent's folder already need (the container writes its AMP keys there). On a mismatch the agent server cannot read the token and does not start, rather than running open. On macOS, Docker Desktop's file sharing maps the owner, so this does not arise.
+
+**AWS cloud deploys (EC2 and ECS) are disabled until a follow-up.** The Terraform paths in `infrastructure/terraform/aws-agent` and `aws-agent-ecs` do not pass a token yet, so the agent server listens on loopback only and the instance does not answer. The EC2 path ships `lib/` beside `agent-server.js`, so the server starts. The follow-up adds a per-agent token, the Host/Origin settings and the load balancer path.
+
 `lib/access-token.mjs` and `lib/origin-guard.mjs` in this folder are copies of the repository's files, because the image is built from this folder; `tests/agent-container-libs.test.ts` fails when they drift. Tests: `npm install` here, then `node --test agent-server.test.js agent-server-api.test.js`.
 
 ## Deploy to AWS

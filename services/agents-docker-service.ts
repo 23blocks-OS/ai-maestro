@@ -80,6 +80,8 @@ const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 // Used to compute container-side paths for AMP common mounts. If the image's
 // USER ever changes, update this and the Dockerfile together.
 const CONTAINER_HOME = '/home/claude'
+// The image's claude user (agent-container/Dockerfile, ARG USER_ID=1000)
+const CONTAINER_UID = 1000
 
 // Trusts the caller: sandbox.mounts is operator-declared today (e.g., agent
 // creation by the dashboard or a host operator). If this ever becomes user-
@@ -1302,7 +1304,7 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
   // The agent server requires a token off loopback, and Docker's port mapping is off loopback inside the
   // container. One random token per agent, in the agent's own folder (mounted below), never in the registry.
   try {
-    createAgentToken(agentId)
+    createAgentToken(agentId, undefined, { ownerUid: CONTAINER_UID })
   } catch (err) {
     return operationFailed('create agent token', err instanceof Error ? err.message : 'Unknown error')
   }
@@ -1451,8 +1453,9 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
         cloud: {
           provider: 'local-container',
           containerName,
-          websocketUrl: `ws://localhost:${port}/term`,
-          healthCheckUrl: `http://localhost:${port}/health`,
+          // 127.0.0.1, not localhost: Docker publishes on IPv4 loopback only, and localhost may resolve to ::1
+          websocketUrl: `ws://127.0.0.1:${port}/term`,
+          healthCheckUrl: `http://127.0.0.1:${port}/health`,
           status: 'running',
         },
         ...(body.mounts && body.mounts.length > 0

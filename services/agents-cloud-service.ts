@@ -150,7 +150,7 @@ function copyTerraformModule(provider: CloudProviderType, workDir: string): void
     }
   }
 
-  // For EC2, also copy agent-server.js and package.json from agent-container/
+  // For EC2, also copy agent-server.js, package.json and agent-server's lib/ files from agent-container/
   // so that Terraform's file() function can reference them
   if (provider === 'ec2') {
     const containerDir = path.join(process.cwd(), 'agent-container')
@@ -162,6 +162,11 @@ function copyTerraformModule(provider: CloudProviderType, workDir: string): void
     }
     if (fs.existsSync(pkgSrc)) {
       fs.copyFileSync(pkgSrc, path.join(workDir, 'agent-package.json'))
+    }
+    // agent-server.js loads lib/access-token.mjs and lib/origin-guard.mjs from beside itself
+    for (const lib of ['access-token.mjs', 'origin-guard.mjs']) {
+      const src = path.join(containerDir, 'lib', lib)
+      if (fs.existsSync(src)) fs.copyFileSync(src, path.join(workDir, `agent-lib-${lib}`))
     }
   }
 }

@@ -5,12 +5,12 @@ import os from 'os'
 import path from 'path'
 import {
   createAccessGate, readToken, sameToken, bearerOf, cookieOf, isOpenPath, wantsPage, cookieHeader, clearCookieHeader, accessPage, parseForm,
-  safeNext, hostAuthHeaders, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH, SUBJECT_HEADER, VERIFIER_TIMEOUT_MS,
+  safeNext, hostAuthHeaders, tokenSafeUrl, tokenTransportSafe, isTailscaleAddress, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH, SUBJECT_HEADER, VERIFIER_TIMEOUT_MS,
 } from '@/lib/access-token.mjs'
 
 const TOKEN = 'tk_' + 'a'.repeat(40)
 type Req = { url?: string; method?: string; headers?: Record<string, string>; socket?: { remoteAddress?: string; encrypted?: boolean } }
-const req = (o: Req = {}): Req => ({ url: '/api/agents', method: 'GET', headers: {}, socket: { remoteAddress: '10.0.0.9' }, ...o })
+const req = (o: Req = {}): Req => ({ url: '/api/agents', method: 'GET', headers: {}, socket: { remoteAddress: '100.70.0.9' }, ...o })
 const gate = (token = TOKEN, env: Record<string, string> = {}, now = () => 1_000_000) =>
   createAccessGate({ getToken: () => token, env, log: () => {}, now })
 
@@ -118,18 +118,18 @@ describe('the gate with a token', () => {
     // the right token passes even while the address is slowed (behind a load balancer the address is everyone's)
     expect(await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
     // another address is not affected
-    expect(await g.check(req({ socket: { remoteAddress: '10.0.0.10' }, headers: { authorization: 'Bearer nope' } }))).toMatchObject({ allow: false, why: 'wrong' })
+    expect(await g.check(req({ socket: { remoteAddress: '100.70.0.10' }, headers: { authorization: 'Bearer nope' } }))).toMatchObject({ allow: false, why: 'wrong' })
     t += FAIL_DELAY_MS + 1
     expect(await g.check(bad)).toMatchObject({ allow: false, why: 'wrong' })
     t += 61_000
     expect(await g.check(bad)).toMatchObject({ allow: false, why: 'wrong' }) // the old failures are outside the window
-    expect(g._failures().get('10.0.0.9').times.length).toBe(1)
+    expect(g._failures().get('100.70.0.9').times.length).toBe(1)
   })
 
   it('does not count requests with no token, so bots behind a load balancer cannot lock the users out (PR 974 review)', async () => {
     let t = 0
     const g = gate('SECRET', {}, () => t)
-    const lb = '10.0.0.5'
+    const lb = '100.70.0.5'
     for (let i = 0; i < 5; i++) expect(await g.check({ url: '/', headers: {}, socket: { remoteAddress: lb } })).toMatchObject({ allow: false, why: 'missing' })
     t += 100
     expect(await g.check({ url: '/api/sessions', headers: { authorization: 'Bearer SECRET' }, socket: { remoteAddress: lb } })).toMatchObject({ allow: true, why: 'bearer' })
@@ -159,18 +159,45 @@ describe('the gate with a token', () => {
     expect(await g.accepts(TOKEN)).toBe(false)
   })
 
-  it('warns once when a token travels over plain HTTP from another machine', async () => {
+  it('refuses a token over plain HTTP from a LAN or the internet, right or wrong, uncounted, and logs once a minute', async () => {
     const logs: string[] = []
-    const g = createAccessGate({ getToken: () => TOKEN, env: {}, log: (m: string) => logs.push(m) })
-    await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))
-    await g.check(req({ headers: { authorization: `Bearer ${TOKEN}` } }))
+    let t = 1_000_000
+    const g = createAccessGate({ getToken: () => TOKEN, env: {}, log: (m: string) => logs.push(m), now: () => t })
+    const lan = { remoteAddress: '192.168.1.20' }
+    expect(await g.check(req({ socket: lan, headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: false, why: 'insecure-transport' })
+    expect(await g.check(req({ socket: lan, headers: { cookie: `${COOKIE}=${TOKEN}` } }), { upgrade: true })).toMatchObject({ allow: false, why: 'insecure-transport' })
+    expect(await g.check(req({ socket: { remoteAddress: '203.0.113.7' }, headers: { authorization: 'Bearer nope' } }))).toMatchObject({ allow: false, why: 'insecure-transport' })
+    expect(g._failures().size).toBe(0)
     expect(logs.length).toBe(1)
     expect(logs[0]).toContain('plain HTTP')
-    const logs2: string[] = []
-    const g2 = createAccessGate({ getToken: () => TOKEN, env: {}, log: (m: string) => logs2.push(m) })
-    await g2.check(req({ headers: { authorization: `Bearer ${TOKEN}`, 'x-forwarded-proto': 'https' } }))
-    await g2.check(req({ headers: { authorization: `Bearer ${TOKEN}` }, socket: { remoteAddress: '10.0.0.9', encrypted: true } }))
-    expect(logs2).toEqual([])
+    expect(logs[0]).not.toContain(TOKEN)
+    t += 61_000
+    await g.check(req({ socket: lan, headers: { authorization: `Bearer ${TOKEN}` } }))
+    expect(logs.length).toBe(2)
+    // no credential on a LAN address: still 'missing' (the server shows the secure-address page, not the prompt)
+    expect(await g.check(req({ socket: lan }))).toMatchObject({ allow: false, why: 'missing' })
+    // a proxy on this machine that forwards plain HTTP: refused; one that says https: accepted
+    expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-forwarded-for': '203.0.113.5', authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: false, why: 'insecure-transport' })
+    expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-forwarded-for': '203.0.113.5', 'x-forwarded-proto': 'https', authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true, why: 'bearer' })
+    // HTTPS directly, a TLS proxy on another machine, and Tailscale over plain HTTP all pass
+    expect(await g.check(req({ socket: { remoteAddress: '192.168.1.20', encrypted: true }, headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true })
+    expect(await g.check(req({ socket: lan, headers: { 'x-forwarded-proto': 'https', authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true })
+    expect(await g.check(req({ socket: { remoteAddress: '100.88.157.63' }, headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true })
+    expect(await g.check(req({ socket: { remoteAddress: 'fd7a:115c:a1e0::1234' }, headers: { authorization: `Bearer ${TOKEN}` } }))).toMatchObject({ allow: true })
+  })
+
+  it('one rule for addresses: https anywhere; plain http only to this machine or over Tailscale', () => {
+    for (const u of ['https://ai.example.com', 'https://192.168.1.20:8443', 'http://localhost:23000', 'http://127.0.0.1:23000', 'http://[::1]:23000',
+      'http://100.104.178.57:23000', 'http://100.64.0.1:23000', 'http://100.127.255.255:23000', 'http://[fd7a:115c:a1e0::5]:23000', 'http://my-mac.tail1234.ts.net:23000', 'ws://100.70.0.1:23000/mesh', 'wss://ai.example.com/mesh']) {
+      expect(tokenSafeUrl(u), u).toBe(true)
+    }
+    for (const u of ['http://10.0.0.79:23000', 'http://192.168.1.20:23000', 'http://ai.example.com', 'http://100.128.0.1:23000', 'http://100.63.0.1:23000',
+      'http://my-mac:23000', 'http://ts.net.example.com', 'ftp://100.70.0.1', 'ws://10.0.0.79:23000/mesh', 'not a url', '']) {
+      expect(tokenSafeUrl(u), u).toBe(false)
+    }
+    expect(isTailscaleAddress('::ffff:100.70.0.1')).toBe(true)
+    expect(tokenTransportSafe({ headers: {}, socket: { remoteAddress: '::ffff:192.168.1.20' } })).toBe(false)
+    expect(tokenTransportSafe({ headers: {}, socket: { remoteAddress: '::1' } })).toBe(true)
   })
 })
 
@@ -183,7 +210,7 @@ describe('the verifier module', () => {
     expect(await g.check(req({ headers: { authorization: 'Bearer member-1' } }))).toEqual({ allow: true, why: 'verifier', subject: 'm1', role: 'owner' })
     expect(await g.check(req({ headers: { cookie: `${COOKIE}=member-1` } }))).toMatchObject({ allow: true, why: 'verifier', subject: 'm1' })
     expect(await g.check(req({ headers: { authorization: 'Bearer stranger' } }))).toMatchObject({ allow: false, why: 'wrong' })
-    expect(g._failures().get('10.0.0.9').times.length).toBe(1)
+    expect(g._failures().get('100.70.0.9').times.length).toBe(1)
     expect(await g.check(req({ url: '/api/v1/health' }))).toMatchObject({ allow: true, why: 'open-path' })
     expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' } }))).toMatchObject({ allow: true, why: 'loopback' })
     expect(await g.accepts('member-1')).toBe(true)
@@ -305,6 +332,10 @@ describe('peers', () => {
     expect(hostAuthHeaders({})).toEqual({})
     expect(hostAuthHeaders(null)).toEqual({})
     expect(hostAuthHeaders({ token: 42 })).toEqual({})
+    // never over an address where it would travel in the clear
+    expect(hostAuthHeaders({ token: 'abc', url: 'http://10.0.0.79:23000' })).toEqual({})
+    expect(hostAuthHeaders({ token: 'abc', url: 'http://100.70.0.1:23000' })).toEqual({ Authorization: 'Bearer abc' })
+    expect(hostAuthHeaders({ token: 'abc' }, 'http://192.168.1.2:23000')).toEqual({})
   })
   it('reads the modes from the environment', async () => {
     expect(loopbackMode({})).toBe('allow')

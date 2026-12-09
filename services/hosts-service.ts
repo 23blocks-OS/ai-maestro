@@ -45,7 +45,7 @@ import {
 } from '@/lib/hosts-config'
 import { addHostWithSync, syncWithAllPeers, getPublicUrl, hasProcessedPropagation, markPropagationProcessed, peerAuth } from '@/lib/host-sync'
 import type { Host } from '@/types/host'
-import { hostAuthHeaders } from '@/lib/access-token.mjs'
+import { hostAuthHeaders, tokenSafeUrl } from '@/lib/access-token.mjs'
 
 // F058: a peer's access token lives in hosts.json and never leaves this server in an answer
 const withoutToken = <T extends { token?: string }>(h: T): Omit<T, 'token'> & { hasToken: boolean } => { const { token, ...rest } = h; return { ...rest, hasToken: !!token } }
@@ -55,6 +55,13 @@ function tokenError(token: unknown): string | null {
   if (token === undefined || token === '') return null
   if (typeof token !== 'string' || !/^[\x21-\x7e]{1,512}$/.test(token)) return 'The access token must be 1 to 512 visible characters, with no spaces'
   return null
+}
+
+/** A token is kept only for an address that can carry it (tokenSafeUrl, docs/ACCESS-MODES.md) */
+const INSECURE_TOKEN_URL = 'This address is plain HTTP on a local network or the internet, where the token would travel in the clear. Use the host\'s https address or its Tailscale address (100.x or .ts.net)'
+function tokenUrlError(token: unknown, url: string | undefined): string | null {
+  if (typeof token !== 'string' || token === '' || !url) return null
+  return tokenSafeUrl(url) ? null : INSECURE_TOKEN_URL
 }
 import type {
   PeerRegistrationRequest,
@@ -211,7 +218,7 @@ function getKnownHostIdentities(excludeId?: string): HostIdentity[] {
 async function makeHealthCheckRequest(
   url: URL,
   timeout: number
-): Promise<{ success: boolean; error?: string; sessionCount?: number; needsToken?: boolean }> {
+): Promise<{ success: boolean; error?: string; sessionCount?: number; needsToken?: boolean; needsHttps?: boolean }> {
   try {
     // local=true: the peer's own sessions only; without it every health check made the peer ask all of its peers
     const sessionsUrl = `${url.protocol}//${url.host}/api/sessions?local=true`
@@ -228,7 +235,7 @@ async function makeHealthCheckRequest(
     })
 
     // F058: the host is up and asks for an access token that this host does not have (or has wrong)
-    if (response.status === 401) return { success: true, needsToken: true }
+    if (response.status === 401) return { success: true, needsToken: true, ...(tokenSafeUrl(`${url.protocol}//${url.host}`) ? {} : { needsHttps: true }) }
 
     if (response.ok || response.status < 500) {
       let sessionCount: number | undefined
@@ -454,7 +461,7 @@ export async function addNewHost(params: AddHostParams): Promise<ServiceResult<a
       return invalidField('url', 'Invalid URL format')
     }
 
-    const badToken = tokenError(host.token)
+    const badToken = tokenError(host.token) || tokenUrlError(host.token, host.url)
     if (badToken) return invalidField('token', badToken)
     if (host.token === '') delete host.token
     delete (host as Partial<Host> & { hasToken?: boolean }).hasToken
@@ -517,7 +524,9 @@ export async function updateExistingHost(
       }
     }
 
+    const current = getHostById(id)
     const badToken = tokenError(hostData.token)
+      || tokenUrlError(hostData.token !== undefined ? hostData.token : current?.token, hostData.url || current?.url)
     if (badToken) return invalidField('token', badToken)
     const { hasToken: _hasToken, ...updates } = hostData as Partial<Host> & { hasToken?: boolean }
     if (updates.token === '') updates.token = undefined // removed: JSON drops it from hosts.json
@@ -657,7 +666,7 @@ export async function checkRemoteHealth(hostUrl: string): Promise<ServiceResult<
     const result = await makeHealthCheckRequest(parsedUrl, 10000)
 
     if (result.needsToken) {
-      return { data: { success: true, status: 'online', url: hostUrl, needsToken: true, version: null, sessionCount: null }, status: 200 }
+      return { data: { success: true, status: 'online', url: hostUrl, needsToken: true, ...(result.needsHttps ? { needsHttps: true } : {}), version: null, sessionCount: null }, status: 200 }
     }
 
     if (result.success) {

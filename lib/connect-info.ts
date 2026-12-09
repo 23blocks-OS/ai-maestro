@@ -1,14 +1,20 @@
 /**
  * What a phone needs to find this computer: the addresses, best first, and a link the app reads from a QR code (#798).
  * v 1: no secrets, the network is the security. v 2, on a host with an access token (F058, docs/ACCESS-MODES.md): the
- * link also carries a one-time pairing code, which the app trades for the token at POST /access/pair.
+ * link also carries a one-time pairing code, which the app trades for the token at POST /access/pair, and lists only
+ * the addresses that can carry the token (tokenSafeUrl: https or Tailscale); the others are in `insecureUrls`, shown
+ * to the operator and left out of the link.
  */
+import { tokenSafeUrl } from '@/lib/access-token.mjs'
+
 export interface ConnectInfo {
   v: 1 | 2
   hostId: string
   name: string
   organization?: string
   urls: string[]
+  /** v 2 only: this host's plain-HTTP LAN addresses, which cannot carry the token (not in `urls` or the link) */
+  insecureUrls?: string[]
   link: string
 }
 
@@ -33,7 +39,7 @@ const isVirtual = (name: string) => /^(bridge|vmnet|vmenet|vnic|vboxnet|virbr|do
 const isPrivate = (ip: string) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
 
 export function buildConnectInfo({ hostId, name, organization, port, bindHost, localIPs, tailscaleStatus, tailscaleServe, publicUrls = [], code }: ConnectInput): ConnectInfo {
-  const urls: string[] = []
+  let urls: string[] = []
   for (const u of publicUrls) {
     const clean = String(u || '').replace(/\/+$/, '')
     if (/^https:\/\/[^/\s]+$/.test(clean) && !urls.includes(clean)) urls.push(clean)
@@ -57,7 +63,9 @@ export function buildConnectInfo({ hostId, name, organization, port, bindHost, l
   }
 
   const v = code ? 2 : 1
+  const insecureUrls = code ? urls.filter(u => !tokenSafeUrl(u)) : []
+  if (code) urls = urls.filter(u => tokenSafeUrl(u))
   const params = [['v', String(v)], ['id', hostId], ['name', name], ...(organization ? [['org', organization]] : []), ...urls.map(u => ['u', u]), ...(code ? [['code', code]] : [])]
   const link = `aimaestro://connect?${params.map(([k, val]) => `${k}=${encodeURIComponent(val)}`).join('&')}`
-  return { v, hostId, name, ...(organization ? { organization } : {}), urls, link }
+  return { v, hostId, name, ...(organization ? { organization } : {}), urls, ...(insecureUrls.length ? { insecureUrls } : {}), link }
 }

@@ -17,6 +17,7 @@ fs.mkdirSync(path.dirname(file), { recursive: true })
 fs.writeFileSync(file, JSON.stringify({ hosts: [
   { id: os.hostname().toLowerCase().replace(/\.local$/, ''), name: 'Here', url: 'http://127.0.0.1:23000', enabled: true },
   { id: 'acme', name: 'Acme', url: 'https://maestro.acme.test', type: 'remote', enabled: true },
+  { id: 'lan', name: 'Lan', url: 'http://192.168.1.30:23000', type: 'remote', enabled: true },
 ] }))
 
 afterEach(() => { vi.unstubAllGlobals() })
@@ -59,4 +60,30 @@ describe('a peer access token from the settings', () => {
     expect(seen[0]).toBe('Bearer tok-1')
     expect(r.data).toMatchObject({ success: true, needsToken: true })
   })
+
+  it('refuses a token for an address where it would travel in the clear, and a URL change that would expose a saved one', async () => {
+    const { updateExistingHost } = await import('@/services/hosts-service')
+    const r = await updateExistingHost('lan', { token: 'tok-2' })
+    expect(r.status).toBe(400)
+    expect(JSON.stringify(r)).toContain('travel in the clear')
+    expect(saved('lan')).not.toHaveProperty('token')
+    expect((await updateExistingHost('lan', { url: 'http://100.70.0.30:23000', token: 'tok-2' })).status).toBe(200)
+    expect(saved('lan').token).toBe('tok-2')
+    expect((await updateExistingHost('lan', { url: 'http://192.168.1.30:23000' })).status).toBe(400)
+    expect(saved('lan').url).toBe('http://100.70.0.30:23000')
+    expect((await updateExistingHost('lan', { url: 'http://192.168.1.30:23000', token: '' })).status).toBe(200)
+  })
+
+  it('a 401 from a plain-HTTP LAN address says it needs https, and the token is not sent there', async () => {
+    const { checkRemoteHealth } = await import('@/services/hosts-service')
+    const seen: (string | null)[] = []
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: any) => {
+      seen.push(init?.headers?.Authorization ?? null)
+      return new Response('{}', { status: 401 })
+    }))
+    const r = await checkRemoteHealth('http://192.168.1.30:23000')
+    expect(seen[0]).toBeNull()
+    expect(r.data).toMatchObject({ success: true, needsToken: true, needsHttps: true })
+  })
 })
+

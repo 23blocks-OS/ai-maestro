@@ -662,6 +662,9 @@ function AddHostWizard({
         throw new Error('Host is not reachable or is not an AI Maestro instance')
       }
       const health = await response.json().catch(() => ({}))
+      if (health.needsHttps) {
+        throw new Error('That host asks for an access token, and this address is plain HTTP on a local network or the internet, where the token would travel in the clear. Use its https address or its Tailscale address (100.x or .ts.net).')
+      }
       setNeedsToken(!!health.needsToken)
 
       // Generate suggested ID from hostname

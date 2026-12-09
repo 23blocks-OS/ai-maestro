@@ -110,8 +110,9 @@ const sameUrl = (a: string, b: string) => a.replace(/\/+$/, '').toLowerCase() ==
  * that holds its entry passes it.
  */
 export function peerAuth(url: string, peer?: Pick<Host, 'token'> | null): Record<string, string> {
-  if (peer) return hostAuthHeaders(peer)
-  return hostAuthHeaders(getHosts().find(h => sameUrl(h.url, url) || (h.aliases || []).some(a => sameUrl(a, url))))
+  // checked against the URL being called, not the host's main URL: an alias may be a plain LAN address
+  if (peer) return hostAuthHeaders(peer, url)
+  return hostAuthHeaders(getHosts().find(h => sameUrl(h.url, url) || (h.aliases || []).some(a => sameUrl(a, url))), url)
 }
 
 /**

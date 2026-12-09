@@ -36,7 +36,9 @@ export default function ConnectPhoneDialog({ baseUrl = '', onClose }: { baseUrl?
         <h3 className="text-lg font-semibold text-white">Connect your phone{info ? ` to ${info.name}` : ''}</h3>
         {error && <p role="alert" className="mt-3 text-sm text-red-300 break-words">{error}</p>}
         {!info && !error && <p className="mt-3 text-sm text-gray-400">Loading…</p>}
-        {info && info.urls.length === 0 && <p role="alert" className="mt-3 text-sm text-amber-300">This computer has no address a phone can reach. Connect it to Tailscale or a local network, then try again.</p>}
+        {info && info.urls.length === 0 && (info.insecureUrls?.length
+          ? <p role="alert" className="mt-3 text-sm text-amber-300">This computer has an access token, and a phone could reach it only over plain HTTP on the local network, where the token would travel in the clear. Connect it to Tailscale, or put HTTPS in front (docs/ACCESS-MODES.md).</p>
+          : <p role="alert" className="mt-3 text-sm text-amber-300">This computer has no address a phone can reach. Connect it to Tailscale or a local network, then try again.</p>)}
         {info && info.urls.length > 0 && (
           <>
             <div className="mt-4 flex justify-center">
@@ -53,6 +55,9 @@ export default function ConnectPhoneDialog({ baseUrl = '', onClose }: { baseUrl?
             <ul className="mt-1 space-y-1">
               {info.urls.map((url) => <li key={url} className="text-xs font-mono text-gray-300 break-all select-all">{url}</li>)}
             </ul>
+            {!!info.insecureUrls?.length && (
+              <p className="mt-3 text-xs text-gray-500">Not listed, because the token would travel in the clear (plain HTTP on the local network): <span className="font-mono">{info.insecureUrls.join(', ')}</span></p>
+            )}
           </>
         )}
         <div className="mt-5 flex justify-end">

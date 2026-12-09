@@ -8,6 +8,7 @@ export const dynamic = 'force-dynamic'
  * POST /api/agents/:id/heartbeat
  * Standalone agents call this periodically to appear in the dashboard.
  * Body: { status?: 'active' | 'idle' | 'waiting' }
+ * An agent with a token must send it as a bearer: heartbeat() checks it (services/sessions-service.ts).
  */
 export async function POST(
   request: NextRequest,
@@ -16,7 +17,7 @@ export async function POST(
   try {
     const { id } = await params
     const body = await request.json().catch(() => ({}))
-    const result = heartbeat(id, body.status, body.claudeSessionId, body.credentialSeen)
+    const result = heartbeat(id, body.status, body.claudeSessionId, body.credentialSeen, request.headers.get('authorization'))
     return toResponse(result)
   } catch (error) {
     console.error('[Heartbeat API] Error:', error)

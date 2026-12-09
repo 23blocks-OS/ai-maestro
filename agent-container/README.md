@@ -15,13 +15,15 @@
 # Build the container
 docker build -t aimaestro-agent .
 
-# Run it locally
+# Run it locally (one random token per agent)
+export AGENT_TOKEN="$(openssl rand -hex 32)"
 docker run -d \
   --name my-agent \
-  -p 23000:23000 \
+  -p 127.0.0.1:23000:23000 \
   -v $(pwd)/workspace:/workspace \
   -e AGENT_ID=test-agent \
   -e TMUX_SESSION_NAME=test-session \
+  -e AGENT_TOKEN \
   aimaestro-agent
 
 # Check it's running
@@ -38,7 +40,7 @@ curl http://localhost:23000/health
 npm install -g wscat
 
 # Connect to agent
-wscat -c ws://localhost:23000/term
+wscat -H "Authorization: Bearer $AGENT_TOKEN" -c ws://localhost:23000/term
 
 # Type commands and see output from tmux/Claude
 ```
@@ -84,14 +86,31 @@ Agent can now:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AGENT_ID` | `agent-local` | Unique agent identifier |
+| `AGENT_ID` | random | The agent's id (or name) in the host's registry |
+| `AGENT_TOKEN` | - | Bearer token required on every request from off loopback, including the `/term` upgrade. Without it (or `AGENT_TOKEN_FILE`) the server listens on `127.0.0.1` only |
+| `AGENT_TOKEN_FILE` | - | File holding the token (first line), used when `AGENT_TOKEN` is not set. AI Maestro writes it to `~/.aimaestro/agents/<agent id>/agent-token` and mounts that folder |
 | `TMUX_SESSION_NAME` | `agent-session` | Name of tmux session |
 | `WORKSPACE` | `/workspace` | Working directory for agent |
-| `AGENT_PORT` | `23000` | WebSocket server port |
+| `AGENT_PORT` | `23000` | HTTP and WebSocket port |
+| `AI_TOOL` | - | Program to start in the session at boot (empty = shell only) |
+| `AIMAESTRO_HOST_URL` | - | The host's URL, for the heartbeat (which carries the agent's token). Empty disables the heartbeat |
+| `AIMAESTRO_TRUSTED_ORIGINS` | - | Extra browser origins allowed on the `/term` upgrade, comma-separated (a reverse proxy), as in AI Maestro |
 | `ANTHROPIC_API_KEY` | - | Claude API key (required) |
 | `GITHUB_TOKEN` | - | GitHub Personal Access Token for git push (recommended) |
 | `GIT_USER_NAME` | `AI Maestro Agent` | Git commit author name |
 | `GIT_USER_EMAIL` | `agent@23blocks.com` | Git commit author email |
+
+## Security
+
+The agent server follows AI Maestro's access model (F058, `lib/access-token.mjs`): the network is the trust boundary, so a request from loopback needs no token, and every other request, including the `/term` WebSocket upgrade, must carry `Authorization: Bearer <AGENT_TOKEN>`, compared in constant time; otherwise `401`. The server listens beyond loopback only when a token is configured; without one it listens on `127.0.0.1` and logs a warning. A browser page from another site is refused on the upgrade (`lib/origin-guard.mjs`). `GET /health` is open and answers `{"status":"ok"}` and nothing else. AI Maestro creates one random token per container agent, publishes the port on `127.0.0.1` only, and presents the token when it opens the terminal. If you run the image yourself, give each agent its own random token (`openssl rand -hex 32`) and put TLS in front of the port when it crosses a network you do not control.
+
+**The loopback allowance and forwarders.** Inside the container, a request from loopback with no proxy header (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) needs no token. A forwarder that dials the server again from inside the container's network namespace and drops those headers therefore bypasses the token: `kubectl port-forward`, `docker exec ... curl`, a sidecar that strips headers. Treat access to the container's namespace as access to the agent.
+
+**The token file and the container user.** AI Maestro writes the token file as the user it runs as, mode 0600. The container reads it as its `claude` user (uid 1000). A host running as root gives the file to uid 1000. Any other host must run as uid 1000, the same condition the other mounts in the agent's folder already need (the container writes its AMP keys there). On a mismatch the agent server cannot read the token and does not start, rather than running open. On macOS, Docker Desktop's file sharing maps the owner, so this does not arise.
+
+**AWS cloud deploys (EC2 and ECS) are disabled until a follow-up.** The Terraform paths in `infrastructure/terraform/aws-agent` and `aws-agent-ecs` do not pass a token yet, so the agent server listens on loopback only and the instance does not answer. The EC2 path ships `lib/` beside `agent-server.js`, so the server starts. The follow-up adds a per-agent token, the Host/Origin settings and the load balancer path.
+
+`lib/access-token.mjs` and `lib/origin-guard.mjs` in this folder are copies of the repository's files, because the image is built from this folder; `tests/agent-container-libs.test.ts` fails when they drift. Tests: `npm install` here, then `node --test agent-server.test.js`.
 
 ## Deploy to AWS
 
@@ -193,6 +212,9 @@ docker ps | grep my-agent
 ```bash
 curl http://localhost:23000/health
 ```
+
+A `401` on `/term` means the token is missing or wrong. No answer at all through a published port can mean the
+container started without `AGENT_TOKEN`, so the server bound `127.0.0.1` only (see its log).
 
 3. Check port mapping:
 ```bash

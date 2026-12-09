@@ -84,7 +84,9 @@ import type { AgentPermissionMode, RequestedAgentType, AgentBrain } from '@/type
 import { paneSubmitted, paneStaged, clearInputPlan } from '@/lib/notification-service'
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
 import crypto from 'crypto'
-import { type ServiceResult, missingField, notFound, alreadyExists, invalidField, operationFailed, serviceError, runtimeConflict } from '@/services/service-errors'
+import { type ServiceResult, missingField, notFound, alreadyExists, invalidField, operationFailed, serviceError, runtimeConflict, unauthorized } from '@/services/service-errors'
+import { readAgentToken } from '@/lib/agent-token.mjs'
+import { bearerOf, sameToken } from '@/lib/access-token.mjs'
 import { liveRuntime, canStart } from '@/lib/agent-runtime-kind.mjs'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { recordCredentialSeen, parseCredential, credentialLauncherPath } from '@/lib/agent-credential'
@@ -1087,10 +1089,19 @@ async function broadcastComputedStatus(sessionName: string, status: string, hook
  * Record a heartbeat for a standalone agent (no tmux session).
  * Makes the agent appear in the dashboard session list.
  */
-export function heartbeat(agentId: string, status?: string, claudeSessionId?: string, credentialSeen?: unknown): ServiceResult<{ success: boolean }> {
+/**
+ * @param authorization the request's Authorization header. An agent that has a token (a container agent,
+ *   lib/agent-token.mjs) must present it as a bearer, on every route that reaches here (Next and headless);
+ *   otherwise 401 and nothing is recorded. An agent without a token is unchanged.
+ */
+export function heartbeat(agentId: string, status?: string, claudeSessionId?: string, credentialSeen?: unknown, authorization?: string | null): ServiceResult<{ success: boolean }> {
   if (!agentId) return missingField('agentId')
   // Resolve: agentId could be a UUID or a name. Store heartbeat under the UUID.
   const agent = getAgent(agentId) || getAgentByName(agentId)
+  const agentToken = agent ? readAgentToken(agent.id) : ''
+  if (agentToken && !sameToken(bearerOf({ authorization: authorization || undefined }) || '', agentToken)) {
+    return unauthorized('This agent heartbeats with its token')
+  }
   const resolvedId = agent?.id || agentId
   agentActivity.set(resolvedId, Date.now())
   if (credentialSeen) recordCredentialSeen(resolvedId, credentialSeen)

@@ -8,6 +8,7 @@
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult } from '@/lib/policy'
 import { hostAuthHeaders } from '@/lib/access-token.mjs'
+import { createAgentToken } from '@/lib/agent-token.mjs'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -79,6 +80,8 @@ const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 // Used to compute container-side paths for AMP common mounts. If the image's
 // USER ever changes, update this and the Dockerfile together.
 const CONTAINER_HOME = '/home/claude'
+// The image's claude user (agent-container/Dockerfile, ARG USER_ID=1000)
+const CONTAINER_UID = 1000
 
 // Trusts the caller: sandbox.mounts is operator-declared today (e.g., agent
 // creation by the dashboard or a host operator). If this ever becomes user-
@@ -1298,6 +1301,14 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
   if (body.githubToken) {
     baseEnv.GITHUB_TOKEN = body.githubToken
   }
+  // The agent server requires a token off loopback, and Docker's port mapping is off loopback inside the
+  // container. One random token per agent, in the agent's own folder (mounted below), never in the registry.
+  try {
+    createAgentToken(agentId, undefined, { ownerUid: CONTAINER_UID })
+  } catch (err) {
+    return operationFailed('create agent token', err instanceof Error ? err.message : 'Unknown error')
+  }
+  baseEnv.AGENT_TOKEN_FILE = path.posix.join(CONTAINER_HOME, '.aimaestro', 'agents', agentId, 'agent-token')
   const ampEnv = buildAmpCommonEnv(agentId, name, hostInternalUrl)
   const mergedEnv = mergeEnv({ ...baseEnv, ...ampEnv }, body.extraEnv)
 
@@ -1395,7 +1406,8 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
     ...Object.entries(mergedEnv || {}).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
     '-v', `${workDir}:/workspace`,
     ...(mergedMounts || []).flatMap(m => ['-v', `${m.hostPath}:${m.containerPath}${m.readOnly ? ':ro' : ''}`]),
-    '-p', `${port}:23000`,
+    // Loopback only: the host reaches the agent through localhost, nothing else on the network does.
+    '-p', `127.0.0.1:${port}:23000`,
     `--cpus=${cpus}`,
     `--memory=${memory}`,
     ...(body.autoRemove ? ['--rm'] : []),
@@ -1441,8 +1453,9 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
         cloud: {
           provider: 'local-container',
           containerName,
-          websocketUrl: `ws://localhost:${port}/term`,
-          healthCheckUrl: `http://localhost:${port}/health`,
+          // 127.0.0.1, not localhost: Docker publishes on IPv4 loopback only, and localhost may resolve to ::1
+          websocketUrl: `ws://127.0.0.1:${port}/term`,
+          healthCheckUrl: `http://127.0.0.1:${port}/health`,
           status: 'running',
         },
         ...(body.mounts && body.mounts.length > 0

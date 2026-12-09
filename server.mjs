@@ -1590,7 +1590,7 @@ async function startServer(handleRequest) {
   // With retry logic for flaky networks
   // trackActivity: only for cloud containers, which have no status of their own. A peer host
   // reports its agents' status over /mesh; counting relay traffic made them flicker Working.
-  function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', trackActivity = false) {
+  function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', trackActivity = false, upstreamHeaders = undefined) {
     const MAX_RETRIES = 5
     const RETRY_DELAYS = [500, 1000, 2000, 3000, 5000] // Exponential backoff
     let retryCount = 0
@@ -1656,7 +1656,7 @@ async function startServer(handleRequest) {
         sendStatus('Connecting to remote host...', 'info')
       }
 
-      workerWs = new WebSocket(workerWsUrl)
+      workerWs = upstreamHeaders ? new WebSocket(workerWsUrl, { headers: upstreamHeaders }) : new WebSocket(workerWsUrl)
 
       // Set connection timeout
       const connectionTimeout = setTimeout(() => {
@@ -2361,7 +2361,11 @@ async function startServer(handleRequest) {
         if (query.socket) cloudParams.push(`socket=${encodeURIComponent(query.socket)}`)
         const cloudExtraParams = cloudParams.length > 0 ? `&${cloudParams.join('&')}` : ''
         console.log(`☁️  [CLOUD] Routing ${sessionName} (resolved to ${containerSessionName}) to container at ${containerBaseUrl}`)
-        handleRemoteWorker(ws, containerSessionName, containerBaseUrl, cloudExtraParams, true)
+        // A container agent's server asks for its token off loopback (lib/agent-token.mjs)
+        const { readAgentToken } = await import('./lib/agent-token.mjs')
+        const agentToken = readAgentToken(cloudAgent.id)
+        handleRemoteWorker(ws, containerSessionName, containerBaseUrl, cloudExtraParams, true,
+          agentToken ? { Authorization: `Bearer ${agentToken}` } : undefined)
         return
       }
     } catch (error) {

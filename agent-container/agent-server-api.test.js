@@ -220,25 +220,59 @@ test('/api/input refuses a repeat outside 1 to 200', async () => {
 
 // ── Trust fields from the relay entry ──
 
-test('the trust and operator fields of a relay entry reach the stored message', async () => {
-  const verification = { state: 'verified', trust: 'verified', method: 'ed25519', payload_sha256: 'h', checked_at: '2026-12-09T00:00:02Z', sender_kind: 'person', person_id: 'p1', operator: true }
-  const security = { trust_level: 'verified', injection_flags: [], payload_hash: 'h', verified_at: '2026-12-09T00:00:02Z' }
-  host.queue = [{ ...pending('msg_t1'), verification, security, sender_via: 'session', from_name: 'Alice' }]
+const readStored = (id) => JSON.parse(fs.readFileSync(inboxFile(id), 'utf8'))
+const record = (over = {}) => ({ state: 'verified', trust: 'verified', method: 'ed25519', key_fingerprint: 'SHA256:x', payload_sha256: 'h', checked_at: '2026-12-09T00:00:02Z', ...over })
+
+test("trust follows deliver()'s rule: verification.trust first", async () => {
+  host.queue = [{ ...pending('msg_t1'), verification: record({ state: 'no_key', trust: 'external', reason: 'no_key' }) }]
   await server.pullMessages()
-  const stored = JSON.parse(fs.readFileSync(inboxFile('msg_t1'), 'utf8'))
-  assert.deepEqual(stored.local.verification, verification)
-  assert.equal(stored.local.verification.operator, true)
-  assert.deepEqual(stored.security, security)
-  assert.equal(stored.local.sender_via, 'session')
-  assert.equal(stored.local.from_name, 'Alice')
+  const stored = readStored('msg_t1')
+  assert.equal(stored.local.verification.trust, 'external')
+  assert.deepEqual(stored.security, { trust_level: 'external', injection_flags: [] })
 })
 
-test('a relay entry without trust fields is stored as untrusted, never as verified', async () => {
-  host.queue = [pending('msg_t2')]
+test('a verified record gives the payload hash and check time, as deliver() stores them', async () => {
+  host.queue = [{ ...pending('msg_t2'), verification: record() }]
   await server.pullMessages()
-  const stored = JSON.parse(fs.readFileSync(inboxFile('msg_t2'), 'utf8'))
-  assert.deepEqual(stored.security, { trust_level: 'untrusted', injection_flags: [] })
-  assert.equal(stored.local.verification, undefined)
+  assert.deepEqual(readStored('msg_t2').security, { trust_level: 'verified', injection_flags: [], payload_hash: 'h', verified_at: '2026-12-09T00:00:02Z' })
+})
+
+test('without a record: a sender key means verified, no key means untrusted', async () => {
+  host.queue = [
+    { ...pending('msg_t3'), sender_public_key: 'ab12' },
+    { ...pending('msg_t4'), sender_public_key: 'verified' },
+    { ...pending('msg_t5'), sender_public_key: '' },
+    (() => { const m = pending('msg_t6'); delete m.sender_public_key; return m })(),
+  ]
+  await server.pullMessages()
+  assert.equal(readStored('msg_t3').security.trust_level, 'verified')
+  assert.equal(readStored('msg_t4').security.trust_level, 'verified')
+  assert.equal(readStored('msg_t5').security.trust_level, 'untrusted')
+  assert.equal(readStored('msg_t6').security.trust_level, 'untrusted')
+  assert.equal(readStored('msg_t5').local.verification, undefined)
+})
+
+test('operator authority comes only from the top-level operator === true', async () => {
+  host.queue = [
+    { ...pending('msg_o1'), operator: true, verification: record({ sender_kind: 'person', person_id: 'p1', operator: true }) },
+    { ...pending('msg_o2'), verification: record({ sender_kind: 'person', person_id: 'p2', operator: true }) },
+    { ...pending('msg_o3'), operator: 'true', verification: record({ sender_kind: 'person', person_id: 'p3' }) },
+    { ...pending('msg_o4'), operator: false, verification: record({ sender_kind: 'person', person_id: 'p4', operator: true }) },
+  ]
+  await server.pullMessages()
+  assert.equal(readStored('msg_o1').local.verification.operator, true)
+  for (const id of ['msg_o2', 'msg_o3', 'msg_o4']) {
+    assert.equal(readStored(id).local.verification.operator, undefined, id)
+    assert.equal(readStored(id).local.verification.person_id.startsWith('p'), true)
+  }
+})
+
+test('fields #1005 does not store are not read from the entry', async () => {
+  host.queue = [{ ...pending('msg_t7'), sender_public_key: '', security: { trust_level: 'verified' }, sender_via: 'session' }]
+  await server.pullMessages()
+  const stored = readStored('msg_t7')
+  assert.equal(stored.security.trust_level, 'untrusted')
+  assert.equal(stored.local.sender_via, undefined)
 })
 
 // ── AMP identity from the machine driver ──
@@ -356,14 +390,14 @@ test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !h
   assert.ok((await waitFor('\nk\n')).includes('\nk\n'), 'echo qqqqq became echo k')
 
   // A pulled message reaches the pane with notification-service's line: [#ref] [MESSAGE] subject — from sender — body
-  host.queue = [{ ...pending('msg_notify_77777777'), security: { trust_level: 'verified', injection_flags: [] } }]
+  host.queue = [pending('msg_notify_77777777')] // a sender key and no record: verified, by deliver()'s rule
   let r = await server.pullMessages()
   assert.equal(r.notified, 1)
   const pane = await waitFor('[#77777777] [MESSAGE] Subject msg_notify_77777777 — from alice@acme.aimaestro.local — Body of')
   assert.ok(pane.includes('[#77777777] [MESSAGE] Subject msg_notify_77777777 — from alice@acme.aimaestro.local — Body of msg_notify_77777777'))
 
   // Not verified: the body reaches the pane inside the backstop wrapper, as for a local agent
-  host.queue = [pending('msg_notify_88888888')]
+  host.queue = [{ ...pending('msg_notify_88888888'), sender_public_key: '' }]
   r = await server.pullMessages()
   assert.equal(r.notified, 1)
   const pane2 = await waitFor('[#88888888]')

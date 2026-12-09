@@ -318,8 +318,26 @@ async function createAgentServer(cfg) {
   }
 
   /** The stored message, in lib/amp-inbox-writer.ts's shape */
+  /**
+   * The trust of a relay entry, by deliver()'s rule (lib/message-delivery.ts):
+   *   trust = verification?.trust ?? (sender_public_key ? 'verified' : 'untrusted')
+   * Operator authority only when the entry's top-level `operator` is true (#1005); verification.operator is set
+   * from it and from nothing else.
+   */
+  function entryTrust(m) {
+    let verification = isObject(m.verification) ? { ...m.verification } : null
+    if (verification) {
+      if (m.operator === true) verification.operator = true
+      else delete verification.operator
+    }
+    const trust = (verification && typeof verification.trust === 'string' && verification.trust) ||
+      (m.sender_public_key ? 'verified' : 'untrusted')
+    return { trust, verification, operator: m.operator === true }
+  }
+
   function storedMessage(m, provider) {
     const e = m.envelope
+    const { trust, verification } = entryTrust(m)
     return {
       envelope: {
         version: e.version || 'amp/0.1',
@@ -342,17 +360,16 @@ async function createAgentServer(cfg) {
         delivery_method: 'fetch',
         fetched_from: provider,
         status: 'unread',
-        // What the host found when it checked the signature (lib/amp-trust.ts VerificationRecord, with `operator`
-        // when a person's message carries operator authority), as deliver() stores it for a local agent
-        ...(isObject(m.verification) ? { verification: m.verification } : {}),
-        ...(typeof m.sender_via === 'string' ? { sender_via: m.sender_via } : {}),
-        ...(typeof m.from_name === 'string' ? { from_name: m.from_name } : {}),
+        // The host's VerificationRecord (lib/amp-trust.ts), stored where deliver() stores it for a local agent
+        ...(verification ? { verification } : {}),
       },
-      // AMP 04 top-level `security`. A relay entry without it is stored as untrusted: the agent must not read a
-      // trust the host did not state.
-      security: isObject(m.security) && typeof m.security.trust_level === 'string'
-        ? m.security
-        : { trust_level: 'untrusted', injection_flags: [] },
+      // AMP 04 top-level `security`, built as deliver() builds it. This side runs no injection scan.
+      security: {
+        trust_level: trust,
+        injection_flags: [],
+        ...(verification && verification.state === 'verified'
+          ? { payload_hash: verification.payload_sha256, verified_at: verification.checked_at } : {}),
+      },
       ...(m.sender_public_key ? { sender_public_key: m.sender_public_key } : {}),
     }
   }

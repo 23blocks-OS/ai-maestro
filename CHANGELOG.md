@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.79] - 2026-12-09
+
+### Changed
+- **Access token: one rule for where the token may travel, and the server enforces it.** HTTPS anywhere; plain HTTP only on the same machine or over Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48, `*.ts.net`). The server now refuses a token sent as plain HTTP from a LAN or the internet (`403`, reason `insecure-transport`; it used to accept it with a warning), and shows browsers "This address cannot take the access token" instead of the token prompt. The phone QR code lists only addresses that can carry the token and names the others; Settings → Hosts will not save a peer token for a plain LAN address; hosts never send a peer's token to such an address. `docs/ACCESS-MODES.md` now starts from "Which case are you?": LAN without Tailscale, Tailscale with or without HTTPS, outside access.
+
+### Fixed
+- **Terminals that show the screen but take no input, after the tmux 3.8 upgrade.** A running tmux server keeps its old version until every session on it ends, and a 3.8 client cannot attach to a 3.4 or 3.5a server ("open terminal failed: not a terminal"). The terminal now attaches with an installed tmux that matches the running server (the distribution's package, Homebrew's Cellar, or a saved copy), and `scripts/install-tmux.sh` keeps the old program in `~/.aimaestro/bin/tmux-<version>` before it upgrades. Hit on mac-mini (server 3.5a) and mini-lola (server 3.4).
+
 ## [0.107.78] - 2026-12-08
 
 ### Added

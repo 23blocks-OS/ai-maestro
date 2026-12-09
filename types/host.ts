@@ -49,6 +49,12 @@ export interface Host {
   /** In API answers only: whether hosts.json holds a token for this host (the token itself is never sent) */
   hasToken?: boolean
 
+  /** In API answers only: how this host's address travels (urlTransport in lib/access-token.mjs) */
+  transport?: 'https' | 'loopback' | 'tailscale' | 'http'
+
+  /** In API answers, this host only: its own access gate (F058). null when unknown */
+  access?: { token: boolean; loopback: string; amp: string } | null
+
   /** Custom tags for organization */
   tags?: string[]
 

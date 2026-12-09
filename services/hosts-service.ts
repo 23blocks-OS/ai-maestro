@@ -45,7 +45,7 @@ import {
 } from '@/lib/hosts-config'
 import { addHostWithSync, syncWithAllPeers, getPublicUrl, hasProcessedPropagation, markPropagationProcessed, peerAuth } from '@/lib/host-sync'
 import type { Host } from '@/types/host'
-import { hostAuthHeaders, tokenSafeUrl } from '@/lib/access-token.mjs'
+import { hostAuthHeaders, tokenSafeUrl, urlTransport } from '@/lib/access-token.mjs'
 
 // F058: a peer's access token lives in hosts.json and never leaves this server in an answer
 const withoutToken = <T extends { token?: string }>(h: T): Omit<T, 'token'> & { hasToken: boolean } => { const { token, ...rest } = h; return { ...rest, hasToken: !!token } }
@@ -378,9 +378,13 @@ export async function listHosts(): Promise<ServiceResult<{ hosts: any[] }>> {
     const cloudStatusPromise = getCloudStatus()
 
     // Add isSelf flag to each host right away
+    // The access model per host (docs/ACCESS-MODES.md): how its address travels, and for this host its own gate
+    const gate = (globalThis as { _accessGate?: { enabled: boolean; loopback: string; amp: string } })._accessGate
     const hostsWithSelf = hosts.map(host => ({
       ...host,
       isSelf: isSelf(host.id),
+      transport: urlTransport(host.url),
+      ...(isSelf(host.id) ? { access: gate ? { token: gate.enabled, loopback: gate.loopback, amp: gate.amp } : null } : {}),
     }))
 
     // Await Docker + Cloud status (returns from cache instantly after first check)

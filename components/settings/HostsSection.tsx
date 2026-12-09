@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { QrCode, Server, Plus, Trash2, Edit2, CheckCircle, X, AlertCircle, Loader2, ArrowUpCircle, Package, Users, Wifi, RefreshCw, Link2, Building2 } from 'lucide-react'
+import { QrCode, Server, Plus, Trash2, Edit2, CheckCircle, X, AlertCircle, Loader2, ArrowUpCircle, Package, Users, Wifi, RefreshCw, Link2, Building2, Shield, ShieldCheck, ShieldAlert, ShieldOff } from 'lucide-react'
 import type { Host } from '@/types/host'
 import { isRemoteHost, isSelfHost } from '@/lib/host-kind'
 import localVersion from '@/version.json'
@@ -41,6 +41,60 @@ function compareVersions(a: string, b: string): number {
   return 0
 }
 
+
+const TRANSPORT_LABEL: Record<string, string> = {
+  https: 'HTTPS (encrypted)',
+  tailscale: 'Tailscale (encrypted)',
+  loopback: 'this machine only',
+  http: 'plain HTTP (not encrypted)',
+}
+
+/** The access model of one host, in words (docs/ACCESS-MODES.md). `asks` is what its health check found. */
+function accessModel(host: Host, online: boolean, asks?: { needsToken?: boolean; needsHttps?: boolean }) {
+  const over = TRANSPORT_LABEL[host.transport || 'http']
+  if (host.isSelf) {
+    const a = host.access
+    if (!a) return { kind: 'unknown' as const, title: 'Access model not known', lines: ['This AI Maestro did not report its access gate.'] }
+    if (!a.token) return { kind: 'open' as const, title: 'Open: no access token', lines: [
+      'No access token is set on this host. Anyone who can reach it on the network can use it.',
+      'The network is the trust boundary: keep it on your own network or Tailscale.',
+      'To protect it, set an access token (docs/ACCESS-MODES.md).',
+    ] }
+    return { kind: 'protected' as const, title: 'Protected by an access token', lines: [
+      'Browsers, the phone app and other hosts must give the token.',
+      'The token travels only over HTTPS or Tailscale. A sign-in over plain HTTP from the LAN or the internet is refused.',
+      a.loopback === 'require' ? 'Programs on this machine (hook, scripts) must give the token too.' : 'Programs on this machine (hook, scripts) pass without the token.',
+      a.amp === 'require' ? 'Messages (AMP) from other hosts must give the token.' : 'Messages (AMP) from other hosts arrive without the token; they are signed.',
+    ] }
+  }
+  if (asks?.needsHttps) return { kind: 'problem' as const, title: 'Asks for a token this address cannot carry', lines: [
+    'This host is protected by an access token, but this address is plain HTTP on a LAN or the internet, where the token would travel in the clear.',
+    'Edit the host and use its HTTPS address or its Tailscale address (100.x or .ts.net).',
+  ] }
+  if (asks?.needsToken) return { kind: 'problem' as const, title: 'Protected, and no valid token saved', lines: [
+    'This host asks for an access token. The one saved here is missing or wrong, so its agents cannot be reached.',
+    'Edit the host and add its token (ask its operator).',
+  ] }
+  if (host.hasToken && host.transport === 'http') return { kind: 'problem' as const, title: 'Token saved, but not sent', lines: [
+    'A token is saved for this host, but it is never sent over plain HTTP on a LAN or the internet.',
+    'Edit the host and use its HTTPS or Tailscale address.',
+  ] }
+  if (host.hasToken) return { kind: 'protected' as const, title: 'Protected by an access token', lines: [
+    `This host sends its saved token on every call, over ${over}.`,
+  ] }
+  if (online) return { kind: 'open' as const, title: 'Open: no token needed', lines: [
+    `It answers without a token, over ${over}. The network is the trust boundary.`,
+  ] }
+  return { kind: 'unknown' as const, title: 'Access model not known yet', lines: ['It shows once the host answers.'] }
+}
+
+const ACCESS_ICON = {
+  protected: { Icon: ShieldCheck, cls: 'text-green-400' },
+  open: { Icon: ShieldOff, cls: 'text-gray-400' },
+  problem: { Icon: ShieldAlert, cls: 'text-amber-400' },
+  unknown: { Icon: Shield, cls: 'text-gray-600' },
+}
+
 export default function HostsSection() {
   const [connectHost, setConnectHost] = useState<Host | null>(null)
   const [hosts, setHosts] = useState<Host[]>([])
@@ -49,6 +103,8 @@ export default function HostsSection() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [showWizard, setShowWizard] = useState(false)
   const [healthStatus, setHealthStatus] = useState<Record<string, 'checking' | 'online' | 'offline'>>({})
+  const [hostAsks, setHostAsks] = useState<Record<string, { needsToken?: boolean; needsHttps?: boolean }>>({})
+  const [accessOpen, setAccessOpen] = useState<string | null>(null)
   const [hostVersions, setHostVersions] = useState<Record<string, string>>({})
   const [hostSessionCounts, setHostSessionCounts] = useState<Record<string, number>>({})
   const [organizationInfo, setOrganizationInfo] = useState<OrganizationInfo | null>(null)
@@ -136,6 +192,7 @@ export default function HostsSection() {
       if (response.ok) {
         const data = await response.json()
         setHealthStatus(prev => ({ ...prev, [host.id]: 'online' }))
+        setHostAsks(prev => ({ ...prev, [host.id]: { needsToken: !!data.needsToken, needsHttps: !!data.needsHttps } }))
         if (data.version) {
           setHostVersions(prev => ({ ...prev, [host.id]: data.version }))
         }
@@ -184,6 +241,7 @@ export default function HostsSection() {
       if (response.ok) {
         const data = await response.json()
         setHealthStatus(prev => ({ ...prev, [host.id]: 'online' }))
+        setHostAsks(prev => ({ ...prev, [host.id]: { needsToken: !!data.needsToken, needsHttps: !!data.needsHttps } }))
         // Store version if available
         if (data.version) {
           setHostVersions(prev => ({ ...prev, [host.id]: data.version }))
@@ -431,6 +489,15 @@ export default function HostsSection() {
                   {/* Title Row */}
                   <div className="flex items-center gap-3 mb-1">
                     <h3 className="text-lg font-medium text-white">{host.name}</h3>
+                    {(() => {
+                      const m = accessModel(host, healthStatus[host.id] === 'online', hostAsks[host.id])
+                      const { Icon, cls } = ACCESS_ICON[m.kind]
+                      return (
+                        <button type="button" onClick={() => setAccessOpen(accessOpen === host.id ? null : host.id)} aria-expanded={accessOpen === host.id} aria-label={`Access: ${m.title}`} title={m.title} className="p-0.5 rounded hover:bg-gray-700/50">
+                          <Icon className={`w-4 h-4 ${cls}`} />
+                        </button>
+                      )
+                    })()}
                     {host.tailscale && (
                       <span className="px-2 py-0.5 text-xs bg-purple-500/10 border border-purple-500/30 text-purple-400 rounded">
                         Tailscale
@@ -442,6 +509,18 @@ export default function HostsSection() {
                       </span>
                     )}
                   </div>
+
+                  {accessOpen === host.id && (() => {
+                    const m = accessModel(host, healthStatus[host.id] === 'online', hostAsks[host.id])
+                    const { Icon, cls } = ACCESS_ICON[m.kind]
+                    return (
+                      <div className="mb-3 p-3 text-xs rounded border border-gray-700 bg-gray-900/60 space-y-1">
+                        <p className={`flex items-center gap-1.5 font-medium ${cls}`}><Icon className="w-3.5 h-3.5" /> {m.title}</p>
+                        <p className="text-gray-400">Address: {TRANSPORT_LABEL[host.transport || 'http']}</p>
+                        {m.lines.map((l) => <p key={l} className="text-gray-300">{l}</p>)}
+                      </div>
+                    )
+                  })()}
 
                   {/* URL */}
                   <div className="text-sm text-gray-400 mb-3">

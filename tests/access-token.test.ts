@@ -5,7 +5,7 @@ import os from 'os'
 import path from 'path'
 import {
   createAccessGate, readToken, sameToken, bearerOf, cookieOf, isOpenPath, wantsPage, cookieHeader, clearCookieHeader, accessPage, parseForm,
-  safeNext, hostAuthHeaders, tokenSafeUrl, tokenTransportSafe, isTailscaleAddress, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH, SUBJECT_HEADER, VERIFIER_TIMEOUT_MS,
+  safeNext, hostAuthHeaders, tokenSafeUrl, urlTransport, tokenTransportSafe, isTailscaleAddress, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH, SUBJECT_HEADER, VERIFIER_TIMEOUT_MS,
 } from '@/lib/access-token.mjs'
 
 const TOKEN = 'tk_' + 'a'.repeat(40)
@@ -343,5 +343,15 @@ describe('peers', () => {
     expect(ampMode({})).toBe('open')
     expect(ampMode({ AIMAESTRO_ACCESS_TOKEN_AMP: 'require' })).toBe('require')
     expect(isOpenPath('/api/v1/route', { amp: 'require' })).toBe(false)
+  })
+
+  it('urlTransport names how an address travels', () => {
+    expect(urlTransport('https://maestro.example.com')).toBe('https')
+    expect(urlTransport('http://localhost:23000')).toBe('loopback')
+    expect(urlTransport('http://127.0.0.1:23000')).toBe('loopback')
+    expect(urlTransport('http://100.80.1.2:23000')).toBe('tailscale')
+    expect(urlTransport('http://box.tail1234.ts.net:23000')).toBe('tailscale')
+    expect(urlTransport('http://192.168.1.20:23000')).toBe('http')
+    expect(urlTransport('not a url')).toBe('http')
   })
 })

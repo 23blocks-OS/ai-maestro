@@ -1,12 +1,15 @@
-# F139 — A builder and an independent checker: a ready-made two-agent team
+# F139 — agentic-verify: a skill for an independent checker (was: a builder-checker team template)
 
-**Status:** Todo
+**Status:** In Progress (skill 0.1.0 written in its own repo, 23blocks-OS/agentic-verify, private until the blog post; trial on real tasks and trigger evals running)
 **Type:** Feature
 **Created:** 2026-12-09
 **Requested by:** Juan, 2026-12-09, after reading NVIDIA's "Ten lessons from building NeMo Agent Experimenter" (https://nvidia-nemo.github.io/Applied-Research/dev-notes/posts/2026-12-08-ten-lessons-from-building-nemo-agent-experimenter/)
 
 ## Description
 
+**Decision, Juan 2026-12-09:** this is a practice for some roles in a company, not core AI Maestro. It ships as a skill (`agentic-verify`, like agentic-sql and agentic-support: its own repo, pulled into the plugin), usable without AI Maestro. With AI Maestro the checker can be another agent by AMP and the verdict goes on the task card.
+
+Original idea: 
 A team template with two agents: a **builder** that does the work, and a **checker** that verifies it. The checker gets the task and the result (the branch, the files, the running thing), never the builder's own report of success. It inspects the artifacts and runs fresh checks, then answers pass or fail with the evidence. A fail goes back to the builder by AMP; a pass goes to the person who asked.
 
 ## Why It's Needed

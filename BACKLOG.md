@@ -147,6 +147,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F135** — [Build once, ship the build to every host](./backlog/F135-build-once-ship-the-build.md) — `Proposed` (deploys take 5–10 min per host, 3 of them building)
 - **F136** — [Agent status from OSC 7501 (the Program Status Protocol)](./backlog/F136-agent-status-from-osc-7501.md) — `Proposed` (Codex reports under tmux today; Claude Code needs its query answered)
 - **F137** — [A rename moves the agent's AMP address (spec first)](./backlog/F137-rename-moves-amp-address.md) — `Todo` (design first; Juan reviews; replaces the reverted #946/#947)
+- **F138** — [Work an agent started in the background counts as Working](./backlog/F138-background-work-counts-as-working.md) — `Todo` (subagents and background processes keep the agent Working after its turn ends)
 
 ## Bugs
 

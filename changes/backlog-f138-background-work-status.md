@@ -1,0 +1,1 @@
+- Backlog: F138, work an agent starts in the background (subagents, background commands) keeps it Working instead of Ready.

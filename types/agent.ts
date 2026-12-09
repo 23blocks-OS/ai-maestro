@@ -645,7 +645,8 @@ export interface CreateAgentRequest {
   createSession?: boolean       // Auto-create tmux session
   sessionIndex?: number         // Session index to create (default 0)
   deploymentType?: DeploymentType // Where to deploy (local or cloud)
-  // A remote agent (provider 'remote'): apiUrl, tokenSecret, hostTokenSecret, optional websocketUrl.
+  // A remote agent (provider 'remote'): apiUrl, optional websocketUrl, and ampPublicKey (made in its machine; the
+  // host registers it with AMP and does not store it here). Vault names are derived, never given.
   // Checked by validateRemoteDeployment (lib/remote-agent-client.ts)
   deployment?: { type?: DeploymentType; cloud?: Record<string, unknown> }
   hostId?: string               // Target host for agent creation (defaults to 'local')

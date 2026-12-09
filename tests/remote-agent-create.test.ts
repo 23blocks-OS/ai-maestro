@@ -1,8 +1,9 @@
 /**
  * A remote agent end to end on a throwaway home, with an in-memory vault and a stubbed network:
  * creation (names derived, tokens generated, shown once), PATCH cannot change deployment, wake and hibernate
- * through the API, the chat send's shell guard, the transcript cache, AMP registration with the one-time token,
- * the resulting key pulling only its own pending messages, and hard delete removing the vault entries.
+ * through the API, the chat send's shell guard, the transcript cache, the AMP identity registered in-process
+ * from the public key made in the agent's machine (same checks as POST /api/v1/register), the API key shown once
+ * and never logged, that key pulling only its own pending messages, and hard delete removing the vault entries.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import crypto from 'crypto'
@@ -47,9 +48,17 @@ afterEach(() => vi.unstubAllGlobals())
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } })
 const routeOf = (call: any[]) => `${call[1]?.method || 'GET'} ${new URL(call[0]).pathname}`
 
+function keyPem() {
+  return crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString()
+}
+const remoteBody = (name: string, cloud: Record<string, unknown> = {}) => ({
+  name, program: 'claude', taskDescription: 't', workingDirectory: '/workspace',
+  deployment: { type: 'cloud', cloud: { provider: 'remote', apiUrl: 'http://10.0.0.5:23000', ampPublicKey: keyPem(), ...cloud } },
+}) as any
+
 async function makeRemote(name: string) {
-  const r = await core.createRemoteAgent({ name, program: 'claude', taskDescription: 't', workingDirectory: '/workspace', deployment: { type: 'cloud', cloud: { provider: 'remote', apiUrl: 'http://10.0.0.5:23000' } } } as any)
-  expect(r.status).toBe(201)
+  const r = await core.createRemoteAgent(remoteBody(name))
+  expect(r.status, JSON.stringify(r.data)).toBe(201)
   return r.data as any
 }
 
@@ -61,7 +70,8 @@ describe('create a remote agent', () => {
     expect(store.get(names.tokenSecret)).toBe(d.remoteTokens.AGENT_TOKEN)
     expect(store.get(names.hostTokenSecret)).toBe(d.remoteTokens.AIMAESTRO_HOST_TOKEN)
     expect(d.remoteTokens.AGENT_TOKEN).toMatch(/^[A-Za-z0-9_-]{43}$/)
-    expect(d.remoteTokens.AMP_REGISTRATION_TOKEN).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(d.remoteTokens.AMP_API_KEY).toBeTruthy()
+    expect(d.agent.deployment.cloud.ampPublicKey).toBeUndefined()
     // Neither the registry nor GET returns a value
     const stored = fs.readFileSync(path.join(home, '.aimaestro', 'agents', 'registry.json'), 'utf8')
     expect(stored).not.toContain(d.remoteTokens.AGENT_TOKEN)
@@ -69,12 +79,9 @@ describe('create a remote agent', () => {
   })
 
   it('refuses a vault name from the caller, a metadata address, and the plain create path (finding 1, 4)', async () => {
-    const base = { name: 'evil', program: 'claude', taskDescription: 't' }
-    const named = await core.createRemoteAgent({ ...base, deployment: { type: 'cloud', cloud: { provider: 'remote', apiUrl: 'http://10.0.0.5:23000', tokenSecret: 'ANTHROPIC_API_KEY' } } } as any)
-    expect(named.status).toBe(400)
-    const meta = await core.createRemoteAgent({ ...base, deployment: { type: 'cloud', cloud: { provider: 'remote', apiUrl: 'http://169.254.169.254' } } } as any)
-    expect(meta.status).toBe(400)
-    expect(core.createNewAgent({ ...base, deployment: { type: 'cloud', cloud: { provider: 'remote', apiUrl: 'http://10.0.0.5:23000' } } } as any).status).toBe(400)
+    expect((await core.createRemoteAgent(remoteBody('evil', { tokenSecret: 'ANTHROPIC_API_KEY' }))).status).toBe(400)
+    expect((await core.createRemoteAgent(remoteBody('evil', { apiUrl: 'http://169.254.169.254' }))).status).toBe(400)
+    expect(core.createNewAgent(remoteBody('evil')).status).toBe(400)
     expect(reg.getAgentByName('evil')).toBeNull()
   })
 })
@@ -184,33 +191,68 @@ describe('chat with a remote agent', () => {
   })
 })
 
-describe('AMP identity: the agent registers its own key with the one-time token', () => {
-  function keyPem() {
-    return crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString()
-  }
-  const anon = { kind: 'anonymous' as const, mode: 'session' as const, local: false }
+describe('AMP identity: the key made in the agent machine, registered in-process', () => {
+  it('refuses an invalid ampPublicKey at create, and leaves nothing behind', async () => {
+    const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    const before = store.size
+    for (const ampPublicKey of [undefined, 'not a key', rsa]) {
+      const r = await core.createRemoteAgent(remoteBody('bad-key', { ampPublicKey }))
+      expect(r.status).toBe(400)
+      expect(JSON.stringify(r.data)).toMatch(/ampPublicKey/)
+    }
+    expect(reg.getAgentByName('bad-key')).toBeNull()
+    expect(store.size).toBe(before)
+  })
 
-  it('a wrong token is refused, the right one registers once, and it cannot be reused', async () => {
-    const d = await makeRemote('max-amp')
-    const pem = keyPem()
-    const body = (registration_token: string) => ({ tenant: 'acme', name: 'max-amp', public_key: pem, key_algorithm: 'Ed25519' as const, registration_token })
+  // The same cases through POST /api/v1/register and through the create flow: the same verdict, no second rule set
+  it('applies the same checks as POST /api/v1/register', async () => {
+    const { POST } = await import('@/app/api/v1/register/route')
+    const { NextRequest } = await import('next/server')
+    const http = async (b: Record<string, unknown>) => {
+      const res = await POST(new NextRequest('http://localhost:23000/api/v1/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }))
+      return { status: res.status, error: (await res.json()).error }
+    }
+    const create = async (name: string, ampPublicKey: string) => {
+      const r = await core.createRemoteAgent(remoteBody(name, { ampPublicKey }))
+      const result = { status: r.status, error: (r.data as any).error }
+      expect(reg.getAgentByName(name)).toBeNull()
+      return result
+    }
+    const takenKey = keyPem()
+    expect((await core.createRemoteAgent(remoteBody('key-owner', { ampPublicKey: takenKey }))).status).toBe(201)
+    const cases = [
+      // AMP names are letters, digits and hyphens; the registry also allows dots
+      { label: 'a name AMP refuses', name: 'max.dotted', key: keyPem() },
+      { label: 'a key another agent holds', name: 'key-thief', key: takenKey },
+    ]
+    for (const c of cases) {
+      const viaHttp = await http({ tenant: 'acme', name: c.name, public_key: c.key, key_algorithm: 'Ed25519' })
+      const viaCreate = await create(c.name, c.key)
+      expect(viaCreate, c.label).toEqual(viaHttp)
+      expect(viaHttp.status, c.label).toBeGreaterThanOrEqual(400)
+    }
+  })
 
-    const wrong = await amp.registerAgent(body('not-the-token'), null, anon)
-    expect(wrong.status).toBe(401)
-    // Without the token it is an existing name: only its own session could adopt it
-    expect((await amp.registerAgent({ ...body(''), registration_token: undefined }, null, anon)).status).toBe(409)
-
-    const ok = await amp.registerAgent(body(d.remoteTokens.AMP_REGISTRATION_TOKEN), null, anon)
-    expect(ok.status).toBe(201)
-    const apiKey = (ok.data as any).api_key as string
-    expect(apiKey).toBeTruthy()
+  it('returns the API key once, never logs it, stores only its hash, and the key pulls only its own messages', async () => {
+    const seen: string[] = []
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(k => vi.spyOn(console, k).mockImplementation((...a: unknown[]) => { seen.push(a.map(String).join(' ')) }))
+    let d: any
+    try {
+      d = await makeRemote('max-amp')
+    } finally {
+      spies.forEach(s => s.mockRestore())
+    }
+    const apiKey = d.remoteTokens.AMP_API_KEY as string
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.some(l => l.includes(apiKey))).toBe(false)
     expect(reg.getAgent(d.agent.id)!.ampRegistered).toBe(true)
+    expect(d.amp.address).toMatch(/^max-amp@/)
+    for (const f of ['registry.json', 'amp-api-keys.json']) {
+      const p = f === 'registry.json' ? path.join(home, '.aimaestro', 'agents', f) : path.join(home, '.aimaestro', f)
+      expect(fs.readFileSync(p, 'utf8')).not.toContain(apiKey)
+    }
+    expect(JSON.stringify(core.getAgentById(d.agent.id).data)).not.toContain(apiKey)
 
-    const again = await amp.registerAgent(body(d.remoteTokens.AMP_REGISTRATION_TOKEN), null, anon)
-    expect(again.status).toBeGreaterThanOrEqual(400)
-    expect((again.data as any).api_key).toBeUndefined()
-
-    // The key pulls this agent's pending messages, and only this agent's
     const other = reg.createAgent({ name: 'someone-else', program: 'claude', taskDescription: 't', workingDirectory: path.join(home, 'agents', 'else') } as any)
     const env = (id: string, to: string) => ({ version: 'amp/0.1', id, from: 'alice@acme.aimaestro.local', to, subject: 's', priority: 'normal', timestamp: new Date().toISOString(), signature: '' }) as any
     relay.queueMessage(d.agent.id, env('msg_mine_1', 'max-amp@acme.aimaestro.local'), { type: 'notification', message: 'for max' } as any, '')
@@ -224,11 +266,11 @@ describe('AMP identity: the agent registers its own key with the one-time token'
 })
 
 describe('hard delete', () => {
-  it('stops the program and removes the three vault entries', async () => {
+  it('stops the program and removes the two vault entries', async () => {
     const d = await makeRemote('max-delete')
     const names = Object.values(d.agent.deployment.cloud).filter((v: any) => typeof v === 'string' && v.startsWith('REMOTE_AGENT_')) as string[]
     expect(names).toHaveLength(2)
-    expect([...store.keys()].filter(k => k.includes(d.agent.id.toUpperCase().replace(/-/g, '_')))).toHaveLength(3)
+    expect([...store.keys()].filter(k => k.includes(d.agent.id.toUpperCase().replace(/-/g, '_')))).toHaveLength(2)
     fetchMock.mockResolvedValue(json({ stopped: true }))
     const r = await core.deleteAgentById(d.agent.id, true)
     expect(r.status).toBe(200)

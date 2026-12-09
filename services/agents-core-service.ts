@@ -96,7 +96,7 @@ import {
   stopContainer,
   tmuxHasSessionInContainer,
 } from '@/lib/container-utils'
-import { isRemoteAgent, remoteClientFor, remoteProgramName, remoteSessionExists, remoteTokenNames, remoteRegistrationTokenName, encodeRegistrationToken, REMOTE_REGISTRATION_TTL_MS, newRemoteToken, validateRemoteDeployment, REMOTE_PROVIDER, type RemoteAgentClient } from '@/lib/remote-agent-client'
+import { isRemoteAgent, remoteClientFor, remoteProgramName, remoteSessionExists, remoteTokenNames, ampPublicKeyProblem, newRemoteToken, validateRemoteDeployment, REMOTE_PROVIDER, type RemoteAgentClient } from '@/lib/remote-agent-client'
 import type { Host } from '@/types/host'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { resolveWorkingDirectory } from '@/lib/working-directory'
@@ -1186,10 +1186,16 @@ type RemoteVault = {
 /**
  * POST /api/agents with deployment.cloud.provider 'remote': an agent in another machine.
  *
- * The caller gives apiUrl (and optionally websocketUrl) and never a vault entry name. AI Maestro picks the agent's
- * id, derives the two entry names from it (remoteTokenNames), generates both tokens and writes them to the vault,
- * then creates the record. The answer carries the two values ONCE, for the operator to place on the agent machine
- * (AGENT_TOKEN and AIMAESTRO_HOST_TOKEN); no other route ever returns them.
+ * The caller (the machine driver) gives apiUrl, optionally websocketUrl, and ampPublicKey: the agent's Ed25519
+ * public key, generated in the agent's machine (the private key never reaches this host). It never names a vault
+ * entry. AI Maestro picks the agent's id, derives the two entry names from it (remoteTokenNames), generates both
+ * bearer values and writes them to the vault, creates the record, and registers ampPublicKey for it through
+ * registerAgent (services/amp-service.ts), the function POST /api/v1/register runs, as this host's own call: the
+ * same checks, and it adopts this registry agent. AMP is unchanged.
+ *
+ * The answer carries AGENT_TOKEN, AIMAESTRO_HOST_TOKEN and AMP_API_KEY ONCE, for the operator to place on the
+ * agent machine. No other route returns them; amp-auth stores only the API key's hash. If any step fails, the
+ * record and the vault entries are removed.
  */
 export async function createRemoteAgent(
   body: CreateAgentRequest,
@@ -1197,7 +1203,8 @@ export async function createRemoteAgent(
   vault?: RemoteVault
 ): Promise<ServiceResult<{
   agent: Agent
-  remoteTokens: { AGENT_TOKEN: string; AIMAESTRO_HOST_TOKEN: string; AMP_REGISTRATION_TOKEN: string; AMP_REGISTRATION_EXPIRES_AT: string }
+  remoteTokens: { AGENT_TOKEN: string; AIMAESTRO_HOST_TOKEN: string; AMP_API_KEY: string }
+  amp: { address: string }
 }>> {
   const cloudIn = (body?.deployment?.cloud || {}) as Record<string, unknown>
   if (cloudIn.provider !== REMOTE_PROVIDER) return invalidRequest(`deployment.cloud.provider must be '${REMOTE_PROVIDER}'`)
@@ -1207,6 +1214,9 @@ export async function createRemoteAgent(
   const id = uuidv4()
   const checked = validateRemoteDeployment(cloudIn, id)
   if (!checked.ok) return invalidRequest(checked.error)
+  const keyProblem = ampPublicKeyProblem(cloudIn.ampPublicKey)
+  if (keyProblem) return invalidRequest(keyProblem)
+  const ampPublicKey = cloudIn.ampPublicKey as string
   // The same checks as any creation, before anything is written
   const { deployment: _d, ...rest } = body
   void _d
@@ -1228,40 +1238,55 @@ export async function createRemoteAgent(
 
   const v: RemoteVault = vault ?? (await import('@/lib/secret-vault.mjs'))
   const names = remoteTokenNames(id)
-  const regName = remoteRegistrationTokenName(id)
   const agentToken = newRemoteToken()
   const hostToken = newRemoteToken()
-  // The agent registers its own AMP key, made in its machine, through POST /api/v1/register with this token
-  const regToken = newRemoteToken()
-  const regExpires = Date.now() + REMOTE_REGISTRATION_TTL_MS
-  const forget = async () => {
-    for (const n of [names.tokenSecret, names.hostTokenSecret, regName]) await v.deleteSecret(n).catch(() => {})
+  let created = false
+  const undo = async () => {
+    if (created) { try { deleteAgent(id, true) } catch { /* the record stays; the error below says why */ } }
+    for (const n of [names.tokenSecret, names.hostTokenSecret]) await v.deleteSecret(n).catch(() => {})
   }
   try {
     await v.setSecret(names.tokenSecret, agentToken)
     await v.setSecret(names.hostTokenSecret, hostToken)
-    await v.setSecret(regName, encodeRegistrationToken(regToken, regExpires))
   } catch (err) {
-    await forget()
+    await undo()
     return operationFailed('store the remote agent tokens in the vault', (err as Error).message)
   }
+  let agent: Agent
   try {
-    const agent = createAgent({ ...dry, deployment: { type: 'cloud', cloud: { ...checked.cloud } } })
+    agent = createAgent({ ...dry, deployment: { type: 'cloud', cloud: { ...checked.cloud } } })
+    created = true
+  } catch (error) {
+    await undo()
+    return invalidRequest((error as Error).message || 'Failed to create agent')
+  }
+  // Its AMP identity: the key made in its machine, through the same function and checks as POST /api/v1/register
+  try {
+    const { registerAgent } = await import('@/services/amp-service')
+    const { getOrganization } = await import('@/lib/hosts-config-server.mjs')
+    const reg = await registerAgent({
+      tenant: getOrganization() || '',
+      name: agent.name,
+      public_key: ampPublicKey,
+      key_algorithm: 'Ed25519',
+      ...(agent.program ? { program: agent.program } : {}),
+    }, null)
+    const d = reg.data as { api_key?: string; address?: string; error?: string; message?: string }
+    if (reg.status >= 300 || !d?.api_key) {
+      await undo()
+      return { data: { error: (d?.error || 'operation_failed') as any, message: `AMP registration refused: ${d?.message || reg.status}` }, status: reg.status >= 300 ? reg.status : 500 }
+    }
     return {
       data: {
-        agent,
-        remoteTokens: {
-          AGENT_TOKEN: agentToken,
-          AIMAESTRO_HOST_TOKEN: hostToken,
-          AMP_REGISTRATION_TOKEN: regToken,
-          AMP_REGISTRATION_EXPIRES_AT: new Date(regExpires).toISOString(),
-        },
+        agent: getAgent(id) || agent,
+        remoteTokens: { AGENT_TOKEN: agentToken, AIMAESTRO_HOST_TOKEN: hostToken, AMP_API_KEY: d.api_key },
+        amp: { address: d.address || '' },
       },
       status: 201,
     }
   } catch (error) {
-    await forget()
-    return invalidRequest((error as Error).message || 'Failed to create agent')
+    await undo()
+    return operationFailed('register the remote agent with AMP', (error as Error).message)
   }
 }
 
@@ -1436,7 +1461,7 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
       try {
         const vault = await import('@/lib/secret-vault.mjs')
         const names = remoteTokenNames(agent.id)
-        for (const n of [names.tokenSecret, names.hostTokenSecret, remoteRegistrationTokenName(agent.id)]) {
+        for (const n of [names.tokenSecret, names.hostTokenSecret]) {
           await vault.deleteSecret(n).catch((err: Error) => console.warn(`[Delete] vault entry ${n} not removed: ${err.message}`))
         }
       } catch (err) {

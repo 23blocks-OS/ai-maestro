@@ -15,10 +15,12 @@ forwards to the recipient's host. Nothing here depends on a shared folder, so a 
 its machine can reach the host's URL. When the host's access token (F058) is on, `/api/v1/` stays open by
 default (`AIMAESTRO_ACCESS_TOKEN_AMP`), so the route is reachable.
 
-**Its AMP identity.** The create flow issues a one-time registration token (one hour). The agent machine makes its
-own Ed25519 key and registers it through `POST /api/v1/register` with `registration_token`, which adopts its registry
-record, as its own session does for a local agent. The answer gives it its AMP API key, which it keeps in its own
-`AMP_DIR`. With that key it can send, and pull from `GET /api/v1/messages/pending` (option A below).
+**Its AMP identity.** The machine driver makes the agent's Ed25519 keypair in the agent's machine and sends only the
+public key in AI Maestro's create request (`deployment.cloud.ampPublicKey`, an AI Maestro field, not an AMP term).
+The host registers that key in-process through `registerAgent`, the function `POST /api/v1/register` runs, with the
+same checks; it adopts the registry record. The create answer gives the AMP API key once, for the agent's own
+`AMP_DIR`. AMP is unchanged. With that key the agent can send, and pull from `GET /api/v1/messages/pending`
+(option A below).
 
 **The sender's copy.** The agent's sent copy is written by its own `amp-send.sh`, in its own machine. No change.
 

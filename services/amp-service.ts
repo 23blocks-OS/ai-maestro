@@ -29,7 +29,6 @@
  *   POST   /api/v1/federation/deliver         -> deliverFederated
  */
 
-import { isRemoteAgent, consumeRemoteRegistrationToken } from '@/lib/remote-agent-client'
 import { lookupAddress, lookupAgentName, lookupEntity } from '@/lib/mesh-directory'
 import { enqueue as enqueueOutbox, type OutboxItem } from '@/lib/mesh-outbox'
 import { recordAmpRefusal } from '@/lib/amp-refusals'
@@ -651,8 +650,6 @@ function existingNameClaim(
   caller: Caller | undefined,
   existing: { id: string; metadata?: Record<string, any> },
   key: { provider: string; name: string; tenant: string; fingerprint: string; publicKeyHex: string },
-  /** A remote agent presented the one-time registration token its host issued for this record */
-  registrationToken = false,
 ): ExistingClaim {
   const amp = existing.metadata?.amp as { registeredVia?: string; fingerprint?: string } | undefined
   const hasAMP = !!amp?.registeredVia
@@ -679,10 +676,8 @@ function existingNameClaim(
 
   const self = caller.kind === 'agent' && caller.agentId === existing.id
   if (!hasAMP) {
-    // Adoption: no key to prove, so only the agent's own session, or for a remote agent (another machine, no
-    // session here) the one-time token this host issued when it created the record
+    // Adoption: no key to prove, so only the agent's own session
     if (self && caller.via === 'session') return { reset: false, by: 'its own session' }
-    if (registrationToken) return { reset: false, by: 'its one-time registration token' }
     return nameTaken(': it is an agent on this host, and only its own session can register it')
   }
   if (self) return { reset: false, by: `its own ${caller.via === 'key' ? 'API key' : 'session'}` }
@@ -876,20 +871,7 @@ export async function registerAgent(
     let reset: { oldFingerprint: string | undefined; address: string | undefined } | null = null
 
     if (existingAgent) {
-      // A remote agent adopts its record with the token issued at its creation (used once, then gone)
-      let registrationToken = false
-      if (body.registration_token !== undefined) {
-        if (!isRemoteAgent(existingAgent) || existingAgent.ampRegistered || existingAgent.metadata?.amp?.registeredVia || body.reset === true) {
-          return { data: { error: 'invalid_field', field: 'registration_token', message: 'A registration token adopts a remote agent that has no AMP registration yet, and nothing else' } as any, status: 400 }
-        }
-        const used = await consumeRemoteRegistrationToken(existingAgent.id, body.registration_token)
-        if (!used.ok) {
-          console.warn(`[AMP Register] Refused '${normalizedName}': registration token (${used.reason})`)
-          return { data: { error: 'unauthorized', field: 'registration_token', message: `Registration token refused: ${used.reason}` } as any, status: 401 }
-        }
-        registrationToken = true
-      }
-      const claim = existingNameClaim(body, caller, existingAgent, { provider: getAMPProviderDomain(tenant), name: normalizedName, tenant, fingerprint, publicKeyHex }, registrationToken)
+      const claim = existingNameClaim(body, caller, existingAgent, { provider: getAMPProviderDomain(tenant), name: normalizedName, tenant, fingerprint, publicKeyHex })
       if (claim.refused) {
         console.warn(`[AMP Register] Refused '${normalizedName}': ${claim.refused.data.error} (${claim.by})`)
         return claim.refused as ServiceResult<AMPRegistrationResponse>

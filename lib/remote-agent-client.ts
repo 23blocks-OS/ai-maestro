@@ -20,7 +20,7 @@
  * Errors are thrown as RemoteAgentError, never swallowed: the caller decides what a failure means.
  */
 
-import { createHash, randomBytes, timingSafeEqual } from 'crypto'
+import { createHash, createPublicKey, randomBytes, timingSafeEqual } from 'crypto'
 import { isIP } from 'net'
 import type { Agent } from '@/types/agent'
 
@@ -361,52 +361,20 @@ export async function remoteUpstream(
   return { websocketUrl: cloud.websocketUrl, headers: { Authorization: `Bearer ${token}` } }
 }
 
-/** How long a remote agent's AMP registration token stays valid */
-export const REMOTE_REGISTRATION_TTL_MS = 60 * 60 * 1000
-
-/** The vault entry with a remote agent's one-time AMP registration token, derived from its id */
-export function remoteRegistrationTokenName(agentId: string): string {
-  return remoteTokenNames(agentId).tokenSecret.replace(/_TOKEN$/, '_REG_TOKEN')
-}
-
-/** The vault value for a registration token: its expiry, then the token */
-export function encodeRegistrationToken(token: string, expiresAt: number): string {
-  return `${expiresAt}:${token}`
-}
-
-type RegistrationVault = { getSecret: (n: string) => Promise<string | null>; deleteSecret: (n: string) => Promise<unknown> }
-
 /**
- * Check a presented AMP registration token for this remote agent and, when it matches, delete it: it works once.
- * A wrong token leaves it in place; an expired one is deleted and refused. Never throws; the reason carries no token.
+ * The agent's AMP public key, made in its machine by the machine driver (AI Maestro's create field
+ * deployment.cloud.ampPublicKey; not an AMP term). It must be a PEM Ed25519 public key, the same test
+ * POST /api/v1/register applies. The private key never reaches this host.
  */
-export async function consumeRemoteRegistrationToken(
-  agentId: string,
-  presented: unknown,
-  vault?: RegistrationVault,
-  now = Date.now()
-): Promise<{ ok: true } | { ok: false; reason: string }> {
-  if (typeof presented !== 'string' || !presented) return { ok: false, reason: 'no registration token' }
-  let name: string
-  try { name = remoteRegistrationTokenName(agentId) } catch { return { ok: false, reason: 'not a remote agent id' } }
-  const v: RegistrationVault = vault ?? (await import('@/lib/secret-vault.mjs'))
-  let stored: string | null
-  try { stored = await v.getSecret(name) } catch (err) { return { ok: false, reason: `the vault could not be read: ${(err as Error).message}` } }
-  if (!stored) return { ok: false, reason: 'no registration token is waiting for this agent (used, expired or never issued)' }
-  const i = stored.indexOf(':')
-  const expiresAt = Number(stored.slice(0, i))
-  const token = stored.slice(i + 1)
-  if (!Number.isFinite(expiresAt) || now > expiresAt) {
-    await v.deleteSecret(name).catch(() => {})
-    return { ok: false, reason: 'the registration token has expired' }
-  }
-  if (!safeEqual(presented, token)) return { ok: false, reason: 'the registration token does not match' }
+export function ampPublicKeyProblem(pem: unknown): string | null {
+  if (typeof pem !== 'string' || !pem.includes('BEGIN PUBLIC KEY')) return 'deployment.cloud.ampPublicKey must be a PEM-encoded Ed25519 public key'
   try {
-    await v.deleteSecret(name)
-  } catch (err) {
-    return { ok: false, reason: `the registration token could not be retired: ${(err as Error).message}` }
+    const key = createPublicKey(pem)
+    if (key.type !== 'public' || key.asymmetricKeyType !== 'ed25519') return 'deployment.cloud.ampPublicKey must be an Ed25519 public key'
+  } catch {
+    return 'deployment.cloud.ampPublicKey is not a readable public key'
   }
-  return { ok: true }
+  return null
 }
 
 /** A new random bearer: 32 bytes, base64url */

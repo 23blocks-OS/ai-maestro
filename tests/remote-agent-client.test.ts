@@ -1,7 +1,7 @@
 /**
  * Remote agents (deployment.cloud.provider 'remote'): the client that drives an agent in another machine through
  * its API, the endpoint and vault-name rules, the bearer gate on its heartbeat, the terminal proxy's upstream
- * bearer, and the one-time AMP registration token.
+ * bearer, and the ampPublicKey check.
  */
 import { describe, it, expect, vi } from 'vitest'
 import {
@@ -16,10 +16,9 @@ import {
   remoteTokenNames,
   remoteUpstream,
   classifyHost,
-  consumeRemoteRegistrationToken,
-  encodeRegistrationToken,
-  remoteRegistrationTokenName,
+  ampPublicKeyProblem,
 } from '@/lib/remote-agent-client'
+import crypto from 'crypto'
 
 const ID = '0f8e2c1a-1111-4222-8333-944455556666'
 const NAMES = remoteTokenNames(ID)
@@ -216,21 +215,14 @@ describe('terminal proxy upstream (server.mjs)', () => {
   })
 })
 
-describe('AMP registration token', () => {
-  function vault(value: string | null) {
-    const store = new Map<string, string>()
-    if (value) store.set(remoteRegistrationTokenName(ID), value)
-    return { store, getSecret: async (n: string) => store.get(n) ?? null, deleteSecret: async (n: string) => { store.delete(n) } }
-  }
-
-  it('works once, refuses a wrong token without spending it, and refuses an expired one', async () => {
-    const v = vault(encodeRegistrationToken('reg-token-abc', Date.now() + 60_000))
-    expect(await consumeRemoteRegistrationToken(ID, 'wrong', v)).toMatchObject({ ok: false })
-    expect(v.store.size).toBe(1)
-    expect(await consumeRemoteRegistrationToken(ID, 'reg-token-abc', v)).toEqual({ ok: true })
-    expect(await consumeRemoteRegistrationToken(ID, 'reg-token-abc', v)).toMatchObject({ ok: false })
-    const old = vault(encodeRegistrationToken('reg-token-abc', Date.now() - 1))
-    expect(await consumeRemoteRegistrationToken(ID, 'reg-token-abc', old)).toMatchObject({ ok: false, reason: expect.stringMatching(/expired/) })
-    expect(old.store.size).toBe(0)
+describe('ampPublicKey', () => {
+  it('accepts a PEM Ed25519 public key and refuses anything else', () => {
+    const ed = crypto.generateKeyPairSync('ed25519')
+    const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 })
+    expect(ampPublicKeyProblem(ed.publicKey.export({ type: 'spki', format: 'pem' }).toString())).toBeNull()
+    expect(ampPublicKeyProblem(rsa.publicKey.export({ type: 'spki', format: 'pem' }).toString())).toMatch(/Ed25519/)
+    expect(ampPublicKeyProblem(ed.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString())).not.toBeNull()
+    expect(ampPublicKeyProblem('-----BEGIN PUBLIC KEY-----\nnot base64\n-----END PUBLIC KEY-----')).not.toBeNull()
+    expect(ampPublicKeyProblem(undefined)).not.toBeNull()
   })
 })

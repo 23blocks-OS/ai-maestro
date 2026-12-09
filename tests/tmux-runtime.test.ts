@@ -240,6 +240,22 @@ describe('attachCommand', () => {
   it('refuses a name that is not a session name', () => {
     expect(() => rt.attachCommand(EVIL)).toThrow(/Invalid tmux session name/)
   })
+
+  it('attaches with an installed tmux that matches an older running server (3.8 cannot attach to 3.5a)', () => {
+    const versions: Record<string, string> = { tmux: '3.8', '/usr/local/bin/tmux': '3.8', '/usr/local/Cellar/tmux/3.5a/bin/tmux': '3.5a', '/usr/bin/tmux': '3.4' }
+    const deps = (server: string) => ({ serverVersion: () => server, clientVersion: (b: string) => versions[b] || '', candidates: () => Object.keys(versions).filter(k => k !== 'tmux') })
+    expect(rt.attachClient(undefined, deps('3.5a'))).toBe('/usr/local/Cellar/tmux/3.5a/bin/tmux')
+    expect(rt.attachClient(undefined, deps('3.4'))).toBe('/usr/bin/tmux')
+    expect(rt.attachClient(undefined, deps('3.8'))).toBe('tmux') // same version
+    expect(rt.attachClient(undefined, deps('3.6a'))).toBe('tmux') // none installed: plain tmux (3.8 attaches to 3.6a)
+    expect(rt.attachClient(undefined, deps(''))).toBe('tmux') // no server answer
+  })
+
+  it('asks the server on the agent\'s own socket', () => {
+    tmuxSyncMock.mockReturnValue('3.8\n')
+    rt.attachClient('/tmp/sock-x')
+    expect(lastSyncArgs()).toEqual(['-S', '/tmp/sock-x', 'display-message', '-p', '#{version}'])
+  })
 })
 
 describe('buffer names', () => {

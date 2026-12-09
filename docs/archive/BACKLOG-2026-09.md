@@ -1,3 +1,5 @@
+> **Archived 2026-12-09.** This roadmap stopped being maintained in September 2026. The live backlog is [BACKLOG.md](../../BACKLOG.md) and [backlog/](../../backlog/).
+
 # AI Maestro - Product Backlog
 
 **Purpose:** This document tracks planned features, improvements, and ideas for AI Maestro. Items are prioritized into three categories: Now (next release), Next (upcoming releases), and Later (future considerations).

@@ -165,4 +165,4 @@ through argv, never shell strings.
 - `components/`, `hooks/` — UI; `types/` — shared types
 - `scripts/` — hook, installers, version bump; `tests/` — vitest suites
 - `plugin/` — plugin builder submodule; `channels/` — AMP channel plugin
-- `docs/` — architecture and feature docs; `backlog/` + `BACKLOG.md` — features and bugs (use the backlog-management skill; `docs/BACKLOG.md` is the versioned roadmap)
+- `docs/` — architecture and feature docs; `backlog/` + `BACKLOG.md` — features and bugs (use the backlog-management skill)

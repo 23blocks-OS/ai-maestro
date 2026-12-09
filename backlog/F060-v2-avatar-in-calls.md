@@ -1,6 +1,6 @@
 # F060 - V2: The agent's face in a call (FaceTime with an agent)
 
-**Status:** Todo (after V1; the face and state loops already exist)
+**Status:** In Progress (in meeting rooms the agent's tile shows its face, moving with its voice, in the meetings module; left: visemes, a paid avatar provider, an on-screen AI label)
 **Type:** Feature
 **Created:** 2026-11-02
 

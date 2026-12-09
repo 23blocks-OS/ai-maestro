@@ -1,0 +1,1 @@
+- Backlog review: corrected the status of about 30 items against the code, closed F001, F018, F023, F068 and F102, archived the old roadmap `docs/BACKLOG.md` to `docs/archive/` (no longer stamped by releases), and added B046 and F139-F143.

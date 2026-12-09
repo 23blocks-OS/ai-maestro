@@ -1,6 +1,6 @@
 # F023 — Prompt-cache notes (low priority, from Anthropic's claude-api skill)
 
-**Status:** Todo (parked, low gain)
+**Status:** Wontfix (parked, low gain; kept as notes so it is not researched again)
 **Type:** Feature
 **Created:** 2026-10-03
 

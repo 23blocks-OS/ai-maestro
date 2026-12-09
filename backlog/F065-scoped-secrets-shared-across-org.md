@@ -1,6 +1,6 @@
 # F065 - Secrets with a scope (agent, host, organization) and permissions
 
-**Status:** Todo (spec drafted: `docs/SPEC-SHARED-SECRETS.md`)
+**Status:** In Progress (spec drafted: `docs/SPEC-SHARED-SECRETS.md`; the first slice, B020, put AI Maestro's own keys in the vault, plus a host-wide ElevenLabs key; left: scopes, useSecret, /api/secrets/resolve, Settings → Secrets)
 **Type:** Feature
 **Created:** 2026-11-02
 

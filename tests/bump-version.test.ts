@@ -41,7 +41,7 @@ function seed(version: string, overrides: Record<string, string> = {}) {
     'version.json': JSON.stringify({ version, releaseDate: '2026-01-01', keep: 'me' }, null, 2) + '\n',
     'package.json': JSON.stringify({ name: 'x', version }, null, 2) + '\n',
     'README.md': `![version](https://img.shields.io/badge/version-${version}-blue)\n`,
-    'docs/BACKLOG.md': `**Current Version:** v${version}\n`,
+    'docs/ai-index.html': `"softwareVersion": "${version}"\n`,
     'scripts/remote-install.sh': `VERSION="${version}"\n`,
     ...overrides,
   }
@@ -75,7 +75,7 @@ describe('every file aligned — the happy path', () => {
     expect(versionOf('version.json')).toBe('1.2.4')
     expect(versionOf('package.json')).toBe('1.2.4')
     expect(read('README.md')).toContain('version-1.2.4-')
-    expect(read('docs/BACKLOG.md')).toContain('v1.2.4')
+    expect(read('docs/ai-index.html')).toContain('"1.2.4"')
     expect(read('scripts/remote-install.sh')).toContain('1.2.4')
   })
 
@@ -110,18 +110,18 @@ describe('a drifted file must fail the run, not be skipped', () => {
     seed('1.2.3', {
       'README.md': 'badge/version-0.1.0-blue\n',
       'scripts/remote-install.sh': 'VERSION="0.1.0"\n',
-      'docs/BACKLOG.md': '**Current Version:** v0.1.0\n',
+      'docs/ai-index.html': '"softwareVersion": "0.1.0"\n',
     })
     const { out } = bump()
     expect(out).toContain('3 file(s) were NOT updated')
   })
 
   it('does NOT count a drifted file as updated', () => {
-    // It used to print a tick for BACKLOG.md whether or not anything changed.
-    seed('1.2.3', { 'docs/BACKLOG.md': '**Current Version:** v0.1.0\n' })
+    // It used to print a tick for the old docs/BACKLOG.md whether or not anything changed.
+    seed('1.2.3', { 'docs/ai-index.html': '"softwareVersion": "0.1.0"\n' })
     const { out } = bump()
-    expect(read('docs/BACKLOG.md')).toContain('v0.1.0')
-    expect(out).not.toMatch(/✓.*BACKLOG/)
+    expect(read('docs/ai-index.html')).toContain('0.1.0')
+    expect(out).not.toMatch(/✓.*ai-index/)
   })
 })
 
@@ -148,7 +148,7 @@ describe('an absent optional file is not a failure', () => {
     // Missing and drifted are different: one is a legitimate slim clone, the
     // other is a file that was supposed to be updated and was not.
     seed('1.2.3')
-    fs.rmSync(path.join(dir, 'docs', 'BACKLOG.md'))
+    fs.rmSync(path.join(dir, 'docs', 'ai-index.html'))
     expect(bump().status).toBe(0)
     expect(versionOf('version.json')).toBe('1.2.4')
   })

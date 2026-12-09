@@ -1,6 +1,6 @@
 # F061 - V3: An audio conference with people and agents
 
-**Status:** Todo (after V1)
+**Status:** In Progress (built in the meetings module: a live room that several people join by link, agents added to the call, one transcription stream per person, turn-taking, the agent's own voice; left: person ids in the core Meeting record, the privacy rules)
 **Type:** Feature
 **Created:** 2026-11-02
 

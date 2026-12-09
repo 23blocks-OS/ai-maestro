@@ -1,6 +1,6 @@
 # F114 — Research: A2UI surfaces in Agent Actions and canvas documents
 
-**Status:** In Progress
+**Status:** In Progress (prototype renderer 0.106.193, agent-actions skill 1.4.0 in 0.106.199, icons and Markdown 0.106.205, A2UI page tags in AAP spec 08; left: the step 5 decision on A2UI in the AAP core, the evals measurement)
 **Type:** Feature (research)
 **Created:** 2026-11-12
 

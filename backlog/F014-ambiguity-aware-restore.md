@@ -1,6 +1,6 @@
 # F014 — Ambiguity-aware restore: when unsure an agent is alive, do nothing
 
-**Status:** Todo
+**Status:** In Progress (restore skips agents running outside tmux or streaming and checks that the Claude process is alive, 0.106.34 and 0.106.37; left: an "ambiguous" outcome with a report, and the sidebar badge)
 **Type:** Feature
 **Created:** 2026-09-25
 

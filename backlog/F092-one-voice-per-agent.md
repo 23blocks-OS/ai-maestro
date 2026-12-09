@@ -1,6 +1,6 @@
 # F092 — One voice per agent, on every device and call
 
-**Status:** In Progress (ElevenLabs on the host since 0.106.100, tested on Lola at the MacBook and the iPhone; the cerebellum speaks with the same voice; calls still use the phone's voice until F059 step 0)
+**Status:** In Progress (voice setting 0.106.80, host speech 0.106.82, ElevenLabs 0.106.100, calls in the agent's voice 0.106.272 and 0.106.274, barge-in hearing 0.107.66; left: voice notes in messages, fully streaming calls, F059)
 **Type:** Feature
 **Created:** 2026-11-06
 

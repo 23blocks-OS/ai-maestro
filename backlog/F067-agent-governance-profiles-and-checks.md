@@ -1,6 +1,6 @@
 # F067 - Agent governance: profiles, protected rules, escalation and a weekly check
 
-**Status:** Todo (after F066)
+**Status:** Todo (after F066; item 4, the permission-mode limit, already exists as the F118 rule agent.mode, 0.106.239)
 **Type:** Feature
 **Created:** 2026-11-02
 

@@ -1,6 +1,6 @@
 # F044 - Agent lifecycle and isolation: ideas from lolad to check against what we have
 
-**Status:** Todo (a checklist, not a design; each line needs a look at our code first)
+**Status:** In Progress (a checklist. Done: item 3, the hook part, 0.106.245; item 5, 0.106.254; item 6, crash restart; item 8, startup blocked, 0.106.249-0.106.253, with the reason on the card since 0.106.250; item 1 holds: the vault never returns a value. Left: item 2, not checked; item 4, daily rotation; item 7, "Restart to apply"; --setting-sources)
 **Type:** Feature / hardening
 **Created:** 2026-10-27
 **Source:** `CamiloCaceres/lolad` README and `docs/` (read 2026-10-27; not run).

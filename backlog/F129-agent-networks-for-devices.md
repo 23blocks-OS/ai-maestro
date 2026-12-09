@@ -1,6 +1,6 @@
 # F129 — An agent's Wi-Fi networks, set up on its devices by AI Maestro
 
-**Status:** In Progress (agent Wi-Fi networks and push in 0.106.266; open: the phone app's BLE part)
+**Status:** In Progress (agent Wi-Fi networks and push in 0.106.266; the phone app sets up a board's Wi-Fi over Bluetooth since app 1.0.7; left: the app does not save a newly typed network back to the agent's list)
 **Type:** Feature
 **Category:** Mobile toy (Bruce)
 **Created:** 2026-11-23

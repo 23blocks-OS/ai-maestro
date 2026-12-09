@@ -1,6 +1,6 @@
 # F047 - Dependency hygiene: Node end of life, scheduled audit, npm supply chain
 
-**Status:** Todo
+**Status:** In Progress (Node 24 .nvmrc, engines >=22, CI on Node 22 and 24, install.sh refuses Node below 22, containers off Node 20; left: an end-of-life warning in update-aimaestro.sh, a weekly audit in CI, --ignore-scripts, a minimum release age)
 **Type:** Feature
 **Created:** 2026-10-28
 **Source:** Security round, 2026-10-28.

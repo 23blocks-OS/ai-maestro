@@ -1,6 +1,6 @@
 # F016 — Context budget: agents compact before they get expensive
 
-**Status:** Todo (step one shipped: the status line recommends /compact, v0.45.9)
+**Status:** In Progress (the status line recommends /compact, 0.45.9; the context size and /compact hint in every chat header, 0.49.4; left: automatic /compact, a budget per agent, the F013 alert)
 **Type:** Feature
 **Created:** 2026-09-29
 

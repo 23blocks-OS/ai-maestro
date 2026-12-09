@@ -1,6 +1,6 @@
 # F136 — Agent status from OSC 7501 (the Program Status Protocol)
 
-**Status:** In progress (steps 1–2 done)
+**Status:** In Progress (steps 1, 2 and 4 in 0.107.63; left: step 3, Claude Code under tmux, which waits for tmux 3.9, and showing the blocked message)
 **Type:** Feature
 **Created:** 2026-12-04
 **Requested by:** Juan, 2026-12-04 (after reading about Rex and OSC 7501)

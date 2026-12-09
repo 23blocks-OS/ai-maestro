@@ -1,6 +1,6 @@
 # F089 — One pattern for the mesh: a directory on every host
 
-**Status:** In Progress (steps 1 and 2 in 0.107.40 and 0.107.41; spec: [docs/SPEC-MESH-ENTITIES.md](../docs/SPEC-MESH-ENTITIES.md))
+**Status:** In Progress (steps 1 and 2 in 0.107.40 and 0.107.41; part of step 3 in 0.107.42, B033: message sender names come from the directory; left: names in every view, public keys and revocation, teams, projects and orgs. Spec: [docs/SPEC-MESH-ENTITIES.md](../docs/SPEC-MESH-ENTITIES.md))
 **Type:** Feature
 **Created:** 2026-11-06
 

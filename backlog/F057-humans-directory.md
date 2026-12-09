@@ -1,6 +1,6 @@
 # F057 - A directory of humans, owned by hosts the way agents are
 
-**Status:** In Progress (design agreed with Juan on 2026-10-29; step 1 built in 0.106.15: directory, API, People page; steps 2-4 open)
+**Status:** In Progress (directory 0.106.15; phone pairing 0.106.16; signed person messages, person approvals and pushes, "Speaks as"; calls accept only the phone's verified person, 0.107.24. Left: chat typed in the dashboard is not attributed to a person)
 **Type:** Feature
 **Created:** 2026-10-29
 

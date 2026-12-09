@@ -1,6 +1,6 @@
 # F035 - Agents only write their own area: an outbox, and the server as the mailroom
 
-**Status:** Todo (design note written, awaiting review)
+**Status:** In Progress (since 0.106.246, plugin 1.19.25, a same-machine amp-send goes through /api/v1/route: the server checks the rules and the sender and wakes the recipient; a direct inbox write happens only when the server does not answer, and is refused when the host has message rules. Left: the outbox watcher and sweep, and sandboxed Codex agents, #555, whose sandbox blocks the local call)
 **Type:** Design change (AMP delivery) and bug fix
 **Created:** 2026-10-10
 **Requested by:** Juan, 2026-10-10 (from issue #555, reported by brunopiccoli)

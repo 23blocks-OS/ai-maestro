@@ -2,132 +2,58 @@
 /**
  * Agent server
  *
- * Runs INSIDE an agent machine (a container or a microVM) next to the agent's tmux session. It gives the
- * AI Maestro host:
- *   1. GET  /term          the terminal WebSocket (node-pty bridge to tmux), unchanged protocol
- *   2. GET  /health        health and session state
- *   3. /api/*              the remote-agent API: input, capture, status, wake, hibernate, messages, transcripts
- *   4. GET  /healthz       an open liveness probe that says {"ok":true} and nothing else
+ * Runs INSIDE an agent container next to the agent's tmux session and gives the AI Maestro host:
+ *   - GET /term    the terminal WebSocket (node-pty bridge to tmux), unchanged protocol
+ *   - GET /health  an open liveness probe that answers {"status":"ok"} and nothing else
  *
- * Authentication: every route except /healthz, and the WebSocket upgrade, require
- * `Authorization: Bearer <AGENT_TOKEN>`. Without a token configured the server binds 127.0.0.1 only.
+ * Access (the F058 model, lib/access-token.mjs): the network is the trust boundary, so a request from loopback needs
+ * no token. Every other request needs `Authorization: Bearer <AGENT_TOKEN>`, compared in constant time
+ * (sameToken). The server listens beyond loopback only when a token is configured; without one it binds
+ * 127.0.0.1. Browsers are held to the dashboard's Origin on the WebSocket upgrade (lib/origin-guard.mjs).
  *
- * The file is also a module: require('./agent-server').createAgentServer(config) builds a server without
- * starting git configuration, tmux or the heartbeat (the tests use it).
+ * lib/access-token.mjs and lib/origin-guard.mjs are copies of the repository's lib/ files, because the image is
+ * built from this folder; tests/agent-container-libs.test.ts fails when they drift.
+ *
+ * The file is also a module: require('./agent-server').createAgentServer(config) builds a server without starting
+ * git configuration, tmux or the heartbeat (the tests use it).
  */
 
 'use strict'
 
 const http = require('http')
 const fs = require('fs')
-const fsp = require('fs/promises')
 const os = require('os')
 const path = require('path')
-const crypto = require('crypto')
 const { execFile } = require('child_process')
 const { WebSocketServer } = require('ws')
 
-const VERSION = (() => {
-  try { return require('./package.json').version } catch { return '0.0.0' }
-})()
-
 const HEARTBEAT_INTERVAL_MS = 60_000
-const JSON_BODY_LIMIT = 1024 * 1024            // 1 MB on JSON routes
-const TRANSCRIPT_FILE_LIMIT = 50 * 1024 * 1024 // 50 MB per transcript file
-const TRANSCRIPT_LIST_LIMIT = 5000
-const CAPTURE_LINES_DEFAULT = 200
-const CAPTURE_LINES_MAX = 50000
-const SUBMIT_DELAY_MS = 150
-const MESSAGE_ID_RE = /^[A-Za-z0-9_.-]{1,128}$/
-const SHELLS = new Set(['bash', 'zsh', 'sh', 'dash', 'fish', 'ksh', 'tcsh', 'csh', 'login'])
 
-// ── Program names ───────────────────────────────────────────────────────────
-// Same mapping as lib/program-names.ts (matchProgramName / isNoProgramName). Paths to wrappers are not
-// accepted here: a remote caller names a program, it does not choose a binary.
-const PI_NAMES = new Set(['pi', 'pi-agent', 'pi-coding-agent'])
-const COPILOT_NAMES = new Set(['copilot', 'copilot-cli', 'github-copilot', 'github-copilot-cli'])
-
-function isNoProgramName(program) {
-  const lower = (program || '').trim().toLowerCase()
-  return lower === 'none' || lower === 'terminal'
+let libs = null
+async function loadLibs() {
+  if (!libs) {
+    const [access, origin] = await Promise.all([
+      import(path.join(__dirname, 'lib', 'access-token.mjs')),
+      import(path.join(__dirname, 'lib', 'origin-guard.mjs')),
+    ])
+    libs = { access, origin }
+  }
+  return libs
 }
 
-function matchProgramName(program) {
-  const lower = (program || '').trim().toLowerCase()
-  if (!lower) return null
-  if (lower.includes('claude')) return 'claude'
-  if (lower.includes('codex')) return 'codex'
-  if (lower.includes('aider')) return 'aider'
-  if (lower.includes('cursor')) return 'cursor'
-  if (lower.includes('gemini')) return 'gemini'
-  if (lower.includes('opencode')) return 'opencode'
-  if (lower.includes('openclaw')) return 'openclaw'
-  if (lower.includes('grok')) return 'grok'
-  const whole = lower.replace(/\s+/g, '-')
-  if (PI_NAMES.has(whole)) return 'pi'
-  if (COPILOT_NAMES.has(whole)) return 'copilot'
-  return null
-}
-
-/** Single-quote one word for a POSIX shell. */
-function shellQuote(s) {
-  return `'${String(s).replace(/'/g, `'\\''`)}'`
-}
-
-// ── Small helpers ───────────────────────────────────────────────────────────
 function run(cmd, args, opts = {}) {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { maxBuffer: 64 * 1024 * 1024, timeout: 15_000, ...opts }, (err, stdout, stderr) => {
-      if (err) { err.stderr = stderr; reject(err) } else resolve(stdout)
+    execFile(cmd, args, { maxBuffer: 64 * 1024 * 1024, timeout: 15_000, ...opts }, (err, stdout) => {
+      if (err) reject(err); else resolve(stdout)
     })
   })
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status }
-}
-
-function sendJson(res, status, body) {
-  const data = JSON.stringify(body)
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) })
-  res.end(data)
-}
-
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    const declared = Number(req.headers['content-length'] || 0)
-    if (declared > JSON_BODY_LIMIT) return reject(new HttpError(413, 'Body too large'))
-    const chunks = []
-    let size = 0
-    let failed = false
-    req.on('data', (chunk) => {
-      if (failed) return
-      size += chunk.length
-      if (size > JSON_BODY_LIMIT) {
-        failed = true
-        reject(new HttpError(413, 'Body too large'))
-        req.resume()
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      if (failed) return
-      const text = Buffer.concat(chunks).toString('utf8')
-      if (!text.trim()) return resolve({})
-      try { resolve(JSON.parse(text)) } catch { reject(new HttpError(400, 'Body is not valid JSON')) }
-    })
-    req.on('error', (err) => { if (!failed) { failed = true; reject(err) } })
-  })
-}
-
-/** Read AGENT_TOKEN, or the first line of AGENT_TOKEN_FILE. Empty means no token. */
+/** AGENT_TOKEN, else the first line of AGENT_TOKEN_FILE. Empty means no token. */
 function loadToken(env) {
   if (env.AGENT_TOKEN && env.AGENT_TOKEN.trim()) return env.AGENT_TOKEN.trim()
   if (env.AGENT_TOKEN_FILE) {
-    const value = fs.readFileSync(env.AGENT_TOKEN_FILE, 'utf8').trim()
+    const value = fs.readFileSync(env.AGENT_TOKEN_FILE, 'utf8').split('\n')[0].trim()
     if (value) return value
     throw new Error(`AGENT_TOKEN_FILE ${env.AGENT_TOKEN_FILE} is empty`)
   }
@@ -135,322 +61,93 @@ function loadToken(env) {
 }
 
 function configFromEnv(env = process.env) {
-  const agentId = env.AGENT_ID || 'agent-' + Math.random().toString(36).substring(7)
   return {
     port: env.AGENT_PORT !== undefined ? Number(env.AGENT_PORT) : 23000,
-    agentId,
+    agentId: env.AGENT_ID || 'agent-' + Math.random().toString(36).substring(7),
     sessionName: env.TMUX_SESSION_NAME || 'agent-session',
     workspace: env.WORKSPACE || '/workspace',
     aiTool: env.AI_TOOL || '',
     token: loadToken(env),
     hostUrl: env.AIMAESTRO_HOST_URL || '',
-    hostToken: env.AIMAESTRO_HOST_TOKEN || '',
-    ampDir: env.AMP_DIR || path.join(os.homedir(), '.agent-messaging', 'agents', agentId),
-    home: os.homedir(),
+    trustedOrigins: env.AIMAESTRO_TRUSTED_ORIGINS || '',
   }
 }
 
-// ── The server ──────────────────────────────────────────────────────────────
-function createAgentServer(cfg) {
+const FORWARDED = ['x-forwarded-for', 'forwarded', 'x-real-ip']
+
+async function createAgentServer(cfg) {
+  const { access, origin } = await loadLibs()
   const SESSION_NAME = cfg.sessionName
-  const TARGET = `${SESSION_NAME}:0.0`
-  const tokenDigest = cfg.token ? crypto.createHash('sha256').update(cfg.token).digest() : null
-  const home = cfg.home || os.homedir()
-  const transcriptRoots = [
-    path.join(home, '.claude', 'projects'),
-    path.join(home, '.codex', 'sessions'),
-    path.join(home, '.gemini'),
-  ]
+  const token = cfg.token || ''
+
+  // The dashboard's pages: this machine's names, the host's URL and any extra origins the operator trusts.
+  const originGuard = origin.createOriginGuard({
+    getContext: (() => {
+      const ctx = {
+        knownHostnames: origin.buildKnownHostnames({ hosts: cfg.hostUrl ? [{ url: cfg.hostUrl }] : [] }),
+        trustedOrigins: origin.parseTrustedOrigins(cfg.trustedOrigins),
+      }
+      return () => ctx
+    })(),
+  })
 
   /**
-   * Constant-time bearer check. Both sides are hashed first so the buffers always have equal length and
-   * the comparison leaks nothing about the token's length. Without a configured token the server is bound
-   * to loopback only and lets local callers in.
+   * Loopback with no proxy header passes (optional on loopback); anything else needs the bearer. This is the rule of
+   * createAccessGate's check() without its transport rule: the host reaches a container through Docker's port
+   * mapping, so its requests arrive from the bridge gateway over plain HTTP, and that check would refuse them.
    */
   function authorized(req) {
-    if (!tokenDigest) return true
-    const header = req.headers['authorization'] || ''
-    const m = /^Bearer\s+(.+)$/i.exec(header)
-    if (!m) return false
-    const given = crypto.createHash('sha256').update(m[1].trim()).digest()
-    return crypto.timingSafeEqual(given, tokenDigest)
-  }
-
-  // ── tmux ──
-  async function sessionExists() {
-    try { await run('tmux', ['has-session', '-t', `=${SESSION_NAME}`]); return true } catch { return false }
-  }
-
-  async function paneInfo() {
-    try {
-      const out = await run('tmux', ['display-message', '-p', '-t', TARGET,
-        '#{pane_current_command}\t#{session_activity}'])
-      const [command, activity] = out.trim().split('\t')
-      const name = (command || '').replace(/^-/, '')
-      return {
-        program: name || null,
-        running: !!name && !SHELLS.has(name),
-        lastActivity: activity ? new Date(Number(activity) * 1000).toISOString() : null,
-      }
-    } catch {
-      return { program: null, running: false, lastActivity: null }
-    }
-  }
-
-  async function capture(lines, withEscapes) {
-    const args = ['capture-pane', '-p', '-J', '-t', TARGET, '-S', `-${lines}`]
-    if (withEscapes) args.splice(1, 0, '-e')
-    try { return await run('tmux', args) } catch (err) {
-      if (withEscapes) return run('tmux', args.filter((a) => a !== '-e'))
-      throw err
-    }
-  }
-
-  async function sendText(text, { enter = true, literal = true } = {}) {
-    if (text) await run('tmux', literal ? ['send-keys', '-t', TARGET, '-l', text] : ['send-keys', '-t', TARGET, text])
-    if (enter) {
-      if (text) await sleep(SUBMIT_DELAY_MS) // a TUI must see the text before the Enter
-      await run('tmux', ['send-keys', '-t', TARGET, 'Enter'])
-    }
-  }
-
-  async function createSession(cwd) {
-    await run('tmux', ['new-session', '-d', '-s', SESSION_NAME, '-c', cwd || cfg.workspace])
-  }
-
-  // ── Notification, as lib/notification-service.ts formats it for a local agent ──
-  function messageRef(id) {
-    const alnum = (id || '').replace(/[^a-zA-Z0-9]/g, '')
-    return alnum.slice(-8) || 'nomsgid'
-  }
-  function toSingleLine(text, max) {
-    const flat = String(text).replace(/\s+/g, ' ').trim()
-    return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
-  }
-  const ADDRESS_RE = /^[A-Za-z0-9._-]{1,128}@[A-Za-z0-9._:-]{1,255}$/
-  function formatNotification(msg) {
-    const env = msg.envelope
-    const payload = msg.payload || {}
-    const from = typeof env.from === 'string' ? env.from.trim() : ''
-    const fromName = (msg.local && msg.local.from_name) || env.fromAlias || from.split('@')[0] || 'unknown'
-    const sender = ADDRESS_RE.test(from) ? from : toSingleLine(fromName, 128)
-    const priority = env.priority
-    const priorityPrefix = priority === 'urgent' ? '🔴 [URGENT] ' : priority === 'high' ? '🟠 [HIGH] ' : ''
-    const format = process.env.NOTIFICATION_FORMAT || '[MESSAGE] {subject} — from {from}'
-    const line = format.replace('{from}', sender).replace('{subject}', toSingleLine(env.subject || '', 200))
-    const body = typeof payload.message === 'string' ? payload.message
-      : payload.message != null ? JSON.stringify(payload.message) : ''
-    const tail = body ? ` — ${toSingleLine(body, 400)}` : ''
-    return `${priorityPrefix}[#${messageRef(env.id)}] ${line}${tail}`
-  }
-
-  async function notifySession(msg) {
-    if (process.env.NOTIFICATIONS_ENABLED === 'false') return { notified: false, reason: 'disabled' }
-    const skip = (process.env.NOTIFICATION_SKIP_TYPES || 'system,heartbeat').split(',')
-    const type = msg.payload && msg.payload.type
-    if (type && skip.includes(type)) return { notified: false, reason: `skipped type ${type}` }
-    if (!(await sessionExists())) return { notified: false, reason: 'no session' }
-    const text = formatNotification(msg)
-    // A program in the pane takes the text as a prompt; a bare shell would run it, so wrap it in echo.
-    const { running } = await paneInfo()
-    await sendText(running ? text : `echo ${shellQuote(text)}`)
-    return { notified: true }
-  }
-
-  // ── Transcripts ──
-  async function realRoots() {
-    const out = []
-    for (const r of transcriptRoots) {
-      try { out.push(await fsp.realpath(r)) } catch { /* absent root */ }
-    }
-    return out
-  }
-
-  async function listTranscripts() {
-    const files = []
-    for (const root of transcriptRoots) {
-      const stack = [root]
-      while (stack.length && files.length < TRANSCRIPT_LIST_LIMIT) {
-        const dir = stack.pop()
-        let entries
-        try { entries = await fsp.readdir(dir, { withFileTypes: true }) } catch { continue }
-        for (const e of entries) {
-          const p = path.join(dir, e.name)
-          if (e.isDirectory()) stack.push(p)            // symlinks are neither followed nor listed
-          else if (e.isFile()) {
-            try {
-              const st = await fsp.stat(p)
-              files.push({ path: path.relative(home, p), size: st.size, mtime: st.mtime.toISOString() })
-            } catch { /* vanished */ }
-            if (files.length >= TRANSCRIPT_LIST_LIMIT) break
-          }
-        }
-      }
-    }
-    files.sort((a, b) => (a.mtime < b.mtime ? 1 : -1))
-    return files
-  }
-
-  /** Resolve a HOME-relative path; null unless the real path stays inside a transcript root. */
-  async function resolveTranscript(rel) {
-    if (typeof rel !== 'string' || !rel || rel.includes('\0') || path.isAbsolute(rel)) return null
-    if (rel.split(/[\\/]/).includes('..')) return null
-    let real
-    try { real = await fsp.realpath(path.join(home, rel)) } catch { return null }
-    const roots = await realRoots()
-    return roots.some((r) => real.startsWith(r + path.sep)) ? real : null
-  }
-
-  // ── Routes ──
-  async function handle(req, res) {
-    const url = new URL(req.url, 'http://agent.invalid')
-    const route = `${req.method} ${url.pathname}`
-
-    if (route === 'GET /healthz') return sendJson(res, 200, { ok: true })
-    if (!authorized(req)) return sendJson(res, 401, { error: 'Unauthorized' })
-
-    switch (route) {
-      case 'GET /health': {
-        const exists = await sessionExists()
-        const info = exists ? await paneInfo() : { program: null, running: false }
-        return sendJson(res, 200, {
-          status: 'healthy',
-          agentId: cfg.agentId,
-          version: VERSION,
-          session: { exists },
-          program: { name: info.program, running: info.running },
-        })
-      }
-
-      case 'GET /': {
-        res.writeHead(200, { 'Content-Type': 'text/plain' })
-        return res.end(`AI Maestro Agent: ${cfg.agentId}\n`)
-      }
-
-      case 'POST /api/input': {
-        const body = await readJsonBody(req)
-        if (typeof body.text !== 'string') throw new HttpError(400, 'text must be a string')
-        if (!(await sessionExists())) throw new HttpError(409, 'No session')
-        await sendText(body.text, { enter: body.enter !== false, literal: body.literal !== false })
-        return sendJson(res, 200, { ok: true })
-      }
-
-      case 'GET /api/capture': {
-        const n = Number(url.searchParams.get('lines') || CAPTURE_LINES_DEFAULT)
-        const lines = Number.isFinite(n) ? Math.min(Math.max(Math.trunc(n), 1), CAPTURE_LINES_MAX) : CAPTURE_LINES_DEFAULT
-        if (!(await sessionExists())) throw new HttpError(409, 'No session')
-        return sendJson(res, 200, { text: await capture(lines, false) })
-      }
-
-      case 'GET /api/status': {
-        const exists = await sessionExists()
-        const info = exists ? await paneInfo() : { program: null, running: false, lastActivity: null }
-        return sendJson(res, 200, { session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity })
-      }
-
-      case 'POST /api/wake': {
-        const body = await readJsonBody(req)
-        const name = typeof body.program === 'string' ? body.program : ''
-        const none = isNoProgramName(name)
-        const command = none ? null : matchProgramName(name)
-        if (!none && !command) throw new HttpError(400, `Unknown program: ${toSingleLine(name, 64)}`)
-        const args = body.args === undefined ? [] : body.args
-        if (!Array.isArray(args) || args.some((a) => typeof a !== 'string' || /[\x00-\x1f\x7f]/.test(a))) {
-          throw new HttpError(400, 'args must be an array of single-line strings')
-        }
-        let cwd = null
-        if (body.cwd !== undefined) {
-          if (typeof body.cwd !== 'string' || !path.isAbsolute(body.cwd)) throw new HttpError(400, 'cwd must be an absolute path')
-          let st
-          try { st = await fsp.stat(body.cwd) } catch { st = null }
-          if (!st || !st.isDirectory()) throw new HttpError(400, 'cwd is not a directory')
-          cwd = body.cwd
-        }
-        const existed = await sessionExists()
-        if (!existed) await createSession(cwd)
-        if (!command) return sendJson(res, 200, { started: !existed, program: 'none' })
-        if ((await paneInfo()).running) return sendJson(res, 200, { started: false, program: command, reason: 'A program is already running' })
-        // CI is unset so the program sees an interactive environment (the image sets CI=true for its build).
-        const cd = existed && cwd ? `cd ${shellQuote(cwd)} && ` : ''
-        const line = `${cd}unset CI && ${[command, ...args.map(shellQuote)].join(' ')}`
-        await sendText(line)
-        return sendJson(res, 200, { started: true, program: command })
-      }
-
-      case 'POST /api/hibernate': {
-        if (!(await sessionExists())) return sendJson(res, 200, { stopped: false })
-        for (const client of [...sessions.values()].flatMap((s) => [...s.clients])) client.close(1000, 'Hibernated')
-        await run('tmux', ['kill-session', '-t', `=${SESSION_NAME}`])
-        return sendJson(res, 200, { stopped: true })
-      }
-
-      case 'POST /api/messages': {
-        const msg = await readJsonBody(req)
-        const id = msg && msg.envelope && msg.envelope.id
-        if (typeof id !== 'string' || !MESSAGE_ID_RE.test(id) || id.startsWith('.')) {
-          throw new HttpError(400, 'envelope.id is missing or not a safe id')
-        }
-        const inbox = path.join(cfg.ampDir, 'messages', 'inbox')
-        await fsp.mkdir(inbox, { recursive: true })
-        const finalPath = path.join(inbox, `${id}.json`)
-        const tmpPath = path.join(inbox, `.${id}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`)
-        await fsp.writeFile(tmpPath, JSON.stringify(msg, null, 2), { mode: 0o600 })
-        await fsp.rename(tmpPath, finalPath)
-        let notified = false
-        try { notified = (await notifySession(msg)).notified } catch (err) {
-          console.error(`✗ Notification for ${id} failed: ${err.message}`)
-        }
-        return sendJson(res, 200, { delivered: true, id, notified })
-      }
-
-      case 'GET /api/transcripts':
-        return sendJson(res, 200, await listTranscripts())
-
-      case 'GET /api/transcripts/file': {
-        const real = await resolveTranscript(url.searchParams.get('path'))
-        if (!real) return sendJson(res, 404, { error: 'Not found' })
-        const st = await fsp.stat(real)
-        if (!st.isFile()) return sendJson(res, 404, { error: 'Not found' })
-        if (st.size > TRANSCRIPT_FILE_LIMIT) return sendJson(res, 413, { error: 'File larger than 50 MB' })
-        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': st.size })
-        fs.createReadStream(real, { start: 0, end: Math.max(st.size - 1, 0) }).pipe(res)
-        return
-      }
-
-      default:
-        return sendJson(res, 404, { error: 'Not found' })
-    }
+    const fromLoopback = access.isLoopback(req.socket.remoteAddress) && !FORWARDED.some((h) => req.headers[h])
+    if (fromLoopback) return true
+    if (!token) return false
+    return access.sameToken(access.bearerOf(req.headers) || '', token)
   }
 
   const httpServer = http.createServer((req, res) => {
-    handle(req, res).catch((err) => {
-      const status = err instanceof HttpError ? err.status : 500
-      if (status === 500) console.error(`✗ ${req.method} ${req.url}: ${err.message}`)
-      if (!res.headersSent) sendJson(res, status, { error: status === 500 ? 'Internal error' : err.message })
-      else res.destroy()
-    })
+    const { pathname } = new URL(req.url, 'http://agent.invalid')
+    if (req.method === 'GET' && pathname === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      return res.end(JSON.stringify({ status: 'ok' }))
+    }
+    if (!originGuard.check(req).allow) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      return res.end(JSON.stringify({ error: 'cross-origin request refused' }))
+    }
+    if (!authorized(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      return res.end(JSON.stringify({ error: 'Unauthorized' }))
+    }
+    if (req.method === 'GET' && pathname === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' })
+      return res.end(`AI Maestro Agent: ${cfg.agentId}\n`)
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: 'Not found' }))
   })
 
   // ── Terminal WebSocket ──
   const wss = new WebSocketServer({ noServer: true })
+  const refuse = (socket, status) =>
+    socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+
   httpServer.on('upgrade', (req, socket, head) => {
     const { pathname } = new URL(req.url, 'http://agent.invalid')
-    if (pathname !== '/term') {
-      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
-      return
-    }
-    if (!authorized(req)) {
-      socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
-      return
-    }
+    if (pathname !== '/term') return refuse(socket, '404 Not Found')
+    if (!originGuard.check(req, { upgrade: true }).allow) return refuse(socket, '403 Forbidden')
+    if (!authorized(req)) return refuse(socket, '401 Unauthorized')
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req))
   })
 
   // Active PTY sessions (shared across multiple WebSocket clients)
   const sessions = new Map()
 
+  async function capture() {
+    const args = ['capture-pane', '-p', '-e', '-t', SESSION_NAME, '-S', '-50000']
+    try { return await run('tmux', args) } catch { return run('tmux', args.filter((a) => a !== '-e')) }
+  }
+
   function sendHistory(ws, label) {
-    capture(50000, true)
+    capture()
       .then((stdout) => {
         if (stdout && ws.readyState === 1) {
           ws.send(stdout)
@@ -480,8 +177,8 @@ function createAgentServer(cfg) {
       console.log(`  → Reusing existing PTY; clients: ${sessionData.clients.size}`)
       sendHistory(ws, 'history')
     } else {
-      // Defer PTY spawn until the client's first resize gives the real viewport size, so TUIs do not
-      // render at 80x24 and then jump (broken-line wrap on first paint).
+      // Defer PTY spawn until the client's first resize gives the real viewport size, so TUIs do not render at
+      // 80x24 and then jump (broken-line wrap on first paint).
       const spawnPty = (cols, rows) => {
         if (sessions.has(sessionKey)) return  // already spawned by a sibling connect
         if (initFallbackTimer) { clearTimeout(initFallbackTimer); initFallbackTimer = null }
@@ -539,9 +236,8 @@ function createAgentServer(cfg) {
           else if (deferredSpawn) deferredSpawn(cols, rows)
         } else if (data.type === 'ping') {
           ws.send(JSON.stringify({ type: 'pong' }))
-        } else if (data.type === 'set-logging') {
-          // Logging control: not supported in the agent server yet.
         }
+        // 'set-logging' and unknown types: ignored (the container does not log yet)
         return
       }
       // Not JSON: raw terminal input.
@@ -573,11 +269,11 @@ function createAgentServer(cfg) {
     ws.send(JSON.stringify({ type: 'connected', agentId: cfg.agentId, sessionName: SESSION_NAME }))
   })
 
-  /** Bind 0.0.0.0 only with a token; otherwise loopback. Resolves with the bound address. */
+  /** Listen beyond loopback only with a token; without one, 127.0.0.1. Resolves with the bound address. */
   function listen(port = cfg.port) {
-    const host = tokenDigest ? '0.0.0.0' : '127.0.0.1'
-    if (!tokenDigest) {
-      console.warn('⚠ No AGENT_TOKEN or AGENT_TOKEN_FILE set: binding 127.0.0.1 only. ' +
+    const host = token ? '0.0.0.0' : '127.0.0.1'
+    if (!token) {
+      console.warn('⚠ No AGENT_TOKEN or AGENT_TOKEN_FILE set: listening on 127.0.0.1 only. ' +
         'The AI Maestro host cannot reach this agent until a token is configured.')
     }
     return new Promise((resolve, reject) => {
@@ -596,7 +292,7 @@ function createAgentServer(cfg) {
     return new Promise((resolve) => httpServer.close(() => resolve()))
   }
 
-  return { httpServer, listen, close, sessionExists, createSession, sendText }
+  return { httpServer, listen, close }
 }
 
 // ── Startup tasks (only when run as a program) ─────────────────────────────
@@ -620,18 +316,19 @@ async function configureGit() {
   }
 }
 
-async function initializeTmuxSession(cfg, server) {
-  if (await server.sessionExists()) {
+async function initializeTmuxSession(cfg) {
+  try {
+    await run('tmux', ['has-session', '-t', `=${cfg.sessionName}`])
     console.log(`✓ tmux session "${cfg.sessionName}" already exists`)
     return
-  }
+  } catch { /* create it */ }
   try {
-    await server.createSession()
+    await run('tmux', ['new-session', '-d', '-s', cfg.sessionName, '-c', cfg.workspace])
     console.log(`✓ Created tmux session: ${cfg.sessionName}`)
-    // CI is unset so the AI tool sees an interactive environment: the Dockerfile sets CI=true for its
-    // build, and gemini-cli and Claude Code both degrade when they see it.
+    // Prepend `unset CI` so the AI tool sees an interactive environment: the Dockerfile sets CI=true for its build,
+    // and gemini-cli and Claude Code both degrade when they see it.
     if (cfg.aiTool) {
-      await server.sendText(`unset CI && ${cfg.aiTool}`)
+      await run('tmux', ['send-keys', '-t', cfg.sessionName, `unset CI && ${cfg.aiTool}`, 'C-m'])
       console.log(`✓ Started ${cfg.aiTool} in session (with CI unset)`)
     }
   } catch (err) {
@@ -639,7 +336,8 @@ async function initializeTmuxSession(cfg, server) {
   }
 }
 
-// Periodic heartbeat so the host's agent list reports this agent online.
+// Periodic heartbeat so the host's agent list reports this agent online (hasRecentHeartbeat). It carries the
+// agent's token; the host's heartbeat route checks it for an agent that has one.
 function startHeartbeat(cfg) {
   if (!cfg.hostUrl) {
     console.log(`ℹ AIMAESTRO_HOST_URL not set — heartbeat disabled`)
@@ -647,8 +345,7 @@ function startHeartbeat(cfg) {
   }
   const url = `${cfg.hostUrl.replace(/\/$/, '')}/api/agents/${encodeURIComponent(cfg.agentId)}/heartbeat`
   const headers = { 'Content-Type': 'application/json' }
-  if (cfg.hostToken) headers.Authorization = `Bearer ${cfg.hostToken}`
-  else console.warn(`⚠ AIMAESTRO_HOST_TOKEN not set — heartbeat carries no credential`)
+  if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`
   console.log(`ℹ Heartbeat enabled: POST ${url} every ${HEARTBEAT_INTERVAL_MS / 1000}s`)
   let lastErrorMessage = null
   const beat = async () => {
@@ -669,12 +366,12 @@ function startHeartbeat(cfg) {
 
 async function main() {
   const cfg = configFromEnv()
-  console.log(`AI Maestro agent server ${VERSION}\n  Agent ID: ${cfg.agentId}\n  Session:  ${cfg.sessionName}\n  Workspace: ${cfg.workspace}`)
-  const server = createAgentServer(cfg)
+  console.log(`AI Maestro agent server\n  Agent ID:  ${cfg.agentId}\n  Session:   ${cfg.sessionName}\n  Workspace: ${cfg.workspace}`)
+  const server = await createAgentServer(cfg)
   const addr = await server.listen()
-  console.log(`✓ Agent server listening on ${addr.address}:${addr.port} (auth: ${cfg.token ? 'bearer token' : 'none, loopback only'})`)
+  console.log(`✓ Agent server listening on ${addr.address}:${addr.port} (${cfg.token ? 'token required off loopback' : 'loopback only'})`)
   await configureGit()
-  await initializeTmuxSession(cfg, server)
+  await initializeTmuxSession(cfg)
   const heartbeatTimer = startHeartbeat(cfg)
 
   process.on('SIGTERM', async () => {
@@ -693,4 +390,4 @@ if (require.main === module) {
   })
 }
 
-module.exports = { createAgentServer, configFromEnv, matchProgramName, isNoProgramName }
+module.exports = { createAgentServer, configFromEnv }

@@ -8,6 +8,7 @@
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult } from '@/lib/policy'
 import { hostAuthHeaders } from '@/lib/access-token.mjs'
+import { createAgentToken } from '@/lib/agent-token.mjs'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -1298,6 +1299,14 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
   if (body.githubToken) {
     baseEnv.GITHUB_TOKEN = body.githubToken
   }
+  // The agent server requires a token off loopback, and Docker's port mapping is off loopback inside the
+  // container. One random token per agent, in the agent's own folder (mounted below), never in the registry.
+  try {
+    createAgentToken(agentId)
+  } catch (err) {
+    return operationFailed('create agent token', err instanceof Error ? err.message : 'Unknown error')
+  }
+  baseEnv.AGENT_TOKEN_FILE = path.posix.join(CONTAINER_HOME, '.aimaestro', 'agents', agentId, 'agent-token')
   const ampEnv = buildAmpCommonEnv(agentId, name, hostInternalUrl)
   const mergedEnv = mergeEnv({ ...baseEnv, ...ampEnv }, body.extraEnv)
 
@@ -1395,7 +1404,8 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
     ...Object.entries(mergedEnv || {}).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
     '-v', `${workDir}:/workspace`,
     ...(mergedMounts || []).flatMap(m => ['-v', `${m.hostPath}:${m.containerPath}${m.readOnly ? ':ro' : ''}`]),
-    '-p', `${port}:23000`,
+    // Loopback only: the host reaches the agent through localhost, nothing else on the network does.
+    '-p', `127.0.0.1:${port}:23000`,
     `--cpus=${cpus}`,
     `--memory=${memory}`,
     ...(body.autoRemove ? ['--rm'] : []),

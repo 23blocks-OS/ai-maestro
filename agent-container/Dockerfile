@@ -117,6 +117,8 @@ RUN npm install -g \
 
 # Copy agent server code
 COPY agent-server.js ./
+# Copies of the repository's lib/access-token.mjs and lib/origin-guard.mjs (tests/agent-container-libs.test.ts)
+COPY lib ./lib
 RUN chmod +x agent-server.js
 
 # Create workspace directory

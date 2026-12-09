@@ -19,16 +19,15 @@ docker build -t aimaestro-agent .
 export AGENT_TOKEN="$(openssl rand -hex 32)"
 docker run -d \
   --name my-agent \
-  -p 23000:23000 \
+  -p 127.0.0.1:23000:23000 \
   -v $(pwd)/workspace:/workspace \
   -e AGENT_ID=test-agent \
   -e TMUX_SESSION_NAME=test-session \
   -e AGENT_TOKEN \
   aimaestro-agent
 
-# Check it's running (the token is required on every route except /healthz)
-curl http://localhost:23000/healthz
-curl -H "Authorization: Bearer $AGENT_TOKEN" http://localhost:23000/health
+# Check it's running
+curl http://localhost:23000/health
 
 # Connect from AI Maestro dashboard
 # WebSocket URL: ws://localhost:23000/term
@@ -87,16 +86,15 @@ Agent can now:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AGENT_ID` | random | The agent's id in the host's registry |
-| `AGENT_TOKEN` | - | Bearer token the host presents on every request and on the `/term` upgrade. Without it (or `AGENT_TOKEN_FILE`) the server binds `127.0.0.1` only |
-| `AGENT_TOKEN_FILE` | - | File holding the token (first line), used when `AGENT_TOKEN` is not set |
+| `AGENT_ID` | random | The agent's id (or name) in the host's registry |
+| `AGENT_TOKEN` | - | Bearer token required on every request from off loopback, including the `/term` upgrade. Without it (or `AGENT_TOKEN_FILE`) the server listens on `127.0.0.1` only |
+| `AGENT_TOKEN_FILE` | - | File holding the token (first line), used when `AGENT_TOKEN` is not set. AI Maestro writes it to `~/.aimaestro/agents/<agent id>/agent-token` and mounts that folder |
 | `TMUX_SESSION_NAME` | `agent-session` | Name of tmux session |
 | `WORKSPACE` | `/workspace` | Working directory for agent |
 | `AGENT_PORT` | `23000` | HTTP and WebSocket port |
 | `AI_TOOL` | - | Program to start in the session at boot (empty = shell only) |
-| `AIMAESTRO_HOST_URL` | - | The host's URL, for the heartbeat. Empty disables the heartbeat |
-| `AIMAESTRO_HOST_TOKEN` | - | Bearer the heartbeat sends to the host |
-| `AMP_DIR` | `~/.agent-messaging/agents/<AGENT_ID>` | The agent's AMP folder; `/api/messages` writes into `messages/inbox/` |
+| `AIMAESTRO_HOST_URL` | - | The host's URL, for the heartbeat (which carries the agent's token). Empty disables the heartbeat |
+| `AIMAESTRO_TRUSTED_ORIGINS` | - | Extra browser origins allowed on the `/term` upgrade, comma-separated (a reverse proxy), as in AI Maestro |
 | `ANTHROPIC_API_KEY` | - | Claude API key (required) |
 | `GITHUB_TOKEN` | - | GitHub Personal Access Token for git push (recommended) |
 | `GIT_USER_NAME` | `AI Maestro Agent` | Git commit author name |
@@ -104,27 +102,9 @@ Agent can now:
 
 ## Security
 
-Every route and the `/term` WebSocket upgrade require `Authorization: Bearer <AGENT_TOKEN>`, compared in constant time; anything else gets `401`. The one open route is `GET /healthz`, which returns `{"ok":true}` and nothing else. The server binds `0.0.0.0` only when a token is configured; without one it binds `127.0.0.1` and logs a warning, so a container started without a token is not reachable through a published port. Give each agent its own random token (for example `openssl rand -hex 32`), pass it through a secret or `AGENT_TOKEN_FILE`, and put TLS in front of the port when it crosses a network you do not control.
+The agent server follows AI Maestro's access model (F058, `lib/access-token.mjs`): the network is the trust boundary, so a request from loopback needs no token, and every other request, including the `/term` WebSocket upgrade, must carry `Authorization: Bearer <AGENT_TOKEN>`, compared in constant time; otherwise `401`. The server listens beyond loopback only when a token is configured; without one it listens on `127.0.0.1` and logs a warning. A browser page from another site is refused on the upgrade (`lib/origin-guard.mjs`). `GET /health` is open and answers `{"status":"ok"}` and nothing else. AI Maestro creates one random token per container agent, publishes the port on `127.0.0.1` only, and presents the token when it opens the terminal. If you run the image yourself, give each agent its own random token (`openssl rand -hex 32`) and put TLS in front of the port when it crosses a network you do not control.
 
-## HTTP API
-
-All JSON. All routes except `/healthz` need the bearer.
-
-| Route | Does |
-|-------|------|
-| `GET /healthz` | `{"ok":true}`, open |
-| `GET /health` | `{status, agentId, version, session: {exists}, program: {name, running}}` |
-| `GET /term` | Terminal WebSocket (node-pty bridge to tmux) |
-| `POST /api/input` | `{text, enter=true, literal=true}`: tmux send-keys into the session |
-| `GET /api/capture?lines=200` | `{text}`: the pane's last lines |
-| `GET /api/status` | `{session, program, running, lastActivity}` |
-| `POST /api/wake` | `{program, args=[], cwd}`: create the session if missing and start the program (`claude`, `codex`, `gemini`, `grok`, `copilot`, `pi`, `opencode`, `openclaw`, `cursor`, `aider`, or `none` for a shell). `{started, program}` |
-| `POST /api/hibernate` | Stop the program and the session. `{stopped}` |
-| `POST /api/messages` | An AMP message; written atomically to `<AMP_DIR>/messages/inbox/<id>.json`, then the session is notified. `{delivered, id}` |
-| `GET /api/transcripts` | `[{path, size, mtime}]` under `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini` (paths relative to `$HOME`) |
-| `GET /api/transcripts/file?path=<relative>` | The file's bytes, only inside those folders (max 50 MB) |
-
-Tests: `npm install` in this folder, then `node --test agent-server.test.js`.
+`lib/access-token.mjs` and `lib/origin-guard.mjs` in this folder are copies of the repository's files, because the image is built from this folder; `tests/agent-container-libs.test.ts` fails when they drift. Tests: `npm install` here, then `node --test agent-server.test.js`.
 
 ## Deploy to AWS
 
@@ -224,10 +204,10 @@ docker ps | grep my-agent
 
 2. Check health endpoint:
 ```bash
-curl -H "Authorization: Bearer $AGENT_TOKEN" http://localhost:23000/health
+curl http://localhost:23000/health
 ```
 
-A `401` means the token is missing or wrong. No answer at all through a published port can mean the
+A `401` on `/term` means the token is missing or wrong. No answer at all through a published port can mean the
 container started without `AGENT_TOKEN`, so the server bound `127.0.0.1` only (see its log).
 
 3. Check port mapping:

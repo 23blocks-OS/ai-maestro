@@ -22,6 +22,14 @@ const os = require('os');
 // Where AI Maestro listens. AIM_SERVER_URL moves it (a server on another port, a test instance);
 // the default is the usual local port.
 const aimBase = () => (process.env.AIM_SERVER_URL || 'http://localhost:23000').replace(/\/+$/, '');
+// In an agent container the heartbeat route asks for the agent's token (lib/agent-token.mjs, AGENT_TOKEN_FILE)
+const agentTokenHeader = () => {
+    let t = (process.env.AGENT_TOKEN || '').trim();
+    if (!t && process.env.AGENT_TOKEN_FILE) {
+        try { t = fs.readFileSync(process.env.AGENT_TOKEN_FILE, 'utf8').split('\n')[0].trim(); } catch { t = ''; }
+    }
+    return t ? { Authorization: `Bearer ${t}` } : {};
+};
 
 // Claude Code's native session id for this invocation (from the hook payload).
 // Single-shot process, so a module-level value set once in main() is sufficient.
@@ -235,7 +243,7 @@ async function broadcastStatusUpdate(cwd, state) {
         // Broadcast the status update, and send the heartbeat alongside it
         const heartbeat = agent.id ? fetch(`${aimBase()}/api/agents/${encodeURIComponent(agent.id)}/heartbeat`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...agentTokenHeader() },
             body: JSON.stringify({ status: state.status, claudeSessionId: currentSessionId, credentialSeen: credentialSeen() }),
             signal: AbortSignal.timeout(HOOK_FETCH_TIMEOUT_MS),
         }).catch(() => {}) : null;

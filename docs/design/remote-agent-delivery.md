@@ -1,7 +1,9 @@
 # AMP delivery to a remote agent (an agent in another machine)
 
-**Status: design note for Juan's review before code.** This PR does not change the delivery core.
-`lib/message-delivery.ts`, `lib/notification-service.ts` and `services/amp-service.ts` are untouched.
+**Status: design note for Juan's review before code.** This PR does not change the delivery core:
+`lib/message-delivery.ts`, `lib/notification-service.ts` and `services/amp-service.ts` are as on main. It *calls*
+`registerAgent` from `services/amp-service.ts` once, in-process, when it creates a remote agent (see "Its AMP
+identity" below); that function is the one `POST /api/v1/register` runs, unchanged.
 
 A remote agent is a registry record on this host with `deployment.type: 'cloud'` and
 `deployment.cloud.provider: 'remote'`. It runs in its own machine (a Firecracker microVM). That machine runs

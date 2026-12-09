@@ -100,6 +100,32 @@ describe('PATCH cannot change deployment (finding 2)', () => {
   })
 })
 
+describe('PATCH cannot change id (review C)', () => {
+  it('keeps the record id, and never makes a second record with the id it names', async () => {
+    const a = reg.createAgent({ name: 'id-a', program: 'claude', taskDescription: 't', workingDirectory: path.join(home, 'agents', 'id-a') } as any)
+    const b = reg.createAgent({ name: 'id-b', program: 'claude', taskDescription: 't', workingDirectory: path.join(home, 'agents', 'id-b') } as any)
+    expect(core.updateAgentById(a.id, { id: b.id, label: 'A2' } as any).status).toBe(200)
+    const all = reg.loadAgents()
+    expect(all.filter(x => x.id === b.id)).toHaveLength(1)
+    expect(all.find(x => x.id === a.id)!.label).toBe('A2')
+  })
+})
+
+describe('export and transfer refuse a remote agent (review D)', () => {
+  it('returns a clear error and leaves the vault entries and record alone', async () => {
+    const t = await import('@/services/agents-transfer-service')
+    const d = await makeRemote('max-export')
+    const before = [...store.keys()].length
+    const e = await t.exportAgentZip(d.agent.id)
+    expect(e.status).toBe(400)
+    expect(JSON.stringify(e.data)).toContain('cannot be exported')
+    const tr = await t.transferAgent(d.agent.id, { targetHostUrl: 'http://10.0.0.9:23000', mode: 'move' } as any)
+    expect(tr.status).toBe(400)
+    expect([...store.keys()].length).toBe(before)
+    expect(reg.getAgent(d.agent.id)!.deployment.cloud!.provider).toBe('remote')
+  })
+})
+
 describe('wake and hibernate through the API', () => {
   it('wakes with the mapped program, records running, hibernates and records stopped', async () => {
     const d = await makeRemote('max-wake')

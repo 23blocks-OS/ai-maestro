@@ -893,8 +893,10 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
 
   // Build update object. deployment is never taken from an update: it decides where the agent runs and where a
   // remote agent's bearer is sent (a PATCH could aim it at any address). Set at creation, or by setRemoteCloudStatus.
-  const { deployment: _ignoredDeployment, ...safeUpdates } = updates as UpdateAgentRequest & { deployment?: unknown }
+  // Nor is id: a PATCH carrying another id made a second record with that id.
+  const { deployment: _ignoredDeployment, id: _ignoredId, ...safeUpdates } = updates as UpdateAgentRequest & { deployment?: unknown; id?: unknown }
   void _ignoredDeployment
+  void _ignoredId
   const updateData: Partial<Agent> = {
     ...safeUpdates,
     // Map deprecated fields to new fields

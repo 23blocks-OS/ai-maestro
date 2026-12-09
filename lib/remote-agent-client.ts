@@ -79,15 +79,39 @@ function ipv4Parts(h: string): number[] | null {
   return h.split('.').map(Number)
 }
 
-/** IPv4 from a v4-mapped IPv6 literal (::ffff:a.b.c.d or ::ffff:XXXX:XXXX), else null */
-function mappedV4(h: string): string | null {
-  const m = /^::ffff:(.+)$/i.exec(h)
-  if (!m) return null
-  if (isIP(m[1]) === 4) return m[1]
-  const hex = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(m[1])
-  if (!hex) return null
-  const a = parseInt(hex[1], 16), b = parseInt(hex[2], 16)
-  return `${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`
+/** An IPv6 literal as 8 numbers (16-bit groups), or null. Accepts :: and a dotted IPv4 tail. */
+function ipv6Groups(h: string): number[] | null {
+  if (isIP(h) !== 6) return null
+  let text = h.toLowerCase()
+  const dotted = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text)
+  if (dotted) {
+    const [a, b, c, d] = dotted[1].split('.').map(Number)
+    text = text.slice(0, -dotted[1].length) + `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
+  }
+  const [head, tail] = text.includes('::') ? text.split('::') : [text, undefined]
+  const left = head ? head.split(':') : []
+  const right = tail !== undefined && tail ? tail.split(':') : []
+  const fill = tail !== undefined ? 8 - left.length - right.length : 0
+  const groups = [...left, ...Array(Math.max(0, fill)).fill('0'), ...right].map(g => parseInt(g, 16))
+  return groups.length === 8 && groups.every(g => Number.isInteger(g) && g >= 0 && g <= 0xffff) ? groups : null
+}
+
+/**
+ * The IPv4 address an IPv6 literal carries, so a blocked IPv4 address cannot hide in IPv6 form:
+ * v4-mapped ::ffff:0:0/96, SIIT ::ffff:0:0:0/96, IPv4-compatible ::/96 (not :: or ::1), NAT64 64:ff9b::/96 and
+ * 64:ff9b:1::/48 (the last 32 bits), and 6to4 2002::/16 (bits 16-47). Else null.
+ */
+function embeddedV4(h: string): string | null {
+  const g = ipv6Groups(h)
+  if (!g) return null
+  const v4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`
+  const zero = (from: number, to: number) => g.slice(from, to).every(x => x === 0)
+  if (zero(0, 5) && g[5] === 0xffff) return v4(g[6], g[7])                     // ::ffff:a.b.c.d
+  if (zero(0, 4) && g[4] === 0xffff && g[5] === 0) return v4(g[6], g[7])       // ::ffff:0:a.b.c.d
+  if (zero(0, 6) && (g[6] !== 0 || g[7] > 1)) return v4(g[6], g[7])           // ::a.b.c.d
+  if (g[0] === 0x64 && g[1] === 0xff9b && (zero(2, 6) || g[2] === 1)) return v4(g[6], g[7]) // NAT64
+  if (g[0] === 0x2002) return v4(g[1], g[2])                                    // 6to4
+  return null
 }
 
 type HostClass = 'blocked' | 'local' | 'public'
@@ -95,7 +119,7 @@ type HostClass = 'blocked' | 'local' | 'public'
 /** Classify a URL hostname: blocked (link-local, metadata), local (cleartext allowed) or public (TLS required) */
 export function classifyHost(hostname: string): HostClass {
   let h = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
-  const v4 = mappedV4(h)
+  const v4 = embeddedV4(h)
   if (v4) h = v4
   if (METADATA_HOSTS.has(h)) return 'blocked'
   const p = ipv4Parts(h)
@@ -277,15 +301,21 @@ export function createRemoteAgentClient(
             ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
           },
           ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+          // Never follow a redirect: a 3xx could send the host (and a re-POST) to a metadata or loopback address
+          redirect: 'error',
           signal: ctrl.signal,
         })
       } catch (err) {
         if (ctrl.signal.aborted) throw new RemoteAgentError(`${method} ${path} on ${label} timed out after ${limit} ms`, 'timeout')
-        throw new RemoteAgentError(`${method} ${path} on ${label} failed: ${(err as Error).message}`, 'network')
+        // The local reason only (ECONNREFUSED, a refused redirect); nothing the remote side wrote
+        const e = err as Error & { code?: string; cause?: { code?: string; message?: string } }
+        const why = String(e.cause?.code || e.code || e.cause?.message || e.message || 'no answer').slice(0, 80)
+        throw new RemoteAgentError(`${method} ${path} on ${label} failed: ${why}`, 'network')
       }
       if (!res.ok) {
-        const said = (await res.text().catch(() => '')).slice(0, 300).replace(/\s+/g, ' ').trim()
-        throw new RemoteAgentError(`${method} ${path} on ${label} answered ${res.status}${said ? `: ${said}` : ''}`, 'http', res.status)
+        // The status only: the remote body is not echoed into errors that reach the dashboard
+        await res.body?.cancel().catch(() => {})
+        throw new RemoteAgentError(`${method} ${path} on ${label} answered HTTP ${res.status}`, 'http', res.status)
       }
       try {
         return (opts.text ? await res.text() : await res.json()) as T

@@ -8,6 +8,9 @@
 import { typeFields } from '@/lib/agent-brain.mjs'
 import { getAgent, getAgentByAlias, getAgentByName, getAgentSkills, loadAgents, saveAgents, folderOwner, folderTakenMessage } from '@/lib/agent-registry'
 import { getSkillById } from '@/lib/marketplace-skills'
+import { isRemoteAgent } from '@/lib/remote-agent-client'
+
+export const REMOTE_EXPORT_REFUSED = 'A remote agent lives in its own machine and cannot be exported or transferred. Move or copy that machine instead.'
 import { hasKeyPair, getKeysDir, getRegistrationsDir, listRegisteredProviders, generateKeyPair, saveKeyPair } from '@/lib/amp-keys'
 import { getSelfHost } from '@/lib/hosts-config'
 import { isSafeAgentId } from '@/lib/safe-ids'
@@ -329,6 +332,9 @@ export async function exportAgentZip(agentIdOrName: string): Promise<ServiceResu
   if (!agent) {
     return notFound('Agent', agentIdOrName)
   }
+  // A remote agent lives in its own machine: an export would turn it into a local agent and leave its
+  // REMOTE_AGENT_<ID>_* vault entries behind
+  if (isRemoteAgent(agent)) return invalidRequest(REMOTE_EXPORT_REFUSED)
 
   const agentName = agent.name || agent.alias
   if (!agentName) {
@@ -1074,6 +1080,7 @@ export async function transferAgent(
   if (!agent) {
     return notFound('Agent', agentIdOrName)
   }
+  if (isRemoteAgent(agent)) return invalidRequest(REMOTE_EXPORT_REFUSED)
   // A clone is checked as a move too: either way the agent leaves for another host
   const refused = governanceCheck('agent.move', agentParty(agent), caller)
   if (refused) return policyDeniedResult(refused)

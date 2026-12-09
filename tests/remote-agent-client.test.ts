@@ -98,6 +98,31 @@ describe('remote agent client', () => {
     await expect(client.status()).rejects.toMatchObject({ name: 'RemoteAgentError', code: 'timeout' })
   })
 
+  it('never follows a redirect, and never echoes a remote body into an error (review A)', async () => {
+    const http = await import('http')
+    let leaked = 0
+    const target = http.createServer((_q, r) => { leaked++; r.end('{"text":"metadata secret"}') })
+    await new Promise<void>(ok => target.listen(0, '127.0.0.1', ok))
+    const tport = (target.address() as any).port
+    const agentSrv = http.createServer((q, r) => {
+      if (q.url === '/api/status') { r.writeHead(302, { Location: `http://127.0.0.1:${tport}/latest/meta-data` }); return r.end() }
+      if (q.url === '/api/input') { r.writeHead(307, { Location: `http://127.0.0.1:${tport}/api/agents` }); return r.end() }
+      r.writeHead(500); r.end('SECRET-BODY-FROM-THE-AGENT')
+    })
+    await new Promise<void>(ok => agentSrv.listen(0, '127.0.0.1', ok))
+    try {
+      const client = createRemoteAgentClient({ apiUrl: `http://127.0.0.1:${(agentSrv.address() as any).port}`, tokenSecret: NAMES.tokenSecret }, { getSecret })
+      await expect(client.status()).rejects.toMatchObject({ code: 'network' })
+      await expect(client.input('hello')).rejects.toMatchObject({ code: 'network' })
+      const err = await client.capture(5).catch(e => e)
+      expect(err).toMatchObject({ code: 'http', status: 500 })
+      expect(err.message).not.toContain('SECRET-BODY')
+      expect(leaked).toBe(0)
+    } finally {
+      agentSrv.close(); target.close()
+    }
+  })
+
   it('surfaces HTTP and network errors, never swallows them, and never puts the token in the message', async () => {
     const fetch = vi.fn(async () => new Response('unauthorized', { status: 401 }))
     const client = createRemoteAgentClient({ apiUrl: 'http://10.0.0.5:23000', tokenSecret: NAMES.tokenSecret }, { fetch: fetch as any, getSecret })
@@ -182,6 +207,15 @@ describe('validateRemoteDeployment', () => {
       expect(validateRemoteDeployment({ ...good, apiUrl }, ID).ok, apiUrl).toBe(true)
     }
     expect(classifyHost('169.254.1.1')).toBe('blocked')
+    // Blocked IPv4 addresses inside IPv6 forms (review B)
+    for (const h of ['[64:ff9b::a9fe:a9fe]', '[64:ff9b::169.254.169.254]', '[::a9fe:a9fe]', '[::169.254.169.254]', '[::ffff:a9fe:a9fe]',
+      '[::ffff:0:a9fe:a9fe]', '[64:ff9b:1::a9fe:a9fe]', '[2002:a9fe:a9fe::1]', '[0:0:0:0:0:0:a9fe:a9fe]', '[::ffff:0.0.0.1]']) {
+      expect(classifyHost(h), h).toBe('blocked')
+    }
+    for (const u of ['https://[64:ff9b::a9fe:a9fe]', 'https://[::a9fe:a9fe]']) expect(validateRemoteDeployment({ ...good, apiUrl: u }, ID).ok, u).toBe(false)
+    expect(classifyHost('[::1]')).toBe('local')
+    expect(classifyHost('[::ffff:127.0.0.1]')).toBe('local')
+    expect(classifyHost('[2001:db8::1]')).toBe('public')
     expect(classifyHost('8.8.8.8')).toBe('public')
   })
 })

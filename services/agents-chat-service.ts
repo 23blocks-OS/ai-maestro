@@ -23,6 +23,7 @@ import { type ServiceResult, notFound, invalidRequest, missingField, operationFa
 // the underscore path-encoding bug had to be fixed in 3 copies once already)
 import { resolveJsonlPath, parseJsonlLines, readHookState, encodeProjectDirName } from '@/lib/chat-transcript.mjs'
 import { isRemoteAgent, remoteClientFor, type RemoteAgentClient } from '@/lib/remote-agent-client'
+import { sendRemoteChat } from '@/lib/remote-agent-chat'
 import type { Agent } from '@/types/agent'
 import { withSpeaking, speakingEntries } from '@/lib/speaking-log.mjs'
 
@@ -173,14 +174,34 @@ export const REMOTE_DEFAULT_CWD = '/workspace'
 export function pickRemoteClaudeTranscript(
   list: { path: string; size: number; mtime: string | number }[],
   cwd: string
-): { path: string; mtime: Date } | null {
+): { path: string; mtime: Date; size: number } | null {
   const dir = `.claude/projects/${encodeProjectDirName(cwd)}/`
   const found = list
     .filter(t => typeof t?.path === 'string' && t.path.startsWith(dir) && t.path.endsWith('.jsonl') && !t.path.slice(dir.length).includes('/'))
-    .map(t => ({ path: t.path, mtime: new Date(t.mtime) }))
+    .map(t => ({ path: t.path, mtime: new Date(t.mtime), size: Number(t.size) || 0 }))
     .filter(t => !Number.isNaN(t.mtime.getTime()))
     .sort((a, b) => b.mtime.getTime() - a.mtime.getTime())
   return found[0] || null
+}
+
+/**
+ * The last transcript read per remote agent, kept while its path, mtime and size are unchanged: the chat polls
+ * every few seconds and a transcript can be tens of MB. One entry per agent.
+ */
+const remoteTranscriptCache = new Map<string, { key: string; lines: string[] }>()
+
+/** Read a remote transcript, or reuse the copy read at the same path, mtime and size. Exported for tests. */
+export async function readRemoteTranscriptCached(
+  agentId: string,
+  remote: Pick<RemoteAgentClient, 'readTranscript'>,
+  t: { path: string; mtime: Date; size: number }
+): Promise<string[]> {
+  const key = `${t.path}\u0000${t.mtime.getTime()}\u0000${t.size}`
+  const hit = remoteTranscriptCache.get(agentId)
+  if (hit && hit.key === key) return hit.lines
+  const lines = (await remote.readTranscript(t.path)).split('\n')
+  remoteTranscriptCache.set(agentId, { key, lines })
+  return lines
 }
 
 /** The chat view of a remote agent, read through its API (Claude Code transcripts only) */
@@ -194,7 +215,7 @@ async function getRemoteConversationMessages(
     if (!current) {
       return { data: { success: true, messages: [], conversationFile: null, message: 'No conversation found for this project' }, status: 200 }
     }
-    const lines = (await remote.readTranscript(current.path)).split('\n')
+    const lines = await readRemoteTranscriptCached(agent.id, remote, current)
     let messages: any[] = withSpeaking(parseJsonlLines(lines, Number.MAX_SAFE_INTEGER), speakingEntries(agent.id))
     if (since) {
       const sinceTime = new Date(since).getTime()
@@ -263,21 +284,9 @@ export async function sendChatMessage(
 
   // A remote agent's pane is in its machine: the same checks and proof, through its API
   if (isRemoteAgent(agent)) {
-    try {
-      const remote = remoteClientFor(agent)
-      if (!(await remote.sessionExists())) return invalidRequest('Agent session is not online')
-      const refusal = chatPreflight({ atShell: false, paneText: await remote.capture(200), program: agent.program })
-      if (refusal) return invalidRequest(refusal)
-      const { submitted } = await withPaneLock(`remote:${agent.id}`, () => deliverAndVerify(message, {
-        capture: () => remote.capture(200),
-        deliver: () => remote.input(message, { literal: true, enter: true }),
-        clear: async (count: number) => { for (let i = 0; i < count; i++) await remote.input('BSpace', { literal: false, enter: false }) },
-      }))
-      if (submitted) return { data: { success: true, message: 'Message sent to session', sessionName, verified: true }, status: 200 }
-      return invalidRequest(NOT_SUBMITTED_MESSAGE)
-    } catch (err) {
-      return operationFailed('reach the remote agent', (err as Error).message)
-    }
+    const r = await sendRemoteChat(agent, message)
+    if (r.ok) return { data: { success: true, message: 'Message sent to session', sessionName, verified: true }, status: 200 }
+    return r.unreachable ? operationFailed('reach the remote agent', r.error) : invalidRequest(r.error)
   }
 
   // The live tmux session decides, not the registry's stored list: that list is not refreshed for an existing agent,

@@ -15,6 +15,11 @@ forwards to the recipient's host. Nothing here depends on a shared folder, so a 
 its machine can reach the host's URL. When the host's access token (F058) is on, `/api/v1/` stays open by
 default (`AIMAESTRO_ACCESS_TOKEN_AMP`), so the route is reachable.
 
+**Its AMP identity.** The create flow issues a one-time registration token (one hour). The agent machine makes its
+own Ed25519 key and registers it through `POST /api/v1/register` with `registration_token`, which adopts its registry
+record, as its own session does for a local agent. The answer gives it its AMP API key, which it keeps in its own
+`AMP_DIR`. With that key it can send, and pull from `GET /api/v1/messages/pending` (option A below).
+
 **The sender's copy.** The agent's sent copy is written by its own `amp-send.sh`, in its own machine. No change.
 
 ## What breaks when the agent shares no folder

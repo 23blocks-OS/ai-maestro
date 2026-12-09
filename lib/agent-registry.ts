@@ -677,8 +677,9 @@ export function createAgent(request: CreateAgentRequest): Agent {
 
   // Determine deployment type. A remote agent (another machine, driven over its API) brings its cloud block
   let remoteCloud: RemoteCloudConfig | null = null
+  // Its vault entry names derive from its id, so the id is chosen first (services/agents-core-service.ts createRemoteAgent)
   if (request.deployment?.cloud?.provider === REMOTE_PROVIDER) {
-    const checked = validateRemoteDeployment(request.deployment.cloud)
+    const checked = validateRemoteDeployment(request.deployment.cloud, request.id || '')
     if (!checked.ok) throw new Error(checked.error)
     remoteCloud = checked.cloud
   }
@@ -837,6 +838,16 @@ function installTypeSkills(agent: Agent): void {
   }
 }
 
+/** Record a remote agent's state after a wake or hibernate (deployment.cloud.status); nothing else in deployment */
+export function setRemoteCloudStatus(id: string, status: 'running' | 'stopped' | 'error'): void {
+  const agents = loadAgents()
+  const a = agents.find(x => x.id === id)
+  if (!a || a.deployment?.type !== 'cloud' || a.deployment.cloud?.provider !== REMOTE_PROVIDER) return
+  if (a.deployment.cloud.status === status) return
+  a.deployment.cloud.status = status
+  saveAgents(agents)
+}
+
 /**
  * Update an agent
  */
@@ -880,9 +891,12 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
     updates.tags = normalizeTags(updates.tags)
   }
 
-  // Build update object
+  // Build update object. deployment is never taken from an update: it decides where the agent runs and where a
+  // remote agent's bearer is sent (a PATCH could aim it at any address). Set at creation, or by setRemoteCloudStatus.
+  const { deployment: _ignoredDeployment, ...safeUpdates } = updates as UpdateAgentRequest & { deployment?: unknown }
+  void _ignoredDeployment
   const updateData: Partial<Agent> = {
-    ...updates,
+    ...safeUpdates,
     // Map deprecated fields to new fields
     ...(newName && { name: newName }),
     ...(updates.label || updates.displayName ? { label: updates.label || updates.displayName } : {}),

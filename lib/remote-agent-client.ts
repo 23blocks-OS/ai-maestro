@@ -2,15 +2,26 @@
  * Remote agents: an agent that lives in another machine (deployment.type 'cloud', deployment.cloud.provider
  * 'remote') and that this host drives through the agent's own HTTP API, never through a shared folder or docker.
  *
- * The agent machine runs agent-container/agent-server.js. Every route but GET /healthz wants
- * `Authorization: Bearer <token>`. The registry holds only the NAME of the vault entry with the token
- * (deployment.cloud.tokenSecret); the value is read from the vault for each call and is never logged,
- * stored in the registry or returned by an API.
+ * The agent machine runs agent-container/agent-server.js. Every call this client makes carries
+ * `Authorization: Bearer <token>`; GET /health is used for liveness only, and session state comes from
+ * /api/status.
+ *
+ * Tokens. Each remote agent has two vault entries whose NAMES are derived from its id and never chosen by a caller
+ * (remoteTokenNames): REMOTE_AGENT_<ID>_TOKEN, the bearer this host presents to the agent, and
+ * REMOTE_AGENT_<ID>_HOST_TOKEN, the bearer the agent presents to this host. The create flow
+ * (services/agents-core-service.ts createRemoteAgent) generates both values and writes them to the vault. A caller
+ * that could name the entry could make the host send any vault secret to any URL. The registry holds the names
+ * only; the values are never logged or stored in the registry.
+ *
+ * Endpoints. apiUrl and websocketUrl must share one origin (the bearer goes to one machine only). Plain http/ws is
+ * accepted only for loopback, private (RFC 1918, fc00::/7) and Tailscale (100.64.0.0/10) addresses; anything else
+ * needs https/wss. Link-local and cloud metadata addresses are refused.
  *
  * Errors are thrown as RemoteAgentError, never swallowed: the caller decides what a failure means.
  */
 
-import { createHash, timingSafeEqual } from 'crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'crypto'
+import { isIP } from 'net'
 import type { Agent } from '@/types/agent'
 
 export const REMOTE_PROVIDER = 'remote'
@@ -47,53 +58,129 @@ export function isRemoteAgent(agent: Pick<Agent, 'deployment'> | null | undefine
   return agent?.deployment?.type === 'cloud' && agent.deployment.cloud?.provider === REMOTE_PROVIDER
 }
 
-function httpUrl(value: unknown): URL | null {
-  if (typeof value !== 'string' || !value.trim()) return null
-  try {
-    const u = new URL(value.trim())
-    return u.protocol === 'http:' || u.protocol === 'https:' ? u : null
-  } catch {
-    return null
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** The two vault entry names of a remote agent, derived from its id. Throws for an id that is not a UUID. */
+export function remoteTokenNames(agentId: string): { tokenSecret: string; hostTokenSecret: string } {
+  if (typeof agentId !== 'string' || !UUID_RE.test(agentId)) throw new RemoteAgentError('a remote agent needs a UUID id', 'config')
+  const id = agentId.toUpperCase().replace(/-/g, '_')
+  return { tokenSecret: `REMOTE_AGENT_${id}_TOKEN`, hostTokenSecret: `REMOTE_AGENT_${id}_HOST_TOKEN` }
+}
+
+// ---------- endpoint rules ----------
+
+const METADATA_HOSTS = new Set([
+  'metadata', 'metadata.google.internal', 'metadata.goog', 'instance-data', 'instance-data.ec2.internal',
+  'metadata.azure.com', 'metadata.oraclecloud.com',
+])
+
+function ipv4Parts(h: string): number[] | null {
+  if (isIP(h) !== 4) return null
+  return h.split('.').map(Number)
+}
+
+/** IPv4 from a v4-mapped IPv6 literal (::ffff:a.b.c.d or ::ffff:XXXX:XXXX), else null */
+function mappedV4(h: string): string | null {
+  const m = /^::ffff:(.+)$/i.exec(h)
+  if (!m) return null
+  if (isIP(m[1]) === 4) return m[1]
+  const hex = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(m[1])
+  if (!hex) return null
+  const a = parseInt(hex[1], 16), b = parseInt(hex[2], 16)
+  return `${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`
+}
+
+type HostClass = 'blocked' | 'local' | 'public'
+
+/** Classify a URL hostname: blocked (link-local, metadata), local (cleartext allowed) or public (TLS required) */
+export function classifyHost(hostname: string): HostClass {
+  let h = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
+  const v4 = mappedV4(h)
+  if (v4) h = v4
+  if (METADATA_HOSTS.has(h)) return 'blocked'
+  const p = ipv4Parts(h)
+  if (p) {
+    const [a, b] = p
+    if (a === 169 && b === 254) return 'blocked'                       // link-local, cloud metadata
+    if (a === 0) return 'blocked'
+    if (h === '100.100.100.200' || h === '168.63.129.16') return 'blocked' // Alibaba metadata, Azure wire server
+    if (a === 127 || a === 10) return 'local'
+    if (a === 172 && b >= 16 && b <= 31) return 'local'
+    if (a === 192 && b === 168) return 'local'
+    if (a === 100 && b >= 64 && b <= 127) return 'local'                // Tailscale / CGNAT
+    return 'public'
   }
+  if (isIP(h) === 6) {
+    if (/^fe[89ab]/.test(h)) return 'blocked'                           // fe80::/10 link-local
+    if (/^fd00:ec2::/.test(h) || h === 'fd00:ec2::254') return 'blocked' // AWS IPv6 metadata
+    if (h === '::1') return 'local'
+    if (/^f[cd]/.test(h)) return 'local'                                // fc00::/7 (Tailscale's fd7a:115c:a1e0::/48 too)
+    if (h === '::') return 'blocked'
+    return 'public'
+  }
+  if (h === 'localhost' || h.endsWith('.localhost')) return 'local'
+  return 'public'
+}
+
+function endpointProblem(u: URL, field: string, secure: string, plain: string): string | null {
+  if (u.username || u.password) return `deployment.cloud.${field} must not carry credentials`
+  if (u.search || u.hash) return `deployment.cloud.${field} must not have a query or a fragment`
+  const cls = classifyHost(u.hostname)
+  if (cls === 'blocked') return `deployment.cloud.${field} points at a link-local or cloud metadata address`
+  if (u.protocol === plain && cls !== 'local') {
+    return `deployment.cloud.${field} must use ${secure}// for an address that is not loopback, private or Tailscale`
+  }
+  return null
 }
 
 /**
- * Check a requested remote deployment (POST /api/agents, the registry). Returns the cloud block to store, or why
- * it is refused. websocketUrl defaults to <apiUrl>/term with ws(s):.
+ * Check a remote deployment for the agent with this id. Used at creation, and again on every use of a stored
+ * record (remoteClientFor, the terminal proxy, the heartbeat). The vault entry names are always the derived ones
+ * (remoteTokenNames); a block that names any other entry is refused. websocketUrl defaults to <apiUrl>/term with
+ * ws(s): and must have apiUrl's origin.
  */
-export function validateRemoteDeployment(input: unknown): { ok: true; cloud: RemoteCloudConfig } | { ok: false; error: string } {
+export function validateRemoteDeployment(input: unknown, agentId: string): { ok: true; cloud: RemoteCloudConfig } | { ok: false; error: string } {
   const c = (input && typeof input === 'object' ? (input as Record<string, unknown>) : {}) as Record<string, unknown>
   if (c.provider !== REMOTE_PROVIDER) return { ok: false, error: `deployment.cloud.provider must be '${REMOTE_PROVIDER}'` }
-  const api = httpUrl(c.apiUrl)
-  if (!api) return { ok: false, error: 'deployment.cloud.apiUrl must be an http:// or https:// URL' }
+  let names: { tokenSecret: string; hostTokenSecret: string }
+  try {
+    names = remoteTokenNames(agentId)
+  } catch (err) {
+    return { ok: false, error: (err as Error).message }
+  }
   for (const field of ['tokenSecret', 'hostTokenSecret'] as const) {
-    if (typeof c[field] !== 'string' || !VAULT_NAME_RE.test(c[field] as string)) {
-      return { ok: false, error: `deployment.cloud.${field} must be the NAME of a vault entry (upper-case letters, digits and underscores, starting with a letter), never the token itself` }
+    if (c[field] !== undefined && c[field] !== null && c[field] !== names[field]) {
+      return { ok: false, error: `deployment.cloud.${field} is set by AI Maestro (${names[field]}); a caller cannot name a vault entry` }
     }
   }
-  if (c.tokenSecret === c.hostTokenSecret) {
-    return { ok: false, error: 'deployment.cloud.tokenSecret and hostTokenSecret must name two different vault entries' }
-  }
+  let api: URL
+  try { api = new URL(String(c.apiUrl ?? '').trim()) } catch { return { ok: false, error: 'deployment.cloud.apiUrl must be an http:// or https:// URL' } }
+  if (api.protocol !== 'http:' && api.protocol !== 'https:') return { ok: false, error: 'deployment.cloud.apiUrl must be an http:// or https:// URL' }
+  const apiProblem = endpointProblem(api, 'apiUrl', 'https:', 'http:')
+  if (apiProblem) return { ok: false, error: apiProblem }
   const apiUrl = api.toString().replace(/\/+$/, '')
-  let websocketUrl: string
+
+  let ws: URL
   if (c.websocketUrl !== undefined && c.websocketUrl !== null && c.websocketUrl !== '') {
-    let ws: URL | null = null
-    try { ws = new URL(String(c.websocketUrl)) } catch { ws = null }
-    if (!ws || (ws.protocol !== 'ws:' && ws.protocol !== 'wss:')) {
-      return { ok: false, error: 'deployment.cloud.websocketUrl must be a ws:// or wss:// URL' }
-    }
-    websocketUrl = ws.toString()
+    try { ws = new URL(String(c.websocketUrl).trim()) } catch { return { ok: false, error: 'deployment.cloud.websocketUrl must be a ws:// or wss:// URL' } }
+    if (ws.protocol !== 'ws:' && ws.protocol !== 'wss:') return { ok: false, error: 'deployment.cloud.websocketUrl must be a ws:// or wss:// URL' }
   } else {
-    websocketUrl = `${apiUrl.replace(/^http/, 'ws')}/term`
+    ws = new URL(`${apiUrl.replace(/^http/, 'ws')}/term`)
+  }
+  const wsProblem = endpointProblem(ws, 'websocketUrl', 'wss:', 'ws:')
+  if (wsProblem) return { ok: false, error: wsProblem }
+  const pairs = (api.protocol === 'https:') === (ws.protocol === 'wss:')
+  if (ws.host !== api.host || !pairs) {
+    return { ok: false, error: 'deployment.cloud.websocketUrl must have the same host, port and security as apiUrl (the bearer goes to one machine only)' }
   }
   return {
     ok: true,
     cloud: {
       provider: REMOTE_PROVIDER,
       apiUrl,
-      websocketUrl,
-      tokenSecret: c.tokenSecret as string,
-      hostTokenSecret: c.hostTokenSecret as string,
+      websocketUrl: ws.toString(),
+      tokenSecret: names.tokenSecret,
+      hostTokenSecret: names.hostTokenSecret,
       healthCheckUrl: `${apiUrl}/health`,
     },
   }
@@ -159,14 +246,23 @@ export function createRemoteAgentClient(
   target: { apiUrl: string; tokenSecret: string; label?: string },
   deps: RemoteClientDeps = {}
 ) {
-  const base = (httpUrl(target.apiUrl)?.toString() || '').replace(/\/+$/, '')
-  if (!base) throw new RemoteAgentError('the remote agent has no valid apiUrl', 'config')
+  let parsed: URL | null = null
+  try { parsed = new URL(target.apiUrl) } catch { parsed = null }
+  if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) throw new RemoteAgentError('the remote agent has no valid apiUrl', 'config')
+  const base = parsed.toString().replace(/\/+$/, '')
   const fetchImpl = deps.fetch ?? globalThis.fetch
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const label = target.label || base
 
+  // One vault read per client, not per call: a burst (a chat send and its proof) reads it once
+  let tokenRead: Promise<string> | null = null
+  const token = () => {
+    tokenRead ??= readRemoteSecret(target.tokenSecret, deps.getSecret).catch(err => { tokenRead = null; throw err })
+    return tokenRead
+  }
+
   async function call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; text?: boolean; timeoutMs?: number } = {}): Promise<T> {
-    const token = await readRemoteSecret(target.tokenSecret, deps.getSecret)
+    const bearer = await token()
     const ctrl = new AbortController()
     const limit = opts.timeoutMs ?? timeoutMs
     const timer = setTimeout(() => ctrl.abort(), limit)
@@ -176,7 +272,7 @@ export function createRemoteAgentClient(
         res = await fetchImpl(`${base}${path}`, {
           method,
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${bearer}`,
             Accept: opts.text ? '*/*' : 'application/json',
             ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
           },
@@ -213,8 +309,11 @@ export function createRemoteAgentClient(
     wake: (body: { program: RemoteProgram; args?: string[]; cwd?: string }) =>
       call<{ started?: boolean; program?: string }>('POST', '/api/wake', { body: { args: [], ...body }, timeoutMs: Math.max(timeoutMs, 30_000) }),
     hibernate: () => call<{ stopped?: boolean }>('POST', '/api/hibernate', { body: {}, timeoutMs: Math.max(timeoutMs, 30_000) }),
-    input: (text: string, opts: { enter?: boolean; literal?: boolean } = {}) =>
-      call<unknown>('POST', '/api/input', { body: { text, enter: opts.enter !== false, literal: opts.literal !== false } }),
+    /** `repeat` sends the key that many times in one call (clearing an input box); the agent server caps it */
+    input: (text: string, opts: { enter?: boolean; literal?: boolean; repeat?: number } = {}) =>
+      call<unknown>('POST', '/api/input', {
+        body: { text, enter: opts.enter !== false, literal: opts.literal !== false, ...(opts.repeat && opts.repeat > 1 ? { repeat: Math.floor(opts.repeat) } : {}) },
+      }),
     async capture(lines = 200): Promise<string> {
       const n = Math.max(1, Math.floor(lines))
       const r = await call<{ text?: string }>('GET', `/api/capture?lines=${n}`)
@@ -234,11 +333,85 @@ export type RemoteAgentClient = ReturnType<typeof createRemoteAgentClient>
 
 /** The client for a registry agent with provider 'remote'. Throws RemoteAgentError when it is not one or is misconfigured. */
 export function remoteClientFor(agent: Pick<Agent, 'deployment' | 'name' | 'id'>, deps: RemoteClientDeps = {}): RemoteAgentClient {
-  if (!isRemoteAgent(agent)) throw new RemoteAgentError(`agent ${agent.name || agent.id} is not a remote agent`, 'config')
-  const cloud = agent.deployment.cloud as unknown as Partial<RemoteCloudConfig>
-  if (!cloud.apiUrl) throw new RemoteAgentError(`agent ${agent.name || agent.id} has no deployment.cloud.apiUrl`, 'config')
-  if (!cloud.tokenSecret) throw new RemoteAgentError(`agent ${agent.name || agent.id} has no deployment.cloud.tokenSecret`, 'config')
+  const cloud = storedRemoteConfig(agent)
   return createRemoteAgentClient({ apiUrl: cloud.apiUrl, tokenSecret: cloud.tokenSecret, label: agent.name || agent.id }, deps)
+}
+
+/**
+ * The stored remote deployment, checked again by the creation rules: a record edited on disk cannot point the
+ * bearer at another address or another vault entry. Throws RemoteAgentError.
+ */
+export function storedRemoteConfig(agent: Pick<Agent, 'deployment' | 'name' | 'id'>): RemoteCloudConfig {
+  if (!isRemoteAgent(agent)) throw new RemoteAgentError(`agent ${agent.name || agent.id} is not a remote agent`, 'config')
+  const checked = validateRemoteDeployment(agent.deployment.cloud, agent.id)
+  if (!checked.ok) throw new RemoteAgentError(`agent ${agent.name || agent.id}: ${checked.error}`, 'config')
+  return checked.cloud
+}
+
+/**
+ * For the terminal proxy (server.mjs): the checked WebSocket URL and the header with the agent's bearer. Throws
+ * RemoteAgentError; the token is never in a message.
+ */
+export async function remoteUpstream(
+  agent: Pick<Agent, 'deployment' | 'name' | 'id'>,
+  getSecret: RemoteClientDeps['getSecret'] = vaultGetSecret
+): Promise<{ websocketUrl: string; headers: { Authorization: string } }> {
+  const cloud = storedRemoteConfig(agent)
+  const token = await readRemoteSecret(cloud.tokenSecret, getSecret)
+  return { websocketUrl: cloud.websocketUrl, headers: { Authorization: `Bearer ${token}` } }
+}
+
+/** How long a remote agent's AMP registration token stays valid */
+export const REMOTE_REGISTRATION_TTL_MS = 60 * 60 * 1000
+
+/** The vault entry with a remote agent's one-time AMP registration token, derived from its id */
+export function remoteRegistrationTokenName(agentId: string): string {
+  return remoteTokenNames(agentId).tokenSecret.replace(/_TOKEN$/, '_REG_TOKEN')
+}
+
+/** The vault value for a registration token: its expiry, then the token */
+export function encodeRegistrationToken(token: string, expiresAt: number): string {
+  return `${expiresAt}:${token}`
+}
+
+type RegistrationVault = { getSecret: (n: string) => Promise<string | null>; deleteSecret: (n: string) => Promise<unknown> }
+
+/**
+ * Check a presented AMP registration token for this remote agent and, when it matches, delete it: it works once.
+ * A wrong token leaves it in place; an expired one is deleted and refused. Never throws; the reason carries no token.
+ */
+export async function consumeRemoteRegistrationToken(
+  agentId: string,
+  presented: unknown,
+  vault?: RegistrationVault,
+  now = Date.now()
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (typeof presented !== 'string' || !presented) return { ok: false, reason: 'no registration token' }
+  let name: string
+  try { name = remoteRegistrationTokenName(agentId) } catch { return { ok: false, reason: 'not a remote agent id' } }
+  const v: RegistrationVault = vault ?? (await import('@/lib/secret-vault.mjs'))
+  let stored: string | null
+  try { stored = await v.getSecret(name) } catch (err) { return { ok: false, reason: `the vault could not be read: ${(err as Error).message}` } }
+  if (!stored) return { ok: false, reason: 'no registration token is waiting for this agent (used, expired or never issued)' }
+  const i = stored.indexOf(':')
+  const expiresAt = Number(stored.slice(0, i))
+  const token = stored.slice(i + 1)
+  if (!Number.isFinite(expiresAt) || now > expiresAt) {
+    await v.deleteSecret(name).catch(() => {})
+    return { ok: false, reason: 'the registration token has expired' }
+  }
+  if (!safeEqual(presented, token)) return { ok: false, reason: 'the registration token does not match' }
+  try {
+    await v.deleteSecret(name)
+  } catch (err) {
+    return { ok: false, reason: `the registration token could not be retired: ${(err as Error).message}` }
+  }
+  return { ok: true }
+}
+
+/** A new random bearer: 32 bytes, base64url */
+export function newRemoteToken(): string {
+  return randomBytes(32).toString('base64url')
 }
 
 /** Constant-time comparison of two strings (bearer checks) */
@@ -260,8 +433,12 @@ export async function checkRemoteAgentBearer(
   getSecret: RemoteClientDeps['getSecret'] = vaultGetSecret
 ): Promise<{ status: number; error: string } | null> {
   if (!agent || !isRemoteAgent(agent)) return null
-  const name = agent.deployment.cloud?.hostTokenSecret
-  if (!name) return { status: 403, error: 'This remote agent has no hostTokenSecret, so the host accepts no heartbeat from it' }
+  let name: string
+  try {
+    name = storedRemoteConfig(agent).hostTokenSecret
+  } catch {
+    return { status: 403, error: 'This remote agent\'s record is not valid, so the host accepts no heartbeat from it' }
+  }
   const m = /^Bearer\s+(.+)$/i.exec((authorization || '').trim())
   if (!m) return { status: 401, error: 'A remote agent must send Authorization: Bearer' }
   let expected: string

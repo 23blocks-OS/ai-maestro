@@ -245,6 +245,13 @@ export interface AMPRegistrationRequest {
   /** Administrator only (this server itself here): replace the registered key and revoke its old API keys */
   reset?: boolean
 
+  /**
+   * AI Maestro extension, not in the AMP spec: the one-time token the host issued when it created a remote agent
+   * (an agent in another machine, deployment.cloud.provider 'remote'). It lets that agent adopt its own registry
+   * record with a key made in its machine, as its own session does for a local agent. Used once; expires.
+   */
+  registration_token?: string
+
   /** Program name, if there is one. Nothing is assumed when it is left out. */
   program?: string
 

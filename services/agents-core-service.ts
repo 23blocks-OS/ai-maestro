@@ -69,6 +69,7 @@ import {
   unlinkSession,
   trustProjectDirectory,
   folderOwner,
+  setRemoteCloudStatus,
 } from '@/lib/agent-registry'
 import { resolveAgentIdentifier } from '@/lib/messageQueue'
 import { getHosts, getPeerHosts, getSelfHost, getSelfHostId, isSelf, updateHostRaw } from '@/lib/hosts-config'
@@ -95,7 +96,7 @@ import {
   stopContainer,
   tmuxHasSessionInContainer,
 } from '@/lib/container-utils'
-import { isRemoteAgent, remoteClientFor, remoteProgramName, remoteSessionExists, type RemoteAgentClient } from '@/lib/remote-agent-client'
+import { isRemoteAgent, remoteClientFor, remoteProgramName, remoteSessionExists, remoteTokenNames, remoteRegistrationTokenName, encodeRegistrationToken, REMOTE_REGISTRATION_TTL_MS, newRemoteToken, validateRemoteDeployment, REMOTE_PROVIDER, type RemoteAgentClient } from '@/lib/remote-agent-client'
 import type { Host } from '@/types/host'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { resolveWorkingDirectory } from '@/lib/working-directory'
@@ -1148,6 +1149,8 @@ export function searchAgentsByQuery(query: string): ServiceResult<{ agents: Agen
 
 export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): ServiceResult<{ agent: Agent }> {
   try {
+    // A remote agent needs its tokens written to the vault first: createRemoteAgent (the routes send it there)
+    if (body?.deployment?.cloud?.provider === REMOTE_PROVIDER) return invalidRequest('A remote agent is created by createRemoteAgent')
     const copilotProblem = checkCopilotFields(body)
     if (copilotProblem) return invalidRequest(copilotProblem)
     if (body.humanManager !== undefined || body.managerAgentId !== undefined) {
@@ -1171,6 +1174,93 @@ export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): 
     return { data: { agent }, status: 201 }
   } catch (error) {
     console.error('Failed to create agent:', error)
+    return invalidRequest((error as Error).message || 'Failed to create agent')
+  }
+}
+
+type RemoteVault = {
+  setSecret: (name: string, value: string) => Promise<void>
+  deleteSecret: (name: string) => Promise<unknown>
+}
+
+/**
+ * POST /api/agents with deployment.cloud.provider 'remote': an agent in another machine.
+ *
+ * The caller gives apiUrl (and optionally websocketUrl) and never a vault entry name. AI Maestro picks the agent's
+ * id, derives the two entry names from it (remoteTokenNames), generates both tokens and writes them to the vault,
+ * then creates the record. The answer carries the two values ONCE, for the operator to place on the agent machine
+ * (AGENT_TOKEN and AIMAESTRO_HOST_TOKEN); no other route ever returns them.
+ */
+export async function createRemoteAgent(
+  body: CreateAgentRequest,
+  caller?: PolicyParty,
+  vault?: RemoteVault
+): Promise<ServiceResult<{
+  agent: Agent
+  remoteTokens: { AGENT_TOKEN: string; AIMAESTRO_HOST_TOKEN: string; AMP_REGISTRATION_TOKEN: string; AMP_REGISTRATION_EXPIRES_AT: string }
+}>> {
+  const cloudIn = (body?.deployment?.cloud || {}) as Record<string, unknown>
+  if (cloudIn.provider !== REMOTE_PROVIDER) return invalidRequest(`deployment.cloud.provider must be '${REMOTE_PROVIDER}'`)
+  if (cloudIn.tokenSecret !== undefined || cloudIn.hostTokenSecret !== undefined) {
+    return invalidRequest('tokenSecret and hostTokenSecret are set by AI Maestro; a caller cannot name a vault entry')
+  }
+  const id = uuidv4()
+  const checked = validateRemoteDeployment(cloudIn, id)
+  if (!checked.ok) return invalidRequest(checked.error)
+  // The same checks as any creation, before anything is written
+  const { deployment: _d, ...rest } = body
+  void _d
+  let dry = { ...rest, id } as CreateAgentRequest
+  const copilotProblem = checkCopilotFields(dry)
+  if (copilotProblem) return invalidRequest(copilotProblem)
+  if (dry.humanManager !== undefined || dry.managerAgentId !== undefined) {
+    const parsed = parseManagerPatch({}, { humanManager: dry.humanManager, managerAgentId: dry.managerAgentId })
+    if (!parsed.ok) return invalidRequest(parsed.message)
+    dry = { ...dry, humanManager: parsed.value.humanManager, managerAgentId: parsed.value.managerAgentId }
+  }
+  const badType = typeProblem(dry.type, dry.brain, installedBases())
+  if (badType) return invalidRequest(badType)
+  const party = agentParty({ name: body.name, hostId: body.hostId })
+  // Creating it writes two vault entries: the same gate as naming one (lib/agent-credential.ts)
+  const refused = governanceCheck('agent.create', party, caller) || governanceCheck('secret.grant', party, caller)
+  if (refused) return policyDeniedResult(refused)
+  if (body.credential !== undefined && body.credential !== null) return invalidRequest('A remote agent keeps its own credentials in its machine')
+
+  const v: RemoteVault = vault ?? (await import('@/lib/secret-vault.mjs'))
+  const names = remoteTokenNames(id)
+  const regName = remoteRegistrationTokenName(id)
+  const agentToken = newRemoteToken()
+  const hostToken = newRemoteToken()
+  // The agent registers its own AMP key, made in its machine, through POST /api/v1/register with this token
+  const regToken = newRemoteToken()
+  const regExpires = Date.now() + REMOTE_REGISTRATION_TTL_MS
+  const forget = async () => {
+    for (const n of [names.tokenSecret, names.hostTokenSecret, regName]) await v.deleteSecret(n).catch(() => {})
+  }
+  try {
+    await v.setSecret(names.tokenSecret, agentToken)
+    await v.setSecret(names.hostTokenSecret, hostToken)
+    await v.setSecret(regName, encodeRegistrationToken(regToken, regExpires))
+  } catch (err) {
+    await forget()
+    return operationFailed('store the remote agent tokens in the vault', (err as Error).message)
+  }
+  try {
+    const agent = createAgent({ ...dry, deployment: { type: 'cloud', cloud: { ...checked.cloud } } })
+    return {
+      data: {
+        agent,
+        remoteTokens: {
+          AGENT_TOKEN: agentToken,
+          AIMAESTRO_HOST_TOKEN: hostToken,
+          AMP_REGISTRATION_TOKEN: regToken,
+          AMP_REGISTRATION_EXPIRES_AT: new Date(regExpires).toISOString(),
+        },
+      },
+      status: 201,
+    }
+  } catch (error) {
+    await forget()
     return invalidRequest((error as Error).message || 'Failed to create agent')
   }
 }
@@ -1341,6 +1431,16 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
         await remoteClientFor(agent).hibernate()
       } catch (err) {
         console.warn(`[Delete] remote agent ${agent.name} could not be stopped: ${(err as Error).message}`)
+      }
+      // Its two tokens go with it
+      try {
+        const vault = await import('@/lib/secret-vault.mjs')
+        const names = remoteTokenNames(agent.id)
+        for (const n of [names.tokenSecret, names.hostTokenSecret, remoteRegistrationTokenName(agent.id)]) {
+          await vault.deleteSecret(n).catch((err: Error) => console.warn(`[Delete] vault entry ${n} not removed: ${err.message}`))
+        }
+      } catch (err) {
+        console.warn(`[Delete] remote agent ${agent.name}: tokens not removed: ${(err as Error).message}`)
       }
     }
 
@@ -2074,6 +2174,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
         if (remoteSessionExists(state) && (state.running || program === 'none')) {
           console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent already running`)
           updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory)
+          setRemoteCloudStatus(agentId, 'running')
           return {
             data: {
               success: true, agentId, name: agentName, sessionName, sessionIndex, workingDirectory,
@@ -2086,6 +2187,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
         const started = await client.wake({ program, args: [], ...(agent.workingDirectory ? { cwd: agent.workingDirectory } : {}) })
         console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent woken (program ${started.program || program})`)
         updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory, true)
+        setRemoteCloudStatus(agentId, 'running')
         if (agent.hooks?.['on-wake'] && program !== 'none') {
           const hookVars: Record<string, string> = { projectDirectory: params.projectDirectory || workingDirectory, agentName }
           const meshPrimer = loadMeshPrimer(agent)
@@ -2110,6 +2212,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
         }
       } catch (err) {
         console.error(`[Wake] Remote agent ${agentName} (${agentId}) could not be woken: ${(err as Error).message}`)
+        setRemoteCloudStatus(agentId, 'error')
         return operationFailed(`wake remote agent ${agentName}`, (err as Error).message)
       }
     }
@@ -2511,6 +2614,7 @@ export async function hibernateAgent(agentId: string, params: HibernateAgentPara
         const r = await remoteClientFor(agent).hibernate()
         console.log(`[Hibernate] Agent ${agentName} (${agentId}) — REMOTE agent stopped (${r.stopped ? 'was running' : 'nothing ran'})`)
         updateAgentSessionInRegistry(agentId, sessionIndex, 'offline')
+        setRemoteCloudStatus(agentId, 'stopped')
         agentActivity.delete(agentId)
         return {
           data: {

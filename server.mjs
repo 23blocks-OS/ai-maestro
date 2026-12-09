@@ -1105,6 +1105,19 @@ async function sendChatMessage(sessionName, message, approved) {
 }
 
 async function sendChatMessageNow(sessionName, message) {
+  // A remote agent (another machine) has no pane here: type through its API, with the same guard and proof
+  try {
+    const { getAgentByName } = await import('./lib/agent-registry.ts')
+    const agent = getAgentByName(sessionName)
+    if (agent?.deployment?.type === 'cloud' && agent.deployment.cloud?.provider === 'remote') {
+      const { sendRemoteChat } = await import('./lib/remote-agent-chat.ts')
+      const r = await sendRemoteChat(agent, message)
+      if (!r.ok) console.log(`[Chat] ${sessionName}: remote send failed: ${r.error.slice(0, 120)}`)
+      return r.ok ? { ok: true } : { ok: false, error: r.error }
+    }
+  } catch (err) {
+    console.error(`[Chat] ${sessionName}: remote agent lookup failed: ${err.message}`)
+  }
   // An agent that runs outside tmux (its own terminal or app) has no pane to type into. Say so:
   // tmux used to read the name as a prefix and typed the reply into another agent (2026-10-30).
   if (!tmuxRt.hasSessionSync(sessionName, { timeout: 2000 })) {
@@ -2350,7 +2363,7 @@ async function startServer(handleRequest) {
         }
         // websocketUrl is shape "ws://localhost:<port>/term"; strip the /term
         // path and convert to http so handleRemoteWorker can rebuild it.
-        const containerBaseUrl = cloudWsUrl
+        let containerBaseUrl = cloudWsUrl
           .replace(/\/term.*$/, '')
           .replace(/^ws:/, 'http:')
           .replace(/^wss:/, 'https:')
@@ -2362,23 +2375,21 @@ async function startServer(handleRequest) {
         if (query.socket) cloudParams.push(`socket=${encodeURIComponent(query.socket)}`)
         const cloudExtraParams = cloudParams.length > 0 ? `&${cloudParams.join('&')}` : ''
         // The agent's bearer on the upstream socket, never logged or sent to the client. A remote agent (another
-        // machine): from the vault by the name in the registry. A container agent: its token file (lib/agent-token.mjs),
+        // machine): lib/remote-agent-client.ts checks the stored record again (same origin as apiUrl, no metadata
+        // address, its own vault entry) and reads the token. A container agent: its token file (lib/agent-token.mjs),
         // which its server asks for off loopback.
         let upstreamHeaders = undefined
         if (cloudAgent.deployment.cloud?.provider === 'remote') {
-          const tokenName = cloudAgent.deployment.cloud.tokenSecret
-          let token = null
           try {
-            token = tokenName ? await (await import('./lib/secret-vault.mjs')).getSecret(tokenName) : null
+            const { remoteUpstream } = await import('./lib/remote-agent-client.ts')
+            const up = await remoteUpstream(cloudAgent)
+            upstreamHeaders = up.headers
+            containerBaseUrl = up.websocketUrl.replace(/\/term.*$/, '').replace(/^ws:/, 'http:').replace(/^wss:/, 'https:')
           } catch (err) {
-            console.error(`☁️  [CLOUD] Remote agent ${sessionName}: the vault could not be read for its token: ${err.message}`)
-          }
-          if (!token) {
-            console.error(`☁️  [CLOUD] Remote agent ${sessionName} has no token in the vault (deployment.cloud.tokenSecret)`)
-            ws.close(1011, 'Remote agent token missing')
+            console.error(`☁️  [CLOUD] Remote agent ${sessionName} refused: ${err.message}`)
+            ws.close(1011, 'Remote agent not reachable')
             return
           }
-          upstreamHeaders = { Authorization: `Bearer ${token}` }
         } else {
           const { readAgentToken } = await import('./lib/agent-token.mjs')
           const agentToken = readAgentToken(cloudAgent.id)

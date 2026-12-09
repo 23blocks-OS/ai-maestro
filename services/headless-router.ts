@@ -22,6 +22,7 @@ import {
   listAgents, listAgentsWithPeers,
   searchAgentsByQuery,
   createNewAgent,
+  createRemoteAgent,
   getAgentById,
   updateAgentById,
   deleteAgentById,
@@ -921,7 +922,8 @@ const routes: Route[] = [
   }},
   { method: 'POST', pattern: /^\/api\/agents$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req)
-    sendServiceResult(res, createNewAgent(body))
+    // A remote agent (another machine) gets its tokens written to the vault first, as in the Next route
+    sendServiceResult(res, body?.deployment?.cloud?.provider === 'remote' ? await createRemoteAgent(body) : createNewAgent(body))
   }},
 
   // =========================================================================

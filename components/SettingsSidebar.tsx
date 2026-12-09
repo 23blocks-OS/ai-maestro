@@ -108,7 +108,7 @@ export default function SettingsSidebar({ activeSection, onSectionChange }: Sett
   ]
 
   return (
-    <div className="w-64 flex-shrink-0 min-h-0 overflow-y-auto border-r border-gray-800 bg-gray-900/50 p-4 flex flex-col">
+    <div className="relative w-64 flex-shrink-0 min-h-0 overflow-y-auto border-r border-gray-800 bg-gray-900/50 p-4 flex flex-col">
       <h2 className="text-lg font-semibold text-white mb-1 px-2">Settings</h2>
       <p className="text-xs text-gray-400 mb-6 px-2">Configure AI Maestro</p>
 

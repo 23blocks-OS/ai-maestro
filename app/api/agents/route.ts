@@ -1,4 +1,4 @@
-import { listAgents, listAgentsWithPeers, searchAgentsByQuery, createNewAgent } from '@/services/agents-core-service'
+import { listAgents, listAgentsWithPeers, searchAgentsByQuery, createNewAgent, createRemoteAgent } from '@/services/agents-core-service'
 import { toResponse } from '@/app/api/_helpers'
 import type { CreateAgentRequest } from '@/types/agent'
 
@@ -33,6 +33,7 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   const body: CreateAgentRequest = await request.json()
-  const result = createNewAgent(body)
+  // A remote agent (another machine) gets its tokens written to the vault first
+  const result = body?.deployment?.cloud?.provider === 'remote' ? await createRemoteAgent(body) : createNewAgent(body)
   return toResponse(result)
 }

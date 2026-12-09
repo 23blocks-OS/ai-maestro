@@ -18,10 +18,13 @@ import {
   wrapAsBracketedPaste,
 } from '@/lib/meeting-inject-queue'
 import * as fs from 'fs'
-import { type ServiceResult, notFound, invalidRequest, missingField } from '@/services/service-errors'
+import { type ServiceResult, notFound, invalidRequest, missingField, operationFailed } from '@/services/service-errors'
 // Shared transcript logic — single source of truth with server.mjs (do not fork;
 // the underscore path-encoding bug had to be fixed in 3 copies once already)
-import { resolveJsonlPath, parseJsonlLines, readHookState } from '@/lib/chat-transcript.mjs'
+import { resolveJsonlPath, parseJsonlLines, readHookState, encodeProjectDirName } from '@/lib/chat-transcript.mjs'
+import { isRemoteAgent, remoteClientFor, type RemoteAgentClient } from '@/lib/remote-agent-client'
+import { sendRemoteChat } from '@/lib/remote-agent-chat'
+import type { Agent } from '@/types/agent'
 import { withSpeaking, speakingEntries } from '@/lib/speaking-log.mjs'
 
 // ── Public Functions ────────────────────────────────────────────────────────
@@ -39,6 +42,8 @@ export async function getConversationMessages(
   }
 
   const { since, limit = 100 } = options
+
+  if (isRemoteAgent(agent)) return getRemoteConversationMessages(agent, { since, limit })
 
   const workingDir = agent.workingDirectory ||
                      agent.sessions?.[0]?.workingDirectory ||
@@ -159,6 +164,82 @@ export async function getConversationMessages(
   }
 }
 
+/** A remote agent works in /workspace in its machine unless its record names another folder */
+export const REMOTE_DEFAULT_CWD = '/workspace'
+
+/**
+ * Pick the current Claude Code conversation from a remote agent's transcript list: the newest .jsonl directly in
+ * .claude/projects/<encoded cwd>/. Codex, Gemini and the other programs are not read for remote agents yet.
+ */
+export function pickRemoteClaudeTranscript(
+  list: { path: string; size: number; mtime: string | number }[],
+  cwd: string
+): { path: string; mtime: Date; size: number } | null {
+  const dir = `.claude/projects/${encodeProjectDirName(cwd)}/`
+  const found = list
+    .filter(t => typeof t?.path === 'string' && t.path.startsWith(dir) && t.path.endsWith('.jsonl') && !t.path.slice(dir.length).includes('/'))
+    .map(t => ({ path: t.path, mtime: new Date(t.mtime), size: Number(t.size) || 0 }))
+    .filter(t => !Number.isNaN(t.mtime.getTime()))
+    .sort((a, b) => b.mtime.getTime() - a.mtime.getTime())
+  return found[0] || null
+}
+
+/**
+ * The last transcript read per remote agent, kept while its path, mtime and size are unchanged: the chat polls
+ * every few seconds and a transcript can be tens of MB. One entry per agent.
+ */
+const remoteTranscriptCache = new Map<string, { key: string; lines: string[] }>()
+
+/** Read a remote transcript, or reuse the copy read at the same path, mtime and size. Exported for tests. */
+export async function readRemoteTranscriptCached(
+  agentId: string,
+  remote: Pick<RemoteAgentClient, 'readTranscript'>,
+  t: { path: string; mtime: Date; size: number }
+): Promise<string[]> {
+  const key = `${t.path}\u0000${t.mtime.getTime()}\u0000${t.size}`
+  const hit = remoteTranscriptCache.get(agentId)
+  if (hit && hit.key === key) return hit.lines
+  const lines = (await remote.readTranscript(t.path)).split('\n')
+  remoteTranscriptCache.set(agentId, { key, lines })
+  return lines
+}
+
+/** The chat view of a remote agent, read through its API (Claude Code transcripts only) */
+async function getRemoteConversationMessages(
+  agent: Agent,
+  { since, limit, client }: { since?: string | null; limit: number; client?: RemoteAgentClient }
+): Promise<ServiceResult<Record<string, unknown>>> {
+  try {
+    const remote = client ?? remoteClientFor(agent)
+    const current = pickRemoteClaudeTranscript(await remote.listTranscripts(), agent.workingDirectory || REMOTE_DEFAULT_CWD)
+    if (!current) {
+      return { data: { success: true, messages: [], conversationFile: null, message: 'No conversation found for this project' }, status: 200 }
+    }
+    const lines = await readRemoteTranscriptCached(agent.id, remote, current)
+    let messages: any[] = withSpeaking(parseJsonlLines(lines, Number.MAX_SAFE_INTEGER), speakingEntries(agent.id))
+    if (since) {
+      const sinceTime = new Date(since).getTime()
+      messages = messages.filter(m => !m.timestamp || new Date(m.timestamp).getTime() > sinceTime)
+    }
+    return {
+      data: {
+        success: true,
+        messages: messages.slice(-limit),
+        conversationFile: current.path,
+        totalMessages: messages.length,
+        lastModified: current.mtime.toISOString(),
+        hookState: null,
+        terminalPrompt: null,
+        promptType: null,
+      },
+      status: 200,
+    }
+  } catch (err) {
+    console.error(`[Chat Service] Remote agent ${agent.name}: transcript read failed: ${(err as Error).message}`)
+    return operationFailed("read the remote agent's transcript", (err as Error).message)
+  }
+}
+
 /**
  * Send a message to the agent's Claude session via tmux.
  */
@@ -199,6 +280,13 @@ export async function sendChatMessage(
   const sessionName = agent.name || agent.alias
   if (!sessionName) {
     return invalidRequest('Agent has no session name')
+  }
+
+  // A remote agent's pane is in its machine: the same checks and proof, through its API
+  if (isRemoteAgent(agent)) {
+    const r = await sendRemoteChat(agent, message)
+    if (r.ok) return { data: { success: true, message: 'Message sent to session', sessionName, verified: true }, status: 200 }
+    return r.unreachable ? operationFailed('reach the remote agent', r.error) : invalidRequest(r.error)
   }
 
   // The live tmux session decides, not the registry's stored list: that list is not refreshed for an existing agent,

@@ -159,6 +159,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F144** — [Canvas pages: full screen, download, and editing](./backlog/F144-canvas-full-screen-download-edit.md) — `Todo` (edit in three levels, asking the agent first)
 - **F145** — [Where canvas pages live: in the agent's data, optionally published to its repository](./backlog/F145-canvas-pages-live-with-the-agent.md) — `Todo` (today not in the repo; check they survive a move)
 - **F146** — [Canvas apps: pages that link to each other, with the agent behind them](./backlog/F146-canvas-apps-linked-pages.md) — `Todo` (AAP proposal first)
+- **F147** — [Antigravity CLI (`agy`) as a first-class agent program](./backlog/F147-antigravity-cli-support.md) — `Todo` (Gemini CLI no longer serves personal accounts; needs a Google login to test)
 
 ## Bugs
 
@@ -207,7 +208,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B044** — [Any web page in the operator's browser can reach the server (no Origin check)](./backlog/B044-cross-origin-requests-reach-the-server.md) — `Done`
 - **B045** — [The agent record still carries legacy fields and migrates on every read](./backlog/B045-agent-record-legacy-fields.md) — `Done` (registry schema 1: one-time migration, model on agent.model, AgentView)
 - **B046** — [A deleted agent's device key stays in its backup, and export leaves devices behind](./backlog/B046-device-key-in-agent-backup.md) — `Todo` (see F081)
-- **B047** — [The agents CLI is refused on a host that has an access token](./backlog/B047-agent-cli-refused-with-access-token.md) — `Todo` (calls itself by Tailscale address; workaround AIMAESTRO_API_BASE=localhost)
+- **B047** — [The agents CLI is refused on a host that has an access token](./backlog/B047-agent-cli-refused-with-access-token.md) — `In progress` (calls itself by Tailscale address; workaround AIMAESTRO_API_BASE=localhost)
 - **B048** — [Creating an agent on another host makes its folder on this computer](./backlog/B048-agent-cli-remote-create-uses-local-paths.md) — `Todo` (and uses this computer's home path)
 - **B049** — [Attachments on a message to another host point at localhost](./backlog/B049-cross-host-attachments-point-at-localhost.md) — `Todo` (recipient gets HTTP 410; workaround: text in the body)
 

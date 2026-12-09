@@ -1,0 +1,1 @@
+- The agents CLI and the shell helpers call this host's own server on loopback when it answers there, so a host with an access token no longer refuses its own CLI with 401 (B047).

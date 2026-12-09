@@ -87,6 +87,7 @@ import crypto from 'crypto'
 import { type ServiceResult, missingField, notFound, alreadyExists, invalidField, operationFailed, serviceError, runtimeConflict, unauthorized } from '@/services/service-errors'
 import { readAgentToken } from '@/lib/agent-token.mjs'
 import { bearerOf, sameToken } from '@/lib/access-token.mjs'
+import { isRemoteAgent, checkRemoteAgentBearer } from '@/lib/remote-agent-client'
 import { liveRuntime, canStart } from '@/lib/agent-runtime-kind.mjs'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { recordCredentialSeen, parseCredential, credentialLauncherPath } from '@/lib/agent-credential'
@@ -1094,14 +1095,29 @@ async function broadcastComputedStatus(sessionName: string, status: string, hook
  *   lib/agent-token.mjs) must present it as a bearer, on every route that reaches here (Next and headless);
  *   otherwise 401 and nothing is recorded. An agent without a token is unchanged.
  */
-export function heartbeat(agentId: string, status?: string, claudeSessionId?: string, credentialSeen?: unknown, authorization?: string | null): ServiceResult<{ success: boolean }> {
+export function heartbeat(
+  agentId: string, status?: string, claudeSessionId?: string, credentialSeen?: unknown, authorization?: string | null
+): ServiceResult<{ success: boolean }> | Promise<ServiceResult<{ success: boolean }>> {
   if (!agentId) return missingField('agentId')
   // Resolve: agentId could be a UUID or a name. Store heartbeat under the UUID.
   const agent = getAgent(agentId) || getAgentByName(agentId)
+  // A remote agent (another machine) presents the value of its hostTokenSecret as the same bearer. Its expected
+  // value is in the vault, which is async: only this case answers with a promise (callers await the result).
+  if (agent && isRemoteAgent(agent)) {
+    return checkRemoteAgentBearer(agent, authorization).then(refused =>
+      refused ? serviceError(refused.status === 401 ? 'unauthorized' : refused.status === 403 ? 'forbidden' : 'internal_error', refused.error, refused.status)
+        : recordHeartbeat(agentId, agent, status, claudeSessionId, credentialSeen))
+  }
   const agentToken = agent ? readAgentToken(agent.id) : ''
   if (agentToken && !sameToken(bearerOf({ authorization: authorization || undefined }) || '', agentToken)) {
     return unauthorized('This agent heartbeats with its token')
   }
+  return recordHeartbeat(agentId, agent, status, claudeSessionId, credentialSeen)
+}
+
+function recordHeartbeat(
+  agentId: string, agent: ReturnType<typeof getAgent>, status?: string, claudeSessionId?: string, credentialSeen?: unknown
+): ServiceResult<{ success: boolean }> {
   const resolvedId = agent?.id || agentId
   agentActivity.set(resolvedId, Date.now())
   if (credentialSeen) recordCredentialSeen(resolvedId, credentialSeen)

@@ -1,4 +1,5 @@
 import fs from 'fs'
+import { REMOTE_PROVIDER, validateRemoteDeployment, type RemoteCloudConfig } from '@/lib/remote-agent-client'
 import path from 'path'
 import os from 'os'
 import { hostAuthHeaders } from '@/lib/access-token.mjs'
@@ -674,8 +675,15 @@ export function createAgent(request: CreateAgentRequest): Agent {
   // AMP 03 "Reserved names": _provider is the provider's own address
   if (agentName === '_provider') throw new Error("The name '_provider' is reserved for the provider's own notices")
 
-  // Determine deployment type
-  const deploymentType: DeploymentType = request.deploymentType || 'local'
+  // Determine deployment type. A remote agent (another machine, driven over its API) brings its cloud block
+  let remoteCloud: RemoteCloudConfig | null = null
+  // Its vault entry names derive from its id, so the id is chosen first (services/agents-core-service.ts createRemoteAgent)
+  if (request.deployment?.cloud?.provider === REMOTE_PROVIDER) {
+    const checked = validateRemoteDeployment(request.deployment.cloud, request.id || '')
+    if (!checked.ok) throw new Error(checked.error)
+    remoteCloud = checked.cloud
+  }
+  const deploymentType: DeploymentType = remoteCloud ? 'cloud' : (request.deploymentType || 'local')
 
   // Get host information FIRST (needed for uniqueness check)
   // Use hostname as hostId for cross-host compatibility
@@ -696,7 +704,8 @@ export function createAgent(request: CreateAgentRequest): Agent {
     throw new Error(`Agent "${agentName}" already exists on host "${hostId}"`)
   }
   // The folder is on the agent's own host; a docker agent's folder is only mounted into its container
-  if (isSelf(hostId) && request.runtime !== 'docker') assertFolderFree(request.workingDirectory, undefined, agents)
+  // A remote agent's folder is in its own machine
+  if (isSelf(hostId) && request.runtime !== 'docker' && !remoteCloud) assertFolderFree(request.workingDirectory, undefined, agents)
 
   // Create initial sessions array
   const sessions: AgentSession[] = []
@@ -773,6 +782,7 @@ export function createAgent(request: CreateAgentRequest): Agent {
     metadata: request.metadata,
     deployment: {
       type: deploymentType,
+      ...(remoteCloud && { cloud: { ...remoteCloud, status: 'stopped' as const } }),
       ...(deploymentType === 'local' && {
         local: {
           hostname: os.hostname(),
@@ -828,6 +838,16 @@ function installTypeSkills(agent: Agent): void {
   }
 }
 
+/** Record a remote agent's state after a wake or hibernate (deployment.cloud.status); nothing else in deployment */
+export function setRemoteCloudStatus(id: string, status: 'running' | 'stopped' | 'error'): void {
+  const agents = loadAgents()
+  const a = agents.find(x => x.id === id)
+  if (!a || a.deployment?.type !== 'cloud' || a.deployment.cloud?.provider !== REMOTE_PROVIDER) return
+  if (a.deployment.cloud.status === status) return
+  a.deployment.cloud.status = status
+  saveAgents(agents)
+}
+
 /**
  * Update an agent
  */
@@ -871,9 +891,14 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
     updates.tags = normalizeTags(updates.tags)
   }
 
-  // Build update object
+  // Build update object. deployment is never taken from an update: it decides where the agent runs and where a
+  // remote agent's bearer is sent (a PATCH could aim it at any address). Set at creation, or by setRemoteCloudStatus.
+  // Nor is id: a PATCH carrying another id made a second record with that id.
+  const { deployment: _ignoredDeployment, id: _ignoredId, ...safeUpdates } = updates as UpdateAgentRequest & { deployment?: unknown; id?: unknown }
+  void _ignoredDeployment
+  void _ignoredId
   const updateData: Partial<Agent> = {
-    ...updates,
+    ...safeUpdates,
     // Map deprecated fields to new fields
     ...(newName && { name: newName }),
     ...(updates.label || updates.displayName ? { label: updates.label || updates.displayName } : {}),

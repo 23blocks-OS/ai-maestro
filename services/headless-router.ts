@@ -21,6 +21,7 @@ import {
   listAgents, listAgentsWithPeers,
   searchAgentsByQuery,
   createNewAgent,
+  createRemoteAgent,
   getAgentById,
   updateAgentById,
   deleteAgentById,
@@ -920,7 +921,8 @@ const routes: Route[] = [
   }},
   { method: 'POST', pattern: /^\/api\/agents$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req)
-    sendServiceResult(res, createNewAgent(body))
+    // A remote agent (another machine) gets its tokens written to the vault first, as in the Next route
+    sendServiceResult(res, body?.deployment?.cloud?.provider === 'remote' ? await createRemoteAgent(body) : createNewAgent(body))
   }},
 
   // =========================================================================
@@ -1552,7 +1554,7 @@ const routes: Route[] = [
   // Agent heartbeat (standalone presence)
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/heartbeat$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req).catch(() => ({}))
-    sendServiceResult(res, heartbeat(params.id, body.status, body.claudeSessionId, body.credentialSeen, req.headers.authorization))
+    sendServiceResult(res, await heartbeat(params.id, body.status, body.claudeSessionId, body.credentialSeen, req.headers.authorization))
   }},
 
   // Agent CRUD (must be LAST among /api/agents/[id]/* routes)

@@ -20,9 +20,10 @@
  * Errors are thrown as RemoteAgentError, never swallowed: the caller decides what a failure means.
  */
 
-import { createHash, createPublicKey, randomBytes, timingSafeEqual } from 'crypto'
+import { createPublicKey, randomBytes } from 'crypto'
 import { isIP } from 'net'
 import type { Agent } from '@/types/agent'
+import { bearerOf, sameToken } from '@/lib/access-token.mjs'
 
 export const REMOTE_PROVIDER = 'remote'
 
@@ -412,14 +413,6 @@ export function newRemoteToken(): string {
   return randomBytes(32).toString('base64url')
 }
 
-/** Constant-time comparison of two strings (bearer checks) */
-export function safeEqual(a: string, b: string): boolean {
-  // Hash both so the comparison takes the same time whatever the lengths
-  const ha = createHash('sha256').update(a, 'utf8').digest()
-  const hb = createHash('sha256').update(b, 'utf8').digest()
-  return timingSafeEqual(ha, hb) && a.length === b.length
-}
-
 /**
  * The heartbeat gate for a remote agent: the agent must present `Authorization: Bearer <value of its
  * hostTokenSecret>`. Returns null when the call may proceed (also for any agent that is not remote, whose
@@ -437,8 +430,8 @@ export async function checkRemoteAgentBearer(
   } catch {
     return { status: 403, error: 'This remote agent\'s record is not valid, so the host accepts no heartbeat from it' }
   }
-  const m = /^Bearer\s+(.+)$/i.exec((authorization || '').trim())
-  if (!m) return { status: 401, error: 'A remote agent must send Authorization: Bearer' }
+  const presented = bearerOf({ authorization: authorization || undefined })
+  if (!presented) return { status: 401, error: 'A remote agent must send Authorization: Bearer' }
   let expected: string
   try {
     expected = await readRemoteSecret(name, getSecret)
@@ -446,6 +439,6 @@ export async function checkRemoteAgentBearer(
     console.error(`[Remote agent] heartbeat for ${agent.name || agent.id} refused: ${(err as Error).message}`)
     return { status: 503, error: 'The host cannot read this agent\'s token from its vault' }
   }
-  if (!safeEqual(m[1].trim(), expected)) return { status: 401, error: 'Invalid bearer token' }
+  if (!sameToken(presented, expected)) return { status: 401, error: 'Invalid bearer token' }
   return null
 }

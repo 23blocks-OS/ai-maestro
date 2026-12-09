@@ -8,7 +8,6 @@
  * No external routing library needed. All service imports are from services/.
  */
 
-import { checkRemoteAgentBearer } from '@/lib/remote-agent-client'
 import { addAgentType, changeAgentType, checkAgentTypeUpdate, deleteAgentType, listAgentTypes } from '@/services/agent-types-service'
 import fs from 'fs'
 import type { IncomingMessage, ServerResponse } from 'http'
@@ -1554,12 +1553,8 @@ const routes: Route[] = [
 
   // Agent heartbeat (standalone presence)
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/heartbeat$/, paramNames: ['id'], handler: async (req, res, params) => {
-    // A remote agent (another machine) must present the value of its hostTokenSecret, as in the Next route
-    const { getAgent: findAgent, getAgentByName: findAgentByName } = await import('@/lib/agent-registry')
-    const refused = await checkRemoteAgentBearer(findAgent(params.id) || findAgentByName(params.id), req.headers.authorization)
-    if (refused) return sendJson(res, refused.status, { success: false, error: refused.error })
     const body = await readJsonBody(req).catch(() => ({}))
-    sendServiceResult(res, heartbeat(params.id, body.status, body.claudeSessionId, body.credentialSeen, req.headers.authorization))
+    sendServiceResult(res, await heartbeat(params.id, body.status, body.claudeSessionId, body.credentialSeen, req.headers.authorization))
   }},
 
   // Agent CRUD (must be LAST among /api/agents/[id]/* routes)

@@ -43,6 +43,15 @@ export class RelayQueueFullError extends Error {
   }
 }
 
+/**
+ * The answer for a sender whose message hit a full relay queue: 429 rate_limited with the reason, on every path
+ * that queues (the route, federation, the dashboard). Null for any other error.
+ */
+export function queueFullRefusal(error: unknown): { data: { error: 'rate_limited'; message: string; details: { limit: 'messages' | 'bytes'; max: number } }; status: 429 } | null {
+  if (!(error instanceof RelayQueueFullError)) return null
+  return { data: { error: 'rate_limited', message: error.message, details: { limit: error.limit, max: error.max } }, status: 429 }
+}
+
 /** Optional stored-entry fields (see AMPPendingMessage): what deliver() would have given the inbox */
 export interface QueueTrust {
   verification?: VerificationRecord

@@ -144,9 +144,25 @@ describe('a message to a remote agent is queued, never delivered', () => {
     expect(p.operator).toBe(true)
     expect(p.verification).toMatchObject({ operator: true, sender_kind: 'person' })
     expect(p.sender_public_key).toBe('ef'.repeat(32))
-    // Anyone else's person message is data, not an instruction
-    const other = await routed(agents.remote, { routed: { personSender: 'zoe', personKeyHex: 'ab'.repeat(32), verification: { ...verified, sender_kind: 'person', person_id: 'zoe' } } })
-    expect(entryOf('remote-uuid', (other.data as any).id).operator).toBe(false)
+    // Anyone else's person message is data, not an instruction, and carries no key (deliver() gets none)
+    const other = await routed(agents.remote, { routed: { personSender: 'zoe', personKeyHex: 'ab'.repeat(32), checkKeyHex: 'ab'.repeat(32), verification: { ...verified, sender_kind: 'person', person_id: 'zoe' } } })
+    const o = entryOf('remote-uuid', (other.data as any).id)
+    expect(o.operator).toBe(false)
+    expect(o.sender_public_key).toBe('')
+  })
+
+  it('an unsigned mesh forward stores no key: having a key never means more than deliver() gives', async () => {
+    const r = await routed(agents.remote, { routed: { isMeshForwarded: true, fromThisHost: false, forwardedFrom: 'mini', checkKeyHex: 'cd'.repeat(32), verification: { state: 'unsigned', trust: 'untrusted' } } })
+    expect(entryOf('remote-uuid', (r.data as any).id).sender_public_key).toBe('')
+  })
+
+  it('a full queue is 429 rate_limited on the existing relay paths too (recipient on an unknown host)', async () => {
+    const ghost = { id: 'ghost-uuid', name: 'gus' }
+    const viaGhost = () => routed(ghost, { routed: { resolvedHostId: 'gone-host' } })
+    for (let i = 0; i < 3; i++) expect((await viaGhost()).data).toMatchObject({ status: 'queued', method: 'relay' })
+    const full = await viaGhost()
+    expect(full.status).toBe(429)
+    expect(full.data).toMatchObject({ error: 'rate_limited', message: expect.stringMatching(/relay queue is full/), details: { limit: 'messages', max: 3 } })
   })
 
   it('expires_at: the entry is capped at the TTL, the envelope keeps what the sender wrote', async () => {

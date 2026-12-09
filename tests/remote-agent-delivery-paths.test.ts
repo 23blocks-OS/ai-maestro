@@ -15,6 +15,7 @@ const { home, hostMock } = vi.hoisted(() => {
   const home = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'remote-paths-'))
   process.env.HOME = home
   process.env.AIMAESTRO_KNOWN_KEYS_DIR = nodePath.join(home, 'known-keys')
+  process.env.AMP_RELAY_MAX_MESSAGES = '20'
   const hostMock = async (original: () => Promise<unknown>) => ({
     ...(await original() as object),
     getOrganization: () => 'testorg',
@@ -39,6 +40,7 @@ import { signingString } from '@/lib/amp-trust'
 import { createAgent } from '@/lib/agent-registry'
 import { sendFromUI, forwardFromUI } from '@/lib/message-send'
 import { registerAgent, routeMessage, deliverFederated, listPendingMessages } from '@/services/amp-service'
+import { sendMessage } from '@/services/messages-service'
 
 const cloud = { provider: 'remote', apiUrl: 'http://10.0.0.5:23000', tokenSecret: 'RITA_TOKEN', hostTokenSecret: 'RITA_HOST_TOKEN' }
 const inboxFiles = (id: string) => {
@@ -112,5 +114,18 @@ describe('every path to a remote agent queues, never delivers', () => {
     expect(fwd.queued).toBe(true)
     expect(pending().some(m => m.id === fwd.message.id.replace(/-/g, '_'))).toBe(true)
     expect(inboxFiles(rita.id)).toEqual([])
+  })
+
+  it('a full queue: the dashboard send answers 429 rate_limited, not 500', async () => {
+    const dir = path.join(home, '.agent-messaging', 'relay', rita.id)
+    const later = new Date(Date.now() + 3_600_000).toISOString()
+    for (let i = fs.readdirSync(dir).length; i < 20; i++) {
+      fs.writeFileSync(path.join(dir, `msg_fill_${i}.json`), JSON.stringify({ id: `msg_fill_${i}`, expires_at: later }))
+    }
+    const r = await sendMessage({ from: ana.name, to: 'rita', subject: 'full', content: { type: 'notification', message: 'm' } } as any)
+    expect(r.status).toBe(429)
+    expect(r.data).toMatchObject({ error: 'rate_limited', message: expect.stringMatching(/relay queue is full/) })
+    const routed = await routeMessage({ to: rita.address, subject: 'full', payload: { type: 'notification', message: 'hi' } } as any, ana.bearer, null, null, null, null)
+    expect(routed.status).toBe(429)
   })
 })

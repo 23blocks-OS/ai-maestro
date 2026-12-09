@@ -58,7 +58,7 @@ import type { FetchProviderDocument } from '@/lib/amp-federation-auth'
 import { buildVerification, checkSignature, tenantOf } from '@/lib/amp-trust'
 import type { SignatureCheck, VerificationRecord } from '@/lib/amp-trust'
 import { canonicalStringify } from '@/lib/amp-canonical-json'
-import { queueMessage, getPendingMessages, acknowledgeMessage, acknowledgeMessages, cleanupAllExpiredMessages, RelayQueueFullError, type QueueTrust } from '@/lib/amp-relay'
+import { queueMessage, getPendingMessages, acknowledgeMessage, acknowledgeMessages, cleanupAllExpiredMessages, queueFullRefusal, type QueueTrust } from '@/lib/amp-relay'
 import { deliver } from '@/lib/message-delivery'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 import { initAgentAMPHome, isSafeMessageId } from '@/lib/amp-inbox-writer'
@@ -1547,9 +1547,8 @@ function queueForRemoteAgent(
     const entry = queueMessage(agentId, envelope, payload, senderPublicKeyHex, trust)
     return { data: { id: envelope.id, status: 'queued', method: 'relay', queued_at: entry.queued_at } as AMPRouteResponse, status: 200, ...(headers ? { headers } : {}) }
   } catch (error) {
-    if (error instanceof RelayQueueFullError) {
-      return { data: { error: 'rate_limited', message: error.message, details: { limit: error.limit, max: error.max } } as any, status: 429 }
-    }
+    const full = queueFullRefusal(error)
+    if (full) return full
     throw error
   }
 }
@@ -1703,7 +1702,9 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
     // A remote agent runs in another machine and pulls its messages with its own AMP key
     // (GET /api/v1/messages/pending). Queue it with its trust: the answer is 'queued', never 'delivered'.
     if (isRemoteAgent(localAgent)) {
-      const keyHex = senderKeyPair?.publicHex || c.checkKeyHex || personKeyHex || ''
+      // Never more than deliver() gets: a person's key only with operator authority, a forwarded key only once verified
+      const keyHex = senderKeyPair?.publicHex || (operator ? personKeyHex : '')
+        || (!personSender && verification.state === 'verified' ? c.checkKeyHex : '') || ''
       return queueForRemoteAgent(localAgent.id, envelope, body.payload, keyHex, { verification, operator }, rateLimitHeaders)
     }
 
@@ -1733,6 +1734,9 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
     }
 
   } catch (error) {
+    // Every relay caller here (unknown host, failed forward, agent not on this host, remote agent): a full queue is 429
+    const full = queueFullRefusal(error)
+    if (full) return full
     console.error('[AMP Route] Delivery error:', error)
     return {
       data: { error: 'internal_error', message: error instanceof Error ? error.message : 'Internal server error' },
@@ -2587,7 +2591,7 @@ async function deliverFederatedUnrecorded(
 
     // A remote agent pulls its messages from the relay queue (as in the route's local branch)
     if (isRemoteAgent(localAgent)) {
-      return queueForRemoteAgent(localAgent.id, envelope, payload, fwdKeyHex, { verification, operator: false }) as any
+      return queueForRemoteAgent(localAgent.id, envelope, payload, fwdKeyHex, { verification, operator: false })
     }
 
     // ── Local Delivery ──────────────────────────────────────────────────
@@ -2633,6 +2637,8 @@ async function deliverFederatedUnrecorded(
     }
 
   } catch (error) {
+    const full = queueFullRefusal(error)
+    if (full) return full
     console.error('[Federation] Error:', error)
     return {
       data: { error: 'internal_error', message: error instanceof Error ? error.message : 'Internal server error' },

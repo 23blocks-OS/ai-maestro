@@ -10,7 +10,7 @@ vi.mock('@/lib/hosts-config', () => ({
   getHosts: () => [{ id: 'me', url: 'http://me', enabled: true }, { id: 'mac-mini', url: 'http://mini', enabled: true }, { id: 'lola', url: 'http://lola', enabled: true }],
   getSelfHostId: () => 'me', isSelf: (id: string) => id === 'me',
 }))
-vi.mock('@/lib/host-sync', () => ({ getPublicUrl: () => 'http://me' }))
+vi.mock('@/lib/host-sync', () => ({ getPublicUrl: () => 'http://me', peerAuth: () => ({}) }))
 vi.mock('@/lib/webhook-service', () => ({ emitEmailChanged: vi.fn() }))
 
 const { queryEmailIndex } = await import('@/services/agents-messaging-service')

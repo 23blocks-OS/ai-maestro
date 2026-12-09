@@ -1,0 +1,2 @@
+### Fixed
+- **The phone app (and anything using `/api/agents/unified`) lost every agent of a host that has an access token.** The combined list asked the host itself over HTTP, at its own Tailscale or LAN address, without the token, and the host refused itself (401). It now reads its own agents directly. Four more host-to-host calls never sent a peer's saved token and now do: the agent list of other hosts, other hosts' sessions, creating an agent on another host, the email address index, and the health proxy (only a known host's token, only to that host's address).

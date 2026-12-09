@@ -19,6 +19,7 @@
  *   POST   /api/sessions/activity/update -> broadcastActivityUpdate
  */
 
+import { peerAuth } from '@/lib/host-sync'
 import { startupBlockedReason } from '@/lib/startup-watch'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult } from '@/lib/policy'
@@ -161,7 +162,8 @@ export async function httpGet(url: string): Promise<any> {
     const urlObj = new URL(url)
     const client = urlObj.protocol === 'https:' ? https : http
 
-    const req = client.get(url, { timeout: 2000 }, (res) => {
+    // F058: the peer's access token, when hosts.json holds one for this address
+    const req = client.get(url, { timeout: 2000, headers: peerAuth(url) }, (res) => {
       let data = ''
       res.on('data', (chunk: string) => data += chunk)
       res.on('end', () => {
@@ -182,7 +184,7 @@ export async function httpGet(url: string): Promise<any> {
 async function httpPost(url: string, body: any, timeout = 10000): Promise<any> {
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...peerAuth(url) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeout)
   })

@@ -72,6 +72,8 @@ import {
 } from '@/lib/agent-registry'
 import { resolveAgentIdentifier } from '@/lib/messageQueue'
 import { getHosts, getPeerHosts, getSelfHost, getSelfHostId, isSelf, updateHostRaw } from '@/lib/hosts-config'
+import { hostAuthHeaders } from '@/lib/access-token.mjs'
+import { peerAuth } from '@/lib/host-sync'
 import { askPeer } from '@/lib/peer-fallback'
 import { persistSession, unpersistSession } from '@/lib/session-persistence'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
@@ -1521,6 +1523,15 @@ export async function getUnifiedAgents(params: UnifiedAgentsParams): Promise<Ser
       }
     }
 
+    // This host reads its own agents directly. Over HTTP it would call its own Tailscale or LAN address, which the
+    // access token (F058) guards, and its own agents vanished from the list (the phone app's list) once a token was set
+    if (isSelf(host.id)) {
+      const own = query ? searchAgentsByQuery(query) : await listAgents()
+      const data = own.data as HostAgentResponse | undefined
+      if (own.status >= 400 || !data || !Array.isArray(data.agents)) return { host, success: false, agents: [], stats: null, error: `could not list this host's agents (${own.status})` }
+      return { host, success: true, agents: data.agents || [], stats: data.stats || null }
+    }
+
     try {
       const controller = new AbortController()
       const timeoutId = setTimeout(() => controller.abort(), timeout)
@@ -1532,7 +1543,8 @@ export async function getUnifiedAgents(params: UnifiedAgentsParams): Promise<Ser
 
       const response = await fetch(url, {
         signal: controller.signal,
-        headers: { 'Accept': 'application/json' },
+        // the peer's access token (F058), sent only over an address that can carry it
+        headers: { 'Accept': 'application/json', ...hostAuthHeaders(host, url) },
       })
 
       clearTimeout(timeoutId)
@@ -2693,7 +2705,8 @@ export async function proxyHealthCheck(url: string): Promise<ServiceResult<any>>
 
     const response = await fetch(url, {
       signal: controller.signal,
-      headers: { 'Accept': 'application/json' },
+      // F058: only a known host's saved token, and only to that host's address
+      headers: { 'Accept': 'application/json', ...peerAuth(url) },
     })
     clearTimeout(timeoutId)
 

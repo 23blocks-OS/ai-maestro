@@ -160,6 +160,7 @@ import {
   initializeStartup,
   getStartupInfo,
   proxyHealthCheck,
+  getUnifiedAgents,
 } from '@/services/agents-core-service'
 
 // ============================================================================
@@ -192,6 +193,19 @@ function liveStream(key: string) {
 // ============================================================================
 // listAgents
 // ============================================================================
+
+describe('getUnifiedAgents', () => {
+  it("lists this host's own agents without calling itself over the network (the access token refused that)", async () => {
+    mockAgentRegistry.loadAgents.mockReturnValue([makeAgent({ name: 'mine' })])
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 401 }))
+    try {
+      const data = (await getUnifiedAgents({})).data as any
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(data.agents.map((a: any) => a.agent.name)).toEqual(['mine'])
+      expect(data.successfulHosts).toBe(1)
+    } finally { fetchSpy.mockRestore() }
+  })
+})
 
 describe('listAgents', () => {
   it('says what kind of member each agent is: no kind means agent (#802)', async () => {

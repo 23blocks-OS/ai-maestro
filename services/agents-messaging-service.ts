@@ -27,6 +27,7 @@
  *   GET    /api/agents/email-index                       -> getEmailIndex
  */
 
+import { peerAuth } from '@/lib/host-sync'
 import {
   listAgentInboxMessages,
   listAgentSentMessages,
@@ -84,7 +85,7 @@ async function fetchRemoteEmailIndex(
 
     const response = await fetch(url, {
       signal: controller.signal,
-      headers: { 'X-Federated-Query': 'true' },
+      headers: { 'X-Federated-Query': 'true', ...peerAuth(url) },
     })
 
     clearTimeout(timeoutId)

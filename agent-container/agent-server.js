@@ -154,6 +154,8 @@ function configFromEnv(env = process.env) {
     aiTool: env.AI_TOOL || '',
     token: loadToken(env),
     hostUrl: env.AIMAESTRO_HOST_URL || '',
+    // A remote agent's heartbeat bearer (#1002's create answer gives it once); a Docker agent uses AGENT_TOKEN
+    hostToken: (env.AIMAESTRO_HOST_TOKEN || '').trim(),
     trustedOrigins: env.AIMAESTRO_TRUSTED_ORIGINS || '',
     home: os.homedir(),
     ampDir: env.AMP_DIR || path.join(os.homedir(), '.agent-messaging', 'agents', agentId),
@@ -162,6 +164,8 @@ function configFromEnv(env = process.env) {
     ampPrivateKeyFile: env.AMP_PRIVATE_KEY_FILE || '',
     ampPublicKeyFile: env.AMP_PUBLIC_KEY_FILE || '',
     ampApiKeyFile: env.AMP_API_KEY_FILE || '',
+    // AMP_API_KEY: the value #1002's create answer returns once, when the driver passes it as a value
+    ampApiKey: (env.AMP_API_KEY || '').trim(),
     ampAgentAddress: env.AMP_AGENT_ADDRESS || '',
     ampAgentId: env.AMP_AGENT_ID || '',
   }
@@ -758,10 +762,10 @@ function writeFile0600(file, content) {
  * Throws when the files are present but wrong (a private key that does not match its public key, a bad address).
  */
 function installAmpIdentity(cfg, now = new Date()) {
-  const files = [cfg.ampPrivateKeyFile, cfg.ampPublicKeyFile, cfg.ampApiKeyFile]
-  if (!files.some(Boolean)) return { installed: false, reason: 'no identity files given' }
-  if (!files.every(Boolean) || !cfg.ampAgentAddress || !cfg.hostUrl) {
-    throw new Error('AMP identity needs AMP_PRIVATE_KEY_FILE, AMP_PUBLIC_KEY_FILE, AMP_API_KEY_FILE, AMP_AGENT_ADDRESS and AIMAESTRO_HOST_URL')
+  const given = [cfg.ampPrivateKeyFile, cfg.ampPublicKeyFile, cfg.ampApiKeyFile || cfg.ampApiKey]
+  if (!given.some(Boolean)) return { installed: false, reason: 'no identity files given' }
+  if (!given.every(Boolean) || !cfg.ampAgentAddress || !cfg.hostUrl) {
+    throw new Error('AMP identity needs AMP_PRIVATE_KEY_FILE, AMP_PUBLIC_KEY_FILE, AMP_API_KEY (or AMP_API_KEY_FILE), AMP_AGENT_ADDRESS and AIMAESTRO_HOST_URL')
   }
   const dir = cfg.ampDir
   const config = path.join(dir, 'config.json')
@@ -776,8 +780,8 @@ function installAmpIdentity(cfg, now = new Date()) {
 
   const privatePem = fs.readFileSync(cfg.ampPrivateKeyFile, 'utf8')
   const publicPem = fs.readFileSync(cfg.ampPublicKeyFile, 'utf8')
-  const apiKey = fs.readFileSync(cfg.ampApiKeyFile, 'utf8').split('\n')[0].trim()
-  if (!apiKey) throw new Error('AMP_API_KEY_FILE is empty')
+  const apiKey = cfg.ampApiKeyFile ? fs.readFileSync(cfg.ampApiKeyFile, 'utf8').split('\n')[0].trim() : cfg.ampApiKey
+  if (!apiKey) throw new Error('the AMP API key is empty')
   const privateKey = crypto.createPrivateKey(privatePem)
   const publicKey = crypto.createPublicKey(publicPem)
   if (privateKey.asymmetricKeyType !== 'ed25519' || publicKey.asymmetricKeyType !== 'ed25519') {
@@ -866,7 +870,9 @@ function startHeartbeat(cfg, server) {
   if (url) console.log(`ℹ Heartbeat enabled: POST ${url} every ${HEARTBEAT_INTERVAL_MS / 1000}s`)
   else console.log(`ℹ AIMAESTRO_HOST_URL not set — heartbeat disabled`)
   const headers = { 'Content-Type': 'application/json' }
-  if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`
+  // A remote agent presents AIMAESTRO_HOST_TOKEN (its hostTokenSecret); a Docker agent its AGENT_TOKEN
+  const bearer = cfg.hostToken || cfg.token
+  if (bearer) headers.Authorization = `Bearer ${bearer}`
   let lastErrorMessage = null
   let lastPullError = null
   const beat = async () => {
@@ -927,4 +933,4 @@ if (require.main === module) {
   })
 }
 
-module.exports = { createAgentServer, configFromEnv, installAmpIdentity, matchProgramName, isNoProgramName }
+module.exports = { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName }

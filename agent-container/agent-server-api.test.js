@@ -10,7 +10,7 @@ const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
 const crypto = require('crypto')
-const { createAgentServer, installAmpIdentity } = require('./agent-server')
+const { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat } = require('./agent-server')
 
 const TOKEN = 'test-token-' + Math.random().toString(36).slice(2)
 const AMP_KEY = 'amp_live_sk_test_' + Math.random().toString(36).slice(2)
@@ -355,6 +355,41 @@ test('installAmpIdentity refuses a private key that does not match its public ke
 test('installAmpIdentity does nothing without driver files and refuses a partial set', () => {
   assert.equal(installAmpIdentity({ ampDir: path.join(tmp, 'id3') }).installed, false)
   assert.throws(() => installAmpIdentity({ ampDir: path.join(tmp, 'id3'), ampPrivateKeyFile: '/x' }), /needs/)
+})
+
+test('installAmpIdentity takes AMP_API_KEY as a value, as #1002\'s create answer returns it', () => {
+  const dir = path.join(tmp, 'id4')
+  const f = driverFiles(path.join(dir, 'driver'))
+  const cfg = configFromEnv({
+    AGENT_ID: 'rita', AMP_DIR: path.join(dir, 'amp'), AIMAESTRO_HOST_URL: host.url,
+    AMP_PRIVATE_KEY_FILE: f.ampPrivateKeyFile, AMP_PUBLIC_KEY_FILE: f.ampPublicKeyFile,
+    AMP_API_KEY: 'amp_live_sk_from_create', AMP_AGENT_ADDRESS: 'rita@acme.aimaestro.local',
+  })
+  assert.equal(installAmpIdentity(cfg).installed, true)
+  const reg = JSON.parse(fs.readFileSync(path.join(dir, 'amp', 'registrations', 'acme.aimaestro.local.json'), 'utf8'))
+  assert.equal(reg.apiKey, 'amp_live_sk_from_create')
+})
+
+test('the heartbeat presents AIMAESTRO_HOST_TOKEN when set (remote agent), else AGENT_TOKEN (Docker agent)', async () => {
+  const seen = []
+  const orig = host.server.listeners('request')[0]
+  host.server.removeAllListeners('request')
+  host.server.on('request', (req, res) => { if (/\/heartbeat$/.test(req.url)) seen.push(req.headers.authorization); orig(req, res) })
+  const stub = { pullMessages: async () => ({ written: 0 }) }
+  try {
+    for (const env of [
+      { AGENT_ID: 'rita', AIMAESTRO_HOST_URL: host.url, AGENT_TOKEN: 'agent-tok', AIMAESTRO_HOST_TOKEN: 'host-tok' },
+      { AGENT_ID: 'rita', AIMAESTRO_HOST_URL: host.url, AGENT_TOKEN: 'agent-tok' },
+    ]) {
+      const timer = startHeartbeat(configFromEnv(env), stub)
+      clearInterval(timer)
+      for (let i = 0; i < 40 && seen.length < (env.AIMAESTRO_HOST_TOKEN ? 1 : 2); i++) await new Promise((r) => setTimeout(r, 25))
+    }
+  } finally {
+    host.server.removeAllListeners('request')
+    host.server.on('request', orig)
+  }
+  assert.deepEqual(seen, ['Bearer host-tok', 'Bearer agent-tok'])
 })
 
 // ── tmux ──

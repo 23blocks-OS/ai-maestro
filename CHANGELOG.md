@@ -3,6 +3,20 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.83] - 2026-12-09
+
+### Added
+- **The agentic-verify skill (plugin 1.19.49).** Before an agent reports non-trivial work as done, an independent checker gets only the task and the result, never the builder's claims, runs its own checks, and answers PASS, FAIL or CANNOT CHECK with evidence. Repository: github.com/23blocks-OS/agentic-verify.
+
+### Changed
+- Backlog: B047 (agents CLI refused on a token host) and B048 (remote create makes the folder locally).
+- Backlog: F144-F146 (canvas full screen, download and editing; where pages live; canvas apps with linked pages) and B049 (cross-host attachments).
+- Backlog: F138, work an agent starts in the background (subagents, background commands) keeps it Working instead of Ready.
+- Backlog: F139 becomes the agentic-verify skill (its own repo), not a core team template.
+- Backlog review: corrected the status of about 30 items against the code, closed F001, F018, F023, F068 and F102, archived the old roadmap `docs/BACKLOG.md` to `docs/archive/` (no longer stamped by releases), and added B046 and F139-F143.
+- **The README and the docs site say the phone app is out** — the README still said "Coming soon on the App Store". Both now link the iPhone app on the App Store and the Android app on Google Play.
+- **The README opens with what AI Maestro is** — "Run a company of AI agents and people, from anywhere", the same line as the website, followed by one paragraph explaining it.
+
 ## [0.107.82] - 2026-12-09
 
 ### Fixed

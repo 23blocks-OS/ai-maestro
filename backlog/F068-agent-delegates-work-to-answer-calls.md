@@ -1,6 +1,6 @@
 # F068 — An agent hands its work to subagents so it can answer a call fast
 
-**Status:** Todo
+**Status:** Superseded (by the cerebellum, F100: a separate session answers for the agent; the subagent spike was never run)
 **Type:** Feature
 **Created:** 2026-11-02
 

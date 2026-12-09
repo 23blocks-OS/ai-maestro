@@ -1,6 +1,6 @@
 # F059 - V1: A voice call with an agent
 
-**Status:** In Progress (signalling and the turn-by-turn voice mode exist; the agent's own voice, Scribe hearing and the cerebellum are built and measured for devices, about 2.5 s a turn; live audio both ways is what a call still needs)
+**Status:** In Progress (the agent's own voice on calls, verified caller only, CallKit ringing 0.107.24, fast-voice agents answer at once. A one-to-one call is still turn by turn; live audio both ways runs in the meetings module, which the phone app joins. Left: live audio for one-to-one calls, the speech-to-speech spike, /api/voice/sessions)
 **Type:** Feature
 **Created:** 2026-11-02
 

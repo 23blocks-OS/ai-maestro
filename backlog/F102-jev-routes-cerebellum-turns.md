@@ -1,6 +1,6 @@
 # F102 — Jev decides if a turn is light (the cerebellum answers) or heavy (the main session works)
 
-**Status:** Todo
+**Status:** Moved (to the private jarvisbot module with the cerebellum, 0.106.291, like F100)
 **Type:** Feature
 **Created:** 2026-11-07
 

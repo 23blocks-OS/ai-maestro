@@ -1,6 +1,6 @@
 # F095 — Talk to an agent without tapping: it listens all the time
 
-**Status:** Todo
+**Status:** In Progress (the wake phrase runs on the XIAO board, ADP F009; left: listening at the kiosk, a listening grant, the guest and mute rules)
 **Type:** Feature
 **Created:** 2026-11-06
 

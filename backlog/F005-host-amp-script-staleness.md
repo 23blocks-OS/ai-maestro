@@ -1,6 +1,6 @@
 # F005 — Warn when a host's AMP scripts drift from the fleet
 
-**Status:** Todo (the local half, installed scripts vs this install, shipped in 0.106.63 as the Doctor check `amp-scripts`, F069; comparing hosts is still to do)
+**Status:** In Progress (the Doctor check `amp-scripts` compares every installed `amp-*.sh` with this install, 0.106.63; Settings → Doctor shows every host's report and flags hosts behind the newest version, 0.106.64; left: comparing script hashes host to host, the manifest file, an AMP note to the maestro agent)
 **Type:** Feature
 **Created:** 2026-09-22
 

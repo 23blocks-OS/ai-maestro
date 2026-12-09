@@ -199,15 +199,7 @@ update_file "$PROJECT_ROOT/docs/ai-index.html" \
     "\"softwareVersion\": \"$NEW_VERSION\"" \
     "docs/ai-index.html"
 
-# 6. docs/BACKLOG.md (current version header)
-#
-# This ran sed unconditionally and printed a tick whether or not anything
-# changed — not a silent skip but an outright false claim, and the reason the
-# header had to be corrected by hand after every release.
-update_file "$PROJECT_ROOT/docs/BACKLOG.md" \
-    "\*\*Current Version:\*\* v$CURRENT_VERSION" \
-    "**Current Version:** v$NEW_VERSION" \
-    "docs/BACKLOG.md (header)"
+# (docs/BACKLOG.md, the old roadmap, was archived to docs/archive/ on 2026-12-09 and is no longer stamped.)
 
 echo ""
 echo -e "${GREEN}Updated $FILES_UPDATED files${NC}"

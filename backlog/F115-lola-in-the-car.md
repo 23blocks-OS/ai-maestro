@@ -1,6 +1,6 @@
 # F115 — Lola in the car: agent calls through CarPlay
 
-**Status:** Todo
+**Status:** In Progress (in the phone app: the CallKit companion in 1.0.6, Siri "Ask Lola", a CarPlay screen in TestFlight; left: step 2, the `driving` state in AI Maestro)
 **Type:** Feature
 **Created:** 2026-11-13
 

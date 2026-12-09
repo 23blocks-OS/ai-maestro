@@ -1,6 +1,6 @@
 # F118 - Governance actions and approvals through the policy engine
 
-**Status:** In Progress (spec: `docs/SPEC-POLICY-RULES.md`, sections 3, 4.3 and 11). Step 1 (version 2 rules, F042 phases 2a and 2b) shipped in 0.106.229. Step 2 (ask with approvals, phase 4) shipped in 0.106.230 (spec section 17). Step 3 is in progress: `agent.create`, `agent.delete`, `agent.move` and `agent.mode` are checked from 0.106.239 (spec section 18); next are the agent layer, closed teams and the remaining actions.
+**Status:** In Progress (spec: `docs/SPEC-POLICY-RULES.md`, sections 3, 4.3, 11, 17 and 18). Steps 1 and 2 in 0.106.229 and 0.106.230. Step 3: agent.create, agent.delete, agent.move and agent.mode from 0.106.239, secret.grant 0.106.241, signed approval by AMP reply 0.106.235, fail-closed with a protected policy file. Left: agent.config, secret.use, sql.write, policy.edit, closed teams, the agent layer; step 4, the org layer, not started.
 **Type:** Feature
 **Created:** 2026-11-18
 

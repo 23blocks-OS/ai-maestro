@@ -1,6 +1,6 @@
 # F050 - Voice and video with agents: the five stages, the pipeline and the providers
 
-**Status:** In Progress (plan of record 2026-11-02; V1 is next)
+**Status:** In Progress (umbrella; V1 is F059. Parts of V2-V4 run in the meetings module: a live room with people and agents, video, the agent's face and a board. V5 and V6 not started)
 **Type:** Feature
 **Created:** 2026-10-29 (rewritten 2026-11-02)
 

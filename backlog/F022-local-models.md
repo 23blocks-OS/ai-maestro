@@ -1,6 +1,6 @@
 # F022 — Local models for small agents and AI Maestro's own background jobs
 
-**Status:** Blocked (not ready yet; research done 2026-10-01)
+**Status:** Blocked (not ready yet, the owner's choice; research done 2026-10-01. The mechanism exists: the per-agent gateway credential sets ANTHROPIC_BASE_URL and ANTHROPIC_MODEL and accepts localhost, 0.106.189)
 **Type:** Feature
 **Created:** 2026-10-01
 

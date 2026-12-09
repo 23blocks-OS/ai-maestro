@@ -1,6 +1,6 @@
 # F013 — Stall alarm: tell a human when an agent is stuck and nothing can confirm it
 
-**Status:** Todo
+**Status:** In Progress (a phone push when an agent needs a person, rate-limited per agent, 0.106.17; a blocked startup or crash loop reads as Needs you, 0.106.249; left: alarms for unconfirmed wakes, wakes that never flush and "working with no progress", the "needs you for N minutes" threshold, webhook and AMP channels, Settings → Alerts)
 **Type:** Feature
 **Created:** 2026-09-25
 

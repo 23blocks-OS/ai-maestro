@@ -1,6 +1,6 @@
 # F018 — Research: keep the intelligence, give the tool work to cheap models
 
-**Status:** Todo (deprioritized 2026-09-30: output is 4–6% of cost)
+**Status:** Wontfix (deprioritized 2026-09-30: output is 4–6% of cost; same reason as F017)
 **Type:** Feature
 **Created:** 2026-09-29
 

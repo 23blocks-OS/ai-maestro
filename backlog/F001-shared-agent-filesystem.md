@@ -1,6 +1,6 @@
 # F001 — A shared filesystem agents and humans can both reach
 
-**Status:** Todo
+**Status:** Superseded (by F024: AFP and the agent-files skill, 0.49.0, share files across hosts without mounted folders)
 **Type:** Feature
 **Created:** 2026-09-19
 

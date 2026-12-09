@@ -1,6 +1,6 @@
 # F042 - Who may message whom: a policy checked on every send, with a reason on every denial
 
-**Status:** In Progress (phase 1 shipped in 0.106.222: rules file, one check on every send path, "why" API. Phases 2a and 2b shipped in 0.106.229 as F118 step 1: version 2 rules with deny, ask and allow, rule ids, decision log, audit mode, lint, tests in the file. No editor yet)
+**Status:** In Progress (phase 1 in 0.106.222; phases 2a and 2b in 0.106.229; ask rules hold messages as AMP quarantine; governance actions agent.create/delete/move/mode in 0.106.239; a configurable policy file and fail-closed mode. Left: a rule editor, the who-reaches-whom view, device, wake and task actions)
 **Type:** Feature
 **Created:** 2026-10-27
 **Source:** `CamiloCaceres/lolad`, `SPEC.md` and `internal/policy` (read 2026-10-27 by a reviewer; not run).

@@ -1,6 +1,6 @@
 # F062 - V4: Video meetings in AI Maestro (our own Zoom)
 
-**Status:** Todo (after V2 and V3)
+**Status:** In Progress (the meetings module has the video grid, camera, screen share, agent face tiles, a shared board and the agent's canvas in the room; left: the terminal as a tile, the agent's state and task on its tile, limits for phones)
 **Type:** Feature
 **Created:** 2026-11-02
 

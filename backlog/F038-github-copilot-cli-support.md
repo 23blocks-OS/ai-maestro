@@ -1,6 +1,6 @@
 # F038 - GitHub Copilot CLI: from "runs in the terminal" to real support
 
-**Status:** In Progress (launch shipped in 0.68.1; the rest is open)
+**Status:** In Progress (launch 0.68.1, trust cards 0.69.1, chat reader and run/edit cards 0.80.0, memory 0.92.0, ask_user card 0.104.0; the session list reads Copilot status, but getActivity has no Copilot branch yet; left: an end-to-end test with a login, getActivity, skills in ~/.copilot/skills, AMP for Copilot)
 **Type:** Feature
 **Created:** 2026-10-12
 **Requested by:** a user, issue #572 ("we need to listen to users", Juan, 2026-10-12)

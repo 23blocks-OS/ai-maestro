@@ -13,6 +13,8 @@ interface ModuleInfo {
   requires: { hostApi?: number; modules?: Record<string, number>; secrets?: string[] }
   optional: { modules?: Record<string, number>; secrets?: string[] }
   provides: Record<string, unknown>
+  /** Installed from a signed package (docs/SPEC-MODULES.md section 11), not a repo */
+  package?: { version: string; publisher: string; installedAt: string } | null
 }
 
 async function call(url: string, init?: RequestInit) {
@@ -38,6 +40,7 @@ export default function ModulesSection() {
   const [working, setWorking] = useState<string | null>(null)
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
   const [panel, setPanel] = useState<string | null>(null)
+  const [pkgUrl, setPkgUrl] = useState('')
 
   const load = useCallback(async () => {
     try { setModules((await call('/api/modules')).modules || []) } catch (e) { setError((e as Error).message) }
@@ -50,6 +53,22 @@ export default function ModulesSection() {
       const d = await call('/api/modules', { method: 'POST', body: JSON.stringify({ repo: repo.trim(), ...(ref.trim() ? { ref: ref.trim() } : {}) }) })
       setAdded(`${d.name} ${d.version} added at ${String(d.commit).slice(0, 7)}. Restart AI Maestro to load it.`)
       setRepo(''); setRef('')
+    } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+
+  // A signed package: the file itself, or an https link to it (docs/SPEC-MODULES.md section 11)
+  const addPackage = async (file: File | null) => {
+    if (!file && !pkgUrl.trim()) return
+    setBusy(true); setError(null); setAdded(null)
+    try {
+      const r = file
+        ? await fetch('/api/modules/package', { method: 'POST', headers: { 'Content-Type': 'application/gzip' }, body: file })
+        : await fetch('/api/modules/package', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: pkgUrl.trim() }) })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.message || d.error || `HTTP ${r.status}`)
+      setAdded(`${d.name} ${d.version} ${d.updated ? 'updated' : 'added'}, signed by ${d.publisher?.name || d.publisher?.id}. Restart AI Maestro to load it.`)
+      setPkgUrl('')
+      await load()
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
 
@@ -102,6 +121,7 @@ export default function ModulesSection() {
                 <p className="text-sm text-gray-100">{m.label} <span className="text-gray-500">({m.name}{m.version ? ` ${m.version}` : ''}{m.commit ? ` at ${m.commit.slice(0, 7)}` : ''})</span></p>
                 {m.description && <p className="text-xs text-gray-400">{m.description}</p>}
                 {m.license && <p className="text-xs text-gray-500">Licence: {m.license}</p>}
+                {m.package && <p className="text-xs text-gray-500">From a package signed by {m.package.publisher} (version {m.package.version}). A newer package updates it.</p>}
                 {m.error && <p className="text-xs text-red-300">Not loaded: {m.error}</p>}
                 {m.note && <p className="text-xs text-gray-400">Loaded {m.note}</p>}
               </div>
@@ -168,6 +188,20 @@ export default function ModulesSection() {
           <button type="button" onClick={add} disabled={busy || !repo.trim()} className="flex items-center gap-1 px-3 py-1.5 text-sm rounded bg-blue-600 text-white disabled:opacity-50">
             <Plus className="w-4 h-4" /> {busy ? 'Adding…' : 'Add'}
           </button>
+        </div>
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-sm font-medium text-gray-300">Add from a package</h2>
+        <p className="text-xs text-gray-500">A signed <code>.aimaestro-module.tgz</code> file from the module&apos;s publisher, for modules you get without their repo (commercial modules). AI Maestro checks the publisher&apos;s signature and every file before it installs anything; a newer package of the same module updates it. It loads when AI Maestro restarts.</p>
+        <div className="flex flex-wrap gap-2 items-center">
+          <label className={`flex items-center gap-1 px-3 py-1.5 text-sm rounded bg-blue-600 text-white cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
+            <Plus className="w-4 h-4" /> Choose package file
+            <input type="file" accept=".tgz,application/gzip" className="hidden" aria-label="Module package file" onChange={(e) => { const f = e.target.files?.[0] || null; e.target.value = ''; if (f) void addPackage(f) }} />
+          </label>
+          <span className="text-xs text-gray-500">or</span>
+          <input value={pkgUrl} onChange={(e) => setPkgUrl(e.target.value)} placeholder="https://… link to the package" aria-label="Module package link" className="flex-1 min-w-[16rem] px-3 py-1.5 text-sm rounded bg-gray-950 border border-gray-700 text-gray-100" />
+          <button type="button" onClick={() => addPackage(null)} disabled={busy || !pkgUrl.trim()} className="px-3 py-1.5 text-sm rounded border border-gray-700 text-gray-200 disabled:opacity-50">{busy ? 'Installing…' : 'Install from link'}</button>
         </div>
       </section>
     </div>

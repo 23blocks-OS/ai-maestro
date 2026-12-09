@@ -2017,6 +2017,11 @@ const routes: Route[] = [
     const { addModule } = await import('@/services/modules-service')
     sendServiceResult(res, await addModule(await readJsonBody(req).catch(() => ({}))))
   }},
+  { method: 'POST', pattern: /^\/api\/modules\/package$/, paramNames: [], handler: async (req, res) => {
+    const { addModulePackage } = await import('@/services/modules-service')
+    const json = String(req.headers['content-type'] || '').includes('application/json')
+    sendServiceResult(res, await addModulePackage(json ? await readJsonBody(req).catch(() => ({})) : await readRawBody(req)))
+  }},
   { method: 'GET', pattern: /^\/api\/modules\/([^/]+)\/update$/, paramNames: ['name'], handler: async (_req, res, params) => {
     const { checkModule } = await import('@/services/modules-service')
     sendServiceResult(res, await checkModule(params.name))

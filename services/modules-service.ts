@@ -3,6 +3,7 @@
  * Read only: modules load at server start (lib/modules.mjs).
  */
 import { describeModules, addModuleFromRepo, checkModuleUpdate, updateModuleTo, removeModule, ModuleError } from '@/lib/modules.mjs'
+import { addModuleFromPackage } from '@/lib/module-package.mjs'
 import { serviceError, type ServiceResult } from '@/services/service-errors'
 
 export function listModules(): ServiceResult<{ modules: ReturnType<typeof describeModules>; loadedAtStart: boolean }> {
@@ -31,3 +32,10 @@ export const updateModule = (name: string, body: { commit?: unknown }) => attemp
 
 /** DELETE /api/modules/:name: take the module off this host; it stops at the next restart */
 export const deleteModule = (name: string) => attempt(() => removeModule(name))
+
+/**
+ * POST /api/modules/package: install or update a module from a signed package (docs/SPEC-MODULES.md section 11), given
+ * as the request body (the .tgz) or as { url: "https://..." }. It loads at the next restart.
+ */
+export const addModulePackage = (input: { url?: unknown } | Buffer) =>
+  attempt(() => Buffer.isBuffer(input) ? addModuleFromPackage({ data: input }) : addModuleFromPackage({ url: input?.url as string }), 201)

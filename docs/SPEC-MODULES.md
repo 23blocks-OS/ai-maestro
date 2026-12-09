@@ -245,7 +245,60 @@ needed later, the host API can be served over HTTP or AMP to an out-of-process m
 
 Each release is announced. Our own modules come first, as the proof that the contract carries real features.
 
-## 11. Open decisions
+## 11. Packages
+
+A module can also be installed from a **package**: one signed file, for people who must not get the module's repo
+(the commercial modules: testers and customers get a package, never repo access). A repo install (section 10) stays the
+way for open modules and for development.
+
+### The file
+
+`<name>-<version>.aimaestro-module.tgz`, a gzip tar archive. At its root:
+
+- the module's files, as they are in the module folder (the manifest `aimaestro-module.json` included);
+- `aimaestro-package.json`, the index:
+  `{ "package": 1, "name", "version", "publisher", "created", "files": { "<path>": "<sha256 hex>", ... } }`.
+  `files` lists every other file in the archive, with forward slashes, and nothing else;
+- `aimaestro-package.sig`: the publisher's Ed25519 signature over the exact bytes of `aimaestro-package.json`, base64.
+
+No symbolic links, no device files, no absolute or `..` paths. The packages the module needs (`package.json`
+dependencies) are not in the archive: they are installed at install time, without install scripts, as for a repo.
+
+### Publishers
+
+A publisher is a name and an Ed25519 public key. AI Maestro has one built in, `23blocks`. A host's owner can trust more
+in `~/.aimaestro/module-publishers.json`: `[{ "id", "name", "publicKey" }]` (the raw 32-byte key, base64). An unknown
+publisher, a bad signature, a file whose hash differs, a missing file or an extra file: the package is refused and
+nothing on the host changes.
+
+### Install
+
+`POST /api/modules/package` with the file as the body (`Content-Type: application/gzip`), or `{ "url": "https://..." }`;
+Settings → Modules → **Add from package**; `aimaestro-agent.sh module add <file.tgz | https://...tgz>`. The server reads
+the index and the signature first, checks them, and only then unpacks the rest; then the hashes and the manifest are
+checked (as for a repo: `checkManifest`, host API). The folder gets `.aimaestro-package-source.json`: the version,
+publisher, the archive's sha256 and the list of files it installed. It loads at the next restart.
+
+A newer package of an installed module **updates** it: only when the installed copy came from a package of the same
+publisher. The files the old package installed are replaced; other files in the folder (the module's own data) stay.
+A git checkout of the same module is never overwritten (409). Remove works as for a repo.
+
+### Build
+
+`node scripts/module-pack.mjs <module folder> [--out <folder>]` in AI Maestro, with the publisher's private key (PKCS#8
+PEM) in `AIMAESTRO_MODULE_SIGNING_KEY` and its id in `AIMAESTRO_MODULE_PUBLISHER` (default `23blocks`). For 23blocks the
+key lives in the vault: `aim-secret exec --use AIMAESTRO_MODULE_SIGNING_KEY -- node scripts/module-pack.mjs <folder>`.
+The module's `module-package.json` says what goes in: `{ "include": [globs], "exclude": [globs] }` over the files git
+tracks, so local data never leaks into a package. JavaScript (`.mjs`, `.js`, `.cjs`) is minified with esbuild, file by
+file, so paths and imports stay as they are. Other files are copied as they are: markdown skills and prompts stay
+readable, because Claude reads them. Their protection is the license, not the format.
+
+### Not in packages (yet)
+
+A license key per customer (an expiry, a number of hosts) is the next step; the index has room for it. Until then a
+package works on any host that has it, and the trial terms say who may have it.
+
+## 12. Open decisions
 
 - ~~Settings panels and other UI~~ (decided 2026-12-02): pages a module serves, framed in Settings; AI Maestro's own
   pieces through `host.ui` (section 5).

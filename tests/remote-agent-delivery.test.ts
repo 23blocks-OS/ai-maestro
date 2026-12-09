@@ -15,12 +15,19 @@ const home = vi.hoisted(() => {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-agent-delivery-'))
   process.env.HOME = dir
+  // Small caps so the tests reach them
+  process.env.AMP_RELAY_MAX_MESSAGES = '3'
+  process.env.AMP_RELAY_MAX_BYTES = '200000'
   return dir as string
 })
 const agents = vi.hoisted(() => ({
   remote: {
-    id: 'remote-uuid', name: 'rita', sessions: [],
+    id: 'remote-uuid', name: 'rita', sessions: [], humanManager: 'juan',
     deployment: { type: 'cloud', cloud: { provider: 'remote', websocketUrl: '', apiUrl: 'http://10.0.0.5:23000' } },
+  },
+  fresh: {
+    id: 'fresh-uuid', name: 'fia', sessions: [],
+    deployment: { type: 'cloud', cloud: { provider: 'remote', websocketUrl: '', apiUrl: 'http://10.0.0.6:23000' } },
   },
   local: { id: 'local-uuid', name: 'lou', sessions: [], deployment: { type: 'local' } },
 }))
@@ -50,18 +57,21 @@ const filesUnder = (dir: string): string[] => !fs.existsSync(dir) ? [] : fs.read
   .map(String).filter(f => f.endsWith('.json'))
 
 let n = 0
-function routed(agent: { id: string; name: string }) {
+function routed(agent: { id: string; name: string }, extra: Record<string, any> = {}) {
   const envelope: any = {
     version: 'amp/0.1', id: `msg_${Date.now()}_${++n}`, from: 'ana@acme.aimaestro.local', to: `${agent.name}@acme.aimaestro.local`,
-    subject: 'hello', priority: 'normal', timestamp: new Date().toISOString(), signature: '',
+    subject: 'hello', priority: 'normal', timestamp: new Date().toISOString(), signature: '', ...(extra.envelope || {}),
   }
-  const payload = { type: 'notification', message: 'hi' }
+  const payload = extra.payload || { type: 'notification', message: 'hi' }
   return deliverRouted({
     envelope, body: { to: envelope.to, subject: 'hello', payload } as any, senderName: 'ana',
     forwardedFrom: null, isMeshForwarded: false, fromThisHost: true, personSender: null,
-    verification: { state: 'unsigned' } as any, recipientName: agent.name, resolvedHostId: 'mac', resolvedAgentId: agent.id,
+    verification: { state: 'unsigned', trust: 'untrusted' } as any, recipientName: agent.name, resolvedHostId: 'mac', resolvedAgentId: agent.id,
+    ...(extra.routed || {}),
   })
 }
+const relayDir = (id: string) => path.join(home, '.agent-messaging', 'relay', id)
+const entryOf = (agentId: string, id: string) => JSON.parse(fs.readFileSync(path.join(relayDir(agentId), `${id}.json`), 'utf8'))
 
 describe('a message to a remote agent is queued, never delivered', () => {
   const remoteKey = createApiKey('remote-uuid', 'acme', 'rita@acme.aimaestro.local')
@@ -119,6 +129,61 @@ describe('a message to a remote agent is queued, never delivered', () => {
     expect(r.delivered).toBe(false)
     expect(r.error).toMatch(/remote agent/)
     expect(filesUnder(inboxOf('remote-uuid'))).toEqual([])
+  })
+
+  it('the entry keeps the trust deliver() would give: verification, operator, the checked key', async () => {
+    const verified = { state: 'verified', trust: 'verified', method: 'mesh-forwarded', payload_sha256: 'h', checked_at: 't' }
+    const mesh = await routed(agents.remote, { routed: { isMeshForwarded: true, fromThisHost: false, forwardedFrom: 'mini', checkKeyHex: 'cd'.repeat(32), verification: { ...verified } } })
+    const m = entryOf('remote-uuid', (mesh.data as any).id)
+    expect(m.sender_public_key).toBe('cd'.repeat(32))
+    expect(m.verification).toMatchObject({ state: 'verified', trust: 'verified' })
+    expect(m.operator).toBe(false)
+    // The recipient's manager: operator authority is kept, with the person's device key
+    const person = await routed(agents.remote, { routed: { personSender: 'juan', personKeyHex: 'ef'.repeat(32), checkKeyHex: 'ef'.repeat(32), verification: { ...verified, method: 'route', sender_kind: 'person', person_id: 'juan' } } })
+    const p = entryOf('remote-uuid', (person.data as any).id)
+    expect(p.operator).toBe(true)
+    expect(p.verification).toMatchObject({ operator: true, sender_kind: 'person' })
+    expect(p.sender_public_key).toBe('ef'.repeat(32))
+    // Anyone else's person message is data, not an instruction
+    const other = await routed(agents.remote, { routed: { personSender: 'zoe', personKeyHex: 'ab'.repeat(32), verification: { ...verified, sender_kind: 'person', person_id: 'zoe' } } })
+    expect(entryOf('remote-uuid', (other.data as any).id).operator).toBe(false)
+  })
+
+  it('expires_at: the entry is capped at the TTL, the envelope keeps what the sender wrote', async () => {
+    const week = Date.now() + 7 * 24 * 60 * 60 * 1000
+    for (const asked of ['not-a-date', '9999-12-31T00:00:00Z']) {
+      const r = await routed(agents.remote, { envelope: { expires_at: asked } })
+      expect(r.status).toBe(200)
+      const e = entryOf('remote-uuid', (r.data as any).id)
+      expect(e.envelope.expires_at).toBe(asked)
+      expect(Math.abs(new Date(e.expires_at).getTime() - week)).toBeLessThan(60_000)
+    }
+    const soon = new Date(Date.now() + 3_600_000).toISOString()
+    const r = await routed(agents.remote, { envelope: { expires_at: soon } })
+    expect(entryOf('remote-uuid', (r.data as any).id).expires_at).toBe(soon)
+  })
+
+  it('a full queue refuses with rate_limited (count and size), and stores nothing', async () => {
+    for (let i = 0; i < 3; i++) expect((await routed(agents.remote)).status).toBe(200)
+    const full = await routed(agents.remote)
+    expect(full.status).toBe(429)
+    expect((full.data as any).error).toBe('rate_limited')
+    expect(fs.readdirSync(relayDir('remote-uuid')).length).toBe(3)
+    fs.rmSync(relayDir('remote-uuid'), { recursive: true, force: true })
+    const big = await routed(agents.remote, { payload: { type: 'notification', message: 'x'.repeat(250_000) } })
+    expect(big.status).toBe(429)
+    expect((big.data as any).details).toMatchObject({ limit: 'bytes' })
+  })
+
+  it('expired entries are cleaned on queue, not only on pull', async () => {
+    const dir = relayDir('fresh-uuid')
+    fs.mkdirSync(dir, { recursive: true })
+    for (let i = 0; i < 3; i++) {
+      fs.writeFileSync(path.join(dir, `msg_old_${i}.json`), JSON.stringify({ id: `msg_old_${i}`, expires_at: '2000-01-01T00:00:00Z' }))
+    }
+    const r = await routed(agents.fresh)
+    expect(r.status).toBe(200)
+    expect(fs.readdirSync(dir)).toEqual([`${(r.data as any).id}.json`])
   })
 
   it('a local agent is unchanged: delivered to its host inbox, nothing queued', async () => {

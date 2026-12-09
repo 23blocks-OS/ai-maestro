@@ -261,6 +261,8 @@ export async function sendMessage(params: SendMessageParams, caller?: Caller): P
         verified: result.verified ?? false,
         ...(result.verifiedBy ? { verifiedBy: result.verifiedBy } : {}),
         ...(result.deferred ? { deferred: true } : {}),
+        // Stored for the agent to pull (a remote agent): not delivered yet
+        ...(result.queued ? { queued: true } : {}),
         ...(result.wakeAttempts ? { wakeAttempts: result.wakeAttempts } : {}),
       },
       status: 201,

@@ -6,11 +6,12 @@
  * picked up later via the /v1/messages/pending endpoint.
  *
  * Storage: ~/.agent-messaging/relay/{agentId}/*.json
- * TTL: 7 days (configurable via AMP_RELAY_TTL_DAYS)
+ * TTL: 7 days (configurable via AMP_RELAY_TTL_DAYS); an envelope's expires_at is capped at it
+ * Caps per agent: AMP_RELAY_MAX_MESSAGES (1000) and AMP_RELAY_MAX_BYTES (50 MB); a full queue refuses
  *
  * Note: For locally registered agents, messages are written directly
  * to their per-agent AMP inbox (~/.agent-messaging/agents/<name>/messages/inbox/).
- * The relay queue is only for agents not yet found on any host.
+ * The relay queue is also where a remote agent (deployment cloud/remote, another machine) pulls its messages.
  */
 
 import fs from 'fs'
@@ -18,9 +19,52 @@ import path from 'path'
 import os from 'os'
 import { AMP_RELAY_TTL_DAYS } from './types/amp'
 import type { AMPEnvelope, AMPPayload, AMPPendingMessage, AMPPendingMessagesResponse } from './types/amp'
+import type { VerificationRecord } from './amp-trust'
 
 const AMP_BASE_DIR = path.join(os.homedir(), '.agent-messaging')
 const RELAY_DIR = path.join(AMP_BASE_DIR, 'relay')
+
+function envInt(name: string, fallback: number): number {
+  const n = parseInt(process.env[name] || '', 10)
+  return Number.isFinite(n) && n > 0 ? n : fallback
+}
+/** Per-agent caps: a full queue refuses new messages (RelayQueueFullError), it never drops old ones */
+export const AMP_RELAY_MAX_MESSAGES = envInt('AMP_RELAY_MAX_MESSAGES', 1000)
+export const AMP_RELAY_MAX_BYTES = envInt('AMP_RELAY_MAX_BYTES', 50 * 1024 * 1024)
+/** Expiry cleanup runs on queue at most this often per agent, and always before a refusal */
+const CLEANUP_INTERVAL_MS = 60_000
+const lastCleanup = new Map<string, number>()
+
+/** The agent's relay queue is at its cap: the sender is told, the message is not stored */
+export class RelayQueueFullError extends Error {
+  constructor(public readonly agentId: string, public readonly limit: 'messages' | 'bytes', public readonly max: number) {
+    super(`The recipient's relay queue is full (${limit === 'messages' ? `${max} messages` : `${max} bytes`}); try again after it pulls`)
+    this.name = 'RelayQueueFullError'
+  }
+}
+
+/** Optional stored-entry fields (see AMPPendingMessage): what deliver() would have given the inbox */
+export interface QueueTrust {
+  verification?: VerificationRecord
+  operator?: boolean
+}
+
+/** envelope.expires_at, if it is a date, capped at now + AMP_RELAY_TTL_DAYS; otherwise now + the TTL */
+export function relayExpiry(expiresAt: unknown, now = new Date()): Date {
+  const max = new Date(now.getTime() + AMP_RELAY_TTL_DAYS * 24 * 60 * 60 * 1000)
+  const asked = typeof expiresAt === 'string' ? new Date(expiresAt) : null
+  if (!asked || Number.isNaN(asked.getTime())) return max
+  return asked < max ? asked : max
+}
+
+function queueUsage(dir: string): { count: number; bytes: number } {
+  let count = 0, bytes = 0
+  for (const f of fs.readdirSync(dir)) {
+    if (!f.endsWith('.json')) continue
+    try { bytes += fs.statSync(path.join(dir, f)).size; count++ } catch { /* removed meanwhile */ }
+  }
+  return { count, bytes }
+}
 
 // ============================================================================
 // Directory Helpers
@@ -64,28 +108,46 @@ export function queueMessage(
   agentId: string,
   envelope: AMPEnvelope,
   payload: AMPPayload,
-  senderPublicKey: string
+  senderPublicKey: string,
+  trust: QueueTrust = {}
 ): AMPPendingMessage {
   ensureRelayDir(agentId)
+  const dir = getAgentRelayDir(agentId)
 
   const now = new Date()
-  // Use envelope's expires_at if provided, otherwise fall back to configured TTL
-  const expiresAt = envelope.expires_at
-    ? new Date(envelope.expires_at)
-    : new Date(now.getTime() + AMP_RELAY_TTL_DAYS * 24 * 60 * 60 * 1000)
-
   const pendingMessage: AMPPendingMessage = {
     id: envelope.id,
     envelope,
     payload,
     sender_public_key: senderPublicKey,
     queued_at: now.toISOString(),
-    expires_at: expiresAt.toISOString(),
-    delivery_attempts: 0
+    expires_at: relayExpiry(envelope.expires_at, now).toISOString(),
+    delivery_attempts: 0,
+    ...(trust.verification ? { verification: trust.verification } : {}),
+    ...(trust.operator !== undefined ? { operator: trust.operator } : {}),
   }
+  const text = JSON.stringify(pendingMessage, null, 2)
+  const filePath = path.join(dir, `${envelope.id}.json`)
+  const replacing = fs.existsSync(filePath) ? fs.statSync(filePath).size : -1
 
-  const filePath = path.join(getAgentRelayDir(agentId), `${envelope.id}.json`)
-  fs.writeFileSync(filePath, JSON.stringify(pendingMessage, null, 2), { mode: 0o600 })
+  // Expiry runs on queue too, not only when the agent pulls
+  if (now.getTime() - (lastCleanup.get(agentId) || 0) >= CLEANUP_INTERVAL_MS) {
+    lastCleanup.set(agentId, now.getTime())
+    cleanupExpiredMessages(agentId)
+  }
+  const fits = () => {
+    const u = queueUsage(dir)
+    const count = u.count + (replacing >= 0 ? 0 : 1)
+    const bytes = u.bytes - Math.max(replacing, 0) + Buffer.byteLength(text)
+    if (count > AMP_RELAY_MAX_MESSAGES) return 'messages' as const
+    if (bytes > AMP_RELAY_MAX_BYTES) return 'bytes' as const
+    return null
+  }
+  let over = fits()
+  if (over) { cleanupExpiredMessages(agentId); over = fits() }
+  if (over) throw new RelayQueueFullError(agentId, over, over === 'messages' ? AMP_RELAY_MAX_MESSAGES : AMP_RELAY_MAX_BYTES)
+
+  fs.writeFileSync(filePath, text, { mode: 0o600 })
 
   console.log(`[AMP Relay] Queued message ${envelope.id} for agent ${agentId.substring(0, 8)}...`)
 

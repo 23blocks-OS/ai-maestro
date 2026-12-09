@@ -1,1 +1,0 @@
-- Backlog: F139 becomes the agentic-verify skill (its own repo), not a core team template.

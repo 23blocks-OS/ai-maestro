@@ -20,6 +20,7 @@ import { withPaneLock, chatPreflight, BARE_SHELL_MESSAGE } from '@/lib/chat-veri
 import { isPaneAtBareShell } from '@/lib/pane-occupant'
 import { paneSafeLine } from '@/lib/pane-text.mjs'
 import { isA2uiFile } from '@/lib/a2ui-canvas'
+import { EDIT_REQUEST } from '@/lib/canvas-page'
 import { readPageTags, writePageTags, validateTags } from '@/lib/canvas-tags'
 
 /** HTML pages, and A2UI pages (F114) */
@@ -272,15 +273,28 @@ export async function submitInteraction(
   if (!input.action) return missingField('action')
   if (!input.canvasFile) return missingField('canvasFile')
 
+  if (input.action === EDIT_REQUEST.action) {
+    const request = typeof input.data?.request === 'string' ? input.data.request.trim() : ''
+    if (!request) return missingField('data.request')
+    if (request.length > EDIT_REQUEST.maxRequest) return invalidRequest(`The request is too long (at most ${EDIT_REQUEST.maxRequest} characters)`)
+    const { text } = input.data!
+    input = {
+      ...input,
+      element: typeof input.element === 'string' ? input.element.slice(0, EDIT_REQUEST.maxElement) : undefined,
+      // request first: the line in the pane is cut
+      data: { request, ...(typeof text === 'string' && text && { text: text.slice(0, EDIT_REQUEST.maxText) }) },
+    }
+  }
+
   const id = crypto.randomUUID()
   const timestamp = new Date().toISOString()
-  const summary = buildSummary(input.action, input.element, input.canvasFile, input.data)
+  const summary = buildSummary(input.action!, input.element, input.canvasFile, input.data)
 
   const interaction: CanvasInteraction = {
     id,
     timestamp,
-    canvasFile: input.canvasFile,
-    action: input.action,
+    canvasFile: input.canvasFile!,
+    action: input.action!,
     element: input.element,
     data: input.data,
     summary,
@@ -289,9 +303,10 @@ export async function submitInteraction(
   const dir = getInteractionsDir(agent.id)
   fs.mkdirSync(dir, { recursive: true })
   const fileName = `${timestamp.replace(/[:.]/g, '-')}-${id}.json`
-  fs.writeFileSync(path.join(dir, fileName), JSON.stringify(interaction, null, 2))
+  const record = path.join(dir, fileName)
+  fs.writeFileSync(record, JSON.stringify(interaction, null, 2))
 
-  const notification = `[CANVAS] ${input.canvasFile}: ${summary}`
+  const notification = `[CANVAS] ${input.canvasFile}: ${summary}${input.action === EDIT_REQUEST.action ? ` (full request: ${record})` : ''}`
   const reason = await notifyCanvasInteraction(agent, notification)
 
   return { data: { id, summary, notified: !reason, ...(reason && { reason }) }, status: 201 }

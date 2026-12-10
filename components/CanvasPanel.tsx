@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import dynamic from 'next/dynamic'
-import { pageMessage, injectScript, downloadablePage, canvasLink, printHeight, BRIDGE_SCRIPT } from '@/lib/canvas-page'
+import { pageMessage, injectScript, downloadablePage, canvasLink, printHeight, pickedPart, BRIDGE_SCRIPT, EDIT_REQUEST, PICK_STYLE, type PickedPart } from '@/lib/canvas-page'
 import { isA2uiFile, actionToInteraction, type A2uiAction } from '@/lib/a2ui-canvas'
 import {
   PanelTop,
@@ -18,6 +18,7 @@ import {
   Check,
   Download,
   Printer,
+  MessageSquarePlus,
   X,
 } from 'lucide-react'
 
@@ -67,6 +68,11 @@ function formatDate(iso: string): string {
 export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false, onlyFile }: CanvasPanelProps) {
   const [files, setFiles] = useState<CanvasFile[]>([])
   const [notice, setNotice] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false) // asking for a change: a click on the page picks a part
+  const [picked, setPicked] = useState<PickedPart | null>(null)
+  const [request, setRequest] = useState('')
+  const [sending, setSending] = useState(false)
+  const requestRef = useRef<HTMLTextAreaElement>(null)
   const [loading, setLoading] = useState(true)
   const [selectedFile, setSelectedFile] = useState<CanvasFile | null>(null)
   const [iframeUrl, setIframeUrl] = useState<string | null>(null)
@@ -156,41 +162,78 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
   }, [])
 
   // One path for every canvas interaction: HTML pages (maestro.send) and A2UI actions
+  // Resolves to null when the host did not take it.
   const postInteraction = useCallback((body: { canvasFile: string; action: string; element?: string | null; data?: unknown }) => {
-    if (!agentId) return
     setNotice(null)
-    fetch(`${baseUrl}/api/agents/${agentId}/canvas/interactions`, {
+    return fetch(`${baseUrl}/api/agents/${agentId}/canvas/interactions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }).then(async response => {
-      const result = await response.json()
+      const result: { notified?: boolean; reason?: string } = await response.json()
+      if (!response.ok) return null
       if (result.notified === false) {
-        setNotice(`Saved, but the agent was not told: ${NOT_NOTIFIED[result.reason] || 'its terminal could not be reached'}.`)
+        setNotice(`Saved, but the agent was not told: ${NOT_NOTIFIED[result.reason || ''] || 'its terminal could not be reached'}.`)
       }
-    }).catch(() => {
-      // Fire-and-forget
-    })
+      return result
+    }).catch(() => null)
   }, [agentId, baseUrl])
 
   // Listen for canvas interaction postMessages from the iframe
   useEffect(() => {
     const handler = (event: MessageEvent) => {
       const message = pageMessage(event, frameRef.current)
-      if (message?.type !== 'canvas:interaction' || !selectedFile) return
+      if (!message || !selectedFile) return
+      if (asking && message.type === 'canvas:picked') pick(pickedPart(message))
+      if (message.type === 'canvas:pick-cancel') setAsking(false)
+      if (message.type !== 'canvas:interaction') return
       const { action, element, data } = message
+      if (action === EDIT_REQUEST.action) return // only a person asks for a change, with the box below the page
       postInteraction({ canvasFile: selectedFile.path, action, element, data })
     }
 
     window.addEventListener('message', handler)
     return () => window.removeEventListener('message', handler)
-  }, [selectedFile, postInteraction])
+  }, [selectedFile, postInteraction, asking])
+
+  const pick = (part: PickedPart) => {
+    setPicked(part)
+    requestRef.current?.focus()
+  }
+
+  // Tell the page's script when a click picks a part
+  const tellPage = useCallback(() => {
+    frameRef.current?.contentWindow?.postMessage({ type: 'canvas:pick', on: asking }, '*')
+  }, [asking])
+  useEffect(() => {
+    tellPage()
+    if (!asking) { setPicked(null); setRequest('') }
+  }, [asking, tellPage])
+
+  const sendRequest = async (file: CanvasFile) => {
+    setSending(true)
+    setError(null)
+    const result = await postInteraction({
+      canvasFile: file.path,
+      action: EDIT_REQUEST.action,
+      element: picked?.element,
+      data: { request: request.trim(), ...(picked?.text && { text: picked.text }) },
+    })
+    setSending(false)
+    if (!result) {
+      setError('The request could not be sent. Your text is still here.')
+      return
+    }
+    setAsking(false)
+    if (result.notified !== false) setNotice('Sent to the agent. Refresh when it has changed the page.')
+  }
 
   const openFile = useCallback(async (file: CanvasFile) => {
     const count = ++openCount.current // a slower answer for a page opened before is dropped
     setSelectedFile(file)
     setTagDraft(null)
     setNotice(null)
+    setAsking(false)
     setLoadingFile(true)
     setError(null)
     setPageText(null)
@@ -232,13 +275,17 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
     if (onlyFile) openFile({ name: onlyFile.split('/').pop()!, path: onlyFile, size: 0, modifiedAt: '' })
   }, [onlyFile, openFile])
 
-  // Esc leaves full page. Inside the page the iframe has the keyboard, so the button in the corner is always there.
+  // Esc leaves asking for a change, then full page. Inside the page the iframe has the keyboard, so the button in the corner is always there.
   useEffect(() => {
-    if (!fullPage) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFullPage(false) }
+    if (!fullPage && !asking) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (asking) setAsking(false)
+      else setFullPage(false)
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [fullPage])
+  }, [fullPage, asking])
 
   const copyLink = async (file: CanvasFile) => {
     const link = window.location.origin + canvasLink(agentId, hostId, file.path)
@@ -305,6 +352,15 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
   const actionClass = 'p-1.5 rounded text-gray-400 hover:text-gray-100 hover:bg-gray-800 flex items-center justify-center'
   const pageActions = selectedFile && pageText !== null && (
     <div className="flex items-center gap-0.5" role="toolbar" aria-label="Page">
+      <button
+        onClick={() => setAsking(!asking)}
+        aria-pressed={asking}
+        className={`${actionClass} ${asking ? 'bg-gray-800 text-cyan-300' : ''}`}
+        title="Ask for a change"
+        aria-label="Ask for a change"
+      >
+        <MessageSquarePlus className="w-4 h-4" />
+      </button>
       <button onClick={() => copyLink(selectedFile)} className={actionClass} title="Copy link" aria-label="Copy link">
         {copied ? <Check className="w-4 h-4 text-green-400" /> : <Link2 className="w-4 h-4" />}
       </button>
@@ -522,7 +578,18 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
                   {pageActions}
                 </div>
               )}
-            <div ref={pageBoxRef} className="flex-1 flex items-center justify-center min-h-0">
+            <div
+              ref={pageBoxRef}
+              className="flex-1 flex items-center justify-center min-h-0"
+              onClickCapture={e => {
+                // an A2UI page has no frame, so no script in it: pick here. The buttons around the page are outside this box
+                if (!asking || !selectedFile || !isA2uiFile(selectedFile.path)) return
+                e.preventDefault()
+                e.stopPropagation()
+                const el = e.target as HTMLElement
+                pick(pickedPart({ element: el.tagName.toLowerCase(), text: el.innerText }))
+              }}
+            >
               {loadingFile ? (
                 <div className="flex items-center gap-2 text-gray-400">
                   <RefreshCw className="w-5 h-5 animate-spin" />
@@ -533,12 +600,13 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
                   key={selectedFile.path + selectedFile.modifiedAt}
                   text={pageText}
                   fileName={selectedFile.path}
-                  onAction={(a: A2uiAction) => postInteraction(actionToInteraction(selectedFile.path, a))}
+                  onAction={(a: A2uiAction) => { if (a.name !== EDIT_REQUEST.action) postInteraction(actionToInteraction(selectedFile.path, a)) }}
                 />
               ) : iframeUrl ? (
                 <iframe
                   ref={frameRef}
                   title={selectedFile?.name}
+                  onLoad={tellPage}
                   src={iframeUrl}
                   sandbox="allow-scripts"
                   className="w-full h-full border-0 bg-white rounded"
@@ -550,6 +618,42 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
                 </div>
               )}
             </div>
+              {asking && selectedFile && (
+                <form
+                  className="flex-shrink-0 border-t border-gray-800 p-3 flex flex-col gap-2 text-sm"
+                  onSubmit={e => { e.preventDefault(); sendRequest(selectedFile) }}
+                >
+                  {isA2uiFile(selectedFile.path) && <style>{`[data-testid="a2ui-canvas"] { ${PICK_STYLE.replace('body *', '*')} }`}</style>}
+                  {picked ? (
+                    <div className="flex items-start gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs text-gray-500 font-mono break-all">{picked.element}</div>
+                        <div className="max-h-20 overflow-y-auto whitespace-pre-wrap break-words text-cyan-300">{picked.text || 'This part has no text'}</div>
+                      </div>
+                      <button type="button" onClick={() => setPicked(null)} className="px-2 py-1 rounded text-xs text-gray-400 hover:text-gray-200 hover:bg-gray-800">Whole page</button>
+                    </div>
+                  ) : (
+                    <p className="text-gray-400">Click the part of the page to change, or ask about the whole page.</p>
+                  )}
+                  <textarea
+                    ref={requestRef}
+                    autoFocus
+                    rows={2}
+                    value={request}
+                    maxLength={EDIT_REQUEST.maxRequest}
+                    onChange={e => setRequest(e.target.value)}
+                    placeholder="What should change?"
+                    aria-label="What should change?"
+                    className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1 text-gray-100 focus:outline-none focus:border-cyan-500"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setAsking(false)} className="px-3 py-1 rounded text-gray-400 hover:text-gray-200">Cancel</button>
+                    <button type="submit" disabled={sending || !request.trim()} className="px-3 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white disabled:opacity-50">
+                      {sending ? 'Sending...' : 'Send to the agent'}
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           </>
         )}

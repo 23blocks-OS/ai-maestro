@@ -1,6 +1,6 @@
 /** F144: what the dashboard adds to an HTML canvas page, and the address that opens one page alone. */
 import { describe, it, expect } from 'vitest'
-import { injectScript, downloadablePage, canvasLink, canvasHost, printHeight, MAX_PRINT_HEIGHT, BRIDGE_SCRIPT } from '@/lib/canvas-page'
+import { injectScript, downloadablePage, canvasLink, canvasHost, printHeight, pickedPart, MAX_PRINT_HEIGHT, BRIDGE_SCRIPT } from '@/lib/canvas-page'
 
 describe('a script added to a page', () => {
   it('comes before the scripts of the page, and keeps the doctype first', () => {
@@ -45,4 +45,11 @@ it('the height a page reports is checked', () => {
   expect(printHeight(1200.4)).toBe(1201)
   expect(printHeight(9e9)).toBe(MAX_PRINT_HEIGHT)
   for (const bad of [0, -1, NaN, '1200', null, {}]) expect(printHeight(bad)).toBeNull()
+})
+
+it('a picked part is cut to its limits, whatever the page reports', () => {
+  expect(pickedPart({ element: 'td.total', text: '$3,900' })).toEqual({ element: 'td.total', text: '$3,900' })
+  const part = pickedPart({ element: 'a'.repeat(400), text: 'b'.repeat(600) })
+  expect([part.element.length, part.text.length]).toEqual([300, 500])
+  expect(pickedPart({ text: 5 })).toEqual({ element: '', text: '5' })
 })

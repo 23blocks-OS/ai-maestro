@@ -1,0 +1,1 @@
+- Agents get a messaging identity on a computer with OpenSSL 4 (Git for Windows now ships 4.1.0): the AMP scripts accepted only 1.1.1 and 3.x and stopped without a message. Plugin 1.19.53.

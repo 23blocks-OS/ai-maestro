@@ -11,6 +11,7 @@ import {
   Clock,
   Tag,
   Pencil,
+  X,
 } from 'lucide-react'
 
 // A2UI pages (F114): the renderer loads only when one is opened
@@ -28,6 +29,13 @@ interface CanvasPanelProps {
   agentId: string
   hostUrl?: string
   isActive?: boolean
+}
+
+/** Why the agent was not told about a click (CanvasNotNotified), in words. */
+const NOT_NOTIFIED: Record<string, string> = {
+  not_running: 'it is not running',
+  at_shell: 'its terminal is at a shell prompt, with no agent running',
+  question_open: 'it has a question open',
 }
 
 function formatFileSize(bytes: number): string {
@@ -54,6 +62,7 @@ export default function CanvasPanel({ agentId, hostUrl, isActive = false }: Canv
   const [a2uiText, setA2uiText] = useState<string | null>(null)
   const [loadingFile, setLoadingFile] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const prevBlobUrl = useRef<string | null>(null)
   const baseUrl = hostUrl || ''
   const [tagFilter, setTagFilter] = useState<string | null>(null)
@@ -130,10 +139,16 @@ export default function CanvasPanel({ agentId, hostUrl, isActive = false }: Canv
   // One path for every canvas interaction: HTML pages (maestro.send) and A2UI actions
   const postInteraction = useCallback((body: { canvasFile: string; action: string; element?: string | null; data?: unknown }) => {
     if (!agentId) return
+    setNotice(null)
     fetch(`${baseUrl}/api/agents/${agentId}/canvas/interactions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+    }).then(async response => {
+      const result = await response.json()
+      if (result.notified === false) {
+        setNotice(`Saved, but the agent was not told: ${NOT_NOTIFIED[result.reason] || 'its terminal could not be reached'}.`)
+      }
     }).catch(() => {
       // Fire-and-forget
     })
@@ -155,6 +170,7 @@ export default function CanvasPanel({ agentId, hostUrl, isActive = false }: Canv
   const openFile = useCallback(async (file: CanvasFile) => {
     setSelectedFile(file)
     setTagDraft(null)
+    setNotice(null)
     setLoadingFile(true)
     setError(null)
 
@@ -273,6 +289,16 @@ window.maestro = {
         <div className="flex-shrink-0 mx-4 mt-3 p-3 bg-red-900/30 border border-red-800 rounded-lg flex items-center gap-2 text-red-400 text-sm">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {notice && (
+        <div role="status" className="flex-shrink-0 mx-4 mt-3 p-3 bg-amber-900/30 border border-amber-800 rounded-lg flex items-center gap-2 text-amber-300 text-sm">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <span className="flex-1">{notice}</span>
+          <button onClick={() => setNotice(null)} aria-label="Dismiss" className="p-0.5 rounded hover:bg-amber-900/50">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 

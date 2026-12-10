@@ -1,3 +1,0 @@
-- A host with an access token works with your other hosts (B047). When `hosts.json` has a host's token, every call to it carries the token: the server's calls, the agents CLI's, and the dashboard's, which go through the host you opened (the browser never gets the token).
-- A dashboard request passed on to another host no longer carries your cookies, including the access cookie, to that host.
-- The agents CLI says that a host requires its access token, instead of "AI Maestro is not running". Agent identity accepts OpenSSL 4. Plugin 1.19.54.

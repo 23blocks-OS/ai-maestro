@@ -1,6 +1,6 @@
 # B047 — The agents CLI is refused on a host that has an access token
 
-**Status:** In progress (step 1 fixed in scripts/shell-helpers/common.sh; steps 2-3 are in the plugin CLI)
+**Status:** Done (v0.107.87)
 **Type:** Bug
 **Created:** 2026-12-09
 

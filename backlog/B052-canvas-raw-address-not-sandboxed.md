@@ -1,6 +1,6 @@
 # B052 — A canvas page's raw address runs in the dashboard's origin
 
-**Status:** Todo
+**Status:** Done (v0.107.87)
 **Type:** Bug
 **Created:** 2026-12-09
 

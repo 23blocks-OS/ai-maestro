@@ -1,6 +1,6 @@
 # B051 — A click on a canvas page can answer a permission question
 
-**Status:** Todo
+**Status:** Done (v0.107.87)
 **Type:** Bug
 **Created:** 2026-12-09
 

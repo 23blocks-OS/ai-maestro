@@ -1,6 +1,6 @@
 # B050 — Canvas pages are lost when an agent is exported or moved
 
-**Status:** Todo
+**Status:** Done (v0.107.87)
 **Type:** Bug
 **Created:** 2026-12-09
 

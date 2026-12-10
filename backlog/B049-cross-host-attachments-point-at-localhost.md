@@ -1,6 +1,6 @@
 # B049 — Attachments on a message to another host point at localhost and cannot be downloaded there
 
-**Status:** Todo
+**Status:** Done
 **Type:** Bug
 **Created:** 2026-12-09
 

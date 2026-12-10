@@ -127,6 +127,7 @@ import {
 import {
   listCanvasFiles,
   getCanvasFile,
+  CANVAS_PAGE_HEADERS,
   submitInteraction,
   listInteractions,
   setCanvasTags,
@@ -1293,6 +1294,7 @@ const routes: Route[] = [
         'Content-Type': contentType,
         'Content-Length': String(buf.length),
         'X-Canvas-File': fileName,
+        ...CANVAS_PAGE_HEADERS,
       })
     } else {
       sendEtagResult(req, res, listCanvasFiles(params.id))

@@ -24,6 +24,12 @@ import { readPageTags, writePageTags, validateTags } from '@/lib/canvas-tags'
 /** HTML pages, and A2UI pages (F114) */
 const isCanvasPage = (name: string) => /\.html?$/i.test(name) || isA2uiFile(name)
 
+/** For a page's raw address: opened in a tab, its script runs without the dashboard's origin (B052) */
+export const CANVAS_PAGE_HEADERS = {
+  'Content-Security-Policy': 'sandbox allow-scripts',
+  'X-Content-Type-Options': 'nosniff',
+}
+
 export interface CanvasInteraction {
   id: string
   timestamp: string

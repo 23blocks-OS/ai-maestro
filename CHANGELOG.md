@@ -3,6 +3,19 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.90] - 2026-12-10
+
+### Fixed
+- **A long message no longer loses its start** (B057) — with Claude Code 2.1.322 a message of more than about 1,000 characters, sent from the chat or the API, reached the agent without its beginning. AI Maestro now types long text in small pieces. Newer Claude Code also reads it as your own words instead of pasted text.
+- **The credential card shows the whole reason** — the "Why" text was cut at 200 characters; it now holds 2,000.
+- **Messages reach an agent that has been idle for a while at once** — after 15 quiet minutes, opening or resizing an agent's terminal made it look busy, and a message or the words from a device waited half a minute or more (B037).
+- **A deleted agent's device key no longer stays in its backup** (B046) — the key that controls the agent's devices is left out, and the running server stops using it at once. The delete dialog says that the devices stop working.
+- **Moving an agent to another host keeps its devices** (B046) — the move deleted their key for good. It now goes with the agent; if the other host is too old to take it, the agent also stays where it was. A device that connects to its host by itself, such as a phone or a board, still has to be set up again.
+- **An export says when it leaves devices out, and can include them** (B046) — with a checkbox, because the file then holds their key.
+- **A failed import no longer leaves the agent's keys in a temporary folder.**
+- **A remote agent opens its terminal in the dashboard** — an agent in another machine (`deployment.cloud.provider` `remote`) with a fresh heartbeat was listed as a standalone agent ("This agent is running outside tmux. No terminal view available."), so the dashboard offered no terminal. It is now an online session named after the agent, which the terminal opens through its machine's `/term` (the cloud dispatch in `server.mjs`). Without a fresh heartbeat it is offline, and after a hibernate it stays hibernated while its agent server keeps beating. Local and container agents are unchanged.
+- **A new remote agent is no longer stored as stopped** — creation stored `deployment.cloud.status` `stopped`, which now means "hibernated", so an agent nobody had woken from AI Maestro read as offline while its machine was up. Only a hibernate stores it now. A remote agent created before this change still carries `stopped`: wake it once from the dashboard and it reads correctly from then on.
+
 ## [0.107.89] - 2026-12-10
 
 ### Fixed

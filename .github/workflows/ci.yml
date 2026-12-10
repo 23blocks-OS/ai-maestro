@@ -121,9 +121,10 @@ jobs:
           $body = @{ name = 'ci1'; workingDirectory = "$env:RUNNER_TEMP\agents\ci1"; program = 'claude'; taskDescription = 'CI' } | ConvertTo-Json
           $agent = (Invoke-RestMethod -Method POST -Uri http://127.0.0.1:23000/api/agents -ContentType application/json -Body $body).agent
           try { Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:23000/api/agents/$($agent.id)/wake" -ContentType application/json -Body '{}' | Out-Null } catch { "wake: $($_.ErrorDetails.Message)" }
-          Start-Sleep 10
-          tmux ls
+          # The identity is made during wake; a slow runner needs more than a fixed 10 s (failed twice on 2026-12-09)
           $key = "$env:USERPROFILE\.agent-messaging\agents\$($agent.id)\keys\private.pem"
+          for ($i = 0; $i -lt 30 -and -not (Test-Path $key); $i++) { Start-Sleep 2 }
+          tmux ls
           if (-not (Test-Path $key)) { Get-Content "$env:USERPROFILE\.aimaestro\logs\server.log" -Tail 80; throw "no AMP identity for the agent ($key)" }
           & "$env:USERPROFILE\.local\bin\ai-maestro.cmd" stop
 

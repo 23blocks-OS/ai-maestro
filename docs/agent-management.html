@@ -1,16 +1,25 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <!-- Google Tag Manager -->
-    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-    new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-    })(window,document,'script','dataLayer','GTM-W72WHGDW');</script>
-    <!-- End Google Tag Manager -->
-
-    <!-- Schema.org Structured Data -->
-    <script type="application/ld+json">
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-W72WHGDW');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FAFAF8">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/maestro.css">
+<link rel="stylesheet" href="assets/css/docs.css">
+<script>document.documentElement.classList.add('js')</script>
+<script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "TechArticle",
@@ -29,673 +38,140 @@
       }
     }
     </script>
-
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Manage AI Agents: Create, Export, Transfer | AI Maestro</title>
-    <meta name="description" content="Complete guide to managing AI agents in AI Maestro. Create agents, configure settings, export/import for portability, and transfer between hosts.">
-    <meta name="robots" content="index, follow, max-image-preview:large">
-    <meta name="author" content="23blocks">
-
-    <!-- Open Graph / Facebook -->
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://aimaestro.sh/agent-management.html">
-    <meta property="og:title" content="Agent Management - AI Maestro">
-    <meta property="og:description" content="Create, configure, and manage your AI coding agents from one dashboard.">
-    <meta property="og:image" content="https://aimaestro.sh/og-image.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="AI Maestro - Orchestrate your AI coding agents">
-    <meta property="og:locale" content="en_US">
-    <meta property="og:site_name" content="AI Maestro">
-
-    <!-- Twitter -->
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Agent Management - AI Maestro">
-    <meta name="twitter:description" content="Create, configure, and manage your AI coding agents.">
-    <meta name="twitter:image" content="https://aimaestro.sh/og-image.png">
-    <meta name="twitter:creator" content="@jkpelaez">
-
-    <!-- Additional SEO -->
-    <meta name="keywords" content="AI agent management, create AI agent, export AI agent, import AI agent, transfer AI agent, agent configuration, portable agents, AI agent backup, agent memory">
-    <link rel="canonical" href="https://aimaestro.sh/agent-management.html">
-
-    <!-- Favicon & Icons -->
-    <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="icon" type="image/x-icon" href="favicon.ico">
-    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-180x180.png">
-    <link rel="manifest" href="site.webmanifest">
-<!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        display: ['Syne', 'system-ui', 'sans-serif'],
-                        sans: ['DM Sans', 'system-ui', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace'],
-                    },
-                    colors: {
-                        slate: {
-                            950: '#020617',
-                            900: '#0f172a',
-                            850: '#131c31',
-                            800: '#1e293b',
-                        },
-                        cyan: {
-                            400: '#22d3ee',
-                            500: '#00d4ff',
-                        },
-                        amber: {
-                            400: '#fbbf24',
-                            500: '#f59e0b',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
-
-
-    
-    <style>
-        html {
-            scroll-behavior: smooth;
-            scroll-padding-top: 80px;
-        }
-
-        body {
-            background-color: #0f172a;
-            color: #e2e8f0;
-        }
-
-        /* Noise texture overlay */
-        body::before {
-            content: '';
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            opacity: 0.03;
-            pointer-events: none;
-            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-            z-index: 9999;
-        }
-
-        /* Gradient text */
-        .gradient-text {
-            background: linear-gradient(135deg, #00d4ff 0%, #22d3ee 50%, #fbbf24 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-        }
-
-        /* Hamburger menu */
-        .hamburger span {
-            display: block;
-            width: 24px;
-            height: 2px;
-            background: #e2e8f0;
-            transition: all 0.3s ease;
-        }
-        .hamburger.active span:nth-child(1) {
-            transform: rotate(45deg) translate(5px, 5px);
-        }
-        .hamburger.active span:nth-child(2) {
-            opacity: 0;
-        }
-        .hamburger.active span:nth-child(3) {
-            transform: rotate(-45deg) translate(7px, -6px);
-        }
-        .mobile-menu {
-            opacity: 0;
-            transform: translateY(-10px);
-            transition: all 0.3s ease;
-            pointer-events: none;
-        }
-        .mobile-menu.active {
-            opacity: 1;
-            transform: translateY(0);
-            display: block !important;
-            pointer-events: auto;
-        }
-
-        /* Horizontal rule accent */
-        .hr-accent {
-            height: 1px;
-            background: linear-gradient(90deg, transparent, #00d4ff, transparent);
-        }
-
-        /* Typing cursor */
-        .typing-cursor {
-            display: inline-block;
-            width: 3px;
-            height: 1em;
-            background-color: #00d4ff;
-            margin-left: 4px;
-            animation: blink 1s infinite;
-            vertical-align: text-bottom;
-        }
-
-        @keyframes blink {
-            0%, 49% { opacity: 1; }
-            50%, 100% { opacity: 0; }
-        }
-    </style>
-
-    <link rel="stylesheet" href="site.css">
+<title>Manage AI Agents: Create, Export, Transfer | AI Maestro</title>
+<meta name="description" content="Complete guide to managing AI agents in AI Maestro. Create agents, configure settings, export/import for portability, and transfer between hosts.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="23blocks">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://aimaestro.sh/agent-management.html">
+<meta property="og:title" content="Agent Management - AI Maestro">
+<meta property="og:description" content="Create, configure, and manage your AI coding agents from one dashboard.">
+<meta property="og:image" content="https://aimaestro.sh/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="AI Maestro - Orchestrate your AI coding agents">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="AI Maestro">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Agent Management - AI Maestro">
+<meta name="twitter:description" content="Create, configure, and manage your AI coding agents.">
+<meta name="twitter:image" content="https://aimaestro.sh/og-image.png">
+<meta name="twitter:creator" content="@jkpelaez">
+<meta name="keywords" content="AI agent management, create AI agent, export AI agent, import AI agent, transfer AI agent, agent configuration, portable agents, AI agent backup, agent memory">
+<link rel="canonical" href="https://aimaestro.sh/agent-management.html">
 </head>
-<body class="docs-legacy font-sans antialiased">
-    <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-W72WHGDW"
-    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-
-    
-    <!-- Copy for AI Button -->
-    <button
-        onclick="copyForAI()"
-        class="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2 bg-slate-800 border border-slate-700 text-cyan-400 font-mono text-sm rounded hover:bg-slate-700 hover:border-cyan-500/50 transition-all duration-200"
-        title="Copy this page for AI assistants">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-        </svg>
-        COPY FOR AI
-    </button>
-
-
-    
-    <a class="skip" href="#doc-start">Skip to content</a>
-    <header class="site-header">
-        <a class="site-mark" href="/">
-            <img src="logo-constellation.svg" alt="" width="28" height="28">
-            <span>AI Maestro</span>
-        </a>
-        <button class="site-menu" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
-        <nav id="site-nav" class="site-nav" aria-label="Documentation">
-            <a href="/#start">Start</a>
-            <a href="/#guides">Guides</a>
-            <a href="/#operate" aria-current="location">Operate</a>
-            <a href="/#reference">Reference</a>
-            <a class="is-split" href="https://getaimaestro.com/">Ecosystem</a>
-            <a href="/#help">Help</a>
-            <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
-        </nav>
-    </header>
-    <p class="site-place"><a href="/#operate">Operate</a> · Agents</p>
-    <span id="doc-start"></span>
-<!-- Hero Section -->
-    <section class="relative py-24 overflow-hidden">
-        <!-- Background Effects -->
-        <div class="absolute inset-0 bg-gradient-to-b from-slate-950 via-slate-900 to-slate-900"></div>
-        <div class="absolute top-0 left-1/4 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl"></div>
-        <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl"></div>
-
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
-            <div class="text-center max-w-4xl mx-auto">
-                <p class="text-2xl md:text-3xl font-display font-medium text-slate-400 mb-4" id="announcement"><span class="typing-cursor"></span></p>
-                <h1 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight leading-tight mb-6">
-                    <span class="gradient-text">Your Agents, Your Way</span>
-                </h1>
-                <p class="text-xl text-slate-400 mb-10 leading-relaxed max-w-2xl mx-auto">
-                    Full lifecycle management for your AI agents. Create new agents, configure settings, export/import for backup and sharing, and transfer between hosts.
-                </p>
-                <div class="flex flex-col sm:flex-row gap-4 justify-center">
-                    <a href="#create-agent" class="inline-flex items-center gap-2 px-8 py-4 rounded-lg bg-cyan-500 text-slate-900 font-bold text-lg hover:bg-cyan-400 transition-all duration-200 no-underline">
-                        Create Your First Agent
-                    </a>
-                    <a href="#portable-agents" class="inline-flex items-center gap-2 px-8 py-4 rounded-lg bg-slate-800 text-white font-bold text-lg border border-slate-700 hover:border-cyan-500/50 hover:bg-slate-700 transition-all duration-200 no-underline">
-                        Export & Import
-                    </a>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- Who Benefits Section -->
-    <section class="py-12 bg-slate-900/50 border-y border-slate-800">
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-            <h2 class="text-center font-display text-xl font-semibold text-slate-400 mb-8">Agent management for every scale</h2>
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <!-- Developer -->
-                <div class="bg-slate-800/30 rounded-xl p-4 border border-slate-700/50 text-center">
-                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-green-500/30 to-green-600/10 border border-green-500/50 flex items-center justify-center mx-auto mb-3">
-                        <span class="text-lg">👤</span>
-                    </div>
-                    <span class="px-2 py-0.5 bg-green-500/10 text-green-400 border border-green-500/30 rounded-full text-xs font-mono">Developer</span>
-                    <p class="text-xs text-slate-500 mt-2">Backup before laptop upgrade</p>
-                </div>
-                <!-- Startup -->
-                <div class="bg-slate-800/30 rounded-xl p-4 border border-slate-700/50 text-center">
-                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-amber-500/30 to-amber-600/10 border border-amber-500/50 flex items-center justify-center mx-auto mb-3">
-                        <span class="text-lg">👥</span>
-                    </div>
-                    <span class="px-2 py-0.5 bg-amber-500/10 text-amber-400 border border-amber-500/30 rounded-full text-xs font-mono">Startup</span>
-                    <p class="text-xs text-slate-500 mt-2">Transfer agents to new hires</p>
-                </div>
-                <!-- Team -->
-                <div class="bg-slate-800/30 rounded-xl p-4 border border-slate-700/50 text-center">
-                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-purple-500/30 to-purple-600/10 border border-purple-500/50 flex items-center justify-center mx-auto mb-3">
-                        <span class="text-lg">👥</span>
-                    </div>
-                    <span class="px-2 py-0.5 bg-purple-500/10 text-purple-400 border border-purple-500/30 rounded-full text-xs font-mono">Team</span>
-                    <p class="text-xs text-slate-500 mt-2">Clone across servers</p>
-                </div>
-                <!-- Company -->
-                <div class="bg-slate-800/30 rounded-xl p-4 border border-slate-700/50 text-center">
-                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-cyan-500/30 to-cyan-600/10 border border-cyan-500/50 flex items-center justify-center mx-auto mb-3">
-                        <span class="text-lg">🏢</span>
-                    </div>
-                    <span class="px-2 py-0.5 bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 rounded-full text-xs font-mono">Company</span>
-                    <p class="text-xs text-slate-500 mt-2">Deploy standardized agents</p>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- Create Agent Section -->
-    <section id="create-agent" class="py-20 bg-slate-950">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="text-center mb-16">
-                <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-4 gradient-text">Create New Agents</h2>
-                <p class="text-xl text-slate-400">Spin up new AI agents in seconds</p>
-            </div>
-
-            <!-- Demo Video -->
-            <div class="max-w-4xl mx-auto mb-16">
-                <div class="rounded-2xl overflow-hidden border border-slate-700 shadow-2xl shadow-cyan-500/10">
-                    <video
-                        autoplay
-                        loop
-                        muted
-                        playsinline
-                        class="w-full"
-                        poster="images/aiteam-web.png"
-                    >
+<body class="docs-guide">
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-W72WHGDW"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="nav docs-nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="AI Maestro docs, home"><svg viewBox="0 0 200 200" width="24" height="24" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span><span class="brand-sub">docs</span></a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links"><span></span><b class="sr">Menu</b></button>
+    <nav class="nav-links" id="nav-links" aria-label="Documentation">
+      <a href="/#start">Start</a>
+      <a href="/#guides">Guides</a>
+      <a href="/#operate" aria-current="page">Operate</a>
+      <a href="/#reference">Reference</a>
+      <a href="/#help">Help</a>
+      <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
+      <a class="out" href="https://getaimaestro.com/">getaimaestro.com</a>
+      <a class="btn btn-primary btn-sm" href="/#install">Install</a>
+    </nav>
+  </div>
+</header>
+<p class="site-place"><a href="/#operate">Operate</a> · Agents</p>
+<main id="main" class="docs-main">
+<div class="guide" id="doc-start">
+<section class="head">
+<h1>Create, move and keep your agents</h1>
+<p>Create an agent from the dashboard or the command line. Give it a type. Export it to a file, or move it to another computer.</p>
+</section>
+<section id="create-agent">
+<h2>Create an agent</h2>
+<figure><video poster="images/aiteam-web.png" controls muted playsinline preload="metadata">
                         <source src="videos/creating_agent.mp4" type="video/mp4">
                         Your browser does not support the video tag.
-                    </video>
+                    </video><figcaption>Creating an agent in the dashboard.</figcaption></figure>
+<ol>
+<li>Click <strong>+</strong>. The form asks four things: the name, where it works, where it runs, and what runs it.</li>
+<li>The folder defaults to <code>~/agents/&lt;name&gt;</code>. "Where it runs" lists this computer, Docker, and your other computers.</li>
+<li>AI Maestro starts the program in the agent's terminal.</li>
+</ol>
+<p>From a terminal: <code>aimaestro-agent.sh create &lt;name&gt;</code>. Add <code>--type lola</code> or <code>--type jarvis</code> for a type, and <code>--no-session</code> to create it without starting it.</p>
+</section>
+<section id="configuration">
+<h2>Configure an agent</h2>
+<div class="grid">
+<div class="cell"><h3>Name and alias</h3><p>The display name shows in the dashboard. The alias is the short name for messages and the command line.</p></div>
+<div class="cell"><h3>Description</h3><p>Say what the agent is for.</p></div>
+<div class="cell"><h3>Folder and repositories</h3><p>The terminal's working folder, and the git repositories the agent owns.</p></div>
+<div class="cell"><h3>Host</h3><p>This computer, or one of your peers.</p></div>
+</div>
+</section>
+<section id="agent-types">
+                <h2>Agent types</h2>
+                <p>Every agent has a type: skills, plus composition.</p>
+            <p>AI Maestro is the container and orchestrator for agents. With the open protocols (AMP, AID, ADP, AFP and Agent Actions) it is the common framework that agents run on. Skills shape how the agent's one session works. Composition adds parts that run beside the session, on their own models, coordinated with it.</p>
+            <div class="grid">
+                <div class="cell">
+                    <h3>Simple</h3>
+                    <p>One session running any program: Claude Code, Codex, Grok Build and others. The default. An agent with no type is simple.</p>
                 </div>
-                <p class="text-center text-sm text-slate-500 mt-4">Creating a new agent in AI Maestro</p>
-            </div>
-
-            <div class="grid md:grid-cols-3 gap-8">
-                <div class="group relative">
-                    <div class="absolute -inset-0.5 bg-gradient-to-r from-cyan-500/30 to-cyan-600/30 rounded-2xl blur opacity-0 group-hover:opacity-75 transition duration-500"></div>
-                    <div class="relative bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:border-cyan-500/50 transition-all duration-300 text-center h-full">
-                        <div class="w-16 h-16 bg-cyan-500/10 border border-cyan-500/30 rounded-full flex items-center justify-center mx-auto mb-6">
-                            <svg class="w-8 h-8 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
-                            </svg>
-                        </div>
-                        <h3 class="text-xl font-display font-bold mb-3 text-white">One-Click Creation</h3>
-                        <p class="text-slate-400">
-                            Click the + button, enter a name and optional working directory. That's it - your agent is ready in seconds.
-                        </p>
-                    </div>
+                <div class="cell">
+                    <h3>Lola</h3>
+                    <p>Skills only. One session on the open <a href="https://github.com/23blocks-OS/lolabot">lolabot framework</a>: a brain folder, memory and working habits.</p>
                 </div>
-
-                <div class="group relative">
-                    <div class="absolute -inset-0.5 bg-gradient-to-r from-purple-500/30 to-purple-600/30 rounded-2xl blur opacity-0 group-hover:opacity-75 transition duration-500"></div>
-                    <div class="relative bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:border-purple-500/50 transition-all duration-300 text-center h-full">
-                        <div class="w-16 h-16 bg-purple-500/10 border border-purple-500/30 rounded-full flex items-center justify-center mx-auto mb-6">
-                            <svg class="w-8 h-8 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                            </svg>
-                        </div>
-                        <h3 class="text-xl font-display font-bold mb-3 text-white">Visual Progress</h3>
-                        <p class="text-slate-400">
-                            See the creation progress in real-time. Know exactly when your agent is ready to use.
-                        </p>
-                    </div>
-                </div>
-
-                <div class="group relative">
-                    <div class="absolute -inset-0.5 bg-gradient-to-r from-amber-500/30 to-amber-600/30 rounded-2xl blur opacity-0 group-hover:opacity-75 transition duration-500"></div>
-                    <div class="relative bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:border-amber-500/50 transition-all duration-300 text-center h-full">
-                        <div class="w-16 h-16 bg-amber-500/10 border border-amber-500/30 rounded-full flex items-center justify-center mx-auto mb-6">
-                            <svg class="w-8 h-8 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
-                            </svg>
-                        </div>
-                        <h3 class="text-xl font-display font-bold mb-3 text-white">Instant Terminal</h3>
-                        <p class="text-slate-400">
-                            Your new agent's terminal is ready immediately. Start coding with Claude Code, Codex, or any AI assistant.
-                        </p>
-                    </div>
+                <div class="cell">
+                    <h3>Jarvis</h3>
+                    <p>Skills plus composition. The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. Its parts come from a private module. Without it, a Jarvis agent works through its main session.</p>
                 </div>
             </div>
-        </div>
+            <p>Set the type in the agent profile or the create wizard. Turn on Settings, Experiments, "Jarvis agent support" first. The type is saved with the agent and moves with it when you export, import or transfer it. Your own types: a git repo with <code>agent-type.json</code> that builds on Simple, Lola, Jarvis or another type. Add it in Settings, Agent types, from its repo URL; it is pinned to a commit, and you can check for updates, update or remove it there. A type that needs server code names the <a href="/modules.html">module</a> it needs.</p>
     </section>
-
-    <!-- Agent Configuration Section -->
-    <section id="configuration" class="py-20 bg-slate-900">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="text-center mb-16">
-                <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-4 gradient-text">Configure Your Agents</h2>
-                <p class="text-xl text-slate-400">Customize each agent's settings, appearance, and behavior</p>
-            </div>
-
-            <div class="grid md:grid-cols-2 gap-8">
-                <div class="bg-slate-800/50 rounded-2xl p-8 border border-slate-700">
-                    <h3 class="text-xl font-display font-bold mb-4 text-white">Display Settings</h3>
-                    <ul class="space-y-3 text-slate-300">
-                        <li class="flex items-start gap-3">
-                            <svg class="w-5 h-5 text-cyan-400 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
-                            </svg>
-                            <span><strong class="text-white">Display Name:</strong> Friendly name shown in the dashboard</span>
-                        </li>
-                        <li class="flex items-start gap-3">
-                            <svg class="w-5 h-5 text-cyan-400 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
-                            </svg>
-                            <span><strong class="text-white">Alias:</strong> Short identifier for messaging and CLI</span>
-                        </li>
-                        <li class="flex items-start gap-3">
-                            <svg class="w-5 h-5 text-cyan-400 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
-                            </svg>
-                            <span><strong class="text-white">Description:</strong> Document what this agent is for</span>
-                        </li>
-                    </ul>
-                </div>
-
-                <div class="bg-slate-800/50 rounded-2xl p-8 border border-slate-700">
-                    <h3 class="text-xl font-display font-bold mb-4 text-white">Working Environment</h3>
-                    <ul class="space-y-3 text-slate-300">
-                        <li class="flex items-start gap-3">
-                            <svg class="w-5 h-5 text-cyan-400 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
-                            </svg>
-                            <span><strong class="text-white">Working Directory:</strong> Default path for the agent's terminal</span>
-                        </li>
-                        <li class="flex items-start gap-3">
-                            <svg class="w-5 h-5 text-cyan-400 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
-                            </svg>
-                            <span><strong class="text-white">Git Repositories:</strong> Link repos for automatic detection</span>
-                        </li>
-                        <li class="flex items-start gap-3">
-                            <svg class="w-5 h-5 text-cyan-400 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                                <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
-                            </svg>
-                            <span><strong class="text-white">Host Assignment:</strong> Run on local or remote peers</span>
-                        </li>
-                    </ul>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- Agent Types Section -->
-    <section id="agent-types" class="py-20 bg-slate-950">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="text-center mb-16">
-                <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-4 gradient-text">Agent Types</h2>
-                <p class="text-xl text-slate-400">Every agent has a type: skills plus composition</p>
-            </div>
-
-            <p class="max-w-3xl mx-auto text-slate-300 mb-12">AI Maestro is the container and orchestrator for agents. With the open protocols (AMP, AID, ADP, AFP and Agent Actions) it is the common framework that agents run on. Skills shape how the agent's one session works. Composition adds parts that run beside the session, on their own models, coordinated with it.</p>
-
-            <div class="grid md:grid-cols-3 gap-8">
-                <div class="bg-slate-800/50 rounded-2xl p-8 border border-slate-700">
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Simple</h3>
-                    <p class="text-slate-300">One session running any program: Claude Code, Codex, Grok Build and others. The default. An agent with no type is simple.</p>
-                </div>
-                <div class="bg-slate-800/50 rounded-2xl p-8 border border-slate-700">
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Lola</h3>
-                    <p class="text-slate-300">Skills only. One session on the open <a href="https://github.com/23blocks-OS/lolabot" class="text-cyan-400 hover:underline">lolabot framework</a>: a brain folder, memory and working habits.</p>
-                </div>
-                <div class="bg-slate-800/50 rounded-2xl p-8 border border-slate-700">
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Jarvis</h3>
-                    <p class="text-slate-300">Skills plus composition. The session plus a cerebellum, a fast voice part that talks, looks and listens at the agent's devices and hands real work to the main session. Its parts come from a private module. Without it, a Jarvis agent works through its main session.</p>
-                </div>
-            </div>
-
-            <p class="max-w-3xl mx-auto text-slate-400 mt-12">Set the type in the agent profile or the create wizard. Turn on Settings, Experiments, "Jarvis agent support" first. The type is saved with the agent and moves with it when you export, import or transfer it. Your own types: a git repo with <code>agent-type.json</code> that builds on Simple, Lola, Jarvis or another type. Add it in Settings, Agent types, from its repo URL; it is pinned to a commit, and you can check for updates, update or remove it there. A type that needs server code names the <a href="/modules.html" class="text-cyan-400">module</a> it needs.</p>
-        </div>
-    </section>
-
-    <!-- Portable Agents Section -->
-    <section id="portable-agents" class="py-20 bg-slate-950 relative overflow-hidden">
-        <!-- Background glow -->
-        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-cyan-500/5 rounded-full blur-3xl"></div>
-
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
-            <div class="text-center mb-16">
-                <div class="inline-flex items-center gap-2 px-4 py-2 bg-cyan-500/10 border border-cyan-500/30 rounded-full text-cyan-400 text-sm font-semibold mb-4">
-                    <span>NEW in v0.15.0</span>
-                </div>
-                <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-4 gradient-text">Portable Agents</h2>
-                <p class="text-xl text-slate-400">Export, transfer, clone, and backup your AI agents across any machine</p>
-            </div>
-
-            <div class="grid md:grid-cols-2 gap-8 mb-12">
-                <div class="group relative">
-                    <div class="absolute -inset-0.5 bg-gradient-to-r from-cyan-500/30 to-cyan-600/30 rounded-2xl blur opacity-0 group-hover:opacity-75 transition duration-500"></div>
-                    <div class="relative bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:border-cyan-500/50 transition-all duration-300 h-full">
-                        <div class="w-12 h-12 bg-cyan-500/10 border border-cyan-500/30 rounded-lg flex items-center justify-center mb-6">
-                            <svg class="w-6 h-6 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
-                            </svg>
-                        </div>
-                        <h3 class="text-xl font-display font-bold mb-3 text-white">Export Agents</h3>
-                        <p class="text-slate-400 mb-4">
-                            Export any agent to a portable <code class="bg-slate-800 px-1.5 py-0.5 rounded text-cyan-400 text-sm">.zip</code> file. Includes configuration, memory database, message history, and git repository references.
-                        </p>
-                        <div class="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                            <p class="text-sm font-mono text-slate-400">
-                                Agent Settings &rarr; Export &rarr; Downloads .zip file
-                            </p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="group relative">
-                    <div class="absolute -inset-0.5 bg-gradient-to-r from-blue-500/30 to-blue-600/30 rounded-2xl blur opacity-0 group-hover:opacity-75 transition duration-500"></div>
-                    <div class="relative bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:border-blue-500/50 transition-all duration-300 h-full">
-                        <div class="w-12 h-12 bg-blue-500/10 border border-blue-500/30 rounded-lg flex items-center justify-center mb-6">
-                            <svg class="w-6 h-6 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
-                            </svg>
-                        </div>
-                        <h3 class="text-xl font-display font-bold mb-3 text-white">Import Anywhere</h3>
-                        <p class="text-slate-400 mb-4">
-                            Drop <code class="bg-slate-800 px-1.5 py-0.5 rounded text-cyan-400 text-sm">.zip</code> files into AI Maestro on any machine. Automatically restores configuration, memory, and messages.
-                        </p>
-                        <div class="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                            <p class="text-sm font-mono text-slate-400">
-                                New Host &rarr; Import Agent &rarr; Select file &rarr; Restored!
-                            </p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="group relative">
-                    <div class="absolute -inset-0.5 bg-gradient-to-r from-purple-500/30 to-purple-600/30 rounded-2xl blur opacity-0 group-hover:opacity-75 transition duration-500"></div>
-                    <div class="relative bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:border-purple-500/50 transition-all duration-300 h-full">
-                        <div class="w-12 h-12 bg-purple-500/10 border border-purple-500/30 rounded-lg flex items-center justify-center mb-6">
-                            <svg class="w-6 h-6 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
-                            </svg>
-                        </div>
-                        <h3 class="text-xl font-display font-bold mb-3 text-white">Clone Agents</h3>
-                        <p class="text-slate-400 mb-4">
-                            Create copies of agents on the same machine or across hosts. Perfect for spinning up multiple similar agents.
-                        </p>
-                        <div class="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                            <p class="text-sm font-mono text-slate-400">
-                                Export &rarr; Import on same machine &rarr; New clone
-                            </p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="group relative">
-                    <div class="absolute -inset-0.5 bg-gradient-to-r from-green-500/30 to-green-600/30 rounded-2xl blur opacity-0 group-hover:opacity-75 transition duration-500"></div>
-                    <div class="relative bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:border-green-500/50 transition-all duration-300 h-full">
-                        <div class="w-12 h-12 bg-green-500/10 border border-green-500/30 rounded-lg flex items-center justify-center mb-6">
-                            <svg class="w-6 h-6 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
-                            </svg>
-                        </div>
-                        <h3 class="text-xl font-display font-bold mb-3 text-white">Backup & Restore</h3>
-                        <p class="text-slate-400 mb-4">
-                            Keep backups of your critical agents. Restore from any point in time. Perfect for disaster recovery.
-                        </p>
-                        <div class="bg-slate-800/50 rounded-lg p-4 border border-slate-700">
-                            <p class="text-sm font-mono text-slate-400">
-                                Weekly exports &rarr; Cloud storage &rarr; Instant recovery
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- What's Included -->
-            <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700">
-                <h3 class="text-2xl font-display font-bold mb-6 text-white text-center">What's in an Export?</h3>
-                <div class="grid md:grid-cols-4 gap-6">
-                    <div class="text-center">
-                        <div class="w-12 h-12 bg-slate-800 border border-slate-700 rounded-lg flex items-center justify-center mx-auto mb-3">
-                            <svg class="w-6 h-6 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-                            </svg>
-                        </div>
-                        <p class="font-medium text-white">Configuration</p>
-                        <p class="text-sm text-slate-500">Registry settings</p>
-                    </div>
-                    <div class="text-center">
-                        <div class="w-12 h-12 bg-slate-800 border border-slate-700 rounded-lg flex items-center justify-center mx-auto mb-3">
-                            <svg class="w-6 h-6 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/>
-                            </svg>
-                        </div>
-                        <p class="font-medium text-white">Memory DB</p>
-                        <p class="text-sm text-slate-500">CozoDB database</p>
-                    </div>
-                    <div class="text-center">
-                        <div class="w-12 h-12 bg-slate-800 border border-slate-700 rounded-lg flex items-center justify-center mx-auto mb-3">
-                            <svg class="w-6 h-6 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
-                            </svg>
-                        </div>
-                        <p class="font-medium text-white">Messages</p>
-                        <p class="text-sm text-slate-500">Inbox & sent</p>
-                    </div>
-                    <div class="text-center">
-                        <div class="w-12 h-12 bg-slate-800 border border-slate-700 rounded-lg flex items-center justify-center mx-auto mb-3">
-                            <svg class="w-6 h-6 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/>
-                            </svg>
-                        </div>
-                        <p class="font-medium text-white">Git Repos</p>
-                        <p class="text-sm text-slate-500">Remote URLs</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- CTA -->
-    <section class="py-20 relative overflow-hidden bg-slate-900">
-        <!-- Background Effects -->
-        <div class="absolute top-0 left-1/4 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl"></div>
-        <div class="absolute bottom-0 right-1/4 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl"></div>
-
-        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative">
-            <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-6">
-                <span class="gradient-text">Ready to Manage</span><br/>
-                <span class="text-white">Your AI Agents?</span>
-            </h2>
-            <p class="text-xl text-slate-400 mb-8">
-                Get started with AI Maestro and manage your AI agents from one dashboard.
-            </p>
-            <div class="flex flex-col sm:flex-row gap-4 justify-center">
-                <a href="https://github.com/23blocks-OS/ai-maestro#readme" target="_blank" class="inline-flex items-center gap-2 px-8 py-4 rounded-lg bg-cyan-500 text-slate-900 font-bold text-lg hover:bg-cyan-400 transition-all duration-200 no-underline">
-                    Get Started
-                </a>
-                <a href="/" class="inline-flex items-center gap-2 px-8 py-4 rounded-lg bg-slate-800 text-white font-bold text-lg border border-slate-700 hover:border-cyan-500/50 hover:bg-slate-700 transition-all duration-200 no-underline">
-                    Back to Overview
-                </a>
-            </div>
-        </div>
-    </section>
-
-    
-    <!-- Footer -->
-    <footer class="py-16 pb-8 bg-slate-950 border-t border-slate-800 px-4 md:px-8">
-        <div class="max-w-7xl mx-auto">
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-12 mb-12">
-                <div class="md:col-span-2">
-                    <div class="flex items-center gap-3 mb-4">
-                        <img src="logo-constellation.svg" alt="AI Maestro" class="w-10 h-10">
-                        <span class="font-display font-bold text-xl text-white">AI MAESTRO</span>
-                    </div>
-                    <p class="text-slate-400 leading-relaxed max-w-md">The future of work platform. Orchestrate multiple AI coding agents from one dashboard.</p>
-                    <div class="flex items-center gap-4 mt-6">
-                        <a href="https://github.com/23blocks-OS/ai-maestro" target="_blank" class="text-slate-400 hover:text-cyan-400 transition-colors">
-                            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" clip-rule="evenodd"/></svg>
-                        </a>
-                        <a href="https://x.com/jkpelaez" target="_blank" class="text-slate-400 hover:text-cyan-400 transition-colors">
-                            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-                        </a>
-                    </div>
-                </div>
-                <div>
-                    <h3 class="font-display font-bold text-white mb-4">Resources</h3>
-                    <ul class="space-y-3">
-                        <li><a href="https://github.com/23blocks-OS/ai-maestro#readme" class="text-slate-400 hover:text-cyan-400 transition-colors no-underline">Documentation</a></li>
-                        <li><a href="https://github.com/23blocks-OS/ai-maestro/issues" class="text-slate-400 hover:text-cyan-400 transition-colors no-underline">Issues</a></li>
-                        <li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md" class="text-slate-400 hover:text-cyan-400 transition-colors no-underline">Contributing</a></li>
-                    </ul>
-                </div>
-                <div>
-                    <h3 class="font-display font-bold text-white mb-4">Built by</h3>
-                    <p class="text-slate-400">
-                        <a href="https://x.com/jkpelaez" target="_blank" class="hover:text-cyan-400 transition-colors no-underline">Juan Pelaez</a> @ <a href="https://23blocks.com" target="_blank" class="hover:text-cyan-400 transition-colors no-underline">23blocks</a>
-                    </p>
-                    <p class="text-slate-500 text-sm mt-2">Made with <span class="text-red-500">&#9829;</span> in Boulder, CO</p>
-                    <p class="text-slate-500 text-sm">Coded with Claude</p>
-                </div>
-            </div>
-            <div class="pt-8 border-t border-slate-800 text-center">
-                <p class="text-slate-500 text-sm">&copy; 2025 Juan Pelaez / 23blocks. MIT License.</p>
-            </div>
-        </div>
-    </footer>
-
-
-    <!-- Copy for AI functionality -->
-    <script src="copy-for-ai.js"></script>
-
-    <!-- Typing animation -->
-    <script>
-        const announcement = document.getElementById('announcement');
-        const text = "Your agents go where you go.";
-        const cursor = announcement.querySelector('.typing-cursor');
-        let charIndex = 0;
-
-        function typeCharacter() {
-            if (charIndex < text.length) {
-                const char = text[charIndex];
-                const textNode = document.createTextNode(char);
-                announcement.insertBefore(textNode, cursor);
-                charIndex++;
-                setTimeout(typeCharacter, 50);
-            }
-        }
-
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            announcement.insertBefore(document.createTextNode(text), cursor);
-        } else {
-            setTimeout(typeCharacter, 800);
-        }
-    </script>
-    <script src="site.js"></script>
+<section id="portable-agents">
+<h2>Export, import and move</h2>
+<h3>Export</h3>
+<p>Open the agent's profile and choose Export Agent. You get a .zip file with:</p>
+<ul>
+<li>its settings and registry entry;</li>
+<li>its database, with memory and the message index;</li>
+<li>its messages: inbox, sent and archived;</li>
+<li>its canvas pages, skills, hooks, messaging keys and avatar, and its devices if you choose;</li>
+<li>the addresses of its git repositories.</li>
+</ul>
+<h3>Import</h3>
+<p>On any computer, choose Import Agent and pick the file. AI Maestro can clone the repositories the export names.</p>
+<h3>Move to another computer</h3>
+<p>Choose Transfer to Another Host. <strong>Clone</strong>, the default, keeps the original. <strong>Move</strong> takes it off this computer. The repositories are cloned again on the new one. <a href="/multi-computer.html#portable-agents">Several computers</a></p>
+<h3>Sleep and wake</h3>
+<p>Hibernate an agent to free its terminal. Wake it later, and pick the program it wakes in.</p>
+<p>An agent that runs in its own machine cannot be exported or transferred.</p>
+</section>
+<section>
+<h2>Next</h2>
+<div class="grid">
+<a href="/single-computer.html">One computer<p>Several agents on the machine in front of you.</p></a>
+<a href="/multi-computer.html">Several computers<p>Add a computer once; its agents join the dashboard.</p></a>
+<a href="/agent-intelligence.html">Intelligence<p>Code graph and memory.</p></a>
+<a href="/modules.html">Modules<p>Add features without forking.</p></a>
+</div>
+</section>
+</div>
+</main>
+<footer class="footer">
+  <div class="wrap">
+    <div class="cols docs-cols">
+      <div>
+        <a class="brand" href="/"><svg viewBox="0 0 200 200" width="20" height="20" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span></a>
+        <p style="margin-top:14px;max-width:28em">Open-source orchestration you run yourself. MIT License.</p>
+      </div>
+      <div><h2>This site</h2><ul><li><a href="/#install">Install</a></li><li><a href="/single-computer.html#quickstart">One computer</a></li><li><a href="https://getaimaestro.com/">getaimaestro.com</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro">GitHub</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md">Contributing</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/LICENSE">License (MIT)</a></li><li><button class="linkish" type="button" data-copy-ai>Copy this page for AI</button></li></ul></div>
+    </div>
+    <div class="fine"><span>© 2025–2026 Juan Peláez / 23blocks. MIT License.</span><span>Apple, the Apple logo, iPhone, and App Store are trademarks of Apple Inc., registered in the U.S. and other countries.</span></div>
+  </div>
+</footer>
+<script src="assets/js/maestro.js" defer></script>
 </body>
 </html>

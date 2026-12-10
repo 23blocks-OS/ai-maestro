@@ -1,0 +1,120 @@
+/* aimaestro.sh · the docs site · draft 1 (Blaine, 2026-12-10)
+   Built on maestro.css, the foundation shared with getaimaestro.com: same paper, ink, type and components.
+   The docs read in sans (Geist) for scanning; titles are Newsreader, as on the website; code is Geist Mono.
+   One column, 960px at most; running text stays near 70 characters. */
+
+.brand-sub{font:400 13px/1 var(--mono);color:var(--stone);margin-left:2px;padding:4px 6px;border:1px solid var(--hairline);border-radius:3px}
+.docs-nav .nav-links{gap:22px}
+.docs-nav .nav-links a.out{color:var(--stone)}
+@media (max-width:1100px) and (min-width:861px){.docs-nav .nav-links{gap:16px}.docs-nav .nav-links a{font-size:14px}.docs-nav .out{display:none}}
+
+/* the place line: where you are */
+.site-place{max-width:calc(960px + 2 * var(--margin));margin:0 auto;padding:14px var(--margin) 0;font-size:14px;color:var(--stone)}
+.site-place a{color:var(--graphite);text-decoration:none}
+.site-place a:hover{color:var(--ink);text-decoration:underline}
+
+/* the column */
+.docs-main{max-width:calc(960px + 2 * var(--margin));margin:0 auto;padding:0 var(--margin) var(--s8)}
+.docs-main p,.docs-main li,.docs-main dd{max-width:44em}
+.docs-main > * + *{margin-top:var(--s7)}
+
+/* titles: Newsreader, like the website */
+.docs-main h1{font:380 clamp(36px, 4.2vw, 56px)/1.08 var(--serif);font-variation-settings:"opsz" 60;letter-spacing:-.015em;color:var(--ink);text-wrap:balance;max-width:18em}
+.docs-home .sheet h1{font-size:var(--t-display);font-weight:360;letter-spacing:-.02em;font-variation-settings:"opsz" 72}
+.docs-main h2{font:400 clamp(26px, 2.4vw, 34px)/1.18 var(--serif);font-variation-settings:"opsz" 36;letter-spacing:-.01em;color:var(--ink);text-wrap:balance;margin-top:var(--s6)}
+.docs-main h3{font:560 18px/1.4 var(--sans);color:var(--ink);margin-top:var(--s4)}
+.docs-main h4{font:560 16px/1.4 var(--sans);color:var(--ink);margin-top:var(--s3)}
+.docs-main h2 + p,.docs-main h3 + p,.docs-main h4 + p{margin-top:8px}
+
+/* running text */
+.docs-main p,.docs-main ul,.docs-main ol{margin-top:14px}
+.docs-main ul,.docs-main ol{padding-left:1.25em}
+.docs-main li + li{margin-top:8px}
+.docs-main ul li::marker{color:var(--mist)}
+.docs-main ol li::marker{font:500 .85em var(--mono);color:var(--stone)}
+.docs-main strong,.docs-main b{font-weight:600;color:var(--ink)}
+.docs-main a{text-decoration-color:var(--mist)}
+.docs-main a:hover{text-decoration-color:currentColor}
+.docs-main code{font:400 .86em/1 var(--mono);background:var(--vellum);padding:.18em .38em;border-radius:3px;color:var(--ink);overflow-wrap:anywhere}
+.docs-main pre{margin-top:16px;font:400 14px/1.65 var(--mono);background:var(--sheet);border:1px solid var(--hairline);border-radius:var(--radius-lg);
+  padding:18px 22px;overflow-x:auto;color:var(--ink);max-width:100%}
+.docs-main pre code{font:inherit;background:none;padding:0;overflow-wrap:normal;white-space:pre}
+.docs-main .cmd{margin-top:20px;max-width:640px}
+.docs-main .cmd code{background:none;padding:0;font-size:var(--t-code)}
+.example-label{font-size:13px!important;color:var(--stone);margin-top:var(--s4)!important}
+.example-label + pre{margin-top:8px}
+.command-note,.command-fallback{font-size:14px;color:var(--stone)}
+.docs-main hr{border:0;border-top:1px solid var(--hairline);margin-block:var(--s5)}
+.docs-main blockquote{margin:16px 0 0;padding-left:20px;border-left:1px solid var(--ink);font-style:italic}
+
+/* tables */
+.docs-main table{width:100%;border-collapse:collapse;margin-top:20px;font-size:15px;line-height:1.55;display:block;overflow-x:auto}
+.docs-main thead th{font:520 var(--t-label)/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--stone);
+  text-align:left;vertical-align:bottom;padding:0 20px 12px 0;border-bottom:1px solid var(--ink);white-space:nowrap}
+.docs-main td,.docs-main tbody th{padding:12px 20px 12px 0;border-bottom:1px solid var(--hairline);vertical-align:top;text-align:left}
+.docs-main tbody th{font-weight:560;color:var(--ink)}
+
+/* images and video */
+.docs-main img,.docs-main video{border:1px solid var(--hairline);border-radius:var(--radius-lg);background:var(--sheet);margin-top:20px;height:auto}
+.docs-main figcaption{margin-top:10px;font-size:14px;color:var(--stone)}
+
+/* details */
+.docs-main details{margin-top:16px;border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline);padding:12px 0}
+.docs-main details + details{margin-top:-1px}
+.docs-main summary{cursor:pointer;font-weight:560;color:var(--ink)}
+
+/* the home page: install sheet and directory */
+.docs-home .docs-main{padding-top:clamp(48px, 6vw, 96px)}
+.lede{font:380 var(--t-lead)/1.5 var(--serif);font-variation-settings:"opsz" 20;color:var(--graphite);margin-top:var(--s3)!important;max-width:36em!important}
+.command-block{margin-top:var(--s5)}
+.conditions li{max-width:44em}
+.atlas{border-top:1px solid var(--hairline);padding-top:var(--s6)}
+.atlas > h2{margin-top:0}
+.atlas section{margin-top:var(--s6)}
+.atlas h3{font:520 var(--t-label)/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--stone);margin:0 0 var(--s2)}
+.dir{list-style:none;padding:0!important;margin:0!important;border-top:1px solid var(--hairline)}
+.dir li{display:grid;grid-template-columns:minmax(11rem, 16rem) minmax(0, 1fr);gap:4px 24px;padding:14px 0;margin:0!important;border-bottom:1px solid var(--hairline);max-width:none!important}
+.dir li a{font-weight:560;color:var(--ink);text-decoration:none}
+.dir li a:hover{text-decoration:underline}
+.dir li p{margin:0!important;color:var(--stone);font-size:15px}
+.atlas section > div + div{margin-top:var(--s3)}
+@media (max-width:640px){.dir li{grid-template-columns:minmax(0,1fr)}}
+
+/* a guide: the quickstart band, then the guide */
+.quick{padding-top:clamp(40px, 5vw, 72px)}
+.quick ol{margin-top:var(--s4)}
+.guide > section{padding-top:var(--s6);border-top:1px solid var(--hairline);margin-top:var(--s6)}
+.guide > section:first-child{margin-top:0}
+.guide > section > h2:first-child{margin-top:0}
+.eyebrow{margin-top:var(--s6)!important}
+.eyebrow + h1{margin-top:var(--s2)}
+
+/* card grids from the old pages: kept as a grid, drawn as hairline cells */
+.grid{display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:0 var(--s5);margin-top:var(--s4)}
+.grid > .cell{padding:18px 0 22px;border-top:1px solid var(--hairline);min-width:0}
+.grid > .cell > :first-child,.cell > h3:first-child{margin-top:0}
+.cell h3{font-size:16px;margin-top:0}
+.cell p,.cell li{font-size:15px}
+.cell pre{font-size:13px;padding:12px 14px}
+.grid .grid{grid-template-columns:repeat(auto-fit, minmax(180px, 1fr))}
+.step{font:500 13px/1 var(--mono)!important;color:var(--brass-deep)!important;margin:0 0 10px!important}
+.tag{display:inline-block;font:500 12px/1 var(--sans);color:var(--graphite);border:1px solid var(--hairline);border-radius:3px;padding:5px 7px;margin:4px 6px 0 0;white-space:nowrap}
+a.more{display:inline-block;margin:14px 24px 0 0;font:520 15px/1.4 var(--sans);color:var(--ink)}
+a.more::after{content:" →";color:var(--stone)}
+
+/* the long page for assistants */
+.docs-read .docs-main{padding-top:var(--s6)}
+/* link cards from the old pages: a title, then a short description */
+.grid > a{display:block;padding:14px 0 18px;border-top:1px solid var(--hairline);font-weight:560;color:var(--ink);text-decoration:none;min-width:0}
+.grid > a p{margin-top:4px!important;font-weight:400;font-size:15px;color:var(--stone)}
+.grid > a:hover{text-decoration:underline}
+.cell code{white-space:nowrap}
+/* a guide without a quickstart: the old hero, kept as the page head */
+.guide > section.head{border-top:0;padding-top:clamp(40px, 5vw, 72px);margin-top:0}
+.guide > section.head h1 + p{font:380 var(--t-lead)/1.5 var(--serif);font-variation-settings:"opsz" 20;color:var(--graphite);max-width:36em}
+/* a status that changes what the page means (the AWS page) */
+.status-note{border-left:2px solid var(--brass);padding:4px 0 4px 18px;color:var(--graphite)}
+.guide > section:has(> .status-note:only-child){border-top:0;padding-top:0;margin-top:var(--s5)}
+/* four "Next" links: one row on desktop, two by two below */
+.grid:has(> a:nth-child(4):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:760px){.grid:has(> a:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--s3)}}

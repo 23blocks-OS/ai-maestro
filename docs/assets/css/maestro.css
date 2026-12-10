@@ -1,0 +1,239 @@
+/* =====================================================================
+   AI Maestro · shared foundation · draft 1 (Blaine, 2026-12-10)
+   One stylesheet for getaimaestro.com and aimaestro.sh.
+   Source of truth: brand/ai-maestro-brand.md, sections 7 and 8.
+   Fonts are self-hosted, SIL OFL 1.1 (see assets/fonts/LICENSE-*.txt).
+   ===================================================================== */
+
+/* ---------- 1. Fonts ---------- */
+@font-face{font-family:"Newsreader";font-style:normal;font-weight:200 800;font-display:swap;
+  src:url("../fonts/newsreader-latin-opsz-normal.woff2") format("woff2")}
+@font-face{font-family:"Newsreader";font-style:italic;font-weight:200 800;font-display:swap;
+  src:url("../fonts/newsreader-latin-opsz-italic.woff2") format("woff2")}
+@font-face{font-family:"Geist";font-style:normal;font-weight:100 900;font-display:swap;
+  src:url("../fonts/geist-latin-wght-normal.woff2") format("woff2")}
+@font-face{font-family:"Geist Mono";font-style:normal;font-weight:100 900;font-display:swap;
+  src:url("../fonts/geist-mono-latin-wght-normal.woff2") format("woff2")}
+
+/* ---------- 2. Tokens ---------- */
+:root{
+  /* color: about 90 % paper, ink and graphite; brass on one thing per screen */
+  --paper:#FAFAF8; --sheet:#FFFFFF; --vellum:#F2F1ED; --hairline:#E7E6E1;
+  --ink:#16140F; --graphite:#45413A; --stone:#6E695F; --mist:#A3A19A;
+  --brass:#A07A3F; --brass-deep:#7A5A26; --score-blue:#22406A;
+  --verdigris:#2F6B5E; --amber:#8A5D0C; --vermilion:#B23A26;
+
+  /* type */
+  --serif:"Newsreader", "Iowan Old Style", Georgia, serif;
+  --sans:"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono:"Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --t-display:clamp(46px, 6.1vw, 88px);
+  --t-h1:clamp(40px, 4.4vw, 64px);
+  --t-h2:clamp(32px, 3.1vw, 44px);
+  --t-h3:22px;
+  --t-lead:clamp(20px, 1.7vw, 24px);
+  --t-body:clamp(17px, 1.25vw, 18px);
+  --t-small:15px;
+  --t-label:12px;
+  --t-code:15px;
+
+  /* space: 8 px base */
+  --s1:8px; --s2:16px; --s3:24px; --s4:32px; --s5:48px; --s6:64px; --s7:96px; --s8:128px; --s9:160px;
+  --section:clamp(96px, 11vw, 160px);
+  --margin:clamp(24px, 4.5vw, 64px);
+  --wide:1200px; --text:640px; --read:680px;
+  --radius:4px; --radius-lg:6px;
+
+  /* motion: it shows how the system works, it never decorates */
+  --ease:cubic-bezier(0.22, 1, 0.36, 1);
+  --t-ui:180ms; --t-reveal:700ms; --t-draw:1600ms;
+}
+
+/* ---------- 3. Base ---------- */
+*,*::before,*::after{box-sizing:border-box}
+html{background:var(--paper);color:var(--graphite);font:400 var(--t-body)/1.65 var(--sans);
+  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;
+  scroll-behavior:smooth;scroll-padding-top:88px}
+body{margin:0;min-height:100vh}
+img,video,svg{display:block;max-width:100%}
+::selection{background:#E9DFCB;color:var(--ink)}
+:focus-visible{outline:2px solid var(--brass);outline-offset:3px;border-radius:2px}
+h1,h2,h3,h4,p,figure{margin:0}
+a{color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.22em;
+  transition:color var(--t-ui) var(--ease)}
+a:hover{color:var(--brass-deep)}
+code,kbd{font-family:var(--mono);font-size:.9em}
+.skip{position:absolute;left:-9999px}
+.skip:focus{left:var(--margin);top:12px;z-index:100;background:var(--ink);color:var(--paper);padding:10px 14px;border-radius:var(--radius)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ---------- 4. Type ---------- */
+.display{font:360 var(--t-display)/1.04 var(--serif);font-variation-settings:"opsz" 72;letter-spacing:-.02em;color:var(--ink);text-wrap:balance}
+.h1{font:380 var(--t-h1)/1.08 var(--serif);font-variation-settings:"opsz" 60;letter-spacing:-.015em;color:var(--ink);text-wrap:balance}
+.h2{font:400 var(--t-h2)/1.14 var(--serif);font-variation-settings:"opsz" 40;letter-spacing:-.01em;color:var(--ink);text-wrap:balance}
+.h3{font:560 var(--t-h3)/1.36 var(--sans);color:var(--ink)}
+.lead{font:380 var(--t-lead)/1.5 var(--serif);font-variation-settings:"opsz" 20;color:var(--graphite);max-width:34em;text-wrap:pretty}
+.body{font-size:var(--t-body);line-height:1.65;max-width:36em;text-wrap:pretty}
+.small{font-size:var(--t-small);line-height:1.6;color:var(--stone)}
+.label{font:520 var(--t-label)/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--stone)}
+.display em,.h1 em,.h2 em{font-style:italic;font-weight:inherit}
+
+/* the movement marker: a short brass rule and a label (not a pill) */
+.movement{display:flex;align-items:center;gap:12px;margin-bottom:var(--s4)}
+.movement::before{content:"";width:28px;height:1px;background:var(--brass)}
+
+/* ---------- 5. Layout ---------- */
+.wrap{width:100%;max-width:calc(var(--wide) + 2 * var(--margin));margin-inline:auto;padding-inline:var(--margin)}
+.section{padding-block:var(--section)}
+.rule-top{border-top:1px solid var(--hairline)}
+.split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(48px, 6.5vw, 96px);align-items:center}
+.split.flip{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+@media (max-width:900px){.split,.split.flip{grid-template-columns:minmax(0,1fr)}}
+
+/* ---------- 6. Components ---------- */
+
+/* navigation: paper, the mark, five links at most, a hairline below */
+.nav{position:sticky;top:0;z-index:50;background:rgba(250,250,248,.88);
+  -webkit-backdrop-filter:saturate(1.2) blur(10px);backdrop-filter:saturate(1.2) blur(10px);
+  border-bottom:1px solid transparent;transition:border-color var(--t-ui) var(--ease)}
+.nav.scrolled{border-bottom-color:var(--hairline)}
+.nav .wrap{display:flex;align-items:center;gap:var(--s4);height:72px}
+.brand{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);
+  font:400 21px/1 var(--serif);font-variation-settings:"opsz" 20;letter-spacing:-.005em}
+.brand:hover{color:var(--ink)}
+.brand svg{width:24px;height:24px}
+.nav-links{display:flex;align-items:center;gap:28px;margin-left:auto}
+.nav-links a{font-size:15px;color:var(--graphite);text-decoration:none}
+.nav-links a:hover{color:var(--ink)}
+.nav-links .btn-primary,.nav-links .btn-primary:hover{color:var(--paper)}
+.nav-toggle{display:none}
+@media (max-width:860px){
+  .nav .wrap{height:60px}
+  .nav-links{position:fixed;inset:60px 0 auto 0;flex-direction:column;align-items:stretch;gap:0;
+    background:var(--paper);border-bottom:1px solid var(--hairline);padding:8px var(--margin) 24px;
+    opacity:0;transform:translateY(-8px);pointer-events:none;transition:opacity var(--t-ui) var(--ease),transform var(--t-ui) var(--ease)}
+  .nav-links a{padding:14px 0;border-bottom:1px solid var(--hairline);font-size:17px}
+  .nav-links .btn{margin-top:16px;justify-content:center;border:0}
+  .nav.open .nav-links{opacity:1;transform:none;pointer-events:auto}
+  .nav-toggle{all:unset;cursor:pointer;margin-left:auto;width:44px;height:44px;display:grid;place-items:center}
+  .nav-toggle span{display:block;width:22px;height:9px;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);transition:transform var(--t-ui) var(--ease)}
+  .nav.open .nav-toggle span{transform:scaleX(.7)}
+}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:8px;height:48px;padding:0 20px;border-radius:var(--radius);
+  font:520 15px/1 var(--sans);text-decoration:none;cursor:pointer;border:1px solid var(--ink);
+  transition:background var(--t-ui) var(--ease),color var(--t-ui) var(--ease),border-color var(--t-ui) var(--ease)}
+.btn-primary{background:var(--ink);color:var(--paper)}
+.btn-primary:hover{background:var(--graphite);border-color:var(--graphite);color:var(--paper)}
+.btn-secondary{background:transparent;color:var(--ink)}
+.btn-secondary:hover{background:var(--sheet);color:var(--ink)}
+.btn-sm{height:38px;padding:0 14px;font-size:14px}
+
+/* the command: the signature component of both sites */
+.cmd{display:flex;align-items:center;gap:16px;min-width:0;max-width:560px;background:var(--sheet);
+  border:1px solid var(--hairline);border-radius:var(--radius-lg);padding:6px 6px 6px 20px}
+.cmd code{flex:1;min-width:0;font:400 var(--t-code)/1.4 var(--mono);color:var(--ink);white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.cmd code::-webkit-scrollbar{display:none}
+.cmd .pipe{color:var(--mist)}
+.cmd .prompt{color:var(--mist);user-select:none;margin-right:10px}
+.copy{all:unset;cursor:pointer;flex:none;font:520 13px/1 var(--sans);background:var(--ink);color:var(--paper);
+  padding:13px 16px;border-radius:var(--radius);min-width:58px;text-align:center;transition:background var(--t-ui) var(--ease)}
+.copy:hover{background:var(--graphite)}
+.copy:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+.copy[data-done]{background:var(--verdigris)}
+@media (max-width:520px){
+  .cmd{flex-wrap:wrap;padding:14px;gap:12px}
+  .cmd code{flex:1 1 100%;font-size:12px}
+  .cmd .prompt{display:none}
+  .copy{flex:1 1 100%;padding:14px}
+}
+@media (max-width:350px){.cmd code{white-space:normal}}
+.cmd-lg{max-width:680px;margin-top:var(--s5)}
+.cmd-lg code{font-size:clamp(14px, 1.3vw, 18px)}
+@media (max-width:520px){.cmd-lg code{font-size:12px}}
+
+/* ruled list: a label column and a text column, hairline rules (instead of card grids) */
+.ruled{border-top:1px solid var(--hairline)}
+.ruled > div{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,2.4fr);gap:24px;padding:18px 0;border-bottom:1px solid var(--hairline)}
+.ruled dt,.ruled b{font:560 15px/1.6 var(--sans);color:var(--ink)}
+.ruled dd{margin:0;font-size:15px;line-height:1.6}
+@media (max-width:520px){.ruled > div{grid-template-columns:minmax(0,1fr);gap:4px}}
+
+/* figure: a screenshot on sheet, a hairline, no shadow, an honest caption */
+.figure{background:var(--sheet);border:1px solid var(--hairline);border-radius:var(--radius-lg);overflow:hidden}
+.figure img,.figure video{width:100%;height:auto}
+.caption{margin-top:14px;font-size:var(--t-small);line-height:1.6;color:var(--stone)}
+.caption b{color:var(--ink);font-weight:520}
+
+/* footer */
+.footer{border-top:1px solid var(--hairline);padding-block:var(--s7) var(--s6);font-size:14px;line-height:1.9;color:var(--stone)}
+.footer .cols{display:grid;grid-template-columns:1.6fr repeat(4,minmax(0,1fr));gap:var(--s4)}
+.footer h2{font:520 14px/1.9 var(--sans);color:var(--ink);margin:0 0 6px}
+.footer ul{list-style:none;margin:0;padding:0}
+.footer a{color:var(--stone);text-decoration:none}
+.footer a:hover{color:var(--ink)}
+.footer .brand{color:var(--ink)}
+.footer .fine{margin-top:var(--s6);padding-top:var(--s3);border-top:1px solid var(--hairline);display:flex;flex-wrap:wrap;gap:8px 24px;font-size:13px}
+@media (max-width:760px){.footer .cols{grid-template-columns:1fr 1fr}.footer .cols > :first-child{grid-column:1 / -1}}
+
+/* ---------- 6b. Shared page parts (used by more than one page) ---------- */
+.only-phone{display:none}
+@media (max-width:640px){.only-desk{display:none}.only-phone{display:block}}
+.wrap-text{width:100%;max-width:calc(var(--read) + 2 * var(--margin));margin-inline:auto;padding-inline:var(--margin)}
+.nav-links a[aria-current="page"]{color:var(--ink);text-decoration:underline;text-decoration-color:var(--brass);text-underline-offset:.5em}
+.linkish{all:unset;cursor:pointer;color:var(--stone)}
+.linkish:hover{color:var(--ink)}
+.linkish:focus-visible{outline:2px solid var(--brass);outline-offset:3px}
+.linkish[data-done]{color:var(--verdigris)}
+
+/* a phone screenshot in a thin frame */
+.phone{padding:10px;background:var(--sheet);border:1px solid var(--hairline);border-radius:32px}
+.phone img{border-radius:23px;width:100%;height:auto}
+
+/* protocols: short name and what it is, on hairlines */
+.protos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 var(--s5);margin:var(--s6) 0 0}
+.protos div{display:flex;gap:12px;align-items:baseline;padding:16px 0;border-bottom:1px solid var(--hairline);font-size:15px}
+.protos dt{font:500 14px/1.4 var(--mono);color:var(--ink)}
+.protos dd{margin:0}
+@media (max-width:760px){.protos{grid-template-columns:minmax(0,1fr)}}
+
+/* questions and answers */
+.qa{border-top:1px solid var(--hairline)}
+.qa > div{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:var(--s5);padding:var(--s3) 0;border-bottom:1px solid var(--hairline)}
+.qa h3{font:400 21px/1.35 var(--serif);font-variation-settings:"opsz" 20;color:var(--ink);margin:0}
+.qa p{font-size:16px;line-height:1.65;margin:0;max-width:38em}
+.qa p + p{margin-top:.8em}
+@media (max-width:700px){.qa > div{grid-template-columns:minmax(0,1fr);gap:8px}}
+
+/* ---------- 7. Vector drawings ---------- */
+.ln{fill:none;stroke:var(--ink);stroke-width:1.25}
+.st{fill:none;stroke:var(--mist);stroke-width:1}
+.bst{fill:none;stroke:var(--brass);stroke-width:1.25}
+.dot{fill:var(--ink)}
+.bdot{fill:var(--brass)}
+.svg-mono{font:400 13px var(--mono);fill:var(--stone)}
+.svg-serif{font:italic 400 17px var(--serif);fill:var(--ink)}
+.svg-h{font:560 15px var(--sans);fill:var(--ink)}
+.svg-sans{font:400 14px var(--sans);fill:var(--graphite)}
+.svg-small{font:400 13px var(--sans);fill:var(--stone)}
+
+/* ---------- 8. Motion ---------- */
+/* Hidden states apply only when JavaScript runs, so the page reads without it. */
+.js .rv{opacity:0;transform:translateY(12px)}
+.js .rv.in,.js .in .rv{opacity:1;transform:none;transition:opacity var(--t-reveal) var(--ease) var(--d,0s),transform var(--t-reveal) var(--ease) var(--d,0s)}
+.js .draw{stroke-dasharray:1;stroke-dashoffset:1}
+.js .in .draw{stroke-dashoffset:0;transition:stroke-dashoffset var(--t-draw) var(--ease) var(--d,0s)}
+.js .pop{opacity:0;transform:scale(.4);transform-box:fill-box;transform-origin:center}
+.js .in .pop{opacity:1;transform:none;transition:opacity 500ms var(--ease) var(--d,0s),transform 500ms var(--ease) var(--d,0s)}
+.travel{opacity:0}
+.js .in .travel{opacity:1;transition:opacity 400ms var(--ease) var(--d,2s)}
+
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{transition-duration:0s!important;animation:none!important;transition-delay:0s!important}
+  .js .rv,.js .pop{opacity:1;transform:none}
+  .js .draw{stroke-dashoffset:0}
+  .js .trio::before{transform:none}
+  .travel{display:none}
+}

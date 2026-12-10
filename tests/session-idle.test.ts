@@ -44,6 +44,11 @@ describe('hook status (authoritative signal)', () => {
     expect(isSessionIdle(S)).toBe(false)
   })
 
+  it('treats an agent whose turn is over, with only background work running, as idle (B056)', () => {
+    hookStatus.set(S, { status: 'active', background: 1, at: Date.now() })
+    expect(isSessionIdle(S)).toBe(true)
+  })
+
   it('NEVER reports idle during a permission request', () => {
     // Typing here would answer the modal.
     reportHook('permission_request')

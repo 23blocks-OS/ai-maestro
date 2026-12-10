@@ -1,1 +1,0 @@
-- The 5-minute inbox poll and canvas action notices drop control characters from the subject, sender names and action text before typing them into a pane (lib/pane-text.ts, shared with message notifications).

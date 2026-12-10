@@ -169,6 +169,16 @@ function sendLiteralArgv(target, text) {
   return head ? ['send-keys', '-t', target, '-l', '--', head, ';', ...tail] : tail
 }
 
+/** The text in pieces of at most 400 bytes: Claude Code can lose the start of a longer one (B057; as lib/tmux-runtime.mjs paneChunks). */
+function paneChunks(text) {
+  const pieces = ['']
+  for (const ch of text) {
+    if (Buffer.byteLength(pieces[pieces.length - 1] + ch) > 400) pieces.push('')
+    pieces[pieces.length - 1] += ch
+  }
+  return pieces
+}
+
 /** AGENT_TOKEN, else the first line of AGENT_TOKEN_FILE. Empty means no token. */
 function loadToken(env) {
   if (env.AGENT_TOKEN && env.AGENT_TOKEN.trim()) return env.AGENT_TOKEN.trim()
@@ -264,16 +274,19 @@ async function createAgentServer(cfg) {
   }
 
   /**
-   * repeat: send the keys that many times in one tmux call (for example {text:'BSpace', literal:false, repeat:n}).
+   * repeat: send the keys that many times (for example {text:'BSpace', literal:false, repeat:n}).
    * A literal text goes after `--` with a trailing ';' as hex (sendLiteralArgv); a non-literal text must be one tmux
    * key name, so no argument can end in ';' and chain another tmux command.
    */
   async function sendText(text, { enter = true, literal = true, repeat = 1 } = {}) {
     if (text) {
       if (!literal && !KEY_NAME_RE.test(text)) throw new HttpError(400, 'a non-literal text must be one tmux key name')
-      await tmux(literal
-        ? sendLiteralArgv(TARGET, text.repeat(repeat))
-        : ['send-keys', '-t', TARGET, '--', ...Array(repeat).fill(text)])
+      if (literal) {
+        for (const [i, piece] of paneChunks(text.repeat(repeat)).entries()) {
+          if (i) await sleep(60)
+          await tmux(sendLiteralArgv(TARGET, piece))
+        }
+      } else await tmux(['send-keys', '-t', TARGET, '--', ...Array(repeat).fill(text)])
     }
     if (enter) {
       if (text) await sleep(SUBMIT_DELAY_MS) // a TUI must see the text before the Enter

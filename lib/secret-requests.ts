@@ -12,7 +12,7 @@
 import crypto from 'crypto'
 
 export const REQUEST_TTL_MS = 30 * 60 * 1000
-const MAX_NOTE = 200
+const MAX_NOTE = 2000
 const MAX_PER_AGENT = 20
 
 export interface SecretRequest {

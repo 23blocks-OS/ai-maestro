@@ -46,7 +46,7 @@ describe('secret request store', () => {
 
   it('cleans the note to one short line of text', () => {
     expect(cleanNote('line1\nline2\u0000\t<script>')).toBe('line1 line2 <script>')
-    expect(cleanNote('x'.repeat(500))?.length).toBe(200)
+    expect(cleanNote('x'.repeat(5000))?.length).toBe(2000)
     expect(cleanNote(42)).toBeUndefined()
     expect(cleanNote('   ')).toBeUndefined()
   })

@@ -1129,7 +1129,6 @@ async function sendChatMessageNow(sessionName, message, answering = false) {
     console.log(`[Chat] ${sessionName}: no terminal session on this host, message not delivered`)
     return { ok: false, error: `${sessionName} has no terminal session on this host, so the message was not delivered. It may be running outside tmux: send it as a message (AMP) instead.` }
   }
-  const tmpFile2 = path.join(os.tmpdir(), `aimaestro-resend-${Date.now()}.txt`)
   // 0. Ensure the pane isn't in copy-mode (scrolling leaves it there) — else
   // the paste shows but Enter never submits.
   exitCopyMode(sessionName)
@@ -1172,19 +1171,12 @@ async function sendChatMessageNow(sessionName, message, answering = false) {
   // 3. Capture baseline for paste-probe verification
   const baseline = capturePaneCompact(sessionName)
 
-  // 4. Write text to temp file, load into tmux buffer, paste into pane
-  const tmpFile = path.join(os.tmpdir(), `aimaestro-send-${Date.now()}.txt`)
-  const bufferName = `aimaestro-${Date.now()}`
+  // 4. Paste the text into the pane
   try {
-    fs.writeFileSync(tmpFile, message, 'utf-8')
-    tmuxRt.loadBufferSync(bufferName, tmpFile, { timeout: 3000 })
-    tmuxRt.pasteBufferSync(sessionName, bufferName, { timeout: 3000 })
+    await tmuxRt.pasteTextAsync(sessionName, message)
   } catch (err) {
-    try { fs.unlinkSync(tmpFile) } catch {}
-    try { tmuxRt.deleteBufferSync(bufferName, { timeout: 1000 }) } catch {}
     return { ok: false, error: 'Failed to paste text: ' + err.message }
   }
-  try { fs.unlinkSync(tmpFile) } catch {}
 
   // 5. Paste-probe: best-effort wait for the text tail to appear in the pane.
   // This is ADVISORY ONLY — the probe has false negatives (Claude Code's input
@@ -1219,12 +1211,9 @@ async function sendChatMessageNow(sessionName, message, answering = false) {
   // Enter can be swallowed by anything holding the keyboard. Returning ok without
   // looking is how the chat spent months reporting "sent" for messages that sat
   // in the input box until somebody opened a terminal.
-  const deliverOnce = () => {
-    fs.writeFileSync(tmpFile2, message, 'utf-8')
-    tmuxRt.loadBufferSync(`${bufferName}-r`, tmpFile2, { timeout: 3000 })
-    tmuxRt.pasteBufferSync(sessionName, `${bufferName}-r`, { timeout: 3000 })
+  const deliverOnce = async () => {
+    await tmuxRt.pasteTextAsync(sessionName, message)
     tmuxRt.sendKeySync(sessionName, 'C-m', { timeout: 3000 })
-    try { fs.unlinkSync(tmpFile2) } catch {}
   }
 
   let first = true
@@ -1232,7 +1221,7 @@ async function sendChatMessageNow(sessionName, message, answering = false) {
     capture: () => capturePaneRaw(sessionName),
     // The first delivery already happened above (steps 4-6); only a RETRY needs
     // to re-paste.
-    deliver: () => { if (first) { first = false; return } deliverOnce() },
+    deliver: () => { if (first) { first = false; return } return deliverOnce() },
     clear: (count) => {
       try { tmuxRt.repeatKeySync(sessionName, 'BSpace', count, { timeout: 3000 }) } catch {}
     },

@@ -1,1 +1,0 @@
-- A Claude Code agent whose turn ended while work it started in the background still runs (a command, a subagent, a monitor) shows Working instead of Ready, until that work ends (F138). Plugin 1.19.52.

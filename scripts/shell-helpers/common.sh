@@ -77,6 +77,28 @@ get_api_base() {
 # For backwards compatibility - use function instead
 API_BASE="${AIMAESTRO_API_BASE:-}"
 
+# Every call these scripts make to another host carries that host's access token, when hosts.json has one (B047).
+# The token goes in through a file descriptor, so it does not show in the process list.
+curl() {
+    local arg token=""
+    if [ -f "$HOSTS_CONFIG" ]; then
+        for arg in "$@"; do
+            case "$arg" in
+                http://*|https://*)
+                    token=$(jq -r --arg u "$arg" 'first(.hosts[]? | select(.enabled != false and (.token // "") != "")
+                        | select((.url | rtrimstr("/")) as $b | $u == $b or ($u | startswith($b + "/"))) | .token)' "$HOSTS_CONFIG" 2>/dev/null)
+                    break ;;
+            esac
+        done
+    fi
+    if [ -n "$token" ]; then
+        token=${token//\\/\\\\}
+        command curl -K <(printf 'header = "Authorization: Bearer %s"\n' "${token//\"/\\\"}") "$@"
+    else
+        command curl "$@"
+    fi
+}
+
 # Get URL for a host by id or name using jq (no associative arrays needed)
 # Usage: get_host_url "mac-mini" or get_host_url "juans-mbp"
 get_host_url() {

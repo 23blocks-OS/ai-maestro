@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react'
 import type { Host } from '@/types/host'
+import { setTokenHosts } from '@/lib/https-agent-calls'
 
 const HOSTS_FETCH_TIMEOUT = 10000 // 10 seconds (increased from 5s for mobile networks)
 const REFRESH_INTERVAL = 30000 // 30 seconds periodic refresh
@@ -43,6 +44,7 @@ export function useHosts() {
       }
 
       const data = await response.json()
+      setTokenHosts(data.hosts || [])
       setHosts(data.hosts || [])
       setError(null)
       lastFetchTimeRef.current = Date.now()

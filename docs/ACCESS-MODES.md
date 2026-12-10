@@ -97,6 +97,12 @@ Then make sure every client reaches the host over an address that can carry the 
 | The phone app | Scans the host's QR code (Settings → Hosts → the QR button). On a host with a token the code also holds a one-time pairing code, valid once for 10 minutes, which the app trades for the token at `POST /access/pair`. The code lists only addresses that can carry the token. Or the user types the address and the token. **Needs an app version with token support:** older apps cannot connect to a host in this mode. A phone that was connected before the token was set must scan the code again. |
 | The hook, the `amp-*.sh` scripts, the statusline, `aimaestro-call.sh` on the host itself | Pass without the token (the loopback rule below). |
 
+### A host with a token and your other hosts
+
+Each host decides for itself. The other hosts need no token of their own: they need this host's token, in Settings → Hosts. They then send it on every call, and a dashboard opened on one of them reaches this host's agents through it.
+
+This means that **whoever can open a host that holds the token can also reach the protected host**. Give the token only to hosts that you protect equally well.
+
 ### What stays open without the token
 
 - Requests from the same machine (127.0.0.1 or ::1) **that have no `X-Forwarded-For`, `X-Real-IP` or `Forwarded` header**. These are the hook and the scripts of the agents on the host.

@@ -1,4 +1,4 @@
-import { createServer, request as httpRequest } from 'http'
+import { createServer } from 'http'
 import { claimPtySize } from './lib/pty-size.mjs'
 import { parse } from 'url'
 import { WebSocketServer } from 'ws'
@@ -9,6 +9,7 @@ import fs from 'fs'
 import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
+import { installPeerTokens, parsePeerPath, forwardToPeer } from './lib/peer-calls.mjs'
 import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER } from './lib/access-token.mjs'
 import { verifierDeclared } from './lib/modules.mjs'
 import { paneSafeText } from './lib/pane-text.mjs'
@@ -1380,6 +1381,9 @@ if (!fs.existsSync(logsDir)) {
  * are shared between full and headless modes.
  */
 async function startServer(handleRequest) {
+  // B047: every call this server makes to a host that asks for an access token carries it
+  installPeerTokens(getConfiguredHosts)
+
   // B044: refuse requests from web pages that are not an AI Maestro dashboard (audit mode logs only)
   let originCtx = null, originCtxAt = 0
   const originGuard = createOriginGuard({
@@ -1554,6 +1558,20 @@ async function startServer(handleRequest) {
         return
       }
 
+      // Any other call to a host that asks for an access token: the browser cannot have that token, so this host adds it
+      // (lib/https-agent-calls.ts sends those calls here). Only a configured host with a token; never twice
+      const peerPath = parsePeerPath(req.url)
+      if (peerPath) {
+        const peer = getConfiguredHosts().find(h => h.id === peerPath.hostId && h.token && h.enabled !== false)
+        if (!peer || req.headers['x-aim-forwarded']) {
+          res.writeHead(404, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'unknown host' }))
+          return
+        }
+        forwardToPeer(req, res, peer.url, peerPath.path, getConfiguredHosts())
+        return
+      }
+
       // An agent of another host, asked for here (the dashboard on HTTPS cannot call that host over plain HTTP, so
       // lib/https-agent-calls.ts sends those calls to this host): forward it to the agent's host, server to server.
       // Only real agent ids, only agents this host does not have, only to a peer that owns the agent; never twice.
@@ -1564,17 +1582,7 @@ async function startServer(handleRequest) {
           const { findPeerHostUrl } = await import('./lib/owning-host.ts')
           const owner = await findPeerHostUrl(agentPath[1]).catch(() => undefined)
           if (owner) {
-            const target = new URL(req.url, owner)
-            // The browser's Origin was checked here; the peer gets a server-to-server call
-            // The caller found here is not the peer's to trust; it works out its own
-            const { origin: _o, 'sec-fetch-site': _s, [callerIdentity.CALLER_HEADER]: _c, ...rest } = req.headers
-            const headers = { ...rest, host: target.host, 'x-aim-forwarded': '1' }
-            const out = httpRequest(target, { method: req.method, headers }, (up) => {
-              res.writeHead(up.statusCode || 502, up.headers)
-              up.pipe(res)
-            })
-            out.on('error', (err) => { if (!res.headersSent) { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: `agent's host unreachable: ${err.message}` })) } })
-            req.pipe(out)
+            forwardToPeer(req, res, owner, req.url, getConfiguredHosts())
             return
           }
         }

@@ -2,7 +2,7 @@
 
 Terraform configuration to deploy AI Maestro agents to AWS EC2.
 
-> **Disabled until a follow-up.** The agent server now requires a token off loopback (ai-maestro#1000), and this configuration does not pass one yet. The agent server therefore listens on loopback only, and the instance does not answer the dashboard. A follow-up adds a per-agent token, the Host/Origin settings and the load balancer path. To run `terraform` by hand, put `agent-server.js`, `agent-package.json`, `agent-lib-access-token.mjs` and `agent-lib-origin-guard.mjs` (from `agent-container/` and `agent-container/lib/`) beside `main.tf`.
+> **Disabled until a follow-up.** The agent server now requires a token off loopback (ai-maestro#1000), and this configuration does not pass one yet. The agent server therefore listens on loopback only, and the instance does not answer the dashboard. A follow-up adds a per-agent token, the Host/Origin settings and the load balancer path. To run `terraform` by hand, put `agent-server.js`, `agent-package.json` and each `agent-container/lib/<file>` as `agent-lib-<file>` beside `main.tf`.
 
 ## Prerequisites
 

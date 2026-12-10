@@ -11,6 +11,8 @@ const os = require('os')
 const WebSocket = require('ws')
 const { createAgentServer } = require('./agent-server')
 
+// A private tmux server name: nothing here may reach the default server
+const SOCKET = `aim-agent-test-${process.pid}-a`
 const TOKEN = 'test-token-' + Math.random().toString(36).slice(2)
 const lanAddress = Object.values(os.networkInterfaces()).flat()
   .find((i) => i && i.family === 'IPv4' && !i.internal)?.address
@@ -20,10 +22,13 @@ const PROXIED = { 'X-Forwarded-For': '203.0.113.7' }
 const auth = (t = TOKEN) => ({ Authorization: `Bearer ${t}` })
 
 before(async () => {
-  server = await createAgentServer({ port: 0, agentId: 'test-agent', sessionName: 'aim-test-' + process.pid, workspace: os.tmpdir(), token: TOKEN })
+  server = await createAgentServer({ port: 0, agentId: 'test-agent', sessionName: 'aim-test-' + process.pid, workspace: os.tmpdir(), token: TOKEN, tmuxSocket: SOCKET })
   port = (await server.listen(0)).port
 })
-after(() => server.close())
+after(async () => {
+  await server.close()
+  try { require('child_process').execFileSync('tmux', ['-L', SOCKET, 'kill-server'], { stdio: 'ignore' }) } catch {}
+})
 
 /** Each way of reaching the server from off loopback */
 const routes = () => [
@@ -47,7 +52,7 @@ test('with a token the server listens beyond loopback', () => {
 })
 
 test('without a token the server listens on loopback only', async () => {
-  const s = await createAgentServer({ port: 0, agentId: 'x', sessionName: 'x', workspace: os.tmpdir(), token: '' })
+  const s = await createAgentServer({ port: 0, agentId: 'x', sessionName: 'x', workspace: os.tmpdir(), token: '', tmuxSocket: SOCKET })
   try { assert.equal((await s.listen(0)).address, '127.0.0.1') } finally { await s.close() }
 })
 

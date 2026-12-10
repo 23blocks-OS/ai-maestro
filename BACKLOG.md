@@ -218,6 +218,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B054** — [The access gate refuses the check-in of a remote agent](./backlog/B054-remote-agent-checkin-refused.md) — `Done`
 - **B055** — [A message notice is typed into the line a person is writing](./backlog/B055-notice-typed-into-a-persons-line.md) — `Completed` (docs/DESIGN-TYPING-GUARD.md)
 - **B056** — [A background task holds an agent's messages back](./backlog/B056-background-task-holds-messages.md) — `Completed`
+- **B057** — [A long message loses its start](./backlog/B057-long-message-loses-its-start.md) — `Completed`
 
 ## Unfiled
 

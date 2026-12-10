@@ -174,12 +174,14 @@ describe('async operations keep the argv of the execFile calls they replaced', (
     expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', 'é', ';', 'send-keys', '-t', S, '-H', '3b', '3b'])
     rt.sendLiteralSync(S, ';')
     expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-H', '3b'])
-    // tmux types a newline given to -l; long multi-line text stays under tmux's command limit
+    // tmux types a newline given to -l; long text goes in pieces (B057)
     await rt.sendLiteralAsync(S, 'a\nb')
     expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', 'a\nb'])
     const long = 'x'.repeat(79).concat('\n').repeat(100)
     await rt.sendLiteralAsync(S, long)
-    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', long])
+    const typed = tmuxMock.mock.calls.slice(-20).map(c => c[0][5])
+    expect(typed.join('')).toBe(long)
+    expect(Math.max(...typed.map(t => t.length))).toBe(rt.PIECE_BYTES)
     // a ";" anywhere else is safe as a literal and keeps the readable form
     await rt.sendLiteralAsync(S, 'a; b')
     expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', 'a; b'])
@@ -220,6 +222,19 @@ describe('async operations keep the argv of the execFile calls they replaced', (
     expect(tmuxMock.mock.calls[1][0]).toEqual(['paste-buffer', '-d', '-r', '-b', 'aimaestro-t1', '-t', S])
     expect(loadedText).toBe('line one\nline two')
     expect(fs.existsSync(loadedFile)).toBe(false)
+  })
+
+  it('a long text is pasted in pieces, whole and in order, never inside a character (B057)', async () => {
+    const text = 'começar ñandú 🚀\n'.repeat(60)
+    let pasted = ''
+    let loaded = ''
+    tmuxMock.mockImplementation(async (args: string[]) => {
+      if (args[0] === 'load-buffer') loaded = fs.readFileSync(args[3], 'utf-8')
+      if (args[0] === 'paste-buffer') { expect(Buffer.byteLength(loaded)).toBeLessThanOrEqual(rt.PIECE_BYTES); pasted += loaded }
+      return { stdout: '', stderr: '' }
+    })
+    await rt.pasteTextAsync(S, text)
+    expect(pasted).toBe(text)
   })
 
   it('pasteText deletes the buffer when the paste fails', async () => {

@@ -44,6 +44,8 @@ describe('a click on a canvas page', () => {
 
   it.each([
     ['a permission menu is open', () => runtime.capturePane.mockResolvedValue(MENU), 'question_open'],
+    ['a question is open', () => runtime.capturePane.mockResolvedValue('Which colour?\n❯ 1. Red\n  2. Type something else\n enter to select · esc to cancel'), 'question_open'],
+    ['its own-words row is open', () => runtime.capturePane.mockResolvedValue('Which colour?\n  1. Red\n❯ 2. Type something else\n enter to submit · esc to cancel'), 'question_open'],
     ['the pane is at a shell', () => runtime.describePane.mockResolvedValue({ command: 'zsh' }), 'at_shell'],
     ['the agent is not running', () => runtime.sessionExists.mockResolvedValue(false), 'not_running'],
     ['tmux fails', () => runtime.sessionExists.mockRejectedValue(new Error('no server')), 'failed'],

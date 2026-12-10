@@ -204,6 +204,10 @@ disagrees.
 
 ---
 
+**An open question takes any text as its answer** (Claude Code 2.1.341, measured 2026-12-10): typed text opens the
+question's own-words row and Enter submits it. So `chatPreflight` refuses text while a question is open, unless the
+caller passes `answering`, which only the paths a person speaks through do: `chat:send`, a call, a voice transcript (B053).
+
 ## Answering a question on the SDK path
 
 `AskUserQuestion` arrives through the **same** `canUseTool` callback as a

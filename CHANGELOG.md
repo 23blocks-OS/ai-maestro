@@ -6,6 +6,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ## [0.107.90] - 2026-12-10
 
 ### Fixed
+- **A long message no longer loses its start** (B057) — with Claude Code 2.1.322 a message of more than about 1,000 characters, sent from the chat or the API, reached the agent without its beginning. AI Maestro now types long text in small pieces. Newer Claude Code also reads it as your own words instead of pasted text.
+- **The credential card shows the whole reason** — the "Why" text was cut at 200 characters; it now holds 2,000.
 - **Messages reach an agent that has been idle for a while at once** — after 15 quiet minutes, opening or resizing an agent's terminal made it look busy, and a message or the words from a device waited half a minute or more (B037).
 - **A deleted agent's device key no longer stays in its backup** (B046) — the key that controls the agent's devices is left out, and the running server stops using it at once. The delete dialog says that the devices stop working.
 - **Moving an agent to another host keeps its devices** (B046) — the move deleted their key for good. It now goes with the agent; if the other host is too old to take it, the agent also stays where it was. A device that connects to its host by itself, such as a phone or a board, still has to be set up again.

@@ -8,7 +8,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { listCanvasFiles, getCanvasFile } from '@/services/agents-canvas-service'
+import { listCanvasFiles, getCanvasFile, CANVAS_PAGE_HEADERS } from '@/services/agents-canvas-service'
 import { toResponse } from '@/app/api/_helpers'
 import { isServiceError } from '@/services/service-errors'
 import { etagJsonResponse } from '@/lib/etag'
@@ -34,6 +34,7 @@ export async function GET(
         headers: {
           'Content-Type': contentType,
           'X-Canvas-File': fileName,
+          ...CANVAS_PAGE_HEADERS,
         },
       })
     }

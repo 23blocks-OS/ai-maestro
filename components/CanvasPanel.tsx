@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import dynamic from 'next/dynamic'
+import { pageMessage } from '@/lib/canvas-page'
 import { isA2uiFile, actionToInteraction, type A2uiAction } from '@/lib/a2ui-canvas'
 import {
   PanelTop,
@@ -62,6 +63,7 @@ export default function CanvasPanel({ agentId, hostUrl, isActive = false }: Canv
   const [a2uiText, setA2uiText] = useState<string | null>(null)
   const [loadingFile, setLoadingFile] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const frameRef = useRef<HTMLIFrameElement>(null)
   const prevBlobUrl = useRef<string | null>(null)
   const baseUrl = hostUrl || ''
   const [tagFilter, setTagFilter] = useState<string | null>(null)
@@ -156,9 +158,9 @@ export default function CanvasPanel({ agentId, hostUrl, isActive = false }: Canv
   // Listen for canvas interaction postMessages from the iframe
   useEffect(() => {
     const handler = (event: MessageEvent) => {
-      if (!event.data || event.data.type !== 'canvas:interaction') return
-      if (!selectedFile) return
-      const { action, element, data } = event.data
+      const message = pageMessage(event, frameRef.current)
+      if (message?.type !== 'canvas:interaction' || !selectedFile) return
+      const { action, element, data } = message
       postInteraction({ canvasFile: selectedFile.path, action, element, data })
     }
 
@@ -428,6 +430,7 @@ window.maestro = {
                 />
               ) : iframeUrl ? (
                 <iframe
+                  ref={frameRef}
                   src={iframeUrl}
                   sandbox="allow-scripts"
                   className="w-full h-full border-0 bg-white rounded"

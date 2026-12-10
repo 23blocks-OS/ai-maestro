@@ -1,6 +1,6 @@
 # B055 — A message notice is typed into the line a person is writing
 
-**Status:** In progress (docs/DESIGN-TYPING-GUARD.md)
+**Status:** Completed (v0.107.88)
 **Type:** Bug
 **Created:** 2026-12-10
 

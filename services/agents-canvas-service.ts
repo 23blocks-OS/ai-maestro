@@ -16,7 +16,8 @@ import { type ServiceResult, invalidRequest, notFound, missingField } from '@/se
 import type { Agent } from '@/types/agent'
 import { computeSessionName } from '@/types/agent'
 import { getRuntime } from '@/lib/agent-runtime'
-import { withPaneLock } from '@/lib/chat-verify.mjs'
+import { withPaneLock, chatPreflight, BARE_SHELL_MESSAGE } from '@/lib/chat-verify.mjs'
+import { isPaneAtBareShell } from '@/lib/pane-occupant'
 import { paneSafeLine } from '@/lib/pane-text.mjs'
 import { isA2uiFile } from '@/lib/a2ui-canvas'
 import { readPageTags, writePageTags, validateTags } from '@/lib/canvas-tags'
@@ -223,25 +224,38 @@ function buildSummary(action: string, element?: string, canvasFile?: string, dat
   return summary
 }
 
-async function notifyCanvasInteraction(agent: Agent, summary: string): Promise<void> {
+/** Why the agent was not told about an interaction. The record is saved either way. */
+export type CanvasNotNotified = 'not_running' | 'at_shell' | 'question_open' | 'failed'
+
+/** Types the line into the agent's pane. Returns why it did not, or null. */
+async function notifyCanvasInteraction(agent: Agent, summary: string): Promise<CanvasNotNotified | null> {
   try {
-    if (!agent.sessions || agent.sessions.length === 0) return
-    const primarySession = agent.sessions.find(s => s.index === 0) || agent.sessions[0]
-    const sessionName = computeSessionName(agent.name, primarySession.index)
+    // The live session decides: an agent's stored session list can be empty while it runs
+    const primarySession = agent.sessions?.find(s => s.index === 0) || agent.sessions?.[0]
+    const sessionName = computeSessionName(agent.name, primarySession?.index ?? 0)
     const runtime = getRuntime()
     const exists = await runtime.sessionExists(sessionName)
-    if (!exists) return
+    if (!exists) return 'not_running'
 
     // action, element and file name come from the page or any LAN client: one line, no control characters
     const escaped = paneSafeLine(summary).replace(/'/g, "'\\''")
     const target = `${sessionName}:0.0`
-    await withPaneLock(sessionName, async () => {
+    return await withPaneLock(sessionName, async () => {
+      // The check every chat send makes (lib/chat-verify): the Enter below would answer an open permission menu
+      const refusal = chatPreflight({
+        atShell: await isPaneAtBareShell(sessionName),
+        paneText: await runtime.capturePane(target, 200),
+        program: agent.program,
+      })
+      if (refusal) return refusal === BARE_SHELL_MESSAGE ? 'at_shell' : 'question_open'
+      await runtime.cancelCopyMode(sessionName) // a scrolled pane takes the keys as commands
       await runtime.sendKeys(target, `echo '${escaped}'`, { literal: true })
       await new Promise(resolve => setTimeout(resolve, 150))
       await runtime.sendKeys(target, 'Enter')
+      return null
     })
   } catch {
-    // Fire-and-forget — notification failure is non-fatal
+    return 'failed'
   }
 }
 
@@ -251,7 +265,7 @@ async function notifyCanvasInteraction(agent: Agent, summary: string): Promise<v
 export async function submitInteraction(
   agentIdOrName: string,
   input: { action?: string; element?: string; canvasFile?: string; data?: Record<string, unknown> }
-): Promise<ServiceResult<{ id: string; summary: string }>> {
+): Promise<ServiceResult<{ id: string; summary: string; notified: boolean; reason?: CanvasNotNotified }>> {
   const agent = resolveAgent(agentIdOrName)
   if (!agent) return notFound('Agent', agentIdOrName)
 
@@ -277,11 +291,10 @@ export async function submitInteraction(
   const fileName = `${timestamp.replace(/[:.]/g, '-')}-${id}.json`
   fs.writeFileSync(path.join(dir, fileName), JSON.stringify(interaction, null, 2))
 
-  // Notify agent via tmux (fire-and-forget)
   const notification = `[CANVAS] ${input.canvasFile}: ${summary}`
-  notifyCanvasInteraction(agent, notification)
+  const reason = await notifyCanvasInteraction(agent, notification)
 
-  return { data: { id, summary }, status: 201 }
+  return { data: { id, summary, notified: !reason, ...(reason && { reason }) }, status: 201 }
 }
 
 /**

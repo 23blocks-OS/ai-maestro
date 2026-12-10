@@ -1531,6 +1531,9 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
 // POST /api/agents/register -- register agent from session or cloud
 // ---------------------------------------------------------------------------
 
+/** The id becomes a file name beside registry.json */
+const registrableId = (id: unknown) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id) && id.toLowerCase() !== 'registry'
+
 export function registerAgent(body: RegisterAgentParams): ServiceResult<{
   success: boolean
   message: string
@@ -1552,6 +1555,7 @@ export function registerAgent(body: RegisterAgentParams): ServiceResult<{
       }
 
       agentId = sessionName.replace(/[^a-zA-Z0-9_-]/g, '-')
+      if (!registrableId(agentId)) return invalidField('sessionName', 'sessionName cannot be used')
 
       agentConfig = {
         id: agentId,
@@ -1591,6 +1595,7 @@ export function registerAgent(body: RegisterAgentParams): ServiceResult<{
       if (!body.id || !body.deployment?.cloud?.websocketUrl) {
         return missingField('id and websocketUrl')
       }
+      if (!registrableId(body.id)) return invalidField('id', 'id must be 1-128 letters, digits, "_" or "-"')
 
       agentId = body.id
       agentConfig = body

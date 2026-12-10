@@ -765,6 +765,14 @@ describe('registerAgent', () => {
     expect((result.data as any)?.registryAgent?.id).toBe('existing-id')
   })
 
+  it('refuses an id that would write outside its own file', () => {
+    mockFs.default.writeFileSync.mockClear()
+    const deployment = { cloud: { websocketUrl: 'wss://agent.example.com/term' } } as any
+    for (const id of ['registry', 'Registry', '../x', 'a/b', '..\\x']) expect(registerAgent({ id, deployment }).status).toBe(400)
+    expect(registerAgent({ sessionName: 'registry' }).status).toBe(400)
+    expect(mockFs.default.writeFileSync).not.toHaveBeenCalled()
+  })
+
   it('registers cloud agent with websocket URL', () => {
     mockFs.default.existsSync.mockReturnValue(false)
 

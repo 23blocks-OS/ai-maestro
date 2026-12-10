@@ -214,9 +214,9 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B050** — [Canvas pages are lost when an agent is exported or moved](./backlog/B050-canvas-pages-lost-on-move.md) — `Done` (docs/SPEC-CANVAS.md, phase 1)
 - **B051** — [A click on a canvas page can answer a permission question](./backlog/B051-canvas-click-answers-permission.md) — `Done` (docs/SPEC-CANVAS.md, phase 1)
 - **B052** — [A canvas page's raw address runs in the dashboard's origin](./backlog/B052-canvas-raw-address-not-sandboxed.md) — `Done` (docs/SPEC-CANVAS.md, phase 1)
-- **B053** — [Automated text typed into an agent's terminal answers its question](./backlog/B053-multiple-choice-question-answered-by-typing.md) — `In progress` (found with B051)
+- **B053** — [Automated text typed into an agent's terminal answers its question](./backlog/B053-multiple-choice-question-answered-by-typing.md) — `Completed` (found with B051)
 - **B054** — [The access gate refuses the check-in of a remote agent](./backlog/B054-remote-agent-checkin-refused.md) — `Done`
-- **B055** — [A message notice is typed into the line a person is writing](./backlog/B055-notice-typed-into-a-persons-line.md) — `In progress` (docs/DESIGN-TYPING-GUARD.md)
+- **B055** — [A message notice is typed into the line a person is writing](./backlog/B055-notice-typed-into-a-persons-line.md) — `Completed` (docs/DESIGN-TYPING-GUARD.md)
 
 ## Unfiled
 

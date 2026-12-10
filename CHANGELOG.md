@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.88] - 2026-12-10
+
+### Fixed
+- **A canvas click, a file upload, a reaction or text sent through the API no longer answers the agent's question** (B053) — while an agent asks something, its terminal takes any text as the answer. That text is now refused with the reason. What you type or say in the chat still answers the question.
+- **A message no longer lands in the line you are typing** (B055) — a message notice, a scheduled prompt or a board instruction was added to your unfinished line in the agent's terminal and sent with it, or answered the agent's question. They now wait until you send or delete the line, or answer. An agent whose messages wait more than 15 minutes is listed in Attention. Claude Code agents; `AIM_TYPING_GUARD=off` turns it off.
+
 ## [0.107.87] - 2026-12-10
 
 ### Added

@@ -1,2 +1,0 @@
-### Fixed
-- **A message no longer lands in the line you are typing** (B055) — a message notice, a scheduled prompt or a board instruction was added to your unfinished line in the agent's terminal and sent with it, or answered the agent's question. They now wait until you send or delete the line, or answer. An agent whose messages wait more than 15 minutes is listed in Attention. Claude Code agents; `AIM_TYPING_GUARD=off` turns it off.

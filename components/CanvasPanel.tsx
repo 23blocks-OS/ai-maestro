@@ -9,7 +9,6 @@ import {
   FileCode2,
   AlertCircle,
   Clock,
-  X,
   Tag,
   Pencil,
 } from 'lucide-react'
@@ -288,9 +287,7 @@ window.maestro = {
         <div role="status" className="flex-shrink-0 mx-4 mt-3 p-3 bg-amber-900/30 border border-amber-800 rounded-lg flex items-center gap-2 text-amber-300 text-sm">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span className="flex-1">{notice}</span>
-          <button onClick={() => setNotice(null)} aria-label="Dismiss" className="p-0.5 rounded hover:bg-amber-900/50">
-            <X className="w-4 h-4" />
-          </button>
+          <button onClick={() => setNotice(null)} className="px-2 py-0.5 rounded hover:bg-amber-900/50">Dismiss</button>
         </div>
       )}
 

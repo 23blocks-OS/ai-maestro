@@ -58,8 +58,9 @@ import type { FetchProviderDocument } from '@/lib/amp-federation-auth'
 import { buildVerification, checkSignature, tenantOf } from '@/lib/amp-trust'
 import type { SignatureCheck, VerificationRecord } from '@/lib/amp-trust'
 import { canonicalStringify } from '@/lib/amp-canonical-json'
-import { queueMessage, getPendingMessages, acknowledgeMessage, acknowledgeMessages, cleanupAllExpiredMessages } from '@/lib/amp-relay'
+import { queueMessage, getPendingMessages, acknowledgeMessage, acknowledgeMessages, cleanupAllExpiredMessages, queueFullRefusal, type QueueTrust } from '@/lib/amp-relay'
 import { deliver } from '@/lib/message-delivery'
+import { isRemoteAgent } from '@/lib/remote-agent-client'
 import { initAgentAMPHome, isSafeMessageId } from '@/lib/amp-inbox-writer'
 import { deliverViaWebSocket } from '@/lib/amp-websocket'
 import { resolveAgentIdentifier } from '@/lib/messageQueue'
@@ -469,6 +470,8 @@ export interface RoutedDelivery {
   fromThisHost: boolean
   personSender: string | null
   personKeyHex?: string
+  /** The key the signature was checked against (the sender's own, the mesh-forwarded one, or a person's device key) */
+  checkKeyHex?: string
   verification: VerificationRecord
   /** A person recipient (AMP spec 13.5) */
   personRecipient?: string
@@ -1449,7 +1452,7 @@ async function routeMessageUnrecorded(
     const personRecipient = personIdFromAddress(fwdMeta?.original_to ?? body.to)
     const routed: RoutedDelivery = {
       envelope, body, senderAgentId: senderAgent?.id, senderName, forwardedFrom, isMeshForwarded: !!isMeshForwarded, fromThisHost: !!fromThisHost,
-      personSender, ...(personKeyHex ? { personKeyHex } : {}), verification,
+      personSender, ...(personKeyHex ? { personKeyHex } : {}), ...(checkKeyHex ? { checkKeyHex } : {}), verification,
     }
     if (personRecipient) {
       routed.personRecipient = personRecipient
@@ -1531,6 +1534,25 @@ async function routeMessageUnrecorded(
  * after the policy check; an approved held message (F118) calls it later with the same data, so it is delivered
  * exactly as it would have been.
  */
+/**
+ * A remote agent (another machine) pulls its messages from the relay queue with its own AMP key. The entry keeps
+ * what deliver() would have given its inbox (the verification record, operator authority, the checked key), so the
+ * puller hands the agent the same trust. The answer is 'queued', never 'delivered'; a full queue is refused (429).
+ */
+function queueForRemoteAgent(
+  agentId: string, envelope: AMPEnvelope, payload: AMPPayload, senderPublicKeyHex: string, trust: QueueTrust,
+  headers?: Record<string, string>,
+): ServiceResult<AMPRouteResponse> {
+  try {
+    const entry = queueMessage(agentId, envelope, payload, senderPublicKeyHex, trust)
+    return { data: { id: envelope.id, status: 'queued', method: 'relay', queued_at: entry.queued_at } as AMPRouteResponse, status: 200, ...(headers ? { headers } : {}) }
+  } catch (error) {
+    const full = queueFullRefusal(error)
+    if (full) return full
+    throw error
+  }
+}
+
 export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record<string, string>): Promise<ServiceResult<AMPRouteResponse>> {
   const { envelope, body, senderName, forwardedFrom, isMeshForwarded, fromThisHost, personSender, personKeyHex, verification } = c
   const messageId = envelope.id
@@ -1677,6 +1699,15 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
     const operator = !!personSender && localAgent.humanManager === personSender
     if (personSender) verification.operator = operator
 
+    // A remote agent runs in another machine and pulls its messages with its own AMP key
+    // (GET /api/v1/messages/pending). Queue it with its trust: the answer is 'queued', never 'delivered'.
+    if (isRemoteAgent(localAgent)) {
+      // Never more than deliver() gets: a person's key only with operator authority, a forwarded key only once verified
+      const keyHex = senderKeyPair?.publicHex || (operator ? personKeyHex : '')
+        || (!personSender && verification.state === 'verified' ? c.checkKeyHex : '') || ''
+      return queueForRemoteAgent(localAgent.id, envelope, body.payload, keyHex, { verification, operator }, rateLimitHeaders)
+    }
+
     try {
       await deliverLocally({
         envelope, payload: body.payload, localAgent, recipientAgentName,
@@ -1703,6 +1734,9 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
     }
 
   } catch (error) {
+    // Every relay caller here (unknown host, failed forward, agent not on this host, remote agent): a full queue is 429
+    const full = queueFullRefusal(error)
+    if (full) return full
     console.error('[AMP Route] Delivery error:', error)
     return {
       data: { error: 'internal_error', message: error instanceof Error ? error.message : 'Internal server error' },
@@ -2555,6 +2589,11 @@ async function deliverFederatedUnrecorded(
     const refused = policyRefusal(resolveParty(envelope.from, providerName || undefined), agentParty(localAgent), envelope.from)
     if (refused) return refused
 
+    // A remote agent pulls its messages from the relay queue (as in the route's local branch)
+    if (isRemoteAgent(localAgent)) {
+      return queueForRemoteAgent(localAgent.id, envelope, payload, fwdKeyHex, { verification, operator: false })
+    }
+
     // ── Local Delivery ──────────────────────────────────────────────────
     const localResult = await deliver({
       envelope,
@@ -2598,6 +2637,8 @@ async function deliverFederatedUnrecorded(
     }
 
   } catch (error) {
+    const full = queueFullRefusal(error)
+    if (full) return full
     console.error('[Federation] Error:', error)
     return {
       data: { error: 'internal_error', message: error instanceof Error ? error.message : 'Internal server error' },

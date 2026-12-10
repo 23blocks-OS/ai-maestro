@@ -11,6 +11,7 @@
  * - Federated Organization (AI Maestro + External Providers)
  */
 
+import type { VerificationRecord } from '@/lib/amp-trust'
 import type { AMPAgentIdentity, AMPExternalRegistration } from '@/types/agent'
 import type { ServiceErrorCode, ServiceError } from '@/services/service-errors'
 
@@ -330,6 +331,17 @@ export interface AMPPendingMessage {
 
   /** Last delivery attempt timestamp */
   last_attempt_at?: string
+
+  /**
+   * Stored-entry fields for a remote agent's puller (not wire terms): what deliver() would have given the inbox.
+   * `verification` is the record this host built when the message arrived (state, trust, sender_kind, ...);
+   * `operator` is true when the sender is a person who is the recipient's humanManager (operator authority).
+   * The puller applies deliver()'s rule (lib/message-delivery.ts): trust = verification?.trust ??
+   * (sender_public_key ? 'verified' : 'untrusted'). A dashboard send or forward has no record, and its
+   * sender_public_key may be the literal 'verified', exactly as deliver() receives it.
+   */
+  verification?: VerificationRecord
+  operator?: boolean
 }
 
 /**

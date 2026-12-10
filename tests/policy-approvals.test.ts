@@ -129,6 +129,17 @@ describe('quarantine at the send paths (AMP 07/08)', () => {
     expect(log.map(l => l.event).filter(Boolean)).toEqual(['quarantined', 'approved', 'delivered'])
   })
 
+  it('an approved message queued for a remote agent is reported as queued, not delivered', async () => {
+    const id = await holdOne()
+    const { decidePolicyQuarantine } = await import('@/services/policy-service')
+    const queuedDeliver = vi.fn(async () => ({ ok: true, queued: true }))
+    const r = await decidePolicyQuarantine(id, 'approve', { by: 'Alice' }, { ...deps(), deliver: queuedDeliver })
+    expect(r).toMatchObject({ status: 200, data: { status: 'approved', delivered: false, queued: true } })
+    const text = (notify.mock.calls.at(-1) as any[])[1] as string
+    expect(text).toMatch(/queued for the agent to pull/)
+    expect(text).not.toMatch(/and delivered/)
+  })
+
   it('the release goes through the normal send path with a pass for that entry only', async () => {
     const id = await holdOne()
     const { decidePolicyQuarantine, deliverHeld, listPolicyQuarantine } = await import('@/services/policy-service')

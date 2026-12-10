@@ -298,14 +298,14 @@ export async function getPolicyQuarantine(
 
 export interface ApprovalDeps {
   /** Delivers an approved held message through the path that held it */
-  deliver: (held: { path: HeldPath; payload: unknown }, entry: QuarantineEntry) => Promise<{ ok: boolean; status?: number; message?: string; message_id?: string }>
+  deliver: (held: { path: HeldPath; payload: unknown }, entry: QuarantineEntry) => Promise<{ ok: boolean; status?: number; message?: string; message_id?: string; queued?: boolean }>
   /** Tells the sender (an agent) what became of its message or call */
   notify: (entry: QuarantineEntry, text: string) => Promise<void>
   fetch: typeof fetch
 }
 
 /** The normal send path again, with this entry's one pass through its policy check (08: "as if it had just arrived") */
-export async function deliverHeld(held: { path: HeldPath; payload: unknown }, entry: QuarantineEntry): Promise<{ ok: boolean; status?: number; message?: string; message_id?: string }> {
+export async function deliverHeld(held: { path: HeldPath; payload: unknown }, entry: QuarantineEntry): Promise<{ ok: boolean; status?: number; message?: string; message_id?: string; queued?: boolean }> {
   const p = held.payload as any
   const id = entry.quarantine_id
   try {
@@ -314,12 +314,12 @@ export async function deliverHeld(held: { path: HeldPath; payload: unknown }, en
       const { deliverRouted } = await import('@/services/amp-service')
       const r = await deliverRouted(p)
       const d = r.data as any
-      return { ok: r.status < 300, status: r.status, message: d?.message || d?.status, ...(d?.id ? { message_id: d.id } : {}) }
+      return { ok: r.status < 300, status: r.status, message: d?.message || d?.status, ...(d?.id ? { message_id: d.id } : {}), ...(d?.status === 'queued' ? { queued: true } : {}) }
     }
     if (held.path === 'ui-send' || held.path === 'ui-forward') {
       const ms = await import('@/lib/message-send')
       const out = await (held.path === 'ui-send' ? ms.sendFromUI({ ...p, approved: id }) : ms.forwardFromUI({ ...p, approved: id }))
-      return { ok: true, ...(out?.message?.id ? { message_id: out.message.id } : {}) }
+      return { ok: true, ...(out?.message?.id ? { message_id: out.message.id } : {}), ...(out?.queued ? { queued: true } : {}) }
     }
     // chat: the dashboard chat's own path when the server runs (server.mjs), else the REST chat path
     const line = (globalThis as { __deliverChatLine?: (s: string, t: string, a?: string) => Promise<{ ok: boolean; error?: string }> }).__deliverChatLine
@@ -426,19 +426,21 @@ async function finishDecision(result: DecideResult, deps: ApprovalDeps): Promise
     await deps.notify(r, text)
     return { data: { quarantine_id: r.quarantine_id, status: 'rejected' }, status: 200 }
   }
-  let delivery: { ok: boolean; status?: number; message?: string; message_id?: string } | undefined
+  let delivery: { ok: boolean; status?: number; message?: string; message_id?: string; queued?: boolean } | undefined
   if (result.held) {
     delivery = await deps.deliver(result.held, r)
     recordDelivery(r.quarantine_id, delivery)
   }
   const text = r.held
     ? delivery?.ok
-      ? `Your message to ${r.to} was approved by ${by} and delivered (quarantine ${r.quarantine_id}).`
+      ? delivery.queued
+        ? `Your message to ${r.to} was approved by ${by} and queued for the agent to pull; it is not delivered yet (quarantine ${r.quarantine_id}).`
+        : `Your message to ${r.to} was approved by ${by} and delivered (quarantine ${r.quarantine_id}).`
       : `Your message to ${r.to} was approved by ${by}, but it could not be delivered: ${delivery?.message || r.delivery?.message || 'unknown error'} (quarantine ${r.quarantine_id}).`
     : `Your ${r.action} to ${r.to} was approved by ${by}: try again before ${r.pass_until} (quarantine ${r.quarantine_id}).`
   if (r.held) tellChat(r, delivery?.ok ? 'delivered' : 'failed', text)
   await deps.notify(r, text)
-  return { data: { quarantine_id: r.quarantine_id, status: 'approved', message_id: delivery?.message_id ?? null, delivered: !!delivery?.ok }, status: 200 }
+  return { data: { quarantine_id: r.quarantine_id, status: 'approved', message_id: delivery?.message_id ?? null, delivered: !!delivery?.ok && !delivery?.queued, ...(delivery?.queued ? { queued: true } : {}) }, status: 200 }
 }
 
 // ── Approval by message (AMP 07 "Policy Holds", 13.6 rule 5) ─────────────────

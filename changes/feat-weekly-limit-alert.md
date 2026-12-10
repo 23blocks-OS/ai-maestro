@@ -1,1 +1,0 @@
-- An agent at 95% of its weekly plan limit shows in Attention ("Weekly limit", with when it resets) and sends one phone push per account per weekly window, so you can switch its model or account before it stops.

@@ -182,6 +182,9 @@ export function formatStatusRowText(snapshot: StatusSnapshot, now: number, opts:
   return statusRowSegments(snapshot, now, opts).map(seg => seg.text).join(' | ')
 }
 
+/** At this weekly percent the operator is told (Attention, one phone push per account): switch the model or account before the agent stops */
+export const USAGE_ALERT_PERCENT = 95
+
 /** Plan usage limits as the terminal bar prints them: "5h 42% · wk 18%", with the highest percent and the reset times */
 export function formatLimits(limits: StatusSnapshot['limits']): { text: string; max: number; title: string } | null {
   if (!limits) return null

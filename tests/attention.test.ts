@@ -171,3 +171,16 @@ describe('the home header', () => {
     for (const href of ['/matrix', '/org', '/teams', '/projects', '/team-meeting', '/zoom']) expect(html).toContain(`href="${href}"`)
   })
 })
+
+describe('weekly plan limit', () => {
+  it('lists an agent at 95% or more of an open weekly window, with when it resets', () => {
+    const resetsAt = NOW + 86_400_000
+    const items = buildAttention({ agents: [
+      agent({ id: 'a1', name: 'alpha', weekLimit: { percent: 96.4, resetsAt } }),
+      agent({ id: 'a2', name: 'beta', weekLimit: { percent: 94, resetsAt } }),
+      agent({ id: 'a3', name: 'gamma', weekLimit: { percent: 99, resetsAt: NOW - 1 } }),
+    ], cards: [] }, NOW)
+    expect(items.map(i => [i.kind, i.agentId, i.title])).toEqual([['usage-limit', 'a1', 'Weekly model limit at 96%']])
+    expect(items[0].detail).toContain('Switch its model or account')
+  })
+})

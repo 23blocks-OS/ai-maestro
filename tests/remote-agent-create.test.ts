@@ -102,6 +102,30 @@ describe('create a remote agent', () => {
   })
 })
 
+describe('a created remote agent that beats is online with a terminal', () => {
+  const listed = async (id: string) => ((await core.listAgents()).data as any).agents.find((a: any) => a.id === id)
+
+  it('never woken from AI Maestro: online, a session named after it, not standalone; hibernated: offline while beating', async () => {
+    const d = await makeRemote('max-beat')
+    expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBeUndefined()
+    const sessions = await import('@/services/sessions-service')
+    const beat = async () => expect((await sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${d.remoteTokens.AIMAESTRO_HOST_TOKEN}`)).status).toBe(200)
+    await beat()
+
+    let a = await listed(d.agent.id)
+    expect(a.session).toMatchObject({ status: 'online', tmuxSessionName: 'max-beat', runtime: 'terminal' })
+    expect(a.session.standalone).toBeUndefined()
+    expect(a.lifecycle).toBe('running')
+
+    fetchMock.mockImplementation(async (url: string) => new URL(url).pathname === '/api/hibernate' ? json({ stopped: true }) : json({}, 404))
+    expect((await core.hibernateAgent(d.agent.id, {})).status).toBe(200)
+    await beat()  // its agent server keeps beating after the hibernate
+    a = await listed(d.agent.id)
+    expect(a.session.status).toBe('offline')
+    expect(a.lifecycle).toBe('hibernated')
+  })
+})
+
 describe('PATCH cannot change deployment (finding 2)', () => {
   it('drops deployment from an update, for a local agent and a remote one', async () => {
     const local = reg.createAgent({ name: 'plain', program: 'claude', taskDescription: 't', workingDirectory: path.join(home, 'agents', 'plain') } as any)

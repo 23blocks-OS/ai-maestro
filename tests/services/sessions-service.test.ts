@@ -266,6 +266,26 @@ describe('listLocalSessions', () => {
     expect(result.sessions[0].name).toBe('my-agent')
   })
 
+  it('lists a remote agent with a fresh heartbeat as a session with a terminal, not standalone', async () => {
+    const deployment = { type: 'cloud', cloud: { provider: 'remote', apiUrl: 'http://10.77.0.5:23000' } }
+    mockAgentRegistry.loadAgents.mockReturnValue([
+      { id: 'far-id', name: 'far', sessions: [], deployment },
+      { id: 'gone-id', name: 'gone', sessions: [], deployment },
+      { id: 'beat-id', name: 'beat', sessions: [] },
+      { id: 'boxed-id', name: 'boxed', sessions: [], deployment: { type: 'cloud', cloud: { provider: 'local-container' } } },
+    ])
+    for (const id of ['far-id', 'beat-id', 'boxed-id']) mockSharedState.agentActivity.set(id, Date.now() - 5000)
+
+    const { sessions } = await listLocalSessions()
+    const byName = (n: string) => sessions.find(s => s.name === n)
+
+    expect(byName('far')).toMatchObject({ id: 'far', agentId: 'far-id', windows: 1 })
+    expect(byName('far')!.standalone).toBeUndefined()
+    expect(byName('gone')).toBeUndefined()            // no heartbeat: not reachable, not listed
+    expect(byName('beat')).toMatchObject({ standalone: true, windows: 0 })  // unchanged
+    expect(byName('boxed')).toBeUndefined()           // a container agent is listed by docker, unchanged
+  })
+
   it('returns empty when only __call sessions exist', async () => {
     mockRuntime.listSessions.mockResolvedValue([
       { name: 'orphan__call', workingDirectory: '/home', createdAt: '2025-01-01T00:00:00Z', windows: 1 },

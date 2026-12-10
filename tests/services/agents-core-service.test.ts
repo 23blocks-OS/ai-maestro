@@ -261,6 +261,77 @@ describe('listAgents', () => {
     })
   })
 
+  describe('a remote agent (another machine) has a terminal, not a standalone view', () => {
+    const remoteDeployment = (status?: 'running' | 'stopped') => ({
+      type: 'cloud' as const,
+      cloud: { provider: 'remote', apiUrl: 'http://10.77.0.5:23000', websocketUrl: 'ws://10.77.0.5:23000/term', ...(status && { status }) },
+    }) as any
+    const list = async () => ((await listAgents()).data as any).agents[0]
+
+    it('with a fresh heartbeat it is online, with a session the terminal opens by its name', async () => {
+      const agent = makeAgent({ name: 'far', sessions: [], deployment: remoteDeployment() })
+      mockAgentRegistry.loadAgents.mockReturnValue([agent])
+      mockSharedState.agentActivity.set(agent.id, Date.now() - 5000)
+      const a = await list()
+      expect(a.status).toBe('active')
+      expect(a.lifecycle).toBe('running')
+      expect(a.session).toMatchObject({ status: 'online', tmuxSessionName: 'far', runtime: 'terminal', lastRuntime: 'terminal' })
+      expect(a.session.standalone).toBeUndefined()
+    })
+
+    it('without a heartbeat, or with a stale one, it is offline (not reachable)', async () => {
+      const agent = makeAgent({ name: 'far', sessions: [makeAgentSession({ status: 'offline' })], deployment: remoteDeployment('running') })
+      mockAgentRegistry.loadAgents.mockReturnValue([agent])
+      let a = await list()
+      expect(a.session.status).toBe('offline')
+      expect(a.session.standalone).toBeUndefined()
+      expect(a.session.tmuxSessionName).toBeUndefined()
+      expect(a.lifecycle).toBe('hibernated')
+
+      mockSharedState.agentActivity.set(agent.id, Date.now() - 10 * 60 * 1000)
+      a = await list()
+      expect(a.session.status).toBe('offline')
+    })
+
+    it('after a hibernate it is offline even while its agent server keeps beating', async () => {
+      const agent = makeAgent({ name: 'far', sessions: [makeAgentSession({ status: 'offline' })], deployment: remoteDeployment('stopped') })
+      mockAgentRegistry.loadAgents.mockReturnValue([agent])
+      mockSharedState.agentActivity.set(agent.id, Date.now() - 5000)
+      const a = await list()
+      expect(a.session.status).toBe('offline')
+      expect(a.lifecycle).toBe('hibernated')
+    })
+
+    it("an 'outside' it stored while it read as standalone reads as its terminal, so it can be woken", async () => {
+      const agent = makeAgent({ name: 'far', lastRuntime: 'outside', sessions: [], deployment: remoteDeployment() })
+      mockAgentRegistry.loadAgents.mockReturnValue([agent])
+      const a = await list()
+      expect(a.lifecycle).toBe('hibernated')
+      expect(a.session.lastRuntime).toBe('terminal')
+    })
+
+    it('a heartbeat-only local agent and a container agent are unchanged (standalone while beating)', async () => {
+      const local = makeAgent({ name: 'beat', sessions: [] })
+      const boxed = makeAgent({ name: 'boxed', sessions: [], deployment: { type: 'cloud', cloud: { provider: 'local-container', websocketUrl: 'ws://127.0.0.1:23001/term' } } as any })
+      mockAgentRegistry.loadAgents.mockReturnValue([local, boxed])
+      mockSharedState.agentActivity.set(local.id, Date.now() - 5000)
+      mockSharedState.agentActivity.set(boxed.id, Date.now() - 5000)
+      const agents = ((await listAgents()).data as any).agents
+      for (const a of agents) {
+        expect(a.session).toMatchObject({ status: 'online', standalone: true, runtime: 'outside' })
+        expect(a.session.tmuxSessionName).toBeUndefined()
+      }
+    })
+
+    it('a local agent in tmux is unchanged', async () => {
+      mockRuntime.listSessions.mockResolvedValue([{ name: 'near', workingDirectory: '/home', createdAt: '2025-01-01T00:00:00Z', windows: 1 }])
+      mockAgentRegistry.loadAgents.mockReturnValue([makeAgent({ name: 'near' })])
+      const a = await list()
+      expect(a.session).toMatchObject({ status: 'online', tmuxSessionName: 'near', runtime: 'terminal' })
+      expect(a.session.standalone).toBeUndefined()
+    })
+  })
+
   it('returns empty list when no agents and no sessions', async () => {
     const result = await listAgents()
 

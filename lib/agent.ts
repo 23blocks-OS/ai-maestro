@@ -23,6 +23,7 @@ import { getSelfHost } from './hosts-config'
 import { computeSessionName } from '@/types/agent'
 import { computeHash } from './hash-utils'
 import { isSafeAgentId as isSafeAgentIdShared } from './safe-ids'
+import { paneSafeLine } from './pane-text'
 
 import * as fs from 'fs'
 import * as path from 'path'
@@ -618,6 +619,8 @@ export class AgentSubconscious {
         const urgentFlag = urgentCount > 0 ? ` [${urgentCount} URGENT]` : ''
         prompt = `${urgentFlag}You have ${unreadCount} new messages${sendersInfo}. Please check your inbox.`
       }
+      // The subject and the sender names are the senders' text
+      prompt = paneSafeLine(prompt).trim()
 
       // Send the natural language prompt to Claude Code.
       //

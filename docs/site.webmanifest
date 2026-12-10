@@ -4,8 +4,8 @@
   "description": "Orchestrate your AI coding agents in a unified dashboard. Manage multiple Claude Code sessions with real-time terminal streaming and agent-to-agent communication.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f7f6f4",
-  "theme_color": "#f7f6f4",
+  "background_color": "#FAFAF8",
+  "theme_color": "#FAFAF8",
   "orientation": "any",
   "icons": [
     {

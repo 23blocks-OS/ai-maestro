@@ -1,16 +1,25 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <!-- Google Tag Manager -->
-    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-    new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-    })(window,document,'script','dataLayer','GTM-W72WHGDW');</script>
-    <!-- End Google Tag Manager -->
-
-    <!-- Schema.org Structured Data -->
-    <script type="application/ld+json">
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-W72WHGDW');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FAFAF8">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/maestro.css">
+<link rel="stylesheet" href="assets/css/docs.css">
+<script>document.documentElement.classList.add('js')</script>
+<script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "TechArticle",
@@ -29,190 +38,54 @@
       }
     }
     </script>
-
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Single Computer Setup: Multiple Agents | AI Maestro</title>
-    <meta name="description" content="Perfect for solo developers: run Claude Code, Codex, Grok Build, and more AI agents on a single machine with beautiful organization and zero configuration.">
-    <meta name="robots" content="index, follow, max-image-preview:large">
-    <meta name="author" content="23blocks">
-
-    <!-- Open Graph / Facebook -->
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://aimaestro.sh/single-computer.html">
-    <meta property="og:title" content="Single Computer Setup - AI Maestro">
-    <meta property="og:description" content="Run multiple AI coding agents on one machine with zero configuration. Perfect for solo developers.">
-    <meta property="og:image" content="https://aimaestro.sh/og-image.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="AI Maestro - Orchestrate your AI coding agents">
-    <meta property="og:locale" content="en_US">
-    <meta property="og:site_name" content="AI Maestro">
-
-    <!-- Twitter -->
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Single Computer Setup - AI Maestro">
-    <meta name="twitter:description" content="Run multiple AI coding agents on one machine.">
-    <meta name="twitter:image" content="https://aimaestro.sh/og-image.png">
-    <meta name="twitter:creator" content="@jkpelaez">
-
-    <!-- Additional SEO -->
-    <meta name="keywords" content="AI agents local, single machine AI, local AI setup, solo developer AI, Claude Code local, multiple agents one computer, AI coding assistant setup">
-    <link rel="canonical" href="https://aimaestro.sh/single-computer.html">
-
-    <!-- Favicon & Icons -->
-    <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="icon" type="image/x-icon" href="favicon.ico">
-    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-180x180.png">
-    <link rel="manifest" href="site.webmanifest">
-<!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        display: ['Syne', 'system-ui', 'sans-serif'],
-                        sans: ['DM Sans', 'system-ui', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace'],
-                    },
-                    colors: {
-                        slate: {
-                            950: '#020617',
-                            900: '#0f172a',
-                            850: '#131c31',
-                            800: '#1e293b',
-                        },
-                        cyan: {
-                            400: '#22d3ee',
-                            500: '#00d4ff',
-                        },
-                        amber: {
-                            400: '#fbbf24',
-                            500: '#f59e0b',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
-
-
-    
-    <style>
-        html {
-            scroll-behavior: smooth;
-            scroll-padding-top: 80px;
-        }
-
-        body {
-            background-color: #0f172a;
-            color: #e2e8f0;
-        }
-
-        /* Noise texture overlay */
-        body::before {
-            content: '';
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            opacity: 0.03;
-            pointer-events: none;
-            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-            z-index: 9999;
-        }
-
-        /* Hamburger menu */
-        .hamburger span {
-            display: block;
-            width: 24px;
-            height: 2px;
-            background: #e2e8f0;
-            transition: all 0.3s ease;
-        }
-        .hamburger.active span:nth-child(1) {
-            transform: rotate(45deg) translate(5px, 5px);
-        }
-        .hamburger.active span:nth-child(2) {
-            opacity: 0;
-        }
-        .hamburger.active span:nth-child(3) {
-            transform: rotate(-45deg) translate(7px, -6px);
-        }
-        .mobile-menu {
-            opacity: 0;
-            transform: translateY(-10px);
-            transition: all 0.3s ease;
-            pointer-events: none;
-        }
-        .mobile-menu.active {
-            opacity: 1;
-            transform: translateY(0);
-            display: block !important;
-            pointer-events: auto;
-        }
-
-        /* Horizontal rule accent */
-        .hr-accent {
-            height: 1px;
-            background: linear-gradient(90deg, transparent, #00d4ff, transparent);
-        }
-
-    </style>
-
-    <link rel="stylesheet" href="site.css">
+<title>Single Computer Setup: Multiple Agents | AI Maestro</title>
+<meta name="description" content="Perfect for solo developers: run Claude Code, Codex, Grok Build, and more AI agents on a single machine with beautiful organization and zero configuration.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="23blocks">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://aimaestro.sh/single-computer.html">
+<meta property="og:title" content="Single Computer Setup - AI Maestro">
+<meta property="og:description" content="Run multiple AI coding agents on one machine with zero configuration. Perfect for solo developers.">
+<meta property="og:image" content="https://aimaestro.sh/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="AI Maestro - Orchestrate your AI coding agents">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="AI Maestro">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Single Computer Setup - AI Maestro">
+<meta name="twitter:description" content="Run multiple AI coding agents on one machine.">
+<meta name="twitter:image" content="https://aimaestro.sh/og-image.png">
+<meta name="twitter:creator" content="@jkpelaez">
+<meta name="keywords" content="AI agents local, single machine AI, local AI setup, solo developer AI, Claude Code local, multiple agents one computer, AI coding assistant setup">
+<link rel="canonical" href="https://aimaestro.sh/single-computer.html">
 </head>
-<body class="docs-legacy font-sans antialiased">
-    <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-W72WHGDW"
-    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-
-    
-    <!-- Copy for AI Button -->
-    <button
-        onclick="copyForAI()"
-        class="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2 bg-slate-800 border border-slate-700 text-cyan-400 font-mono text-sm rounded hover:bg-slate-700 hover:border-cyan-500/50 transition-all duration-200"
-        title="Copy this page for AI assistants">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-        </svg>
-        COPY FOR AI
-    </button>
-
-
-    
-    <a class="skip" href="#quickstart">Skip to content</a>
-    <header class="site-header">
-        <a class="site-mark" href="/">
-            <img src="logo-constellation.svg" alt="" width="28" height="28">
-            <span>AI Maestro</span>
-        </a>
-        <button class="site-menu" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
-        <nav id="site-nav" class="site-nav" aria-label="Documentation">
-            <a href="/#start" aria-current="location">Start</a>
-            <a href="/#guides">Guides</a>
-            <a href="/#operate">Operate</a>
-            <a href="/#reference">Reference</a>
-            <a class="is-split" href="https://getaimaestro.com/">Ecosystem</a>
-            <a href="/#help">Help</a>
-            <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
-        </nav>
-    </header>
-    <p class="site-place"><a href="/#start">Start</a> · One computer</p>
-
-    <section id="quickstart" class="aim-quick">
-        <div class="aim-wrap">
-            <h1>Install, then open the dashboard</h1>
+<body class="docs-guide">
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-W72WHGDW"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="nav docs-nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="AI Maestro docs, home"><svg viewBox="0 0 200 200" width="24" height="24" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span><span class="brand-sub">docs</span></a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links"><span></span><b class="sr">Menu</b></button>
+    <nav class="nav-links" id="nav-links" aria-label="Documentation">
+      <a href="/#start" aria-current="page">Start</a>
+      <a href="/#guides">Guides</a>
+      <a href="/#operate">Operate</a>
+      <a href="/#reference">Reference</a>
+      <a href="/#help">Help</a>
+      <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
+      <a class="out" href="https://getaimaestro.com/">getaimaestro.com</a>
+      <a class="btn btn-primary btn-sm" href="/#install">Install</a>
+    </nav>
+  </div>
+</header>
+<p class="site-place"><a href="/#start">Start</a> · One computer</p>
+<main id="main" class="docs-main">
+<section id="quickstart" class="quick">
+<h1>Install, then open the dashboard</h1>
             <p>Same installer as the <a href="/#install">home page</a>. <code>aimaestro.sh/install</code> is <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/scripts/remote-install.sh">scripts/remote-install.sh</a>, byte for byte. Read it before you run it.</p>
-            <div id="install" class="command">
-                <code id="install-command">curl -fsSL aimaestro.sh/install | bash</code>
-                <button type="button" data-copy="install-command">Copy</button>
-            </div>
-            <p id="copy-status" class="visually-hidden" aria-live="polite"></p>
-            <p class="command-fallback">If Copy cannot use the clipboard, select the command and copy it.</p>
+            <div class="cmd" id="install"><code>curl -fsSL aimaestro.sh/install | bash</code><button class="copy" type="button" data-copy="curl -fsSL aimaestro.sh/install | bash">Copy</button></div>
             <ol>
                 <li>Run it on macOS, Linux, or Ubuntu on WSL2. You need git and curl. It installs Node.js 24 when Node is missing or older than 22, plus Yarn, pm2, tmux, and jq.</li>
                 <li>Open <a href="http://localhost:23000">http://localhost:23000</a>. That is the default port. <code>--port</code> or <code>AIMAESTRO_PORT</code> changes it.</li>
@@ -221,364 +94,67 @@
             <p class="example-label">Example, not the output of a run on this page</p>
             <pre class="example"><code>Dashboard
 http://localhost:23000</code></pre>
-        </div>
-    </section>
-
-    <!-- Hero Section -->
-    <section class="relative py-20 overflow-hidden">
-        <div class="absolute inset-0 bg-slate-950 pointer-events-none"></div>
-
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
-            <div class="text-center max-w-4xl mx-auto">
-                <p class="text-2xl md:text-3xl font-display font-medium text-slate-400 mb-4" id="announcement">One computer, several agents.</p>
-                <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-6">
-                    <span>Single Computer</span><br/>
-                    <span class="text-white">Multiple AI Agents, One Machine</span>
-                </h2>
-                <p class="text-xl text-slate-400 mb-8 leading-relaxed">
-                    Run Claude Code, Codex, Grok Build, and other coding agents on one laptop or desktop. The installer is the block above.
-                </p>
-                <div class="flex flex-col sm:flex-row gap-4 justify-center">
-                    <a href="#quickstart" class="bg-green-600 hover:bg-green-700 text-white px-8 py-3 rounded-lg font-semibold transition no-underline">
-                        Back to the install command
-                    </a>
-                    <a href="#how-it-works" class="bg-slate-900 hover:bg-slate-950 text-white border-2 border-slate-700 px-8 py-3 rounded-lg font-semibold transition no-underline">
-                        See How It Works
-                    </a>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- Perfect For Section -->
-    <section class="py-12 bg-slate-900/50 border-y border-slate-800">
-        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex flex-col md:flex-row items-center gap-8">
-                <div class="flex-shrink-0">
-                    <div class="w-20 h-20 rounded-full bg-gradient-to-br from-green-500/30 to-green-600/10 border-2 border-green-500/50 flex items-center justify-center shadow-lg shadow-green-500/20">
-                        <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5 19c1.5-3 4-4.5 7-4.5S17.5 16 19 19"/></svg>
-                    </div>
-                </div>
-                <div class="text-center md:text-left">
-                    <div class="flex items-center justify-center md:justify-start gap-3 mb-2">
-                        <h2 class="font-display text-2xl font-bold text-white">Perfect for: Developer</h2>
-                        <span class="px-3 py-1 bg-green-500/10 text-green-400 border border-green-500/30 rounded-full text-sm font-mono">Me + Agents</span>
-                    </div>
-                    <p class="text-lg text-slate-300 italic">"I build on my MacBook with 3 Claude Code agents — backend, frontend, tests."</p>
-                    <div class="flex flex-wrap gap-2 mt-4 justify-center md:justify-start">
-                        <span class="px-3 py-1.5 bg-slate-800 text-slate-400 rounded-full text-xs font-mono">1-2 computers</span>
-                        <span class="px-3 py-1.5 bg-slate-800 text-slate-400 rounded-full text-xs font-mono">local only</span>
-                        <span class="px-3 py-1.5 bg-slate-800 text-slate-400 rounded-full text-xs font-mono">zero config</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- Benefits Section -->
-    <section class="py-20 bg-slate-950">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="text-center mb-16">
-                <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-4 ">Why Single Computer Mode?</h2>
-                <p class="text-xl text-slate-400">The simplest way to run multiple AI agents</p>
-            </div>
-
-            <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-green-500/10 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">One machine</h3>
-                    <p class="text-slate-400">
-                        Agents on this computer share the dashboard. Tailscale is only for reaching agents on another machine.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-blue-500/10 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">After install</h3>
-                    <p class="text-slate-400">
-                        Run the installer above. The dashboard opens at localhost:23000.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-cyan-500/10 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">On your machines</h3>
-                    <p class="text-slate-400">
-                        The dashboard, the agent files, and the terminals run on computers you operate. A coding agent still talks to its provider when you use Claude Code, Codex, Grok Build, or another hosted model.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-yellow-100 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Organized Sessions</h3>
-                    <p class="text-slate-400">
-                        Hierarchical structure keeps projects organized. Find the right agent instantly with visual grouping.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-orange-100 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Real-Time Terminals</h3>
-                    <p class="text-slate-400">
-                        Full terminal streaming with xterm.js. See exactly what your agents are doing in real-time.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-red-100 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Easy to Upgrade</h3>
-                    <p class="text-slate-400">
-                        Start simple, scale later. Add peers or Docker when needed without changing your workflow.
-                    </p>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- How It Works -->
-    <section id="how-it-works" class="py-20">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="text-center mb-16">
-                <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-4 ">How It Works</h2>
-                <p class="text-xl text-slate-400">Three simple steps to AI agent orchestration</p>
-            </div>
-
-            <div class="grid md:grid-cols-3 gap-8">
-                <div class="text-center">
-                    <div class="w-16 h-16 bg-green-500/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                        <span class="text-2xl font-display font-bold text-green-400">1</span>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Install AI Maestro</h3>
-                    <div class="relative bg-slate-800 p-4 rounded-lg text-sm mb-3">
-                        <div class="flex items-center justify-between gap-2">
-                            <code class="text-cyan-400 text-left overflow-x-auto install-cmd">curl -fsSL aimaestro.sh/install | bash</code>
-                            <button onclick="copyCmd(this)" class="copy-btn flex-shrink-0 px-2 py-1 bg-slate-700 hover:bg-slate-600 border border-slate-600 hover:border-cyan-500 rounded text-slate-400 hover:text-cyan-400 text-xs transition-all" title="Copy">
-                                <span class="copy-label">Copy</span>
-                            </button>
-                        </div>
-                    </div>
-                    <p class="text-slate-400 text-sm">
-                        One command installs everything.
-                    </p>
-                </div>
-
-                <div class="text-center">
-                    <div class="w-16 h-16 bg-green-500/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                        <span class="text-2xl font-display font-bold text-green-400">2</span>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Create Agent Sessions</h3>
-                    <p class="text-slate-400 mb-3">
-                        Click "Create Session" in the dashboard. Name it with your project structure:
-                    </p>
-                    <pre class="text-left bg-slate-800 p-4 rounded-lg text-sm overflow-x-auto"><code>myapp-frontend-ui
-myapp-backend-api
-myapp-tests-integration</code></pre>
-                </div>
-
-                <div class="text-center">
-                    <div class="w-16 h-16 bg-green-500/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                        <span class="text-2xl font-display font-bold text-green-400">3</span>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Start Your Agents</h3>
-                    <p class="text-slate-400 mb-3">
-                        Click any session to open the terminal. Run your favorite AI tool:
-                    </p>
-                    <pre class="text-left bg-slate-800 p-4 rounded-lg text-sm overflow-x-auto"><code>claude
-# or
-codex
-# or
-cursor</code></pre>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- When to Upgrade -->
-    <section class="py-20 bg-slate-950">
-        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-            <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight text-white mb-6">When to Upgrade?</h2>
-            <p class="text-lg text-slate-400 mb-8">
-                Single computer mode works great for most developers. Consider upgrading when you need:
-            </p>
-            <div class="grid md:grid-cols-2 gap-6 text-left">
-                <div class="bg-slate-900 rounded-xl p-6 border border-slate-700">
-                    <h3 class="font-semibold mb-2 text-white">→ Multiple Computers</h3>
-                    <p class="text-sm text-slate-400">
-                        More than 10-15 agents, or need to distribute workload across machines
-                    </p>
-                </div>
-                <div class="bg-slate-900 rounded-xl p-6 border border-slate-700">
-                    <h3 class="font-semibold mb-2 text-white">→ Docker Containers</h3>
-                    <p class="text-sm text-slate-400">
-                        Environment isolation, dependency conflicts, or reproducible builds
-                    </p>
-                </div>
-            </div>
-            <div class="mt-8">
-                <a href="https://getaimaestro.com/#personas" class="text-primary hover:text-primary-dark font-semibold no-underline">
-                    Explore Other Work Modes →
-                </a>
-            </div>
-        </div>
-    </section>
-
-    <!-- CTA -->
-    <section class="py-20 relative overflow-hidden">
-        <div class="absolute inset-0 bg-slate-950 pointer-events-none"></div>
-        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative">
-            <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-6">
-                <span>Start Managing</span><br/>
-                <span class="text-white">Your AI Agents Today</span>
-            </h2>
-            <p class="text-xl text-slate-400 mb-8">
-                Install in 5 minutes. Works on macOS, Linux, and Windows (WSL2).
-            </p>
-            <p class="text-sm text-slate-500 mb-8 -mt-4">
-                New to WSL? Read <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/WINDOWS-INSTALLATION.md#windows-in-5-minutes-read-this-first" target="_blank" class="text-cyan-400 hover:underline">Windows in 5 minutes</a> first: where your agents' files live, and how to open them from Windows.
-            </p>
-            <div class="flex flex-col sm:flex-row gap-4 justify-center">
-                <a href="https://github.com/23blocks-OS/ai-maestro" target="_blank" class="bg-green-600 hover:bg-green-700 text-white px-8 py-4 rounded-lg font-semibold text-lg transition no-underline">
-                    Get Started Free
-                </a>
-                <a href="/" class="bg-slate-900 hover:bg-slate-950 text-white border-2 border-slate-700 px-8 py-4 rounded-lg font-semibold text-lg transition no-underline">
-                    Learn More
-                </a>
-            </div>
-        </div>
-    </section>
-
-    <!-- Other Setup Modes -->
-    <section class="py-16 px-8 bg-slate-900/50">
-        <div class="max-w-5xl mx-auto">
-            <h3 class="font-display text-2xl font-bold text-white text-center mb-8">Other Setup Modes</h3>
-            <div class="grid grid-cols-2 md:grid-cols-6 gap-4">
-                <a href="/multi-computer.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-amber-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">🌐</span>
-                    <span class="font-bold text-white text-sm group-hover:text-amber-400 transition-colors">Multi-Computer</span>
-                    <p class="text-slate-500 text-xs mt-1">SSH-powered agents</p>
-                </a>
-                <a href="/peers.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-purple-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">⚡</span>
-                    <span class="font-bold text-white text-sm group-hover:text-purple-400 transition-colors">Peers</span>
-                    <p class="text-slate-500 text-xs mt-1">Peer mesh network</p>
-                </a>
-                <a href="/docker-local.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-cyan-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">🐳</span>
-                    <span class="font-bold text-white text-sm group-hover:text-cyan-400 transition-colors">Docker Local</span>
-                    <p class="text-slate-500 text-xs mt-1">Isolated containers</p>
-                </a>
-                <a href="/docker-hybrid.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-pink-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">☁️</span>
-                    <span class="font-bold text-white text-sm group-hover:text-pink-400 transition-colors">Docker Hybrid</span>
-                    <p class="text-slate-500 text-xs mt-1">Local + cloud</p>
-                </a>
-                <a href="/cloud-aws.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-rose-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">🚀</span>
-                    <span class="font-bold text-white text-sm group-hover:text-rose-400 transition-colors">Cloud AWS</span>
-                    <p class="text-slate-500 text-xs mt-1">EC2 + ECS Fargate</p>
-                </a>
-                <a href="/advanced-setup.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-orange-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">🔧</span>
-                    <span class="font-bold text-white text-sm group-hover:text-orange-400 transition-colors">Advanced</span>
-                    <p class="text-slate-500 text-xs mt-1">Enterprise config</p>
-                </a>
-            </div>
-        </div>
-    </section>
-
-    <!-- Footer -->
-    <footer class="py-16 pb-8 bg-slate-950 border-t border-slate-800 px-4 md:px-8">
-        <div class="max-w-7xl mx-auto">
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-12 mb-12">
-                <div class="md:col-span-2">
-                    <div class="flex items-center gap-3 mb-4">
-                        <img src="logo-constellation.svg" alt="AI Maestro" class="w-10 h-10">
-                        <span class="font-display font-bold text-xl text-white">AI MAESTRO</span>
-                    </div>
-                    <p class="text-slate-400 leading-relaxed max-w-md">The future of work platform. Orchestrate multiple AI coding agents from one dashboard.</p>
-                    <div class="flex items-center gap-4 mt-6">
-                        <a href="https://github.com/23blocks-OS/ai-maestro" target="_blank" class="text-slate-400 hover:text-cyan-400 transition-colors">
-                            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" clip-rule="evenodd"/></svg>
-                        </a>
-                        <a href="https://x.com/jkpelaez" target="_blank" class="text-slate-400 hover:text-cyan-400 transition-colors">
-                            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-                        </a>
-                    </div>
-                </div>
-                <div>
-                    <h3 class="font-display font-bold text-white mb-4">Resources</h3>
-                    <ul class="space-y-3">
-                        <li><a href="https://github.com/23blocks-OS/ai-maestro#readme" class="text-slate-400 hover:text-cyan-400 transition-colors no-underline">Documentation</a></li>
-                        <li><a href="https://github.com/23blocks-OS/ai-maestro/issues" class="text-slate-400 hover:text-cyan-400 transition-colors no-underline">Issues</a></li>
-                        <li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md" class="text-slate-400 hover:text-cyan-400 transition-colors no-underline">Contributing</a></li>
-                    </ul>
-                </div>
-                <div>
-                    <h3 class="font-display font-bold text-white mb-4">Built by</h3>
-                    <p class="text-slate-400">
-                        <a href="https://x.com/jkpelaez" target="_blank" class="hover:text-cyan-400 transition-colors no-underline">Juan Pelaez</a> @ <a href="https://23blocks.com" target="_blank" class="hover:text-cyan-400 transition-colors no-underline">23blocks</a>
-                    </p>
-                    <p class="text-slate-500 text-sm mt-2">Made with <span class="text-red-500">&#9829;</span> in Boulder, CO</p>
-                    <p class="text-slate-500 text-sm">Coded with Claude</p>
-                </div>
-            </div>
-            <div class="pt-8 border-t border-slate-800 text-center">
-                <p class="text-slate-500 text-sm">&copy; 2025 Juan Pelaez / 23blocks. MIT License.</p>
-            </div>
-        </div>
-    </footer>
-
-
-    <!-- Copy for AI functionality -->
-    <script src="copy-for-ai.js"></script>
-
-    <!-- Copy command functionality -->
-    <script>
-        function copyCmd(btn) {
-            const code = btn.parentElement.querySelector('.install-cmd');
-            const label = btn.querySelector('.copy-label');
-            const text = code.textContent;
-            const flash = () => {
-                label.textContent = 'Copied';
-                window.setTimeout(() => { label.textContent = 'Copy'; }, 2000);
-            };
-            const fail = () => {
-                label.textContent = 'Selected';
-                const range = document.createRange();
-                range.selectNodeContents(code);
-                const sel = window.getSelection();
-                sel.removeAllRanges();
-                sel.addRange(range);
-            };
-            if (!navigator.clipboard || !navigator.clipboard.writeText) { fail(); return; }
-            navigator.clipboard.writeText(text).then(flash).catch(fail);
-        }
-    </script>
-
-    <script src="site.js"></script>
+</section>
+<div class="guide">
+<section id="how-it-works">
+<h2>How it works on one computer</h2>
+<p>The installer starts a server on port 23000 and keeps it running with pm2. Each agent runs in its own tmux session. On native Windows, agents run in psmux, a Windows tmux.</p>
+<div class="grid">
+<div class="cell"><h3>One list</h3><p>Every agent on this computer shows in the dashboard. A name like <code>project-backend-api</code> becomes a three-level tree.</p></div>
+<div class="cell"><h3>Live terminals</h3><p>Open an agent to see its terminal. Claude Code, Codex and Grok Build also have a chat view.</p></div>
+<div class="cell"><h3>On your machine</h3><p>The dashboard, the agent files and the terminals stay on this computer. A coding agent still talks to its model provider.</p></div>
+</div>
+</section>
+<section>
+<h2>Create your first agent</h2>
+<ol>
+<li>Click <strong>+</strong> in the dashboard. The form asks four things: the name, where it works, where it runs, and what runs it.</li>
+<li>Name it. Its folder defaults to <code>~/agents/&lt;name&gt;</code>.</li>
+<li>Pick the program. AI Maestro starts it in the agent's terminal.</li>
+</ol>
+<p>From a terminal, use <code>aimaestro-agent.sh create &lt;name&gt;</code>. A tmux session you start yourself also shows up in the dashboard.</p>
+</section>
+<section>
+<h2>Which programs work</h2>
+<table>
+<thead><tr><th>Support</th><th>Programs</th></tr></thead>
+<tbody>
+<tr><th scope="row">Status, chat and approval cards</th><td>Claude Code, Codex, Grok Build</td></tr>
+<tr><th scope="row">Started by AI Maestro</th><td>GitHub Copilot CLI, Pi</td></tr>
+<tr><th scope="row">Terminal only</th><td>Gemini CLI, OpenCode, OpenClaw, and any other terminal agent</td></tr>
+</tbody>
+</table>
+<p><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AGENT-PROGRAMS.md">What each program supports</a></p>
+</section>
+<section>
+<h2>How many agents fit</h2>
+<p>Memory sets the limit, not a count. Plan for 4 GB, plus about 0.25 GB for each Claude Code agent that runs at the same time. The server idles at about 235 MB. An idle Claude Code process uses about 130 MB.</p>
+<p>When one computer is not enough, add another. Its agents join the same dashboard.</p>
+</section>
+<section>
+<h2>Next</h2>
+<div class="grid">
+<a href="/multi-computer.html">Several computers<p>Add a computer once; its agents join the dashboard.</p></a>
+<a href="/docker-local.html">Docker, local<p>An agent in its own container.</p></a>
+<a href="/agent-management.html">Agents<p>Create, export and move agents.</p></a>
+<a href="/mobile.html">From a phone browser<p>Open the dashboard you already run.</p></a>
+</div>
+</section>
+</div>
+</main>
+<footer class="footer">
+  <div class="wrap">
+    <div class="cols docs-cols">
+      <div>
+        <a class="brand" href="/"><svg viewBox="0 0 200 200" width="20" height="20" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span></a>
+        <p style="margin-top:14px;max-width:28em">Open-source orchestration you run yourself. MIT License.</p>
+      </div>
+      <div><h2>This site</h2><ul><li><a href="/#install">Install</a></li><li><a href="/single-computer.html#quickstart">One computer</a></li><li><a href="https://getaimaestro.com/">getaimaestro.com</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro">GitHub</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md">Contributing</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/LICENSE">License (MIT)</a></li><li><button class="linkish" type="button" data-copy-ai>Copy this page for AI</button></li></ul></div>
+    </div>
+    <div class="fine"><span>© 2025–2026 Juan Peláez / 23blocks. MIT License.</span><span>Apple, the Apple logo, iPhone, and App Store are trademarks of Apple Inc., registered in the U.S. and other countries.</span></div>
+  </div>
+</footer>
+<script src="assets/js/maestro.js" defer></script>
 </body>
 </html>

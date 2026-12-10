@@ -1,43 +1,42 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <!-- Google Tag Manager -->
-    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-    new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-    })(window,document,'script','dataLayer','GTM-W72WHGDW');</script>
-    <!-- End Google Tag Manager -->
-
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Install AI Maestro</title>
-    <meta name="description" content="Install AI Maestro on a computer you operate, then open the dashboard at localhost:23000. Guides for one machine, several machines, Docker, AWS, agents, messaging, and skills.">
-    <meta name="robots" content="index, follow, max-image-preview:large">
-    <meta name="author" content="23blocks">
-    <meta name="apple-itunes-app" content="app-id=6823011943">
-
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://aimaestro.sh/">
-    <meta property="og:title" content="Install AI Maestro">
-    <meta property="og:description" content="Install AI Maestro on a computer you operate, then open the dashboard at localhost:23000.">
-    <meta property="og:image" content="https://aimaestro.sh/og-image.png">
-
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Install AI Maestro">
-    <meta name="twitter:description" content="Install AI Maestro on a computer you operate, then open the dashboard at localhost:23000.">
-    <meta name="twitter:image" content="https://aimaestro.sh/og-image.png">
-
-    <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="icon" type="image/x-icon" href="favicon.ico">
-    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-180x180.png">
-    <link rel="manifest" href="site.webmanifest">
-    <meta name="theme-color" content="#f7f6f4">
-    <link rel="canonical" href="https://aimaestro.sh/">
-    <meta property="og:site_name" content="AI Maestro">
-    <meta property="og:locale" content="en_US">
-    <link rel="stylesheet" href="site.css">
-    <script type="application/ld+json">
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-W72WHGDW');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FAFAF8">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/maestro.css">
+<link rel="stylesheet" href="assets/css/docs.css">
+<script>document.documentElement.classList.add('js')</script>
+<title>Install AI Maestro</title>
+<meta name="description" content="Install AI Maestro on a computer you operate, then open the dashboard at localhost:23000. Guides for one machine, several machines, Docker, AWS, agents, messaging, and skills.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="23blocks">
+<meta name="apple-itunes-app" content="app-id=6823011943">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://aimaestro.sh/">
+<meta property="og:title" content="Install AI Maestro">
+<meta property="og:description" content="Install AI Maestro on a computer you operate, then open the dashboard at localhost:23000.">
+<meta property="og:image" content="https://aimaestro.sh/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Install AI Maestro">
+<meta name="twitter:description" content="Install AI Maestro on a computer you operate, then open the dashboard at localhost:23000.">
+<meta name="twitter:image" content="https://aimaestro.sh/og-image.png">
+<link rel="canonical" href="https://aimaestro.sh/">
+<meta property="og:site_name" content="AI Maestro">
+<meta property="og:locale" content="en_US">
+<script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "WebSite",
@@ -47,56 +46,47 @@
     }
     </script>
 </head>
-<body>
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-W72WHGDW"
-    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<body class="docs-home">
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-W72WHGDW"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="nav docs-nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="AI Maestro docs, home"><svg viewBox="0 0 200 200" width="24" height="24" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span><span class="brand-sub">docs</span></a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links"><span></span><b class="sr">Menu</b></button>
+    <nav class="nav-links" id="nav-links" aria-label="Documentation">
+      <a href="/#start" aria-current="page">Start</a>
+      <a href="/#guides">Guides</a>
+      <a href="/#operate">Operate</a>
+      <a href="/#reference">Reference</a>
+      <a href="/#help">Help</a>
+      <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
+      <a class="out" href="https://getaimaestro.com/">getaimaestro.com</a>
+      <a class="btn btn-primary btn-sm" href="/#install">Install</a>
+    </nav>
+  </div>
+</header>
 
-    <a class="skip" href="#start">Skip to content</a>
-    <header class="site-header">
-        <a class="site-mark" href="/">
-            <img src="logo-constellation.svg" alt="" width="28" height="28">
-            <span>AI Maestro</span>
-        </a>
-        <button class="site-menu" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
-        <nav id="site-nav" class="site-nav" aria-label="Documentation">
-            <a href="/#start" aria-current="page">Start</a>
-            <a href="/#guides">Guides</a>
-            <a href="/#operate">Operate</a>
-            <a href="/#reference">Reference</a>
-            <a class="is-split" href="https://getaimaestro.com/">Ecosystem</a>
-            <a href="/#help">Help</a>
-            <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
-        </nav>
-    </header>
-
-    <main id="start">
-        <article class="sheet">
+<main id="main" class="docs-main">
+<article class="sheet" id="start">
             <h1>Install AI Maestro.</h1>
             <p class="lede">A dashboard and orchestrator for AI coding agents (Claude Code, Codex, Grok Build, and others) on one computer or many. This site is how you install it, run it, and extend it. What it is for a company, and why, is on <a href="https://getaimaestro.com/">getaimaestro.com</a>.</p>
 
             <div id="install" class="command-block">
-                <div class="command">
-                    <code id="install-command">curl -fsSL aimaestro.sh/install | bash</code>
-                    <button type="button" data-copy="install-command">Copy</button>
-                </div>
-                <p id="copy-status" class="visually-hidden" aria-live="polite"></p>
-                <p class="command-fallback">If Copy cannot use the clipboard, select the command and copy it.</p>
+                <div class="cmd"><code>curl -fsSL aimaestro.sh/install | bash</code><button class="copy" type="button" data-copy="curl -fsSL aimaestro.sh/install | bash">Copy</button></div>
                 <p class="command-note"><code>aimaestro.sh/install</code> is <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/scripts/remote-install.sh">scripts/remote-install.sh</a> from this repository, byte for byte. Read it before you run it. The raw GitHub address of that file is the same script.</p>
             </div>
 
             <h2>Before you run it</h2>
             <ul class="conditions">
-                <li>The installer is bash. It runs on macOS, Linux, and Windows inside WSL2. It does not install on native Windows. On Windows, install WSL2 first (<code>wsl --install</code> in PowerShell), open Ubuntu, and run the command there. <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/WINDOWS-INSTALLATION.md">WSL2 guide</a>.</li>
+                <li>The installer is bash. It runs on macOS, Linux, and Windows inside WSL2. Windows 10 (1809 or later) and 11 also have a native installer, in PowerShell, with no administrator rights: <code>irm https://raw.githubusercontent.com/23blocks-OS/ai-maestro/main/install.ps1 | iex</code>. Agents then run in psmux, a native Windows tmux. <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/WINDOWS-NATIVE.md">Native Windows guide</a> · <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/WINDOWS-INSTALLATION.md">WSL2 guide</a>.</li>
                 <li>You need git and curl. On macOS without git, the installer tells you to run <code>xcode-select --install</code>. On Linux it names your package manager.</li>
                 <li>It installs what is missing: Node.js 24 when Node is absent or older than 22, plus Yarn, pm2, tmux, and jq. On macOS it can install Homebrew first. On Linux it uses apt, dnf, pacman, zypper, or apk when one of those is present, and it asks for build tools (make, a C++ compiler, python3) so the terminal module can compile.</li>
                 <li>It asks which coding assistant to install (Claude Code, Codex, both, or skip) unless you pass <code>-y</code>. Tailscale is optional and defaults to no. It is for reaching agents on other machines, not for a single computer.</li>
                 <li>Building needs about 2.5 GB of RAM plus swap. On Linux the installer stops below that and prints how to add swap, or to use a machine with 4 GB. A Mac with less is warned and not stopped. Once built, the server itself is a few hundred megabytes. <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/LINUX-DEPLOYMENT.md">Linux sizing</a>.</li>
             </ul>
             <p>For a script, with the prompts accepted:</p>
-            <div class="command">
-                <code id="install-unattended">curl -fsSL aimaestro.sh/install | bash -s -- -y</code>
-                <button type="button" data-copy="install-unattended">Copy</button>
-            </div>
+            <div class="cmd"><code>curl -fsSL aimaestro.sh/install | bash -s -- -y</code><button class="copy" type="button" data-copy="curl -fsSL aimaestro.sh/install | bash -s -- -y">Copy</button></div>
 
             <h2>Open the dashboard</h2>
             <p>The installer serves the dashboard at <a href="http://localhost:23000">http://localhost:23000</a>. <code>--port</code> or <code>AIMAESTRO_PORT</code> changes that. The software in this repository is the MIT-licensed program you run yourself. This site does not create an account.</p>
@@ -126,7 +116,8 @@ http://localhost:23000</code></pre>
                         <li><a href="cloud-aws.html">AWS</a><p>Agents on EC2 and ECS Fargate.</p></li>
                         <li><a href="advanced-setup.html">Advanced setup</a><p>Local, remote, and cloud agents in one place.</p></li>
                         <li><a href="mobile.html">From a phone browser</a><p>Open the dashboard you already run.</p></li>
-                        <li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/WINDOWS-INSTALLATION.md">Windows (WSL2)</a><p>The written Windows guide.</p></li>
+                        <li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/WINDOWS-NATIVE.md">Windows, native</a><p>Install in PowerShell. Agents run in psmux.</p></li>
+                        <li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/WINDOWS-INSTALLATION.md">Windows (WSL2)</a><p>Windows with the Linux build inside WSL2.</p></li>
                     </ul>
                 </div>
             </section>
@@ -180,39 +171,20 @@ http://localhost:23000</code></pre>
                 </ul>
             </section>
         </div>
-    </main>
-
-    <footer class="site-footer">
-        <div class="site-footer-inner">
-            <div>
-                <a class="site-mark" href="/">
-                    <img src="logo-constellation.svg" alt="" width="28" height="28">
-                    <span>AI Maestro</span>
-                </a>
-                <p>Open-source orchestration you run yourself. MIT License.</p>
-            </div>
-            <div>
-                <h2>This site</h2>
-                <ul>
-                    <li><a href="/#install">Install</a></li>
-                    <li><a href="single-computer.html#quickstart">One computer</a></li>
-                    <li><a href="https://getaimaestro.com/">getaimaestro.com</a></li>
-                    <li><a href="https://github.com/23blocks-OS/ai-maestro">GitHub</a></li>
-                </ul>
-            </div>
-            <div>
-                <h2>Project</h2>
-                <ul>
-                    <li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a></li>
-                    <li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md">Contributing</a></li>
-                    <li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/LICENSE">License (MIT)</a></li>
-                    <li><a href="https://x.com/jkpelaez">Juan Peláez</a> at <a href="https://23blocks.com">23blocks</a></li>
-                </ul>
-            </div>
-        </div>
-        <p class="legal">© 2025-2026 Juan Peláez / 23blocks. MIT License. Apple, the Apple logo, iPhone, and App Store are trademarks of Apple Inc., registered in the U.S. and other countries.</p>
-    </footer>
-    <script src="site.js"></script>
-    <script src="copy-for-ai.js"></script>
+</main>
+<footer class="footer">
+  <div class="wrap">
+    <div class="cols docs-cols">
+      <div>
+        <a class="brand" href="/"><svg viewBox="0 0 200 200" width="20" height="20" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span></a>
+        <p style="margin-top:14px;max-width:28em">Open-source orchestration you run yourself. MIT License.</p>
+      </div>
+      <div><h2>This site</h2><ul><li><a href="/#install">Install</a></li><li><a href="/single-computer.html#quickstart">One computer</a></li><li><a href="https://getaimaestro.com/">getaimaestro.com</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro">GitHub</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md">Contributing</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/LICENSE">License (MIT)</a></li><li><button class="linkish" type="button" data-copy-ai>Copy this page for AI</button></li></ul></div>
+    </div>
+    <div class="fine"><span>© 2025–2026 Juan Peláez / 23blocks. MIT License.</span><span>Apple, the Apple logo, iPhone, and App Store are trademarks of Apple Inc., registered in the U.S. and other countries.</span></div>
+  </div>
+</footer>
+<script src="assets/js/maestro.js" defer></script>
 </body>
 </html>

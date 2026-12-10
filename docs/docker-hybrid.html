@@ -1,16 +1,25 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <!-- Google Tag Manager -->
-    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-    new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-    })(window,document,'script','dataLayer','GTM-W72WHGDW');</script>
-    <!-- End Google Tag Manager -->
-
-    <!-- Schema.org Structured Data -->
-    <script type="application/ld+json">
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-W72WHGDW');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FAFAF8">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/maestro.css">
+<link rel="stylesheet" href="assets/css/docs.css">
+<script>document.documentElement.classList.add('js')</script>
+<script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "TechArticle",
@@ -29,615 +38,100 @@
       }
     }
     </script>
-
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Docker Hybrid: Local + Cloud AI Agents | AI Maestro</title>
-    <meta name="description" content="Best of both worlds: run lightweight AI agents locally for quick tasks, scale heavy workloads to cloud containers. Cost-optimized hybrid architecture.">
-    <meta name="robots" content="index, follow, max-image-preview:large">
-    <meta name="author" content="23blocks">
-
-    <!-- Open Graph / Facebook -->
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://aimaestro.sh/docker-hybrid.html">
-    <meta property="og:title" content="Docker Hybrid - AI Maestro">
-    <meta property="og:description" content="Local + cloud containers. Instant feedback locally, unlimited cloud power.">
-    <meta property="og:image" content="https://aimaestro.sh/og-image.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="AI Maestro - Orchestrate your AI coding agents">
-    <meta property="og:locale" content="en_US">
-    <meta property="og:site_name" content="AI Maestro">
-
-    <!-- Twitter -->
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Docker Hybrid - AI Maestro">
-    <meta name="twitter:description" content="Hybrid local and cloud Docker containers for AI agents.">
-    <meta property="twitter:image" content="https://aimaestro.sh/og-image.png">
-    <meta name="twitter:creator" content="@jkpelaez">
-
-    <!-- Additional SEO -->
-    <meta name="keywords" content="hybrid Docker AI, local cloud containers, Docker hybrid setup, cost-optimized AI agents, cloud scaling AI, hybrid architecture">
-    <link rel="canonical" href="https://aimaestro.sh/docker-hybrid.html">
-
-    <!-- Favicon & Icons -->
-    <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="icon" type="image/x-icon" href="favicon.ico">
-    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-180x180.png">
-    <link rel="manifest" href="site.webmanifest">
-<!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        display: ['Syne', 'system-ui', 'sans-serif'],
-                        sans: ['DM Sans', 'system-ui', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace'],
-                    },
-                    colors: {
-                        slate: {
-                            950: '#020617',
-                            900: '#0f172a',
-                            850: '#131c31',
-                            800: '#1e293b',
-                        },
-                        cyan: {
-                            400: '#22d3ee',
-                            500: '#00d4ff',
-                        },
-                        amber: {
-                            400: '#fbbf24',
-                            500: '#f59e0b',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
-
-
-    
-    <style>
-        html {
-            scroll-behavior: smooth;
-            scroll-padding-top: 80px;
-        }
-
-        body {
-            background-color: #0f172a;
-            color: #e2e8f0;
-        }
-
-        /* Noise texture overlay */
-        body::before {
-            content: '';
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            opacity: 0.03;
-            pointer-events: none;
-            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-            z-index: 9999;
-        }
-
-        /* Gradient text */
-        .gradient-text {
-            background: linear-gradient(135deg, #00d4ff 0%, #22d3ee 50%, #fbbf24 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-        }
-
-        /* Hamburger menu */
-        .hamburger span {
-            display: block;
-            width: 24px;
-            height: 2px;
-            background: #e2e8f0;
-            transition: all 0.3s ease;
-        }
-        .hamburger.active span:nth-child(1) {
-            transform: rotate(45deg) translate(5px, 5px);
-        }
-        .hamburger.active span:nth-child(2) {
-            opacity: 0;
-        }
-        .hamburger.active span:nth-child(3) {
-            transform: rotate(-45deg) translate(7px, -6px);
-        }
-        .mobile-menu {
-            opacity: 0;
-            transform: translateY(-10px);
-            transition: all 0.3s ease;
-            pointer-events: none;
-        }
-        .mobile-menu.active {
-            opacity: 1;
-            transform: translateY(0);
-            display: block !important;
-            pointer-events: auto;
-        }
-
-        /* Horizontal rule accent */
-        .hr-accent {
-            height: 1px;
-            background: linear-gradient(90deg, transparent, #00d4ff, transparent);
-        }
-
-        /* Typing cursor */
-        .typing-cursor {
-            display: inline-block;
-            width: 3px;
-            height: 1em;
-            background-color: #00d4ff;
-            margin-left: 4px;
-            animation: blink 1s infinite;
-            vertical-align: text-bottom;
-        }
-
-        @keyframes blink {
-            0%, 49% { opacity: 1; }
-            50%, 100% { opacity: 0; }
-        }
-    </style>
-
-    <link rel="stylesheet" href="site.css">
+<title>Docker Hybrid: Local + Cloud AI Agents | AI Maestro</title>
+<meta name="description" content="Best of both worlds: run lightweight AI agents locally for quick tasks, scale heavy workloads to cloud containers. Cost-optimized hybrid architecture.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="23blocks">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://aimaestro.sh/docker-hybrid.html">
+<meta property="og:title" content="Docker Hybrid - AI Maestro">
+<meta property="og:description" content="Local + cloud containers. Instant feedback locally, unlimited cloud power.">
+<meta property="og:image" content="https://aimaestro.sh/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="AI Maestro - Orchestrate your AI coding agents">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="AI Maestro">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Docker Hybrid - AI Maestro">
+<meta name="twitter:description" content="Hybrid local and cloud Docker containers for AI agents.">
+<meta property="twitter:image" content="https://aimaestro.sh/og-image.png">
+<meta name="twitter:creator" content="@jkpelaez">
+<meta name="keywords" content="hybrid Docker AI, local cloud containers, Docker hybrid setup, cost-optimized AI agents, cloud scaling AI, hybrid architecture">
+<link rel="canonical" href="https://aimaestro.sh/docker-hybrid.html">
 </head>
-<body class="docs-legacy font-sans antialiased">
-    <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-W72WHGDW"
-    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-
-    
-    <!-- Copy for AI Button -->
-    <button
-        onclick="copyForAI()"
-        class="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2 bg-slate-800 border border-slate-700 text-cyan-400 font-mono text-sm rounded hover:bg-slate-700 hover:border-cyan-500/50 transition-all duration-200"
-        title="Copy this page for AI assistants">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-        </svg>
-        COPY FOR AI
-    </button>
-
-
-    
-    <a class="skip" href="#doc-start">Skip to content</a>
-    <header class="site-header">
-        <a class="site-mark" href="/">
-            <img src="logo-constellation.svg" alt="" width="28" height="28">
-            <span>AI Maestro</span>
-        </a>
-        <button class="site-menu" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
-        <nav id="site-nav" class="site-nav" aria-label="Documentation">
-            <a href="/#start">Start</a>
-            <a href="/#guides" aria-current="location">Guides</a>
-            <a href="/#operate">Operate</a>
-            <a href="/#reference">Reference</a>
-            <a class="is-split" href="https://getaimaestro.com/">Ecosystem</a>
-            <a href="/#help">Help</a>
-            <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
-        </nav>
-    </header>
-    <p class="site-place"><a href="/#guides">Guides</a> · Docker, hybrid</p>
-    <span id="doc-start"></span>
-<!-- Hero Section -->
-    <section class="relative py-20 overflow-hidden">
-        <div class="absolute inset-0 bg-slate-950 pointer-events-none"></div>
-
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
-            <div class="text-center max-w-4xl mx-auto">
-                <p class="text-2xl md:text-3xl font-display font-medium text-slate-400 mb-4" id="announcement"><span class="typing-cursor"></span></p>
-                <h1 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-6">
-                    <span class="gradient-text">Docker Hybrid</span><br/>
-                    <span class="text-white">Local Speed + Cloud Power</span>
-                </h1>
-                <p class="text-xl text-slate-400 mb-8 leading-relaxed">
-                    Run lightweight AI agents in local containers for instant feedback. Scale heavy workloads to cloud containers for unlimited resources. Best of both worlds.
-                </p>
-                <div class="flex flex-col sm:flex-row gap-4 justify-center">
-                    <a href="https://github.com/23blocks-OS/ai-maestro#docker-hybrid-setup" target="_blank" class="bg-pink-600 hover:bg-pink-700 text-white px-8 py-3 rounded-lg font-semibold transition no-underline">
-                        Get Started with Hybrid
-                    </a>
-                    <a href="#how-it-works" class="bg-slate-900 hover:bg-slate-950 text-white border-2 border-slate-700 px-8 py-3 rounded-lg font-semibold transition no-underline">
-                        See How It Works
-                    </a>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- Works For Section -->
-    <section class="py-12 bg-slate-900/50 border-y border-slate-800">
-        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-            <h2 class="font-display text-xl font-bold text-white text-center mb-6">Works great for:</h2>
-            <div class="flex flex-wrap justify-center gap-6">
-                <div class="flex items-center gap-3 px-5 py-3 bg-slate-900 border border-purple-500/30 rounded-lg">
-                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-purple-500/30 to-violet-600/10 border border-purple-500/50 flex items-center justify-center">
-                        <span class="text-xl">👥</span>
-                    </div>
-                    <div>
-                        <span class="font-bold text-white text-sm">Team</span>
-                        <span class="text-purple-400 font-mono text-xs ml-2">Us + Agents</span>
-                    </div>
-                </div>
-                <div class="flex items-center gap-3 px-5 py-3 bg-slate-900 border border-cyan-500/30 rounded-lg">
-                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-cyan-500/30 to-blue-600/10 border border-cyan-500/50 flex items-center justify-center">
-                        <span class="text-xl">🏢</span>
-                    </div>
-                    <div>
-                        <span class="font-bold text-white text-sm">Company</span>
-                        <span class="text-cyan-400 font-mono text-xs ml-2">Teams + Agents</span>
-                    </div>
-                </div>
-            </div>
-            <p class="text-slate-500 text-sm text-center mt-4">Best of both worlds: local speed + cloud scale</p>
-        </div>
-    </section>
-
-    <!-- Benefits Section -->
-    <section class="py-20 bg-slate-950">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="text-center mb-16">
-                <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-4 gradient-text">Why Go Hybrid?</h2>
-                <p class="text-xl text-slate-400">Optimize for cost, speed, and scale</p>
-            </div>
-
-            <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-pink-100 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-pink-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Cost Optimization</h3>
-                    <p class="text-slate-400">
-                        Run quick tasks locally (free). Scale intensive workloads to cloud only when needed. Pay for cloud resources only during active use.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-blue-500/10 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Instant Local Feedback</h3>
-                    <p class="text-slate-400">
-                        Keep development agents local for zero-latency editing and testing. See changes immediately without network delays.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-cyan-500/10 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Unlimited Cloud Power</h3>
-                    <p class="text-slate-400">
-                        Offload memory-intensive builds, parallel tests, and data processing to cloud containers with 64+ GB RAM and GPU access.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-green-500/10 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Data Locality</h3>
-                    <p class="text-slate-400">
-                        Process large datasets in the cloud where they live. Avoid slow downloads—run agents directly near AWS S3, GCS, or database servers.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-yellow-100 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Auto-Scaling</h3>
-                    <p class="text-slate-400">
-                        Cloud containers scale based on workload. Spin up 50 test containers for parallel execution, then scale back to zero when done.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-2xl p-8 border border-slate-700 hover:shadow-lg hover:shadow-cyan-500/10 shadow-cyan-500/5 transition">
-                    <div class="w-12 h-12 bg-orange-100 rounded-lg flex items-center justify-center mb-6">
-                        <svg class="w-6 h-6 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/>
-                        </svg>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Unified Management</h3>
-                    <p class="text-slate-400">
-                        One dashboard for all agents—local and cloud. See resource usage, logs, and status for every container regardless of location.
-                    </p>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- How It Works -->
-    <section id="how-it-works" class="py-20">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="text-center mb-16">
-                <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-4 gradient-text">How It Works</h2>
-                <p class="text-xl text-slate-400">Four steps to hybrid architecture</p>
-            </div>
-
-            <div class="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto">
-                <div>
-                    <div class="w-16 h-16 bg-pink-100 rounded-full flex items-center justify-center mb-4">
-                        <span class="text-2xl font-display font-bold text-pink-600">1</span>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Set Up Local Docker</h3>
-                    <p class="text-slate-400 mb-3">
-                        Install Docker Desktop and AI Maestro on your local machine:
-                    </p>
-                    <div class="bg-slate-800 p-4 rounded-lg text-sm">
-                        <div class="flex items-center justify-between gap-2">
-                            <code class="text-cyan-400 overflow-x-auto install-cmd">curl -fsSL aimaestro.sh/install | bash</code>
-                            <button onclick="copyCmd(this)" class="copy-btn flex-shrink-0 px-2 py-1 bg-slate-700 hover:bg-slate-600 border border-slate-600 hover:border-cyan-500 rounded text-slate-400 hover:text-cyan-400 text-xs transition-all" title="Copy">
-                                <span class="copy-label">Copy</span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <div>
-                    <div class="w-16 h-16 bg-pink-100 rounded-full flex items-center justify-center mb-4">
-                        <span class="text-2xl font-display font-bold text-pink-600">2</span>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Configure Cloud Peers</h3>
-                    <p class="text-slate-400 mb-3">
-                        Add your cloud VMs or container services via Settings. Configure secure connections.
-                    </p>
-                    <pre class="bg-slate-800 p-4 rounded-lg text-sm overflow-x-auto"><code># In AI Maestro Dashboard
-# Settings → Peers
-# Add: cloud-vm.example.com:23000
-# Configure connection</code></pre>
-                </div>
-
-                <div>
-                    <div class="w-16 h-16 bg-pink-100 rounded-full flex items-center justify-center mb-4">
-                        <span class="text-2xl font-display font-bold text-pink-600">3</span>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Deploy Strategically</h3>
-                    <p class="text-slate-400 mb-3">
-                        Launch lightweight containers locally. Deploy resource-intensive containers to cloud peers:
-                    </p>
-                    <pre class="bg-slate-800 p-4 rounded-lg text-sm overflow-x-auto"><code># Local: Quick edits
-docker run -d my-agent:latest
-
-# Cloud: Heavy builds
-ssh cloud docker run -d \
-  --memory=32g my-build-agent</code></pre>
-                </div>
-
-                <div>
-                    <div class="w-16 h-16 bg-pink-100 rounded-full flex items-center justify-center mb-4">
-                        <span class="text-2xl font-display font-bold text-pink-600">4</span>
-                    </div>
-                    <h3 class="text-xl font-display font-bold mb-3 text-white">Unified Dashboard</h3>
-                    <p class="text-slate-400">
-                        AI Maestro shows all containers (local + cloud) in one interface. Monitor resources, view logs, switch seamlessly.
-                    </p>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- Use Cases -->
-    <section class="py-20 bg-slate-950">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="text-center mb-16">
-                <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight text-white mb-4">Perfect For</h2>
-            </div>
-
-            <div class="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto">
-                <div class="bg-slate-900 rounded-xl p-6 border border-slate-700">
-                    <h3 class="font-display font-bold mb-3 text-white flex items-center gap-2">
-                        <span class="text-2xl">💻</span>
-                        Resource-Constrained Laptops
-                    </h3>
-                    <p class="text-slate-400">
-                        Working on a MacBook Air with 8GB RAM? Run quick edits locally, offload builds and tests to a cloud VM with 64GB RAM.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-xl p-6 border border-slate-700">
-                    <h3 class="font-display font-bold mb-3 text-white flex items-center gap-2">
-                        <span class="text-2xl">🧪</span>
-                        Large-Scale Testing
-                    </h3>
-                    <p class="text-slate-400">
-                        Test suite takes 2 hours locally? Spin up 20 cloud containers, run tests in parallel, complete in 10 minutes. Pay only for those 10 minutes.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-xl p-6 border border-slate-700">
-                    <h3 class="font-display font-bold mb-3 text-white flex items-center gap-2">
-                        <span class="text-2xl">📊</span>
-                        Data Science Workflows
-                    </h3>
-                    <p class="text-slate-400">
-                        Experiment with code locally. Train models on cloud GPUs. Process datasets where they live (AWS S3, BigQuery) without downloading terabytes.
-                    </p>
-                </div>
-
-                <div class="bg-slate-900 rounded-xl p-6 border border-slate-700">
-                    <h3 class="font-display font-bold mb-3 text-white flex items-center gap-2">
-                        <span class="text-2xl">💰</span>
-                        Cost-Conscious Teams
-                    </h3>
-                    <p class="text-slate-400">
-                        Maximize cloud ROI by running only compute-intensive tasks in the cloud. Use spot instances for 70% cost savings on non-critical workloads.
-                    </p>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- CTA -->
-    <section class="py-20 relative overflow-hidden">
-        <div class="absolute inset-0 bg-slate-950 pointer-events-none"></div>
-        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative">
-            <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-6">
-                <span class="gradient-text">Get Hybrid Power</span><br/>
-                <span class="text-white">Local Speed + Cloud Scale</span>
-            </h2>
-            <p class="text-xl text-slate-400 mb-8">
-                Set up hybrid architecture in 20 minutes. Works on macOS, Linux, and Windows (WSL2).
-            </p>
-            <div class="flex flex-col sm:flex-row gap-4 justify-center">
-                <a href="https://github.com/23blocks-OS/ai-maestro#docker-hybrid-setup" target="_blank" class="bg-pink-600 hover:bg-pink-700 text-white px-8 py-4 rounded-lg font-semibold text-lg transition no-underline">
-                    View Hybrid Setup Guide
-                </a>
-                <a href="https://getaimaestro.com/#personas" class="bg-slate-900 hover:bg-slate-950 text-white border-2 border-slate-700 px-8 py-4 rounded-lg font-semibold text-lg transition no-underline">
-                    Compare Work Modes
-                </a>
-            </div>
-        </div>
-    </section>
-
-    <!-- Other Setup Modes -->
-    <section class="py-16 px-8 bg-slate-900/50">
-        <div class="max-w-5xl mx-auto">
-            <h3 class="font-display text-2xl font-bold text-white text-center mb-8">Other Setup Modes</h3>
-            <div class="grid grid-cols-2 md:grid-cols-6 gap-4">
-                <a href="/single-computer.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-green-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">💻</span>
-                    <span class="font-bold text-white text-sm group-hover:text-green-400 transition-colors">Single Computer</span>
-                    <p class="text-slate-500 text-xs mt-1">Local setup</p>
-                </a>
-                <a href="/multi-computer.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-amber-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">🌐</span>
-                    <span class="font-bold text-white text-sm group-hover:text-amber-400 transition-colors">Multi-Computer</span>
-                    <p class="text-slate-500 text-xs mt-1">SSH-powered agents</p>
-                </a>
-                <a href="/peers.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-purple-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">⚡</span>
-                    <span class="font-bold text-white text-sm group-hover:text-purple-400 transition-colors">Peers</span>
-                    <p class="text-slate-500 text-xs mt-1">Peer mesh network</p>
-                </a>
-                <a href="/docker-local.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-cyan-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">🐳</span>
-                    <span class="font-bold text-white text-sm group-hover:text-cyan-400 transition-colors">Docker Local</span>
-                    <p class="text-slate-500 text-xs mt-1">Isolated containers</p>
-                </a>
-                <a href="/cloud-aws.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-rose-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">🚀</span>
-                    <span class="font-bold text-white text-sm group-hover:text-rose-400 transition-colors">Cloud AWS</span>
-                    <p class="text-slate-500 text-xs mt-1">EC2 + ECS Fargate</p>
-                </a>
-                <a href="/advanced-setup.html" class="group p-4 bg-slate-900 border border-slate-700 rounded-lg hover:border-orange-500/50 transition-all duration-300 no-underline">
-                    <span class="text-xl mb-2 block">🔧</span>
-                    <span class="font-bold text-white text-sm group-hover:text-orange-400 transition-colors">Advanced</span>
-                    <p class="text-slate-500 text-xs mt-1">Enterprise config</p>
-                </a>
-            </div>
-        </div>
-    </section>
-
-    <!-- Footer -->
-    <footer class="py-16 pb-8 bg-slate-950 border-t border-slate-800 px-4 md:px-8">
-        <div class="max-w-7xl mx-auto">
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-12 mb-12">
-                <div class="md:col-span-2">
-                    <div class="flex items-center gap-3 mb-4">
-                        <img src="logo-constellation.svg" alt="AI Maestro" class="w-10 h-10">
-                        <span class="font-display font-bold text-xl text-white">AI MAESTRO</span>
-                    </div>
-                    <p class="text-slate-400 leading-relaxed max-w-md">The future of work platform. Orchestrate multiple AI coding agents from one dashboard.</p>
-                    <div class="flex items-center gap-4 mt-6">
-                        <a href="https://github.com/23blocks-OS/ai-maestro" target="_blank" class="text-slate-400 hover:text-cyan-400 transition-colors">
-                            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" clip-rule="evenodd"/></svg>
-                        </a>
-                        <a href="https://x.com/jkpelaez" target="_blank" class="text-slate-400 hover:text-cyan-400 transition-colors">
-                            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-                        </a>
-                    </div>
-                </div>
-                <div>
-                    <h3 class="font-display font-bold text-white mb-4">Resources</h3>
-                    <ul class="space-y-3">
-                        <li><a href="https://github.com/23blocks-OS/ai-maestro#readme" class="text-slate-400 hover:text-cyan-400 transition-colors no-underline">Documentation</a></li>
-                        <li><a href="https://github.com/23blocks-OS/ai-maestro/issues" class="text-slate-400 hover:text-cyan-400 transition-colors no-underline">Issues</a></li>
-                        <li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md" class="text-slate-400 hover:text-cyan-400 transition-colors no-underline">Contributing</a></li>
-                    </ul>
-                </div>
-                <div>
-                    <h3 class="font-display font-bold text-white mb-4">Built by</h3>
-                    <p class="text-slate-400">
-                        <a href="https://x.com/jkpelaez" target="_blank" class="hover:text-cyan-400 transition-colors no-underline">Juan Pelaez</a> @ <a href="https://23blocks.com" target="_blank" class="hover:text-cyan-400 transition-colors no-underline">23blocks</a>
-                    </p>
-                    <p class="text-slate-500 text-sm mt-2">Made with <span class="text-red-500">&#9829;</span> in Boulder, CO</p>
-                    <p class="text-slate-500 text-sm">Coded with Claude</p>
-                </div>
-            </div>
-            <div class="pt-8 border-t border-slate-800 text-center">
-                <p class="text-slate-500 text-sm">&copy; 2025 Juan Pelaez / 23blocks. MIT License.</p>
-            </div>
-        </div>
-    </footer>
-
-
-    <!-- Copy for AI functionality -->
-    <script src="copy-for-ai.js"></script>
-
-    <!-- Copy command functionality -->
-    <script>
-        function copyCmd(btn) {
-            const code = btn.parentElement.querySelector('.install-cmd');
-            const label = btn.querySelector('.copy-label');
-            const text = code.textContent;
-            const flash = () => {
-                label.textContent = 'Copied';
-                window.setTimeout(() => { label.textContent = 'Copy'; }, 2000);
-            };
-            const fail = () => {
-                label.textContent = 'Selected';
-                const range = document.createRange();
-                range.selectNodeContents(code);
-                const sel = window.getSelection();
-                sel.removeAllRanges();
-                sel.addRange(range);
-            };
-            if (!navigator.clipboard || !navigator.clipboard.writeText) { fail(); return; }
-            navigator.clipboard.writeText(text).then(flash).catch(fail);
-        }
-    </script>
-
-    <!-- Typing animation -->
-    <script>
-        const announcement = document.getElementById('announcement');
-        const text = "Best of both worlds.";
-        const cursor = announcement.querySelector('.typing-cursor');
-        let charIndex = 0;
-
-        function typeCharacter() {
-            if (charIndex < text.length) {
-                const char = text[charIndex];
-                const textNode = document.createTextNode(char);
-                announcement.insertBefore(textNode, cursor);
-                charIndex++;
-                setTimeout(typeCharacter, 50);
-            }
-        }
-
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            announcement.insertBefore(document.createTextNode(text), cursor);
-        } else {
-            setTimeout(typeCharacter, 800);
-        }
-    </script>
-    <script src="site.js"></script>
+<body class="docs-guide">
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-W72WHGDW"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="nav docs-nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="AI Maestro docs, home"><svg viewBox="0 0 200 200" width="24" height="24" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span><span class="brand-sub">docs</span></a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links"><span></span><b class="sr">Menu</b></button>
+    <nav class="nav-links" id="nav-links" aria-label="Documentation">
+      <a href="/#start">Start</a>
+      <a href="/#guides" aria-current="page">Guides</a>
+      <a href="/#operate">Operate</a>
+      <a href="/#reference">Reference</a>
+      <a href="/#help">Help</a>
+      <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
+      <a class="out" href="https://getaimaestro.com/">getaimaestro.com</a>
+      <a class="btn btn-primary btn-sm" href="/#install">Install</a>
+    </nav>
+  </div>
+</header>
+<p class="site-place"><a href="/#guides">Guides</a> · Docker, hybrid</p>
+<main id="main" class="docs-main">
+<div class="guide" id="doc-start">
+<section class="head">
+<h1>Docker agents on more than one computer</h1>
+<p>Hybrid is not a separate mode. It means Docker agents on this computer and Docker agents on a peer, in one dashboard.</p>
+</section>
+<section id="how-it-works">
+<h2>Set it up</h2>
+<ol>
+<li>Add the other computer as a peer. <a href="/multi-computer.html">Several computers</a></li>
+<li>Install Docker on it, and build the agent image there. <a href="/docker-local.html">Docker, local</a></li>
+<li>In the create form, "Where it runs" lists Docker on that computer once it reports Docker.</li>
+<li>AI Maestro sends the request to that computer, and that computer starts the container.</li>
+</ol>
+</section>
+<section>
+<h2>When it helps</h2>
+<ul>
+<li>Keep heavy work off your laptop. Run its containers on a larger machine.</li>
+<li>Mix runtimes. Keep tmux agents on your Mac, and run Docker agents on a Linux box.</li>
+<li>Use each machine for what it does best, and see every agent in one list.</li>
+</ul>
+</section>
+<section>
+<h2>The same rules on every computer</h2>
+<p>Each container gets the same limits, its own token and a port on <code>127.0.0.1</code>, on whichever computer runs it. Containers run Claude Code, Codex or Gemini CLI.</p>
+</section>
+<section>
+<h2>Next</h2>
+<div class="grid">
+<a href="/docker-local.html">Docker, local<p>An agent in its own container.</p></a>
+<a href="/multi-computer.html">Several computers<p>Add a computer once; its agents join the dashboard.</p></a>
+<a href="/advanced-setup.html">Advanced setup<p>Local, remote and container agents together.</p></a>
+<a href="/cloud-aws.html">AWS<p>EC2 and ECS Fargate, and their status.</p></a>
+</div>
+</section>
+</div>
+</main>
+<footer class="footer">
+  <div class="wrap">
+    <div class="cols docs-cols">
+      <div>
+        <a class="brand" href="/"><svg viewBox="0 0 200 200" width="20" height="20" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span></a>
+        <p style="margin-top:14px;max-width:28em">Open-source orchestration you run yourself. MIT License.</p>
+      </div>
+      <div><h2>This site</h2><ul><li><a href="/#install">Install</a></li><li><a href="/single-computer.html#quickstart">One computer</a></li><li><a href="https://getaimaestro.com/">getaimaestro.com</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro">GitHub</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md">Contributing</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/LICENSE">License (MIT)</a></li><li><button class="linkish" type="button" data-copy-ai>Copy this page for AI</button></li></ul></div>
+    </div>
+    <div class="fine"><span>© 2025–2026 Juan Peláez / 23blocks. MIT License.</span><span>Apple, the Apple logo, iPhone, and App Store are trademarks of Apple Inc., registered in the U.S. and other countries.</span></div>
+  </div>
+</footer>
+<script src="assets/js/maestro.js" defer></script>
 </body>
 </html>

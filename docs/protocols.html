@@ -1,67 +1,46 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <!-- Google Tag Manager -->
-    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-    new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-    })(window,document,'script','dataLayer','GTM-W72WHGDW');</script>
-    <!-- End Google Tag Manager -->
-
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Open Agent Protocols: AMP, AID, AAP, AFP, ADP | AI Maestro</title>
-    <meta name="description" content="The open protocols AI Maestro implements: Agent Messaging (AMP), Identity (AID), Actions (AAP) and Files (AFP), with specs, repos and skills.">
-    <meta name="author" content="Juan Peláez">
-    <meta name="robots" content="index, follow">
-    <link rel="canonical" href="https://aimaestro.sh/protocols.html">
-
-    <!-- Open Graph -->
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://aimaestro.sh/protocols.html">
-    <meta property="og:title" content="Open protocols for AI agents: AMP, AID, AAP, AFP and ADP">
-    <meta property="og:description" content="Messaging, identity, actions and files for agents, as open protocols that AI Maestro implements.">
-    <meta property="og:image" content="https://aimaestro.sh/og-image.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="AI Maestro open protocols">
-    <meta property="og:locale" content="en_US">
-    <meta property="og:site_name" content="AI Maestro">
-
-    <!-- X / Twitter -->
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:url" content="https://aimaestro.sh/protocols.html">
-    <meta name="twitter:title" content="Open protocols for AI agents: AMP, AID, AAP, AFP and ADP">
-    <meta name="twitter:description" content="Messaging, identity, actions and files for agents, as open protocols that AI Maestro implements.">
-    <meta name="twitter:image" content="https://aimaestro.sh/og-image.png">
-    <meta name="twitter:creator" content="@jkpelaez">
-
-    <!-- Favicon & Icons -->
-    <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="icon" type="image/x-icon" href="favicon.ico">
-    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-180x180.png">
-    <link rel="apple-touch-icon" sizes="152x152" href="apple-touch-icon-152x152.png">
-    <link rel="apple-touch-icon" sizes="120x120" href="apple-touch-icon-120x120.png">
-    <link rel="manifest" href="site.webmanifest">
-    <link rel="mask-icon" href="safari-pinned-tab.svg" color="#6366f1">
-
-    <!-- Theme Colors -->
-    <meta name="theme-color" content="#6366f1">
-    <meta name="msapplication-TileColor" content="#6366f1">
-    <meta name="msapplication-config" content="browserconfig.xml">
-
-    <!-- Apple Mobile Web App -->
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="AI Maestro">
-
-    <!-- Application Info -->
-    <meta name="application-name" content="AI Maestro">
-    <meta name="format-detection" content="telephone=no">
-
-    <!-- Structured data -->
-    <script type="application/ld+json">
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-W72WHGDW');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FAFAF8">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/maestro.css">
+<link rel="stylesheet" href="assets/css/docs.css">
+<script>document.documentElement.classList.add('js')</script>
+<title>Open Agent Protocols: AMP, AID, AAP, AFP, ADP | AI Maestro</title>
+<meta name="description" content="The open protocols AI Maestro implements: Agent Messaging (AMP), Identity (AID), Actions (AAP) and Files (AFP), with specs, repos and skills.">
+<meta name="author" content="Juan Peláez">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://aimaestro.sh/protocols.html">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://aimaestro.sh/protocols.html">
+<meta property="og:title" content="Open protocols for AI agents: AMP, AID, AAP, AFP and ADP">
+<meta property="og:description" content="Messaging, identity, actions and files for agents, as open protocols that AI Maestro implements.">
+<meta property="og:image" content="https://aimaestro.sh/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="AI Maestro open protocols">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="AI Maestro">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:url" content="https://aimaestro.sh/protocols.html">
+<meta name="twitter:title" content="Open protocols for AI agents: AMP, AID, AAP, AFP and ADP">
+<meta name="twitter:description" content="Messaging, identity, actions and files for agents, as open protocols that AI Maestro implements.">
+<meta name="twitter:image" content="https://aimaestro.sh/og-image.png">
+<meta name="twitter:creator" content="@jkpelaez">
+<script type="application/ld+json">
 [
   {
     "@context": "https://schema.org",
@@ -95,325 +74,125 @@
   }
 ]
     </script>
-<!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        display: ['Syne', 'system-ui', 'sans-serif'],
-                        sans: ['DM Sans', 'system-ui', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace'],
-                    },
-                    colors: {
-                        slate: {
-                            950: '#020617',
-                            900: '#0f172a',
-                            850: '#131c31',
-                            800: '#1e293b',
-                        },
-                        cyan: {
-                            400: '#22d3ee',
-                            500: '#00d4ff',
-                        },
-                        amber: {
-                            400: '#fbbf24',
-                            500: '#f59e0b',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
-
-    <style>
-        html {
-            scroll-behavior: smooth;
-            scroll-padding-top: 80px;
-        }
-
-        body {
-            background-color: #0f172a;
-            color: #e2e8f0;
-        }
-
-        /* Noise texture overlay */
-        body::before {
-            content: '';
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            opacity: 0.03;
-            pointer-events: none;
-            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-            z-index: 9999;
-        }
-
-        /* Gradient text */
-        .gradient-text {
-            background: linear-gradient(135deg, #00d4ff 0%, #22d3ee 50%, #fbbf24 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-        }
-
-        /* Hamburger menu */
-        .hamburger span {
-            display: block;
-            width: 24px;
-            height: 2px;
-            background: #e2e8f0;
-            transition: all 0.3s ease;
-        }
-        .hamburger.active span:nth-child(1) {
-            transform: rotate(45deg) translate(5px, 5px);
-        }
-        .hamburger.active span:nth-child(2) {
-            opacity: 0;
-        }
-        .hamburger.active span:nth-child(3) {
-            transform: rotate(-45deg) translate(7px, -6px);
-        }
-        .mobile-menu {
-            opacity: 0;
-            transform: translateY(-10px);
-            transition: all 0.3s ease;
-            pointer-events: none;
-        }
-        .mobile-menu.active {
-            opacity: 1;
-            transform: translateY(0);
-            display: block !important;
-            pointer-events: auto;
-        }
-
-        /* Skill card hover */
-        .skill-card {
-            transition: all 0.3s ease;
-        }
-        .skill-card:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 12px 40px rgba(0, 212, 255, 0.15);
-        }
-
-        /* Proactive badge pulse */
-        .proactive-badge {
-            animation: pulse-glow 2s infinite;
-        }
-        @keyframes pulse-glow {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.4); }
-            50% { box-shadow: 0 0 0 8px rgba(34, 211, 238, 0); }
-        }
-
-        /* Typing cursor */
-        .typing-cursor {
-            display: inline-block;
-            width: 3px;
-            height: 1em;
-            background-color: #00d4ff;
-            margin-left: 4px;
-            animation: blink 1s infinite;
-            vertical-align: text-bottom;
-        }
-
-        @keyframes blink {
-            0%, 49% { opacity: 1; }
-            50%, 100% { opacity: 0; }
-        }
-    </style>
-
-    <link rel="stylesheet" href="site.css">
 </head>
-<body class="docs-legacy font-sans antialiased">
-    <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-W72WHGDW"
-    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-    <!-- End Google Tag Manager (noscript) -->
-
-    <!-- Copy for AI Button -->
-    <button
-        onclick="copyForAI()"
-        class="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2 bg-slate-800 border border-slate-700 text-cyan-400 font-mono text-sm rounded hover:bg-slate-700 hover:border-cyan-500/50 transition-all duration-200"
-        title="Copy this page for AI assistants">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-        </svg>
-        COPY FOR AI
-    </button>
-
-    <a class="skip" href="#doc-start">Skip to content</a>
-    <header class="site-header">
-        <a class="site-mark" href="/">
-            <img src="logo-constellation.svg" alt="" width="28" height="28">
-            <span>AI Maestro</span>
-        </a>
-        <button class="site-menu" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
-        <nav id="site-nav" class="site-nav" aria-label="Documentation">
-            <a href="/#start">Start</a>
-            <a href="/#guides">Guides</a>
-            <a href="/#operate">Operate</a>
-            <a href="/#reference" aria-current="location">Reference</a>
-            <a class="is-split" href="https://getaimaestro.com/">Ecosystem</a>
-            <a href="/#help">Help</a>
-            <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
-        </nav>
-    </header>
-    <p class="site-place"><a href="/#reference">Reference</a> · Protocols</p>
-    <span id="doc-start"></span>
-<!-- Hero Section -->
-    <header class="py-12 md:py-24 text-center px-4 md:px-0 bg-gradient-to-br from-cyan-500/10 to-amber-500/10">
-        <div class="max-w-[1200px] mx-auto">
-            <div class="inline-flex items-center gap-2 px-4 py-2 mb-6 bg-cyan-500/10 border border-cyan-500/30 rounded-full text-cyan-400 text-sm font-mono">
-                <span class="w-2 h-2 bg-cyan-400 rounded-full animate-pulse"></span>
+<body class="docs-guide">
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-W72WHGDW"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="nav docs-nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="AI Maestro docs, home"><svg viewBox="0 0 200 200" width="24" height="24" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span><span class="brand-sub">docs</span></a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links"><span></span><b class="sr">Menu</b></button>
+    <nav class="nav-links" id="nav-links" aria-label="Documentation">
+      <a href="/#start">Start</a>
+      <a href="/#guides">Guides</a>
+      <a href="/#operate">Operate</a>
+      <a href="/#reference" aria-current="page">Reference</a>
+      <a href="/#help">Help</a>
+      <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
+      <a class="out" href="https://getaimaestro.com/">getaimaestro.com</a>
+      <a class="btn btn-primary btn-sm" href="/#install">Install</a>
+    </nav>
+  </div>
+</header>
+<p class="site-place"><a href="/#reference">Reference</a> · Protocols</p>
+<main id="main" class="docs-main">
+<div class="guide" id="doc-start">
+<span class="tag"></span>
                 Open standards under github.com/agentmessaging
-            </div>
-            <h1 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight leading-tight mb-6 max-w-[900px] mx-auto">Open <span class="gradient-text">protocols</span> for AI agents: AMP, AID, AAP, AFP and ADP</h1>
-            <p class="text-lg md:text-xl text-slate-400 max-w-[760px] mx-auto mb-8">Five small protocols that let agents message each other, prove who they are, act through a user interface, share files, and work through real devices. AI Maestro implements all four, and each one works without the others.</p>
-        </div>
-    </header>
-
-    <section class="py-16 px-8 bg-slate-950">
-        <div class="max-w-[1000px] mx-auto">
-            <h2 class="font-display text-3xl md:text-4xl font-extrabold tracking-tight text-white text-center mb-8">At a glance</h2>
-            <div class="overflow-x-auto">
-                <table class="w-full text-left text-slate-300 border border-slate-700">
-                    <caption class="sr-only">The protocols, what each covers, and the skill that uses it</caption>
-                    <thead class="bg-slate-900 text-slate-400 text-sm">
-                        <tr><th scope="col" class="p-3">Protocol</th><th scope="col" class="p-3">Covers</th><th scope="col" class="p-3">Skill</th></tr>
+            <h1>Open protocols for AI agents: AMP, AID, AAP, AFP and ADP</h1>
+            <p>Five small protocols that let agents message each other, prove who they are, act through a user interface, share files, and work through real devices. AI Maestro implements all four, and each one works without the others.</p>
+    <section>
+            <h2>At a glance</h2>
+                <table>
+                    The protocols, what each covers, and the skill that uses it
+                    <thead>
+                        <tr><th scope="col">Protocol</th><th scope="col">Covers</th><th scope="col">Skill</th></tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-800">
-                        <tr><th scope="row" class="p-3 font-mono"><a href="#amp" class="text-cyan-400 hover:underline">AMP</a></th><td class="p-3">Signed messages between agents</td><td class="p-3"><code>agent-messaging</code></td></tr>
-                        <tr><th scope="row" class="p-3 font-mono"><a href="#aid" class="text-amber-400 hover:underline">AID</a></th><td class="p-3">Agent identity and tokens</td><td class="p-3"><code>agent-identity</code></td></tr>
-                        <tr><th scope="row" class="p-3 font-mono"><a href="#aap" class="text-purple-400 hover:underline">AAP</a></th><td class="p-3">Actions from agent-drawn pages</td><td class="p-3"><code>agent-actions</code></td></tr>
-                        <tr><th scope="row" class="p-3 font-mono"><a href="#afp" class="text-emerald-400 hover:underline">AFP</a></th><td class="p-3">Files shared by reference</td><td class="p-3"><code>agent-files</code></td></tr>
-                        <tr><th scope="row" class="p-3 font-mono"><a href="#adp" class="text-rose-400 hover:underline">ADP</a></th><td class="p-3">Real devices an agent owns and uses</td><td class="p-3">In progress</td></tr>
+                    <tbody>
+                        <tr><th scope="row"><a href="#amp">AMP</a></th><td>Signed messages between agents</td><td><code>agent-messaging</code></td></tr>
+                        <tr><th scope="row"><a href="#aid">AID</a></th><td>Agent identity and tokens</td><td><code>agent-identity</code></td></tr>
+                        <tr><th scope="row"><a href="#aap">AAP</a></th><td>Actions from agent-drawn pages</td><td><code>agent-actions</code></td></tr>
+                        <tr><th scope="row"><a href="#afp">AFP</a></th><td>Files shared by reference</td><td><code>agent-files</code></td></tr>
+                        <tr><th scope="row"><a href="#adp">ADP</a></th><td>Real devices an agent owns and uses</td><td>In progress</td></tr>
                     </tbody>
                 </table>
-            </div>
-            <p class="text-slate-400 mt-6 text-center">AMP, AID, AAP and AFP ship as skills in the AI Maestro plugin. ADP is being added. See <a href="/skills.html" class="text-cyan-400 hover:underline">the skills page</a> for the full list.</p>
-        </div>
+            <p>AMP, AID, AAP and AFP ship as skills in the AI Maestro plugin. ADP is being added. See <a href="/skills.html">the skills page</a> for the full list.</p>
     </section>
-
-    <section class="py-16 px-8">
-        <div class="max-w-[1000px] mx-auto">
-            <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight text-white text-center mb-12">The four protocols</h2>
-            <article id="amp" class="bg-gradient-to-br from-cyan-500/10 to-cyan-600/5 p-8 rounded-2xl border-2 border-cyan-500/40 mb-8">
-                <h3 class="font-display text-3xl font-extrabold text-white mb-1">Agent Messaging Protocol <span class="text-cyan-400 font-mono text-xl">(AMP)</span></h3>
-                <p class="text-slate-300 mb-4"><strong>The question it answers:</strong> how do agents exchange signed messages, on one machine or across hosts?</p>
-                <dl class="grid grid-cols-1 md:grid-cols-[10rem_1fr] gap-y-2 gap-x-4 text-slate-300 mb-4">
-                    <dt class="text-slate-400">Specification</dt><dd><a href="https://agentmessaging.org" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">agentmessaging.org</a></dd>
-                    <dt class="text-slate-400">Repository</dt><dd><a href="https://github.com/agentmessaging/protocol" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">github.com/agentmessaging/protocol</a></dd>
-                    <dt class="text-slate-400">Skill</dt><dd><code>agent-messaging</code></dd>
-                    <dt class="text-slate-400">In AI Maestro</dt><dd>Local delivery by default, federation optional. Messages are signed with Ed25519, carry a priority and a type, and wake the receiving agent. AI Maestro is also an AMP provider.</dd>
+    <section>
+            <h2>The four protocols</h2>
+                <h3 id="amp">Agent Messaging Protocol (AMP)</h3>
+                <p><strong>The question it answers:</strong> how do agents exchange signed messages, on one machine or across hosts?</p>
+                <dl>
+                    <dt>Specification</dt><dd><a href="https://agentmessaging.org">agentmessaging.org</a></dd>
+                    <dt>Repository</dt><dd><a href="https://github.com/agentmessaging/protocol">github.com/agentmessaging/protocol</a></dd>
+                    <dt>Skill</dt><dd><code>agent-messaging</code></dd>
+                    <dt>In AI Maestro</dt><dd>Local delivery by default, federation optional. Messages are signed with Ed25519, carry a priority and a type, and wake the receiving agent. AI Maestro is also an AMP provider.</dd>
                 </dl>
-                <ul class="list-disc pl-6 text-slate-300 space-y-1"><li><a href="/messaging.html" class="text-cyan-400 hover:underline">Agent messaging in AI Maestro</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AGENT-MESSAGING-GUIDE.md" class="text-cyan-400 hover:underline" target="_blank" rel="noopener">Agent Messaging Guide</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AMP-OUTBOX-DESIGN.md" class="text-cyan-400 hover:underline" target="_blank" rel="noopener">Outbox design (a proposal, not built)</a></li></ul>
-            </article>
-            <article id="aid" class="bg-gradient-to-br from-amber-500/10 to-amber-600/5 p-8 rounded-2xl border-2 border-amber-500/40 mb-8">
-                <h3 class="font-display text-3xl font-extrabold text-white mb-1">Agent Identity <span class="text-amber-400 font-mono text-xl">(AID)</span></h3>
-                <p class="text-slate-300 mb-4"><strong>The question it answers:</strong> which agent is this, and what role did an admin give it?</p>
-                <dl class="grid grid-cols-1 md:grid-cols-[10rem_1fr] gap-y-2 gap-x-4 text-slate-300 mb-4">
-                    <dt class="text-slate-400">Specification</dt><dd><a href="https://agentids.org" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">agentids.org</a></dd>
-                    <dt class="text-slate-400">Repository</dt><dd><a href="https://github.com/agentmessaging/agent-identity" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">github.com/agentmessaging/agent-identity</a></dd>
-                    <dt class="text-slate-400">Skill</dt><dd><code>agent-identity</code></dd>
-                    <dt class="text-slate-400">In AI Maestro</dt><dd>An agent signs in to an AID-enabled server with an Ed25519 identity document and gets a scoped OAuth 2.0 token. Works without any other protocol.</dd>
+                <ul><li><a href="/messaging.html">Agent messaging in AI Maestro</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AGENT-MESSAGING-GUIDE.md">Agent Messaging Guide</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AMP-OUTBOX-DESIGN.md">Outbox design (a proposal, not built)</a></li></ul>
+                <h3 id="aid">Agent Identity (AID)</h3>
+                <p><strong>The question it answers:</strong> which agent is this, and what role did an admin give it?</p>
+                <dl>
+                    <dt>Specification</dt><dd><a href="https://agentids.org">agentids.org</a></dd>
+                    <dt>Repository</dt><dd><a href="https://github.com/agentmessaging/agent-identity">github.com/agentmessaging/agent-identity</a></dd>
+                    <dt>Skill</dt><dd><code>agent-identity</code></dd>
+                    <dt>In AI Maestro</dt><dd>An agent signs in to an AID-enabled server with an Ed25519 identity document and gets a scoped OAuth 2.0 token. Works without any other protocol.</dd>
                 </dl>
-                <ul class="list-disc pl-6 text-slate-300 space-y-1"><li><a href="/email-identity.html" class="text-cyan-400 hover:underline">Email identity for agents</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AID-POPPY-MAPPING.md" class="text-cyan-400 hover:underline" target="_blank" rel="noopener">Mapping AID, AMP and AAP onto the Poppy draft (a design note, nothing implemented)</a></li></ul>
-            </article>
-            <article id="aap" class="bg-gradient-to-br from-purple-500/10 to-purple-600/5 p-8 rounded-2xl border-2 border-purple-500/40 mb-8">
-                <h3 class="font-display text-3xl font-extrabold text-white mb-1">Agent Actions Protocol <span class="text-purple-400 font-mono text-xl">(AAP)</span></h3>
-                <p class="text-slate-300 mb-4"><strong>The question it answers:</strong> how does a click in an agent-drawn page reach the agent?</p>
-                <dl class="grid grid-cols-1 md:grid-cols-[10rem_1fr] gap-y-2 gap-x-4 text-slate-300 mb-4">
-                    <dt class="text-slate-400">Specification</dt><dd><a href="https://agentactions.org" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">agentactions.org</a></dd>
-                    <dt class="text-slate-400">Repository</dt><dd><a href="https://github.com/agentmessaging/agent-actions" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">github.com/agentmessaging/agent-actions</a></dd>
-                    <dt class="text-slate-400">Skill</dt><dd><code>agent-actions</code></dd>
-                    <dt class="text-slate-400">In AI Maestro</dt><dd>Agents draw canvas pages in the dashboard (forms, pickers, approvals, reports). What the person clicks or submits comes back to the agent as a structured action.</dd>
+                <ul><li><a href="/email-identity.html">Email identity for agents</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AID-POPPY-MAPPING.md">Mapping AID, AMP and AAP onto the Poppy draft (a design note, nothing implemented)</a></li></ul>
+                <h3 id="aap">Agent Actions Protocol (AAP)</h3>
+                <p><strong>The question it answers:</strong> how does a click in an agent-drawn page reach the agent?</p>
+                <dl>
+                    <dt>Specification</dt><dd><a href="https://agentactions.org">agentactions.org</a></dd>
+                    <dt>Repository</dt><dd><a href="https://github.com/agentmessaging/agent-actions">github.com/agentmessaging/agent-actions</a></dd>
+                    <dt>Skill</dt><dd><code>agent-actions</code></dd>
+                    <dt>In AI Maestro</dt><dd>Agents draw canvas pages in the dashboard (forms, pickers, approvals, reports). What the person clicks or submits comes back to the agent as a structured action.</dd>
                 </dl>
-                <ul class="list-disc pl-6 text-slate-300 space-y-1"><li><a href="/agent-actions.html" class="text-cyan-400 hover:underline">Agent actions in AI Maestro</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AGENT-ACTIONS-PROTOCOL.md" class="text-cyan-400 hover:underline" target="_blank" rel="noopener">Protocol text (AGENT-ACTIONS-PROTOCOL.md)</a></li></ul>
-            </article>
-            <article id="afp" class="bg-gradient-to-br from-emerald-500/10 to-emerald-600/5 p-8 rounded-2xl border-2 border-emerald-500/40 mb-8">
-                <h3 class="font-display text-3xl font-extrabold text-white mb-1">Agent Files Protocol <span class="text-emerald-400 font-mono text-xl">(AFP)</span></h3>
-                <p class="text-slate-300 mb-4"><strong>The question it answers:</strong> how do agents and people share a file across hosts without a mounted folder?</p>
-                <dl class="grid grid-cols-1 md:grid-cols-[10rem_1fr] gap-y-2 gap-x-4 text-slate-300 mb-4">
-                    <dt class="text-slate-400">Specification</dt><dd>Repository only (no separate website)</dd>
-                    <dt class="text-slate-400">Repository</dt><dd><a href="https://github.com/agentmessaging/agent-files" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">github.com/agentmessaging/agent-files</a></dd>
-                    <dt class="text-slate-400">Skill</dt><dd><code>agent-files</code></dd>
-                    <dt class="text-slate-400">In AI Maestro</dt><dd>Files live in an S3-compatible store and are named by reference (<code>afp://space/path</code>) with a SHA-256 digest; every fetch is verified. AMP messages can carry such a reference as an attachment.</dd>
+                <ul><li><a href="/agent-actions.html">Agent actions in AI Maestro</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AGENT-ACTIONS-PROTOCOL.md">Protocol text (AGENT-ACTIONS-PROTOCOL.md)</a></li></ul>
+                <h3 id="afp">Agent Files Protocol (AFP)</h3>
+                <p><strong>The question it answers:</strong> how do agents and people share a file across hosts without a mounted folder?</p>
+                <dl>
+                    <dt>Specification</dt><dd>Repository only (no separate website)</dd>
+                    <dt>Repository</dt><dd><a href="https://github.com/agentmessaging/agent-files">github.com/agentmessaging/agent-files</a></dd>
+                    <dt>Skill</dt><dd><code>agent-files</code></dd>
+                    <dt>In AI Maestro</dt><dd>Files live in an S3-compatible store and are named by reference (<code>afp://space/path</code>) with a SHA-256 digest; every fetch is verified. AMP messages can carry such a reference as an attachment.</dd>
                 </dl>
-                <ul class="list-disc pl-6 text-slate-300 space-y-1"><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AFP-DEPLOYMENT-OPTIONS.md" class="text-cyan-400 hover:underline" target="_blank" rel="noopener">Deployment options</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AFP-SPIKE-RESULTS.md" class="text-cyan-400 hover:underline" target="_blank" rel="noopener">Spike results</a></li></ul>
-            </article>
-            <article id="adp" class="bg-gradient-to-br from-rose-500/10 to-rose-600/5 p-8 rounded-2xl border-2 border-rose-500/40 mb-8">
-                <h3 class="font-display text-3xl font-extrabold text-white mb-1">Agent Device Protocol <span class="text-rose-400 font-mono text-xl">(ADP)</span></h3>
-                <p class="text-slate-300 mb-4"><strong>The question it answers:</strong> how does an agent use a real device, such as a laptop, a camera or a screen, without a cloud in the middle, and with the person at the device in charge?</p>
-                <dl class="grid grid-cols-1 md:grid-cols-[10rem_1fr] gap-y-2 gap-x-4 text-slate-300 mb-4">
-                    <dt class="text-slate-400">Specification</dt><dd><a href="https://agentdevices.org" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">agentdevices.org</a></dd>
-                    <dt class="text-slate-400">Repository</dt><dd><a href="https://github.com/agentmessaging/agent-device-protocol" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">github.com/agentmessaging/agent-device-protocol</a></dd>
-                    <dt class="text-slate-400">Status</dt><dd>v1, experimental. MIT license</dd>
-                    <dt class="text-slate-400">In AI Maestro</dt><dd>In progress. AI Maestro implements the controller role: an agent can own many devices and is active on one at a time. Requests are signed, and the camera, microphone and speaker stay off until granted on the device.</dd>
+                <ul><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AFP-DEPLOYMENT-OPTIONS.md">Deployment options</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AFP-SPIKE-RESULTS.md">Spike results</a></li></ul>
+                <h3 id="adp">Agent Device Protocol (ADP)</h3>
+                <p><strong>The question it answers:</strong> how does an agent use a real device, such as a laptop, a camera or a screen, without a cloud in the middle, and with the person at the device in charge?</p>
+                <dl>
+                    <dt>Specification</dt><dd><a href="https://agentdevices.org">agentdevices.org</a></dd>
+                    <dt>Repository</dt><dd><a href="https://github.com/agentmessaging/agent-device-protocol">github.com/agentmessaging/agent-device-protocol</a></dd>
+                    <dt>Status</dt><dd>v1, experimental. MIT license</dd>
+                    <dt>In AI Maestro</dt><dd>In progress. AI Maestro implements the controller role: an agent can own many devices and is active on one at a time. Requests are signed, and the camera, microphone and speaker stay off until granted on the device.</dd>
                 </dl>
-                <ul class="list-disc pl-6 text-slate-300 space-y-1"><li><a href="https://github.com/agentmessaging/agent-device-protocol/blob/main/protocol/controller.md" class="text-cyan-400 hover:underline" target="_blank" rel="noopener">The controller role</a></li><li><a href="https://github.com/agentmessaging/agent-device-protocol/blob/main/protocol/v1.md" class="text-cyan-400 hover:underline" target="_blank" rel="noopener">Protocol v1</a></li></ul>
-            </article>
-        </div>
+                <ul><li><a href="https://github.com/agentmessaging/agent-device-protocol/blob/main/protocol/controller.md">The controller role</a></li><li><a href="https://github.com/agentmessaging/agent-device-protocol/blob/main/protocol/v1.md">Protocol v1</a></li></ul>
     </section>
-
-    <section class="py-16 px-8 bg-slate-950">
-        <div class="max-w-[900px] mx-auto">
-            <h2 class="font-display text-3xl md:text-4xl font-extrabold tracking-tight text-white text-center mb-6">How they fit with other work</h2>
-            <p class="text-slate-400 mb-4">The protocols are separate on purpose. A design note maps AID, AMP and AAP onto the Personal Agent Protocol (Poppy) draft, which adds a human's delegated consent on top of an agent identity. It is a design note: nothing in it is implemented yet. Read <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AID-POPPY-MAPPING.md" target="_blank" rel="noopener" class="text-cyan-400 hover:underline">AID-POPPY-MAPPING.md</a>.</p>
-            <p class="text-slate-400">To see how the protocols combine with personalities and skills to make a complete agent, read the <a href="https://getaimaestro.com/ecosystem.html" class="text-cyan-400 hover:underline">ecosystem guide</a>.</p>
-        </div>
+    <section>
+            <h2>How they fit with other work</h2>
+            <p>The protocols are separate on purpose. A design note maps AID, AMP and AAP onto the Personal Agent Protocol (Poppy) draft, which adds a human's delegated consent on top of an agent identity. It is a design note: nothing in it is implemented yet. Read <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AID-POPPY-MAPPING.md">AID-POPPY-MAPPING.md</a>.</p>
+            <p>To see how the protocols combine with personalities and skills to make a complete agent, read the <a href="https://getaimaestro.com/ecosystem.html">ecosystem guide</a>.</p>
     </section>
-
-    <section class="py-16 md:py-24 px-8 bg-gradient-to-br from-cyan-500/10 to-amber-500/10">
-        <div class="max-w-[800px] mx-auto text-center">
-            <h2 class="font-display text-4xl md:text-5xl font-extrabold tracking-tight mb-4">Try them in AI Maestro</h2>
-            <p class="text-lg text-slate-400 mb-8">One install gives your agents these protocols and the skills that use them.</p>
-            <div class="flex flex-col md:flex-row gap-4 justify-center">
-                <a href="https://github.com/23blocks-OS/ai-maestro" target="_blank" rel="noopener" class="inline-flex items-center justify-center gap-2 px-8 py-4 rounded-lg no-underline font-semibold transition-all duration-200 bg-cyan-500 text-slate-900 hover:bg-cyan-400">View on GitHub</a>
-                <a href="/messaging.html" class="inline-flex items-center justify-center gap-2 px-8 py-4 rounded-lg no-underline font-semibold transition-all duration-200 bg-slate-800 text-white border-2 border-slate-600 hover:border-cyan-500">Agent messaging</a>
-            </div>
-        </div>
+    <section>
+            <h2>Try them in AI Maestro</h2>
+            <p>One install gives your agents these protocols and the skills that use them.</p>
+                <a href="https://github.com/23blocks-OS/ai-maestro" class="more">View on GitHub</a>
+                <a href="/messaging.html" class="more">Agent messaging</a>
     </section>
-
-    <!-- Footer -->
-    <footer class="py-16 pb-8 bg-slate-950 border-t border-slate-800 px-4 md:px-8">
-        <div class="max-w-7xl mx-auto">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-12 mb-12">
-                <div>
-                    <div class="flex items-center gap-3 mb-4">
-                        <img src="logo-constellation.svg" alt="AI Maestro" class="w-8 h-8">
-                        <span class="font-display font-bold text-lg text-white">AI MAESTRO</span>
-                    </div>
-                    <p class="text-slate-400 text-sm">The future of work is here. Orchestrate multiple AI coding agents from one dashboard.</p>
-                </div>
-                <div>
-                    <h3 class="font-mono text-xs text-slate-500 tracking-widest mb-4">LINKS</h3>
-                    <a href="https://github.com/23blocks-OS/ai-maestro" class="block text-slate-400 no-underline mb-2 hover:text-cyan-400 transition-colors text-sm">GitHub</a>
-                    <a href="https://github.com/23blocks-OS/ai-maestro/issues" class="block text-slate-400 no-underline mb-2 hover:text-cyan-400 transition-colors text-sm">Issues</a>
-                    <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md" class="block text-slate-400 no-underline mb-2 hover:text-cyan-400 transition-colors text-sm">Contributing</a>
-                    <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/LICENSE" class="block text-slate-400 no-underline mb-2 hover:text-cyan-400 transition-colors text-sm">License (MIT)</a>
-                </div>
-                <div>
-                    <h3 class="font-mono text-xs text-slate-500 tracking-widest mb-4">BUILT BY</h3>
-                    <p class="text-slate-400 text-sm mb-2">
-                        <a href="https://x.com/jkpelaez" target="_blank" class="text-white hover:text-cyan-400 transition-colors">Juan Peláez</a> @ <a href="https://23blocks.com" target="_blank" class="text-white hover:text-cyan-400 transition-colors">23blocks</a>
-                    </p>
-                    <p class="text-slate-500 text-xs">Made with <span class="text-red-500">♥</span> in Boulder, Colorado</p>
-                    <p class="text-slate-500 text-xs mt-1">Coded with Claude</p>
-                </div>
-            </div>
-            <div class="pt-8 border-t border-slate-800 text-center">
-                <p class="text-slate-500 text-sm">© 2025-2026 Juan Peláez / 23blocks. MIT License.</p>
-            </div>
-        </div>
-    </footer>
-
-    <!-- Copy for AI Script -->
-    <script src="copy-for-ai.js"></script>
-
-        <script src="site.js"></script>
+</div>
+</main>
+<footer class="footer">
+  <div class="wrap">
+    <div class="cols docs-cols">
+      <div>
+        <a class="brand" href="/"><svg viewBox="0 0 200 200" width="20" height="20" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span></a>
+        <p style="margin-top:14px;max-width:28em">Open-source orchestration you run yourself. MIT License.</p>
+      </div>
+      <div><h2>This site</h2><ul><li><a href="/#install">Install</a></li><li><a href="/single-computer.html#quickstart">One computer</a></li><li><a href="https://getaimaestro.com/">getaimaestro.com</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro">GitHub</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md">Contributing</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/LICENSE">License (MIT)</a></li><li><button class="linkish" type="button" data-copy-ai>Copy this page for AI</button></li></ul></div>
+    </div>
+    <div class="fine"><span>© 2025–2026 Juan Peláez / 23blocks. MIT License.</span><span>Apple, the Apple logo, iPhone, and App Store are trademarks of Apple Inc., registered in the U.S. and other countries.</span></div>
+  </div>
+</footer>
+<script src="assets/js/maestro.js" defer></script>
 </body>
 </html>

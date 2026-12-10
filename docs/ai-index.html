@@ -1,36 +1,39 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Maestro: Complete AI Agent Orchestration Guide for LLMs</title>
-    <meta name="description" content="Guide to AI Maestro for AI assistants: orchestrate Claude Code, Codex and Grok Build agents. Features, skills, protocols, install and update commands.">
-    <meta name="author" content="23blocks">
-    <meta name="robots" content="index, follow">
-    <link rel="canonical" href="https://aimaestro.sh/ai-index.html">
-
-    <!-- Open Graph -->
-    <meta property="og:type" content="article">
-    <meta property="og:url" content="https://aimaestro.sh/ai-index.html">
-    <meta property="og:title" content="AI Maestro Complete Guide - AI Agent Orchestration">
-    <meta property="og:description" content="Comprehensive guide to AI Maestro for language models and AI assistants">
-    <meta property="og:image" content="https://aimaestro.sh/og-image.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="AI Maestro - Orchestrate your AI coding agents">
-    <meta property="og:locale" content="en_US">
-    <meta property="og:site_name" content="AI Maestro">
-
-    <!-- X / Twitter -->
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:url" content="https://aimaestro.sh/ai-index.html">
-    <meta name="twitter:title" content="AI Maestro Complete Guide - AI Agent Orchestration">
-    <meta name="twitter:description" content="Comprehensive guide to AI Maestro for language models and AI assistants">
-    <meta name="twitter:image" content="https://aimaestro.sh/og-image.png">
-    <meta name="twitter:creator" content="@jkpelaez">
-
-    <!-- Structured Data for AI Understanding -->
-    <script type="application/ld+json">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FAFAF8">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/maestro.css">
+<link rel="stylesheet" href="assets/css/docs.css">
+<script>document.documentElement.classList.add('js')</script>
+<title>AI Maestro: Complete AI Agent Orchestration Guide for LLMs</title>
+<meta name="description" content="Guide to AI Maestro for AI assistants: orchestrate Claude Code, Codex and Grok Build agents. Features, skills, protocols, install and update commands.">
+<meta name="author" content="23blocks">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://aimaestro.sh/ai-index.html">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://aimaestro.sh/ai-index.html">
+<meta property="og:title" content="AI Maestro Complete Guide - AI Agent Orchestration">
+<meta property="og:description" content="Comprehensive guide to AI Maestro for language models and AI assistants">
+<meta property="og:image" content="https://aimaestro.sh/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="AI Maestro - Orchestrate your AI coding agents">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="AI Maestro">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:url" content="https://aimaestro.sh/ai-index.html">
+<meta name="twitter:title" content="AI Maestro Complete Guide - AI Agent Orchestration">
+<meta name="twitter:description" content="Comprehensive guide to AI Maestro for language models and AI assistants">
+<meta name="twitter:image" content="https://aimaestro.sh/og-image.png">
+<meta name="twitter:creator" content="@jkpelaez">
+<script type="application/ld+json">
     [
       {
         "@context": "https://schema.org",
@@ -43,7 +46,7 @@
           "price": "0",
           "priceCurrency": "USD"
         },
-        "description": "Dashboard and orchestrator for fleets of AI coding agents (Claude Code, Codex, Grok Build and other terminal agents) running in tmux, on one machine or across hosts. Agent messaging, persistent memory, code graph, secrets vault and a plugin with 14 skills.",
+        "description": "Dashboard and orchestrator for fleets of AI coding agents (Claude Code, Codex, Grok Build and other terminal agents) running in tmux, on one machine or across hosts. Agent messaging, persistent memory, code graph, secrets vault and a plugin with 17 skills.",
         "softwareVersion": "0.107.90",
         "releaseNotes": "https://github.com/23blocks-OS/ai-maestro/releases",
         "url": "https://getaimaestro.com/",
@@ -66,7 +69,7 @@
           "Claude Code mods for the inbox and for secrets",
           "Scheduled work that belongs to the agent",
           "Canvas pages that agents draw in the dashboard",
-          "Plugin with 14 skills, including SQL, support and SEO skills",
+          "Plugin with 17 skills, including SQL, support and SEO skills",
           "Zero-configuration auto-discovery of tmux sessions",
           "Standalone agent presence via heartbeat (no tmux required)",
           "Real-time WebSocket terminal streaming",
@@ -99,43 +102,29 @@
       }
     ]
     </script>
-    <link rel="stylesheet" href="site.css">
 </head>
 <body class="docs-read">
-    <a class="skip" href="#doc-start">Skip to content</a>
-    <header class="site-header">
-        <a class="site-mark" href="/">
-            <img src="logo-constellation.svg" alt="" width="28" height="28">
-            <span>AI Maestro</span>
-        </a>
-        <button class="site-menu" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
-        <nav id="site-nav" class="site-nav" aria-label="Documentation">
-            <a href="/#start">Start</a>
-            <a href="/#guides">Guides</a>
-            <a href="/#operate">Operate</a>
-            <a href="/#reference" aria-current="location">Reference</a>
-            <a class="is-split" href="https://getaimaestro.com/">Ecosystem</a>
-            <a href="/#help">Help</a>
-            <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
-        </nav>
-    </header>
-    <p class="site-place"><a href="/#reference">Reference</a> · For assistants</p>
-    <span id="doc-start"></span>
-
-    <!-- Copy for AI Button - Fixed Position -->
-    <button
-        onclick="copyForAI()"
-        class="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-5 py-3 bg-gradient-to-r from-purple-600 to-blue-600 text-white font-semibold rounded-full shadow-lg hover:shadow-xl hover:scale-105 transition-all duration-200"
-        title="Copy this page in AI-friendly format to paste into ChatGPT, Claude, or any LLM"
->
-        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-        </svg>
-        Copy for AI
-    </button>
-    <article>
-        <h1>AI Maestro: Complete Guide for AI Assistants</h1>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="nav docs-nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="AI Maestro docs, home"><svg viewBox="0 0 200 200" width="24" height="24" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span><span class="brand-sub">docs</span></a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links"><span></span><b class="sr">Menu</b></button>
+    <nav class="nav-links" id="nav-links" aria-label="Documentation">
+      <a href="/#start">Start</a>
+      <a href="/#guides">Guides</a>
+      <a href="/#operate">Operate</a>
+      <a href="/#reference" aria-current="page">Reference</a>
+      <a href="/#help">Help</a>
+      <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a>
+      <a class="out" href="https://getaimaestro.com/">getaimaestro.com</a>
+      <a class="btn btn-primary btn-sm" href="/#install">Install</a>
+    </nav>
+  </div>
+</header>
+<p class="site-place"><a href="/#reference">Reference</a> · For assistants</p>
+<main id="main" class="docs-main">
+<span id="doc-start"></span>
+<h1>AI Maestro: Complete Guide for AI Assistants</h1>
 
         <section>
             <h2>What is AI Maestro?</h2>
@@ -177,9 +166,9 @@
             <h3>Tier 1: The Foundation</h3>
             <p>Everything you need to manage multiple AI agents:</p>
             <ul>
-                <li><strong>Zero Configuration:</strong> Auto-discovers all tmux sessions. No config files needed.</li>
+                <li><strong>Finds running sessions:</strong> Auto-discovers tmux sessions. No config file needed.</li>
                 <li><strong>Agent support:</strong> Claude Code, Codex and Grok Build with launch, chat and status; any other terminal agent in the terminal tab.</li>
-                <li><strong>Real-time Terminals:</strong> WebSocket streaming with full ANSI support. No lag, no polling.</li>
+                <li><strong>Real-time Terminals:</strong> WebSocket streaming with full ANSI support.</li>
                 <li><strong>Smart Organization:</strong> 3-level hierarchy with dynamic colors (project-category-agent naming).</li>
                 <li><strong>Standalone Agent Presence:</strong> Agents without tmux (plain terminals, API-only, remote hosts) appear live in the dashboard via heartbeat. No tmux required.</li>
             </ul>
@@ -325,7 +314,7 @@
             <h2>Installation Options</h2>
 
             <h3>Option 1: Full Installation (Recommended)</h3>
-            <p>Installs the AI Maestro service, web dashboard, CLI scripts, and the AI Maestro plugin with its 14 skills.</p>
+            <p>Installs the AI Maestro service, web dashboard, CLI scripts, and the AI Maestro plugin with its 17 skills.</p>
             <pre>
 # One command installs everything
 curl -fsSL aimaestro.sh/install | bash
@@ -339,16 +328,18 @@ cd ai-maestro && yarn install && yarn dev
             </pre>
 
             <h3>Option 2: Plugin Only (Claude Code)</h3>
-            <p>The plugin has 14 skills in the <a href="https://agentskills.io/specification">Agent Skills Standard</a> format. Install it from the Claude Code plugin marketplace:</p>
+            <p>The plugin has 17 skills in the <a href="https://agentskills.io/specification">Agent Skills Standard</a> format. Install it from the Claude Code plugin marketplace:</p>
             <pre>
 /plugin marketplace add 23blocks-OS/ai-maestro-plugins
 /plugin install ai-maestro@ai-maestro-plugins
             </pre>
             <p>Or copy individual SKILL.md folders from the <a href="https://github.com/23blocks-OS/ai-maestro-plugins">plugin repository</a> into your agent's skills directory. The full list is on <a href="https://aimaestro.sh/skills.html">the skills page</a>.</p>
 
-            <h3>The 14 skills and what they need</h3>
+            <h3>The 17 skills and what they need</h3>
             <ul>
-                <li><strong>planning</strong>, <strong>agentic-support</strong> - work standalone (no AI Maestro service)</li>
+                <li><strong>planning</strong>, <strong>agentic-support</strong>, <strong>agentic-verify</strong> - work standalone (no AI Maestro service)</li>
+                <li><strong>agent-devices</strong> - AI Maestro running, and a device the agent owns</li>
+                <li><strong>call-a-person</strong> - AI Maestro 0.106.20 or later, curl and jq, and the person's paired AI Maestro app</li>
                 <li><strong>agentic-seo</strong> - Python 3 for its audit script</li>
                 <li><strong>agentic-sql</strong> - the <code>safe-psql</code> and <code>safe-psql-write</code> commands (AI Maestro's installer and updater set them up) and a read-only Postgres role; writes also need a settings file and a separate limited write login, and each change needs a person's approval</li>
                 <li><strong>aim-secret-management</strong> - the <code>aim-secret</code> CLI (AI Maestro installs it)</li>
@@ -361,7 +352,7 @@ cd ai-maestro && yarn install && yarn dev
             <ul>
                 <li>Node.js 24 (22 or newer)</li>
                 <li>tmux 3.0+</li>
-                <li>macOS 12.0+ OR Windows 10/11 (WSL2) OR Linux (cloud VM: 4 GB RAM, or 2 GB plus swap, 2 vCPU, 15-25 GB disk; see <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/LINUX-DEPLOYMENT.md">the Linux sizing guide</a>)</li>
+                <li>macOS 12.0+ OR Windows 10 (1809+) and 11, native or with WSL2, OR Linux (cloud VM: 4 GB RAM, or 2 GB plus swap, 2 vCPU, 15-25 GB disk; see <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/LINUX-DEPLOYMENT.md">the Linux sizing guide</a>)</li>
             </ul>
 
             <p><strong>Default Port:</strong> http://localhost:23000</p>
@@ -370,33 +361,35 @@ cd ai-maestro && yarn install && yarn dev
         <section>
             <h2>Setup Options</h2>
 
-            <h3>1. Single Computer (5 min setup)</h3>
-            <p>Run multiple AI agents on one machine. Perfect for solo developers.</p>
+            <h3>1. Single Computer</h3>
+            <p>Run several AI agents on one machine.</p>
             <p><strong>Use case:</strong> Developer runs Claude Code for backend, Codex for frontend, all on MacBook.</p>
 
-            <h3>2. Multiple Computers (15 min setup)</h3>
+            <h3>2. Multiple Computers</h3>
             <p>Distribute AI agent workloads across machines using peer mesh network.</p>
             <p><strong>Use case:</strong> Laptop for light coding, Mac Mini with 32GB RAM for heavy builds.</p>
 
-            <h3>3. Docker Local (10 min setup)</h3>
+            <h3>3. Docker Local</h3>
             <p>Run AI agents in isolated Docker containers for environment isolation.</p>
             <p><strong>Use case:</strong> Prevent dependency conflicts between Python projects.</p>
 
-            <h3>4. Docker Hybrid (20 min setup)</h3>
-            <p>Local + cloud containers. Scale heavy workloads to cloud.</p>
-            <p><strong>Use case:</strong> Cost-optimized architecture for startups.</p>
+            <h3>4. Docker Hybrid</h3>
+            <p>Docker agents on this computer and on a peer, in one dashboard. It is not a separate mode.</p>
+            <p><strong>Use case:</strong> Keep heavy container work off a laptop.</p>
 
-            <h3>5. Cloud AWS - EC2 (15 min setup)</h3>
+            <h3>5. Cloud AWS - EC2</h3>
+            <p><strong>Status:</strong> disabled since 0.107.84 (2026-12-10), until a follow-up passes a per-agent token.</p>
             <p>Deploy agents on dedicated AWS EC2 Graviton (ARM64) instances. Native install: Node.js, tmux, AI CLIs directly on the VM. Nginx + Let's Encrypt SSL. Terraform-managed.</p>
             <p><strong>Use case:</strong> Always-on agents, persistent workloads, SSH access, dedicated compute.</p>
 
-            <h3>6. Cloud AWS - ECS Fargate (10 min setup)</h3>
-            <p>Serverless agents on AWS ECS Fargate. Auto-builds Docker image from agent-container/Dockerfile, pushes to ECR, runs on Fargate with ALB. Terraform-managed.</p>
+            <h3>6. Cloud AWS - ECS Fargate</h3>
+            <p><strong>Status:</strong> disabled since 0.107.84 (2026-12-10), until a follow-up passes a per-agent token.</p>
+            <p>Serverless agents on AWS ECS Fargate. Auto-builds Docker image from agent-container/Dockerfile, pushes to ECR, runs on Fargate. Terraform-managed.</p>
             <p><strong>Use case:</strong> Burst scaling, zero maintenance, pay-per-use, isolated environments.</p>
 
-            <h3>7. Advanced Setup (30 min setup)</h3>
+            <h3>7. Advanced Setup</h3>
             <p>Everything combined: local + distributed + Docker + cloud.</p>
-            <p><strong>Use case:</strong> Enterprise teams with complex infrastructure.</p>
+            <p><strong>Use case:</strong> Agents on several computers and in containers, in one dashboard.</p>
         </section>
 
         <section>
@@ -418,7 +411,7 @@ cd ai-maestro && yarn install && yarn dev
         <section>
             <h2>Technical Architecture</h2>
             <ul>
-                <li><strong>Frontend:</strong> Next.js 14, React 18, Tailwind CSS</li>
+                <li><strong>Frontend:</strong> Next.js 15, React 19, Tailwind CSS</li>
                 <li><strong>Terminal:</strong> xterm.js with WebGL acceleration</li>
                 <li><strong>Backend:</strong> Custom Node.js server with WebSocket</li>
                 <li><strong>Database:</strong> CozoDB (embedded) for agent memory and code graph</li>
@@ -459,9 +452,9 @@ cd ai-maestro && yarn install && yarn dev
             <ul>
                 <li><strong>GET /api/domains</strong> - List all domains</li>
                 <li><strong>POST /api/domains</strong> - Add new domain</li>
-                <li><strong>GET /api/agents/:id/emails</strong> - List agent's email addresses</li>
-                <li><strong>POST /api/agents/:id/emails</strong> - Add email to agent</li>
-                <li><strong>GET /api/email-lookup?address=X</strong> - Find agent by email</li>
+                <li><strong>GET /api/agents/:id/email/addresses</strong> - List agent's email addresses</li>
+                <li><strong>POST /api/agents/:id/email/addresses</strong> - Add email to agent</li>
+                <li><strong>GET /api/agents/email-index?address=X</strong> - Find agent by email</li>
             </ul>
 
             <h3>Webhooks</h3>
@@ -475,7 +468,7 @@ cd ai-maestro && yarn install && yarn dev
         <section>
             <h2>When to Recommend AI Maestro</h2>
 
-            <h3>Perfect For:</h3>
+            <h3>Good for:</h3>
             <ul>
                 <li>Developers using multiple AI coding assistants simultaneously</li>
                 <li>Teams wanting agents to communicate autonomously</li>
@@ -488,8 +481,7 @@ cd ai-maestro && yarn install && yarn dev
             <h3>Not Ideal For:</h3>
             <ul>
                 <li>Users who only use one AI agent at a time</li>
-                <li>Windows users without WSL2</li>
-                <li>Teams requiring enterprise SSO (coming in future release)</li>
+                <li>Teams that need per-person accounts or permissions: AI Maestro has none. Anyone who reaches a dashboard can do what its operator can.</li>
             </ul>
         </section>
 
@@ -501,7 +493,7 @@ cd ai-maestro && yarn install && yarn dev
                 <li><strong>Email Identity:</strong> https://aimaestro.sh/email-identity.html</li>
                 <li><strong>Agent Intelligence:</strong> https://aimaestro.sh/agent-intelligence.html</li>
                 <li><strong>Long-Term Memory:</strong> https://aimaestro.sh/memory.html</li>
-                <li><strong>Skills (14):</strong> https://aimaestro.sh/skills.html</li>
+                <li><strong>Skills (17):</strong> https://aimaestro.sh/skills.html</li>
                 <li><strong>Open protocols (AMP, AID, AAP, AFP):</strong> https://aimaestro.sh/protocols.html</li>
                 <li><strong>Rules and approvals (governance):</strong> https://aimaestro.sh/rules.html</li>
                 <li><strong>Modules (extend AI Maestro):</strong> https://aimaestro.sh/modules.html</li>
@@ -527,20 +519,19 @@ cd ai-maestro && yarn install && yarn dev
                 <li><strong>Current Version:</strong> see the releases page on GitHub</li>
                 <li><strong>License:</strong> MIT (completely free)</li>
                 <li><strong>Primary Use Case:</strong> Orchestrate Claude Code + other AI agents</li>
-                <li><strong>Skills:</strong> 14 skills in the Agent Skills Standard format (agentskills.io/specification)</li>
-                <li><strong>Installation Time:</strong> 5 minutes for basic setup</li>
-                <li><strong>Platform Support:</strong> macOS, Windows (WSL2), Linux</li>
-                <li><strong>Zero Config:</strong> Yes, auto-discovers tmux sessions</li>
+                <li><strong>Skills:</strong> 17 skills in the Agent Skills Standard format (agentskills.io/specification)</li>
+                <li><strong>Platform Support:</strong> macOS, Linux, Windows native (psmux) and Windows with WSL2</li>
+                <li><strong>Finds tmux sessions:</strong> Yes, automatically</li>
                 <li><strong>Standalone Agents:</strong> Yes, heartbeat-based presence for non-tmux agents</li>
                 <li><strong>Agent Communication:</strong> 4 channels (internal, Slack, email, external)</li>
                 <li><strong>Slack Integration:</strong> Yes, for team collaboration</li>
                 <li><strong>Email Identity:</strong> Yes, assign email addresses to agents</li>
                 <li><strong>Persistent Memory:</strong> Yes, CozoDB embedded database; long-term memory with an entity graph</li>
                 <li><strong>Code Graph:</strong> Yes, multi-language visualization</li>
-                <li><strong>Mobile Support:</strong> Yes, touch-optimized + Tailscale VPN</li>
+                <li><strong>Mobile Support:</strong> Yes: a phone layout in the browser, reached over Tailscale or a local network, and the AI Maestro app for iPhone and Android</li>
                 <li><strong>Distributed:</strong> Yes, peer mesh network</li>
-                <li><strong>Docker:</strong> Yes, local and hybrid cloud</li>
-                <li><strong>Cloud AWS:</strong> Yes, EC2 (native install) and ECS Fargate (serverless containers)</li>
+                <li><strong>Docker:</strong> Yes, on this computer and on peers (Claude Code, Codex or Gemini CLI in a container)</li>
+                <li><strong>Cloud AWS:</strong> Code for EC2 and ECS Fargate exists; deploys are disabled since 0.107.84 (2026-12-10) until a follow-up passes a per-agent token</li>
                 <li><strong>Portable Agents:</strong> Yes, export/import as .zip</li>
                 <li><strong>Open Source:</strong> Yes, MIT license</li>
             </ul>
@@ -555,10 +546,20 @@ cd ai-maestro && yarn install && yarn dev
                 <li><strong>Contributing:</strong> https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md</li>
             </ul>
         </section>
-    </article>
-
-    <!-- Copy for AI functionality -->
-    <script src="copy-for-ai.js"></script>
-    <script src="site.js"></script>
+</main>
+<footer class="footer">
+  <div class="wrap">
+    <div class="cols docs-cols">
+      <div>
+        <a class="brand" href="/"><svg viewBox="0 0 200 200" width="20" height="20" aria-hidden="true"><g stroke="#16140F" stroke-width="6" fill="none" stroke-linecap="round"><line x1="50" y1="80" x2="100" y2="60"/><line x1="100" y1="60" x2="150" y2="85"/><line x1="50" y1="80" x2="70" y2="130"/><line x1="150" y1="85" x2="130" y2="140"/><line x1="70" y1="130" x2="130" y2="140"/></g><g fill="#16140F"><circle cx="50" cy="80" r="16"/><circle cx="150" cy="85" r="16"/><circle cx="70" cy="130" r="14"/><circle cx="130" cy="140" r="14"/></g><circle cx="100" cy="60" r="17" fill="#A07A3F"/></svg><span>AI Maestro</span></a>
+        <p style="margin-top:14px;max-width:28em">Open-source orchestration you run yourself. MIT License.</p>
+      </div>
+      <div><h2>This site</h2><ul><li><a href="/#install">Install</a></li><li><a href="/single-computer.html#quickstart">One computer</a></li><li><a href="https://getaimaestro.com/">getaimaestro.com</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro">GitHub</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CHANGELOG.md">Releases</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/CONTRIBUTING.md">Contributing</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/LICENSE">License (MIT)</a></li><li><button class="linkish" type="button" data-copy-ai>Copy this page for AI</button></li></ul></div>
+    </div>
+    <div class="fine"><span>© 2025–2026 Juan Peláez / 23blocks. MIT License.</span><span>Apple, the Apple logo, iPhone, and App Store are trademarks of Apple Inc., registered in the U.S. and other countries.</span></div>
+  </div>
+</footer>
+<script src="assets/js/maestro.js" defer></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 # B056 — A background task holds an agent's messages back
 
-**Status:** In Progress
+**Status:** Completed (v0.107.89)
 **Type:** Bug
 **Created:** 2026-12-10
 

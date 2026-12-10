@@ -199,7 +199,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B034** — [A message to anyone on a sleeping host is refused, not kept](./backlog/B034-message-refused-when-host-down.md) — `Done` (0.107.43)
 - **B035** — [Agent directory sync is never started](./backlog/B035-agent-directory-sync-never-started.md) — `Done` (v0.106.125, reads /mesh)
 - **B036** — [Hearing on the host guesses the language, and can write English as Russian](./backlog/B036-hearing-guesses-the-wrong-language.md) — `Done`
-- **B037** — [Words from a device reached the agent 15 seconds after they were ready (to check)](./backlog/B037-device-words-reached-agent-late.md) — `Todo` (measured from 0.107.36)
+- **B037** — [Words from a device reached the agent 15 seconds after they were ready (to check)](./backlog/B037-device-words-reached-agent-late.md) — `Completed`
 - **B038** — [Chat shows nothing while the agent works (web and app)](./backlog/B038-chat-shows-no-working-state.md) — `Done`
 - **B039** — [Wake started a new agent on the default model, not the record's (to check)](./backlog/B039-wake-model-not-applied.md) — `Done`
 - **B040** — [A new agent wakes blank: no first prompt, no identity](./backlog/B040-wake-sends-no-first-prompt.md) — `Done`

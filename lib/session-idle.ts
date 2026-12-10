@@ -40,6 +40,9 @@ export const IDLE_THRESHOLD_MS = 30 * 1000
  * Bounded on purpose. An agent that dies mid-turn leaves its last report as
  * `active` forever, and without an expiry every future wake would defer against
  * a state that will never change. After this we fall back to PTY recency.
+ *
+ * It does not bound an idle report: the next turn replaces that one. Expiring it left PTY recency to answer, and any
+ * repaint of the terminal then read as a turn and held a message back (B037).
  */
 export const HOOK_STATUS_TTL_MS = 15 * 60 * 1000
 
@@ -63,6 +66,15 @@ function hookStateIsIdle(state: { status: string; notificationType?: string; bac
   return false
 }
 
+/** The hook's report, while it still says something about this session: always when idle, for the TTL when busy. */
+function currentReport(sessionName: string) {
+  // Guarded because _sharedState is late-initialised across two module graphs; a missing map should degrade to the
+  // PTY signal, not throw inside a wake.
+  const reported = hookStatus?.get(sessionName)
+  if (!reported || !claimsActivity(reported.status)) return undefined
+  return hookStateIsIdle(reported) || Date.now() - reported.at < HOOK_STATUS_TTL_MS ? reported : undefined
+}
+
 /** Milliseconds since the session last produced output, or null if never seen. */
 export function msSinceActivity(sessionName: string): number | null {
   const activity = sessionActivity.get(sessionName)
@@ -77,14 +89,10 @@ export function msSinceActivity(sessionName: string): number | null {
  * interrupt.
  */
 export function isSessionIdle(sessionName: string): boolean {
-  // 1. The hook's own report wins while it is fresh — it is the only signal
-  //    that exists for an agent with no attached terminal. Guarded because
-  //    _sharedState is late-initialised across two module graphs; a missing
-  //    map should degrade to the PTY signal, not throw inside a wake.
-  const reported = hookStatus?.get(sessionName)
-  if (reported && claimsActivity(reported.status) && Date.now() - reported.at < HOOK_STATUS_TTL_MS) {
-    return hookStateIsIdle(reported)
-  }
+  // 1. The hook's own report wins — it is the only signal that exists for an
+  //    agent with no attached terminal.
+  const reported = currentReport(sessionName)
+  if (reported) return hookStateIsIdle(reported)
 
   // 2. Fall back to PTY output recency.
   const since = msSinceActivity(sessionName)
@@ -155,7 +163,6 @@ export async function detectStartupBlock(
 
 /** Which signal answered, for logging and the operator surface. */
 export function idleSource(sessionName: string): 'hook' | 'pty' | 'none' {
-  const reported = hookStatus?.get(sessionName)
-  if (reported && claimsActivity(reported.status) && Date.now() - reported.at < HOOK_STATUS_TTL_MS) return 'hook'
+  if (currentReport(sessionName)) return 'hook'
   return msSinceActivity(sessionName) === null ? 'none' : 'pty'
 }

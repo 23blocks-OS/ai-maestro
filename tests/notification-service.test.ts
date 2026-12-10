@@ -485,3 +485,17 @@ describe('duplicate-delivery guard — the "hook fired twice" bug', () => {
     expect(suppressed).toBe(1)
   })
 })
+
+describe('typing guard (B055)', () => {
+  it('types nothing while a person has text in the box, and the retry is not taken for a duplicate', async () => {
+    __resetDeliveryGuard()
+    mockRuntime.sendKeys.mockClear()
+    const rule = '─'.repeat(30)
+    mockRuntime.capturePaneRaw.mockResolvedValueOnce(`${rule}\n❯ please do not del\n${rule}\n  ? for shortcuts`)
+    expect(await notifyAgent(BASE)).toMatchObject({ notified: false, held: true })
+    expect(mockRuntime.sendKeys).not.toHaveBeenCalled()
+    mockRuntime.capturePane.mockResolvedValue(paneWith(BASE.messageId))
+    expect((await notifyAgent(BASE)).held).toBeUndefined()
+    expect(mockRuntime.sendKeys).toHaveBeenCalled()
+  })
+})

@@ -89,3 +89,16 @@ describe('schedule run delivery', () => {
     expect(m.complete).toHaveBeenCalledWith('exec-1', 'failure', expect.stringMatching(/bare shell/))
   }, 20000)
 })
+
+describe('a schedule and the typing guard (B055)', () => {
+  it('waits while a person types, then sends', async () => {
+    m.pane = box('half a line')
+    await executeSchedule(schedule('Send day'), 'manual')
+    await new Promise(r => setTimeout(r, 4000))
+    expect(m.sent).toEqual([])
+    m.pane = box('')
+    for (let i = 0; i < 600 && !m.complete.mock.calls.length; i++) await new Promise(r => setTimeout(r, 25))
+    expect(m.sent).toEqual(['Send day'])
+    expect(m.complete).toHaveBeenCalledWith('exec-1', 'success')
+  }, 30000)
+})

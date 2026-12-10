@@ -303,3 +303,14 @@ describe('DEFAULT_WAKE_CHAIN', () => {
     expect(mockNotify.notifyAgent).not.toHaveBeenCalled()
   })
 })
+
+describe('a pane the typing guard holds (B055)', () => {
+  it('queues the wake as held and tells the caller not to record a hand-off', async () => {
+    mockQueue.enqueueWake.mockClear()
+    mockIdle.isSessionIdle.mockReturnValue(true)
+    mockNotify.notifyAgent.mockResolvedValue({ success: true, notified: false, held: true, reason: 'x' })
+    const res = await runWakeChain(CTX as never, [paneAdapter])
+    expect(res).toMatchObject({ confirmed: false, deferred: true, held: true })
+    expect(mockQueue.enqueueWake).toHaveBeenCalledWith(expect.objectContaining({ heldSince: expect.any(Number) }))
+  })
+})

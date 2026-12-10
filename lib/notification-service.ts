@@ -16,6 +16,7 @@ import { paneHoldsProgram } from '@/lib/pane-occupant'
 import { senderLabel } from '@/lib/sender-label'
 import { withPaneLock } from '@/lib/chat-verify.mjs'
 import { paneSafeLine } from '@/lib/pane-text.mjs'
+import { typingHoldFor } from '@/lib/typing-guard'
 
 // Configuration (can be overridden via environment variables)
 const NOTIFICATIONS_ENABLED = process.env.NOTIFICATIONS_ENABLED !== 'false'
@@ -55,6 +56,8 @@ export interface NotificationResult {
    * which the wake chain reports as `unavailable` vs `failed`.
    */
   attempted?: boolean
+  /** Nothing was typed: a person's text or an open question is in the terminal. Try again later. */
+  held?: boolean
   error?: string          // Error message (if success=false)
 }
 
@@ -216,8 +219,11 @@ export {
  * running in the pane, so it works for Claude Code, Codex, Gemini CLI, Aider,
  * or a bare shell alike.
  */
-function sendTmuxNotification(sessionName: string, message: string, needle: string): Promise<PaneDeliveryResult> {
-  return withPaneLock(sessionName, () => sendTmuxNotificationNow(sessionName, message, needle))
+function sendTmuxNotification(sessionName: string, message: string, needle: string, program?: string): Promise<PaneDeliveryResult | { held: string }> {
+  return withPaneLock(sessionName, async () => {
+    const held = await typingHoldFor(`${sessionName}:0.0`, program)
+    return held ? { held } : sendTmuxNotificationNow(sessionName, message, needle)
+  })
 }
 
 async function sendTmuxNotificationNow(
@@ -406,7 +412,13 @@ export async function notifyAgent(options: NotificationOptions): Promise<Notific
     // Format, send, and confirm the notification actually landed in the pane.
     const notification = formatNotification(options)
     const ref = `[#${messageRef(options.messageId)}]`
-    const result = await sendTmuxNotification(sessionName, notification, ref)
+    const result = await sendTmuxNotification(sessionName, notification, ref, agent.program)
+
+    if ('held' in result) {
+      // Nothing was typed, so the retry is not a duplicate
+      if (options.messageId) recentDeliveries.delete(deliveryKey(agentId, agentName, options.messageId))
+      return { success: true, notified: false, held: true, reason: result.held }
+    }
 
     if (result.verified) {
       console.log(`[Notify] ✓ Notified ${agentName} about message from ${options.fromName} (verified in pane)`)

@@ -640,6 +640,7 @@ export class AgentSubconscious {
           body: JSON.stringify({
             command: prompt.trim(),
             requireIdle: true,
+            automatic: true,  // not over a person's unfinished line or an open question
             addNewline: true,  // Press Enter to submit the prompt to Claude
             verify: true
           })
@@ -666,6 +667,8 @@ export class AgentSubconscious {
         const result = await commandResponse.json()
         if (result.idle === false) {
           console.log(`${tag} Session busy, skipping message notification`)
+        } else if (result.details?.held) {
+          console.log(`${tag} Not typing the message notification: ${result.message}`)
         }
       }
     } catch (error) {

@@ -1,6 +1,6 @@
 # Design: do not type over a person (B055, and the rest of B053)
 
-**Status:** for review. No code is written.
+**Status:** approved 2026-12-10: keep waiting, and urgent messages wait too. Built in `lib/typing-guard.ts`.
 
 ## The problem
 
@@ -42,7 +42,7 @@ All four ask one new function. It runs inside the existing pane lock, just befor
 
 ## How it sees your text
 
-- **Your line:** the input box is not empty. The existing reader (`paneInputEmpty`) was right in 9 of 9 states, including the grey suggestion, a multi-line draft and an agent at work.
+- **Your line:** the box between Claude Code's last two rules starts with its prompt and holds text (`lib/typing-guard.ts`). `paneInputEmpty`, which this design first named, was wrong: on 55 live agents it saw text in 42 empty boxes.
 - **A question or menu:** the checks the chat already uses (`paneShowsPermission`, `paneShowsQuestion`).
 - **Not sure:** type, as today. A reader that fails must not make an agent deaf.
 
@@ -65,11 +65,6 @@ One gap stays: a key pressed in the fraction of a second between our text and ou
 - A notice that waits an hour is delivered once, when the box is empty.
 - On a private tmux server with a real Claude Code: draft, question, then send. Never on the real tmux server.
 - On one real agent, with you typing, before the other hosts get it.
-
-## For you to decide
-
-1. **A line you leave in the box for hours: keep waiting, or type anyway after a time?** Recommended: keep waiting, and show it in Attention. Typing anyway sends your unfinished line.
-2. **Do urgent messages wait too?** Recommended: yes. An agent that must reach you can ring your phone.
 
 ## Release
 

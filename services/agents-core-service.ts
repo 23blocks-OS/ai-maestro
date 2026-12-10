@@ -107,6 +107,7 @@ import { raisesMode } from '@/lib/freedom'
 import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict } from '@/services/service-errors'
 import { parseCredential, settingsWarnings, describeCredential, credentialCheck, forgetCredentialSeen, grantedNames, credentialLauncherPath } from '@/lib/agent-credential'
 import { loginFor } from '@/lib/claude-login'
+import { wakesHeldSince } from '@/lib/wake-queue'
 import { meetingOf } from '@/lib/agent-holds'
 import { activeDeviceOf } from '@/services/agent-devices-service'
 import type { AgentCredential as AgentCredentialRecord } from '@/types/agent'
@@ -1045,6 +1046,8 @@ export async function listAgents(): Promise<ServiceResult<{
 
       const room = meetingOf(agent.id)
       if (room) updatedAgent.inMeeting = room
+      const heldSince = wakesHeldSince(agent.id)
+      if (heldSince) updatedAgent.messagesHeldSince = heldSince
       const device = activeDeviceOf(agent)
       if (device) updatedAgent.activeDevice = device
       resultAgents.push(mergeAgentWithSession(updatedAgent, sessionStatus, hostId, hostName, hostUrl, false))

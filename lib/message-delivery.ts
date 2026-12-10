@@ -185,7 +185,8 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
 
   // The sweeper (lib/inbox-sweeper.ts) and the poll read this to avoid waking
   // for a message the routing push already handed to a wake route.
-  recordWake(recipientAgentId, envelope.id)
+  // One the typing guard holds was not handed over: the wake queue records it when it goes out.
+  if (!wake.held) recordWake(recipientAgentId, envelope.id)
 
   const notified = wake.notified
   const verified = wake.confirmed

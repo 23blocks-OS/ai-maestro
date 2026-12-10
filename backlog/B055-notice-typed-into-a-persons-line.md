@@ -1,6 +1,6 @@
 # B055 — A message notice is typed into the line a person is writing
 
-**Status:** Todo (design for review: docs/DESIGN-TYPING-GUARD.md)
+**Status:** In progress (docs/DESIGN-TYPING-GUARD.md)
 **Type:** Bug
 **Created:** 2026-12-10
 
@@ -18,4 +18,4 @@ People who work in the terminal see this every day.
 
 ## Implementation Plan
 
-See docs/DESIGN-TYPING-GUARD.md. It is the delivery core: code only after the review.
+See docs/DESIGN-TYPING-GUARD.md.

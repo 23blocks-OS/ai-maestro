@@ -44,6 +44,7 @@ import { isSessionIdle } from '@/lib/session-idle'
 import { getMessage } from '@/lib/messageQueue'
 import { senderLabel } from '@/lib/sender-label'
 import { meetingOf } from '@/lib/agent-holds'
+import { recordWake } from '@/lib/wake-state'
 
 /** How often to re-check queued agents for idleness. */
 const FLUSH_INTERVAL_MS = 5_000
@@ -75,6 +76,9 @@ const RETRY_BACKOFF_MS = [0, 30_000, 120_000, 600_000]
 /** Attempts before giving up on an unconfirmed wake. */
 const MAX_ATTEMPTS = RETRY_BACKOFF_MS.length
 
+/** How often a held wake looks at the terminal again. */
+const HELD_RETRY_MS = 10_000
+
 /** Why a wake is sitting in the queue. */
 export type WakeQueueReason = 'busy' | 'unconfirmed'
 
@@ -96,6 +100,8 @@ export interface QueuedWake {
   reason: WakeQueueReason
   /** Delivery attempts made so far. */
   attempts: number
+  /** Since when the typing guard holds it (lib/typing-guard.ts). It does not expire, and costs no attempt. */
+  heldSince?: number
   /** Earliest timestamp at which to try again (backoff gate). */
   notBefore: number
 }
@@ -133,6 +139,8 @@ export function enqueueWake(
   }
 ): number {
   const queue = queues.get(item.agentId) || []
+  // Another path found the same message held: it is already waiting here
+  if (item.heldSince && queue.some((q) => q.messageId === item.messageId)) return queue.length
   const reason: WakeQueueReason = item.reason ?? 'busy'
   const attempts = item.attempts ?? 0
   const backoff = reason === 'unconfirmed' ? RETRY_BACKOFF_MS[Math.min(attempts, MAX_ATTEMPTS - 1)] : 0
@@ -205,7 +213,10 @@ export async function stillNeedsDelivery(item: QueuedWake): Promise<boolean> {
 export async function flushDueWakes(): Promise<void> {
   for (const [agentId, queue] of Array.from(queues.entries())) {
     // Expire stale entries first, regardless of idleness.
+    // Behind a held wake nothing can go out, so nothing expires
+    const held = queue.some((item) => item.heldSince)
     const fresh = queue.filter((item) => {
+      if (held) return true
       const age = Date.now() - item.queuedAt
       if (age > QUEUE_TTL_MS) {
         console.warn(
@@ -262,6 +273,18 @@ export async function flushDueWakes(): Promise<void> {
         body: next.injectBody,
       })
 
+      if (res.held) {
+        if (!next.heldSince) console.log(`[WakeQueue] ${next.agentName}: holding ${next.messageId} — ${res.reason}`)
+        const front = { ...next, heldSince: next.heldSince ?? Date.now(), notBefore: Date.now() + HELD_RETRY_MS }
+        queues.set(agentId, [front, ...(queues.get(agentId) || [])])
+        continue
+      }
+      // Held wakes were not recorded as handed over until now (lib/message-delivery.ts, lib/inbox-sweeper.ts)
+      if (next.heldSince) {
+        recordWake(agentId, next.messageId)
+        next.heldSince = undefined
+      }
+
       if (res.verified) {
         console.log(
           `[WakeQueue] ${next.agentName}: ${next.messageId} confirmed on attempt ${attempt} after ${waited}s`
@@ -299,6 +322,11 @@ function requeueUnconfirmed(item: QueuedWake, attempt: number, why: string): voi
     `[WakeQueue] ${item.agentName}: ${item.messageId} unconfirmed on attempt ${attempt} (${why}) — ` +
       `retrying, queue depth ${depth}`
   )
+}
+
+/** Since when the typing guard holds this agent's wakes, or undefined. */
+export function wakesHeldSince(agentId: string): number | undefined {
+  return queues.get(agentId)?.find((q) => q.heldSince)?.heldSince
 }
 
 /** Pending wake count for an agent (0 if none). Exposed for status/UI. */

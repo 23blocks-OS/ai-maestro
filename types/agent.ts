@@ -385,6 +385,7 @@ export interface Agent {
 
   // Runtime state (set by API, not persisted)
   _cached?: boolean              // True if loaded from cache (remote host unreachable)
+  messagesHeldSince?: number     // Message notices wait since then (ms): unsent text or a question is in its terminal
   hostOldVersion?: string        // Its host speaks an older mesh protocol (that version): status unknown
 
   // AMP Registration Status (Phase 2: AMP Protocol)

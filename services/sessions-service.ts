@@ -20,6 +20,7 @@
  */
 
 import { peerAuth } from '@/lib/host-sync'
+import { typingHoldFor } from '@/lib/typing-guard'
 import { startupBlockedReason } from '@/lib/startup-watch'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult } from '@/lib/policy'
@@ -1490,7 +1491,7 @@ const COMMAND_CLEAR_SETTLE_MS = 80
 export async function sendCommand(
   sessionName: string,
   command: string,
-  options: { requireIdle?: boolean; addNewline?: boolean; verify?: boolean } = {}
+  options: { requireIdle?: boolean; addNewline?: boolean; verify?: boolean; /** Nobody asked for it now: not over a person's text or a question */ automatic?: boolean } = {}
 ): Promise<ServiceResult<{ success: boolean; sessionName: string; commandSent?: string; method?: string; wasIdle?: boolean; idle?: boolean; timeSinceActivity?: number; idleThreshold?: number; submitted?: boolean; staged?: boolean }>> {
   const requireIdle = options.requireIdle !== false
   const addNewline = options.addNewline !== false
@@ -1514,7 +1515,11 @@ export async function sendCommand(
   }
 
   // One typer per pane at a time (lib/chat-verify withPaneLock): the send and its readback stay together
-  return withPaneLock(sessionName, () => typeCommand(runtime, sessionName, command, addNewline, options.verify))
+  return withPaneLock(sessionName, async () => {
+    const held = options.automatic && await typingHoldFor(sessionName, getAgentBySession(sessionName)?.program)
+    if (held) return serviceError('invalid_state', held, 409, { details: { success: false, sessionName, held: true } })
+    return typeCommand(runtime, sessionName, command, addNewline, options.verify)
+  })
 }
 
 async function typeCommand(

@@ -14,12 +14,16 @@ import { deliverAndVerify, withPaneLock } from '@/lib/chat-verify.mjs'
 import { countEchoes, stripDimPlaceholder } from '@/lib/pane-readback.mjs'
 import { paneSafeText } from '@/lib/pane-text.mjs'
 import { isPaneAtBareShell } from '@/lib/pane-occupant'
+import { typingHoldFor } from '@/lib/typing-guard'
 
 const execAsync = promisify(exec)
 
 const CHECK_INTERVAL_MS = 60_000
 const EXISTING_SESSION_DELAY_MS = 2_000
 const NEW_SESSION_LAUNCH_DELAY_MS = 15_000
+/** How long a run waits for a person to finish typing, or to answer the agent's question */
+const HELD_WAIT_MS = 15 * 60_000
+const HELD_RETRY_MS = 10_000
 
 let intervalHandle: ReturnType<typeof setInterval> | null = null
 const runningExecutions = new Set<string>()
@@ -150,7 +154,6 @@ async function runExecution(
 
   // Send the prompt and prove it was submitted (B030). This used to mark success as soon as the keys were
   // sent, so a scrolled pane, a dialog or a bare shell swallowed the prompt while the run said "success".
-  await runtime.cancelCopyMode(sessionName)
   if (await isPaneAtBareShell(sessionName)) {
     throw new Error(`${sessionName} is at a bare shell (its program is not running); the prompt was not sent`)
   }
@@ -158,15 +161,27 @@ async function runExecution(
   // Typed as written: send-keys -l passes it verbatim, so no shell escaping (it turned ' into '\'')
   // The same text every run: the last run's echo may still be on screen, so only a new copy is proof
   const prompt = paneSafeText(schedule.prompt)
-  const { submitted } = await withPaneLock(sessionName, async () => {
+  const send = () => withPaneLock(sessionName, async () => {
+    const held = await typingHoldFor(sessionName, agent?.program)
+    if (held) return { held, submitted: false }
+    await runtime.cancelCopyMode(sessionName)
     const echoesBefore = countEchoes(stripDimPlaceholder(await runtime.capturePaneRaw(sessionName)), prompt)
-    return deliverAndVerify(prompt, {
+    const { submitted } = await deliverAndVerify(prompt, {
       echoesBefore,
       capture: () => runtime.capturePaneRaw(sessionName),
       deliver: () => runtime.sendKeys(sessionName, prompt, { literal: true, enter: true }),
       clear: (count: number) => runtime.repeatKey(sessionName, 'BSpace', count),
     })
+    return { held: null, submitted }
   })
+  const giveUpAt = Date.now() + HELD_WAIT_MS
+  let result = await send()
+  while (result.held && Date.now() < giveUpAt) {
+    await sleep(HELD_RETRY_MS)
+    result = await send()
+  }
+  if (result.held) throw new Error(`the prompt was not sent to ${sessionName}: ${result.held}`)
+  const { submitted } = result
   if (!submitted) {
     throw new Error(`the prompt reached ${sessionName}'s input box but was never submitted; a prompt or dialog is holding the keyboard`)
   }

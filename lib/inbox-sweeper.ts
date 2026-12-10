@@ -35,7 +35,7 @@ import { getRuntime } from '@/lib/agent-runtime'
 import { getAgentBySession } from '@/lib/agent-registry'
 import { listInboxMessages, getMessage, type MessageSummary } from '@/lib/messageQueue'
 import { runWakeChain, describeWakeResult, type WakeContext, type WakeResult } from '@/lib/wake-chain'
-import { enqueueWake } from '@/lib/wake-queue'
+import { enqueueWake, wakesHeldSince } from '@/lib/wake-queue'
 import { messageRef } from '@/lib/notification-service'
 import { senderLabel } from '@/lib/sender-label'
 import { recordWake, baselineMessage, takeFirstRun, handOverDue, MAX_HANDOFFS } from '@/lib/wake-state'
@@ -109,6 +109,8 @@ export async function sweepOnce(deps: SweepDeps): Promise<SweepResult> {
 
   for (const cand of cands) {
     result.scanned++
+    // Someone is typing there, or it waits for an answer: the wake queue delivers when that ends
+    if (wakesHeldSince(cand.agentId)) continue
     let unread: MessageSummary[]
     try {
       unread = (await deps.unread(cand.agentId)).filter((m) => m.status === 'unread')
@@ -199,7 +201,8 @@ export async function handOver(
   }
   // Every message in this batch counts as handed over: the agent sees them all
   // when it opens its inbox, and one wake per agent per pass is the budget.
-  for (const m of sorted) recordWake(cand.agentId, m.id, now)
+  // Held by the typing guard: not handed over yet; the wake queue records it when it goes out.
+  if (!wake.held) for (const m of sorted) recordWake(cand.agentId, m.id, now)
 
   if (wake.confirmed) {
     deps.log(`[${tag}] ${lead.id} → ${cand.agentName} confirmed via ${wake.confirmedBy} (${describeWakeResult(wake)}), ${sorted.length} unread handed over`)

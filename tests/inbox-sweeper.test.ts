@@ -12,7 +12,8 @@ vi.mock('@/lib/wake-chain', () => ({
   describeWakeResult: (r: any) => (r.attempts || []).map((a: any) => `${a.adapter}:${a.status}`).join(' → '),
 }))
 const enqueue = vi.fn()
-vi.mock('@/lib/wake-queue', () => ({ enqueueWake: (...a: unknown[]) => enqueue(...a) }))
+const held = vi.hoisted(() => ({ since: undefined as number | undefined }))
+vi.mock('@/lib/wake-queue', () => ({ enqueueWake: (...a: unknown[]) => enqueue(...a), wakesHeldSince: () => held.since }))
 
 import { sweepOnce, GRACE_MS, MAX_AGE_MS, REHAND_BACKOFF_MS, MAX_HANDOFFS, MAX_WAKES_PER_SWEEP, sweepMode, type SweepDeps } from '@/lib/inbox-sweeper'
 import { __resetWakeState, recordWake, getWakeRecord } from '@/lib/wake-state'
@@ -49,6 +50,21 @@ beforeEach(() => {
 })
 
 describe('inbox sweeper', () => {
+  it('leaves an agent whose wakes the typing guard holds to the wake queue (B055)', async () => {
+    const { d, wakes } = deps({ unreadBy: { A: [msg('m1', 5 * 60_000)] } })
+    held.since = NOW
+    await sweepOnce(d)
+    held.since = undefined
+    expect(wakes).toEqual([])
+    expect(getWakeRecord('id-A', 'm1')).toBeUndefined()
+  })
+
+  it('does not count a wake the typing guard held as a hand-off (B055)', async () => {
+    const { d } = deps({ unreadBy: { A: [msg('m1', 5 * 60_000)] }, wake: async () => ({ confirmed: false, notified: false, deferred: true, held: true, attempts: [] }) })
+    await sweepOnce(d)
+    expect(getWakeRecord('id-A', 'm1')).toBeUndefined()
+  })
+
   it('wakes a new unread message once, then not again inside the backoff', async () => {
     const { d, wakes } = deps({ unreadBy: { A: [msg('m1', 5 * 60_000)] } })
     await sweepOnce(d)

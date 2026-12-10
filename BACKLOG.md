@@ -150,7 +150,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F135** — [Build once, ship the build to every host](./backlog/F135-build-once-ship-the-build.md) — `Proposed` (deploys take 5–10 min per host, 3 of them building)
 - **F136** — [Agent status from OSC 7501 (the Program Status Protocol)](./backlog/F136-agent-status-from-osc-7501.md) — `In Progress` (Codex reports under tmux since 0.107.63; Claude Code needs tmux 3.9)
 - **F137** — [A rename moves the agent's AMP address (spec first)](./backlog/F137-rename-moves-amp-address.md) — `Todo` (design first; Juan reviews; replaces the reverted #946/#947)
-- **F138** — [Work an agent started in the background counts as Working](./backlog/F138-background-work-counts-as-working.md) — `Todo` (subagents and background processes keep the agent Working after its turn ends)
+- **F138** — [Work an agent started in the background counts as Working](./backlog/F138-background-work-counts-as-working.md) — `In progress` (subagents and background processes keep the agent Working after its turn ends)
 - **F139** — [agentic-verify: a skill for an independent checker](./backlog/F139-builder-and-checker-team.md) — `In Progress` (skill, not core; own repo, private until the blog post)
 - **F140** — [Memory keeps what was tried and rejected, with the reason](./backlog/F140-memory-keeps-tried-and-rejected.md) — `Todo`
 - **F141** — [Task cards with stages, and partial progress in the fleet view](./backlog/F141-task-stages-and-partial-progress.md) — `Todo` (relates F138, F076)

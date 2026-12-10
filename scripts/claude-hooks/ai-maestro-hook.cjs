@@ -1268,6 +1268,12 @@ function ageOf(prev, now) {
  *   ctx    { event, input, agent, now, blocked }  (blocked = a Stop that forced a continuation)
  * Does not handle PermissionRequest (needs the tool-description builder in main()).
  */
+/** How many background tasks the Stop input lists as still running (F138); 0 when none or not reported */
+function runningBackgroundTasks(input) {
+    const tasks = input && input.background_tasks;
+    return Array.isArray(tasks) ? tasks.filter(t => t && (t.status === 'running' || t.status === 'pending')).length : 0;
+}
+
 function reduceState(prev, ctx) {
     const { event, input, agent } = ctx;
     const now = ctx.now || Date.now();
@@ -1311,6 +1317,8 @@ function reduceState(prev, ctx) {
             const type = pick(input, 'notification_type', 'notificationType') || input.type;
             if (type === 'idle_prompt') {
                 if (isSubagentEvent(input) || isStaleSettle(prev, input)) return null;
+                // Idle at the prompt, but its background work still runs (F138): stay Working
+                if (prev && prev.status === 'active' && prev.background) return null;
                 return make({ status: 'waiting_for_input', message: input.message || 'Waiting for your input...', notificationType: type });
             }
             if (type === 'permission_prompt' || type === 'elicitation_dialog') {
@@ -1322,9 +1330,15 @@ function reduceState(prev, ctx) {
             return null;
         }
 
-        case 'Stop':
+        case 'Stop': {
             if (isStaleSettle(prev, input)) return null;
+            // F138: work it started in the background (a shell, a subagent, a monitor) still runs, so it is still
+            // working. Claude wakes it when that work ends, and that turn's Stop lists none (measured 2.1.341).
+            // A job that never wakes it ages out with the 15-minute active TTL.
+            const background = runningBackgroundTasks(input);
+            if (background) return make({ status: 'active', message: null, background });
             return make({ status: ctx.blocked ? 'active' : 'idle', message: null });
+        }
 
         case 'StopFailure': {
             // The turn ended on an API error: nothing is running any more.

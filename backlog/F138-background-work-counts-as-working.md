@@ -1,6 +1,6 @@
 # F138 — Work an agent started in the background counts as Working
 
-**Status:** Todo
+**Status:** In progress
 **Type:** Feature
 **Created:** 2026-12-09
 **Requested by:** Juan, 2026-12-09: "sometimes an agent triggers a process or subagent to do something, when that happen that agent is not reported as working but ready and creates the sense than the fleet is actually working less than it really is."

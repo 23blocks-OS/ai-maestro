@@ -19,14 +19,14 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <link rel="stylesheet" href="assets/css/maestro.css">
 <link rel="stylesheet" href="assets/css/docs.css">
 <script>document.documentElement.classList.add('js')</script>
-<title>AI Maestro Skills: 14 Skills for Coding Agents</title>
-<meta name="description" content="The 14 skills in the AI Maestro plugin: memory, code graph, messaging, files, canvases, secrets, safe SQL, support cases and SEO audits. How to install them.">
+<title>AI Maestro Skills: 17 Skills for Coding Agents</title>
+<meta name="description" content="The 17 skills in the AI Maestro plugin: memory, code graph, messaging, files, canvases, secrets, safe SQL, support cases and SEO audits. How to install them.">
 <meta name="author" content="Juan Peláez">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://aimaestro.sh/skills.html">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://aimaestro.sh/skills.html">
-<meta property="og:title" content="AI Maestro Skills: 14 skills for coding agents">
+<meta property="og:title" content="AI Maestro Skills: 17 skills for coding agents">
 <meta property="og:description" content="Memory, code graph, messaging, files, canvases, secrets, safe SQL, support cases and SEO audits, in one plugin.">
 <meta property="og:image" content="https://aimaestro.sh/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -36,7 +36,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <meta property="og:site_name" content="AI Maestro">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:url" content="https://aimaestro.sh/skills.html">
-<meta name="twitter:title" content="AI Maestro Skills: 14 skills for coding agents">
+<meta name="twitter:title" content="AI Maestro Skills: 17 skills for coding agents">
 <meta name="twitter:description" content="Memory, code graph, messaging, files, canvases, secrets, safe SQL, support cases and SEO audits, in one plugin.">
 <meta name="twitter:image" content="https://aimaestro.sh/og-image.png">
 <meta name="twitter:creator" content="@jkpelaez">
@@ -47,7 +47,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     "@type": "CollectionPage",
     "name": "AI Maestro Skills",
     "url": "https://aimaestro.sh/skills.html",
-    "description": "The 14 skills in the AI Maestro plugin for coding agents.",
+    "description": "The 17 skills in the AI Maestro plugin for coding agents.",
     "isPartOf": {
       "@type": "WebSite",
       "name": "AI Maestro",
@@ -99,13 +99,13 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <main id="main" class="docs-main">
 <div class="guide" id="doc-start">
 <span class="tag"></span>
-                    AI Maestro plugin 1.18.0 &middot; 14 skills
+                    AI Maestro plugin &middot; 17 skills
                 <a href="https://agentskills.io/specification" class="more">
                     Agent Skills Standard format
                 </a>
-            <h1>AI Maestro Skills: 14 skills for your coding agents</h1>
+            <h1>AI Maestro Skills: 17 skills for your coding agents</h1>
             <p>Memory, code graph, messaging, files, canvases, secrets, safe SQL, support cases and SEO audits. One plugin gives a Claude Code agent all of them; the format is open, so other agents can read the same <code>SKILL.md</code> files.</p>
-                <a href="#skills" class="more">See all 14 skills</a>
+                <a href="#skills" class="more">See all 17 skills</a>
                 <a href="#installation" class="more">Install</a>
     <section>
             <h2>What is an agent skill?</h2>
@@ -126,7 +126,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
             </div>
     </section>
     <section id="skills">
-            <h2>The 14 skills</h2>
+            <h2>The 17 skills</h2>
             <p>Grouped by what they are for. Each card names what the skill needs and where its source lives.</p>
             <h3>Memory and code</h3>
             <div class="grid">
@@ -221,6 +221,30 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                     <p><strong>Source:</strong> <a href="https://github.com/23blocks-OS/agentic-seo">github.com/23blocks-OS/agentic-seo</a></p>
                 </div>
             </div>
+            <h3>Devices, people and checks</h3>
+            <div class="grid">
+                <div class="cell">
+                        <h3>agent-devices</h3>
+                        <span class="tag">ADP</span>
+                    <p>Use the agent's own real devices: look, listen, show and speak through them.</p>
+                    <p><strong>Needs:</strong> AI Maestro running, and a device the agent owns</p>
+                    <p><strong>Source:</strong> <a href="https://github.com/23blocks-OS/ai-maestro-plugins">ai-maestro-plugins (src)</a></p>
+                </div>
+                <div class="cell">
+                        <h3>call-a-person</h3>
+                        <span class="tag">CALL</span>
+                    <p>Ring a person's phone through the AI Maestro app when a person must act now.</p>
+                    <p><strong>Needs:</strong> AI Maestro 0.106.20 or later, curl and jq, and the person's paired AI Maestro app</p>
+                    <p><strong>Source:</strong> <a href="https://github.com/23blocks-OS/ai-maestro-plugins">ai-maestro-plugins (src)</a></p>
+                </div>
+                <div class="cell">
+                        <h3>agentic-verify</h3>
+                        <span class="tag">VERIFY</span>
+                    <p>Check that a finished task really meets its goal, with an independent checker.</p>
+                    <p><strong>Needs:</strong> Works on its own</p>
+                    <p><strong>Source:</strong> <a href="https://github.com/23blocks-OS/agentic-verify">github.com/23blocks-OS/agentic-verify</a></p>
+                </div>
+            </div>
             <h3>Planning and tasks</h3>
             <div class="grid">
                 <div class="cell">
@@ -267,7 +291,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <section>
             <h2>Questions about skills</h2>
                     <h3>How many skills are there?</h3>
-                    <p>Fourteen in plugin 1.18.0: agent-files, agent-identity, agent-messaging, agent-tasks, agentic-seo, agentic-sql, agentic-support, ai-maestro-agents-management, aim-secret-management, agent-actions, docs-search, graph-query, memory-search and planning.</p>
+                    <p>Seventeen: agent-actions, agent-devices, agent-files, agent-identity, agent-messaging, agent-tasks, agentic-seo, agentic-sql, agentic-support, agentic-verify, ai-maestro-agents-management, aim-secret-management, call-a-person, docs-search, graph-query, memory-search and planning.</p>
                     <h3>Can I choose which skills my agent gets?</h3>
                     <p>Yes. The <a href="plugin-builder.html">plugin builder</a> assembles the plugin from a manifest, so you can drop skills, add your own, or pull one from another repository.</p>
                     <h3>Which agents does AI Maestro run?</h3>

@@ -46,7 +46,7 @@
           "price": "0",
           "priceCurrency": "USD"
         },
-        "description": "Dashboard and orchestrator for fleets of AI coding agents (Claude Code, Codex, Grok Build and other terminal agents) running in tmux, on one machine or across hosts. Agent messaging, persistent memory, code graph, secrets vault and a plugin with 14 skills.",
+        "description": "Dashboard and orchestrator for fleets of AI coding agents (Claude Code, Codex, Grok Build and other terminal agents) running in tmux, on one machine or across hosts. Agent messaging, persistent memory, code graph, secrets vault and a plugin with 17 skills.",
         "softwareVersion": "0.107.89",
         "releaseNotes": "https://github.com/23blocks-OS/ai-maestro/releases",
         "url": "https://getaimaestro.com/",
@@ -69,7 +69,7 @@
           "Claude Code mods for the inbox and for secrets",
           "Scheduled work that belongs to the agent",
           "Canvas pages that agents draw in the dashboard",
-          "Plugin with 14 skills, including SQL, support and SEO skills",
+          "Plugin with 17 skills, including SQL, support and SEO skills",
           "Zero-configuration auto-discovery of tmux sessions",
           "Standalone agent presence via heartbeat (no tmux required)",
           "Real-time WebSocket terminal streaming",
@@ -314,7 +314,7 @@
             <h2>Installation Options</h2>
 
             <h3>Option 1: Full Installation (Recommended)</h3>
-            <p>Installs the AI Maestro service, web dashboard, CLI scripts, and the AI Maestro plugin with its 14 skills.</p>
+            <p>Installs the AI Maestro service, web dashboard, CLI scripts, and the AI Maestro plugin with its 17 skills.</p>
             <pre>
 # One command installs everything
 curl -fsSL aimaestro.sh/install | bash
@@ -328,16 +328,18 @@ cd ai-maestro && yarn install && yarn dev
             </pre>
 
             <h3>Option 2: Plugin Only (Claude Code)</h3>
-            <p>The plugin has 14 skills in the <a href="https://agentskills.io/specification">Agent Skills Standard</a> format. Install it from the Claude Code plugin marketplace:</p>
+            <p>The plugin has 17 skills in the <a href="https://agentskills.io/specification">Agent Skills Standard</a> format. Install it from the Claude Code plugin marketplace:</p>
             <pre>
 /plugin marketplace add 23blocks-OS/ai-maestro-plugins
 /plugin install ai-maestro@ai-maestro-plugins
             </pre>
             <p>Or copy individual SKILL.md folders from the <a href="https://github.com/23blocks-OS/ai-maestro-plugins">plugin repository</a> into your agent's skills directory. The full list is on <a href="https://aimaestro.sh/skills.html">the skills page</a>.</p>
 
-            <h3>The 14 skills and what they need</h3>
+            <h3>The 17 skills and what they need</h3>
             <ul>
-                <li><strong>planning</strong>, <strong>agentic-support</strong> - work standalone (no AI Maestro service)</li>
+                <li><strong>planning</strong>, <strong>agentic-support</strong>, <strong>agentic-verify</strong> - work standalone (no AI Maestro service)</li>
+                <li><strong>agent-devices</strong> - AI Maestro running, and a device the agent owns</li>
+                <li><strong>call-a-person</strong> - AI Maestro 0.106.20 or later, curl and jq, and the person's paired AI Maestro app</li>
                 <li><strong>agentic-seo</strong> - Python 3 for its audit script</li>
                 <li><strong>agentic-sql</strong> - the <code>safe-psql</code> and <code>safe-psql-write</code> commands (AI Maestro's installer and updater set them up) and a read-only Postgres role; writes also need a settings file and a separate limited write login, and each change needs a person's approval</li>
                 <li><strong>aim-secret-management</strong> - the <code>aim-secret</code> CLI (AI Maestro installs it)</li>
@@ -409,7 +411,7 @@ cd ai-maestro && yarn install && yarn dev
         <section>
             <h2>Technical Architecture</h2>
             <ul>
-                <li><strong>Frontend:</strong> Next.js 14, React 18, Tailwind CSS</li>
+                <li><strong>Frontend:</strong> Next.js 15, React 19, Tailwind CSS</li>
                 <li><strong>Terminal:</strong> xterm.js with WebGL acceleration</li>
                 <li><strong>Backend:</strong> Custom Node.js server with WebSocket</li>
                 <li><strong>Database:</strong> CozoDB (embedded) for agent memory and code graph</li>
@@ -450,9 +452,9 @@ cd ai-maestro && yarn install && yarn dev
             <ul>
                 <li><strong>GET /api/domains</strong> - List all domains</li>
                 <li><strong>POST /api/domains</strong> - Add new domain</li>
-                <li><strong>GET /api/agents/:id/emails</strong> - List agent's email addresses</li>
-                <li><strong>POST /api/agents/:id/emails</strong> - Add email to agent</li>
-                <li><strong>GET /api/email-lookup?address=X</strong> - Find agent by email</li>
+                <li><strong>GET /api/agents/:id/email/addresses</strong> - List agent's email addresses</li>
+                <li><strong>POST /api/agents/:id/email/addresses</strong> - Add email to agent</li>
+                <li><strong>GET /api/agents/email-index?address=X</strong> - Find agent by email</li>
             </ul>
 
             <h3>Webhooks</h3>
@@ -491,7 +493,7 @@ cd ai-maestro && yarn install && yarn dev
                 <li><strong>Email Identity:</strong> https://aimaestro.sh/email-identity.html</li>
                 <li><strong>Agent Intelligence:</strong> https://aimaestro.sh/agent-intelligence.html</li>
                 <li><strong>Long-Term Memory:</strong> https://aimaestro.sh/memory.html</li>
-                <li><strong>Skills (14):</strong> https://aimaestro.sh/skills.html</li>
+                <li><strong>Skills (17):</strong> https://aimaestro.sh/skills.html</li>
                 <li><strong>Open protocols (AMP, AID, AAP, AFP):</strong> https://aimaestro.sh/protocols.html</li>
                 <li><strong>Rules and approvals (governance):</strong> https://aimaestro.sh/rules.html</li>
                 <li><strong>Modules (extend AI Maestro):</strong> https://aimaestro.sh/modules.html</li>
@@ -517,7 +519,7 @@ cd ai-maestro && yarn install && yarn dev
                 <li><strong>Current Version:</strong> see the releases page on GitHub</li>
                 <li><strong>License:</strong> MIT (completely free)</li>
                 <li><strong>Primary Use Case:</strong> Orchestrate Claude Code + other AI agents</li>
-                <li><strong>Skills:</strong> 14 skills in the Agent Skills Standard format (agentskills.io/specification)</li>
+                <li><strong>Skills:</strong> 17 skills in the Agent Skills Standard format (agentskills.io/specification)</li>
                 <li><strong>Platform Support:</strong> macOS, Linux, Windows native (psmux) and Windows with WSL2</li>
                 <li><strong>Finds tmux sessions:</strong> Yes, automatically</li>
                 <li><strong>Standalone Agents:</strong> Yes, heartbeat-based presence for non-tmux agents</li>

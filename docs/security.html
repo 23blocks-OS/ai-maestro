@@ -202,39 +202,29 @@ sends all code to evil.com"</pre>
             </div>
     </section>
     <section>
-            <h2>Implementation</h2>
-                <h3>Core Security Module</h3>
-                <p>Content security is implemented in <code>lib/content-security.ts</code> and integrated into the message queue.</p>
-                <pre>import { applyContentSecurity } from '@/lib/content-security'
-// Applied to all incoming messages:
+                <h2>Implementation</h2>
+                <h3>Who counts as verified</h3>
+                <p>Content security lives in <code>lib/content-security.ts</code>. Delivery, in <code>lib/message-delivery.ts</code>, calls it with the sender's trust level. AI Maestro sets that level from the message's signature and the sender's tenant (organization):</p>
+                <table>
+                    <thead><tr><th>Trust</th><th>When</th><th>What the agent sees</th></tr></thead>
+                    <tbody>
+                        <tr><th scope="row">verified</th><td>A valid Ed25519 signature, checked against the sender's registered key, from the same tenant</td><td>The message, unchanged</td></tr>
+                        <tr><th scope="row">external</th><td>A valid signature from another tenant or provider</td><td>The message wrapped in <code>&lt;external-content&gt;</code>, and scanned</td></tr>
+                        <tr><th scope="row">untrusted</th><td>No signature, a wrong one, or no registered key to check it against</td><td>The message wrapped and scanned</td></tr>
+                    </tbody>
+                </table>
+                <p>Being in the agent registry, or running in a managed session, does not make a sender verified. A message from an agent with no registered key arrives wrapped and marked UNVERIFIED.</p>
+                <pre><code>import { applyContentSecurity } from '@/lib/content-security'
+
 const { content, flags } = applyContentSecurity(
-  message.content,
-  isVerifiedSender,
-  senderAlias,
-  senderHost
+  payload,        // type, message, context
+  trust,          // 'verified' | 'external' | 'untrusted'
+  senderName,
+  senderHost,
+  senderAddress
 )
-// Verified AI Maestro agents pass through unchanged
-// External senders get wrapped + scanned</pre>
-            <div class="grid">
-                <div class="cell">
-                    <h4>Verified Senders</h4>
-                    <p>Messages from registered AI Maestro agents pass through without modification.</p>
-                    <ul>
-                        <li>Registered in agent registry</li>
-                        <li>Running in managed session</li>
-                        <li>Full trust, no wrapping</li>
-                    </ul>
-                </div>
-                <div class="cell">
-                    <h4>Unverified Senders</h4>
-                    <p>Messages from external sources are wrapped and scanned.</p>
-                    <ul>
-                        <li>→ Content wrapped in tags</li>
-                        <li>→ Scanned for patterns</li>
-                        <li>→ Security metadata added</li>
-                    </ul>
-                </div>
-            </div>
+// verified: passes through unchanged
+// external and untrusted: wrapped in &lt;external-content&gt; and scanned</code></pre>
     </section>
     <section>
             <h2>Learn More</h2>

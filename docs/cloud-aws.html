@@ -117,7 +117,7 @@ aimaestro-agent.sh create worker --ecs</code></pre>
 <section>
 <h2>Another way: an agent in its own machine</h2>
 <p>Since 0.107.84, an agent can run in its own machine, for example a microVM, running <code>agent-container/agent-server.js</code>. AI Maestro drives it over HTTP with its own token. Messages to it wait in a queue, and it collects them every 60 seconds.</p>
-<p>You set it in the agent registry. The create form has no option for it yet. Such an agent cannot be exported or transferred.</p>
+<p>Create it with the API: <code>POST /api/agents</code> with <code>deployment.cloud.provider</code> set to <code>remote</code>. Never edit the registry by hand. The create form has no option for it yet. Such an agent cannot be exported or transferred.</p>
 </section>
 <section>
 <h2>Next</h2>

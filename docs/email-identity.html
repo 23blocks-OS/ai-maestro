@@ -233,19 +233,19 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                     Email Addresses API
                 </h3>
                             <span class="tag">GET</span>
-                            <code>/api/agents/:id/emails</code>
+                            <code>/api/agents/:id/email/addresses</code>
                             List agent's emails
-                            <pre><code>curl http://localhost:23000/api/agents/{agentId}/emails</code></pre>
+                            <pre><code>curl http://localhost:23000/api/agents/{agentId}/email/addresses</code></pre>
                             <span class="tag">POST</span>
-                            <code>/api/agents/:id/emails</code>
+                            <code>/api/agents/:id/email/addresses</code>
                             Add email to agent
-                            <pre><code>curl -X POST http://localhost:23000/api/agents/{agentId}/emails \
+                            <pre><code>curl -X POST http://localhost:23000/api/agents/{agentId}/email/addresses \
   -H "Content-Type: application/json" \
   -d '{"address": "support@example.com", "displayName": "Support Bot"}'</code></pre>
                             <span class="tag">GET</span>
-                            <code>/api/email-lookup?address=:email</code>
+                            <code>/api/agents/email-index?address=:email</code>
                             Find agent by email
-                            <pre><code>curl "http://localhost:23000/api/email-lookup?address=support@example.com"</code></pre>
+                            <pre><code>curl "http://localhost:23000/api/agents/email-index?address=support@example.com"</code></pre>
                 <h3>
                     Webhooks API
                 </h3>
@@ -327,7 +327,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                         <h3>Route inbound emails to agents</h3>
                     <p>
                         Configure your gateway to forward inbound emails to AI Maestro using the
-                        <code>/api/email-lookup</code> endpoint to resolve which agent should receive the email.
+                        <code>/api/agents/email-index</code> endpoint to resolve which agent should receive the email.
                     </p>
     </section>
 </div>

@@ -131,6 +131,7 @@ import {
   submitInteraction,
   listInteractions,
   setCanvasTags,
+  publishCanvasPage,
 } from '@/services/agents-canvas-service'
 
 import {
@@ -1278,6 +1279,10 @@ const routes: Route[] = [
   { method: 'PUT', pattern: /^\/api\/agents\/([^/]+)\/canvas\/tags$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req)
     sendServiceResult(res, setCanvasTags(params.id, body))
+  }},
+  { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/canvas\/publish$/, paramNames: ['id'], handler: async (req, res, params) => {
+    const body = await readJsonBody(req)
+    sendServiceResult(res, publishCanvasPage(params.id, body))
   }},
 
   // Canvas

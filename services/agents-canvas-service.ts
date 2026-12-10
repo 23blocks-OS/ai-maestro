@@ -12,7 +12,7 @@ import path from 'path'
 import os from 'os'
 import crypto from 'crypto'
 import { getAgent, getAgentByName, getAgentByAlias } from '@/lib/agent-registry'
-import { type ServiceResult, invalidRequest, notFound, missingField } from '@/services/service-errors'
+import { type ServiceResult, invalidRequest, notFound, missingField, alreadyExists, operationFailed } from '@/services/service-errors'
 import type { Agent } from '@/types/agent'
 import { computeSessionName } from '@/types/agent'
 import { getRuntime } from '@/lib/agent-runtime'
@@ -206,6 +206,52 @@ export function setCanvasTags(
   fs.writeFileSync(tmp, next)
   fs.renameSync(tmp, resolved.path)
   return { data: { file: input.file, tags: readPageTags(resolved.path, next) }, status: 200 }
+}
+
+/**
+ * Copy a page to docs/canvas/ in the agent's working directory, to keep it with the project. Never commits it.
+ */
+export function publishCanvasPage(
+  agentIdOrName: string,
+  input: { file?: string; overwrite?: unknown }
+): ServiceResult<{ path: string }> {
+  const agent = resolveAgent(agentIdOrName)
+  if (!agent) return notFound('Agent', agentIdOrName)
+  if (!input?.file) return missingField('file')
+  // a container, or a machine of its own
+  if (agent.deployment?.type === 'cloud') return invalidRequest("This agent's working directory is not on this host")
+
+  const page = resolveCanvasPage(agent.id, input.file)
+  if ('status' in page) return page
+  if (!fs.lstatSync(page.path).isFile()) return notFound('Canvas file', input.file)
+
+  const workDir = agent.workingDirectory || agent.preferences?.defaultWorkingDirectory
+  if (!workDir) return invalidRequest('This agent has no working directory')
+  try {
+    if (!fs.statSync(workDir, { throwIfNoEntry: false })?.isDirectory()) return invalidRequest(`The working directory ${workDir} does not exist`)
+    const root = fs.realpathSync(workDir)
+    const target = path.join(root, 'docs', 'canvas', path.relative(getCanvasDir(agent.id), page.path))
+
+    // A link in the project must not take the copy outside it: the real path of the folders that exist already
+    let folder = path.dirname(target)
+    while (!fs.existsSync(folder)) folder = path.dirname(folder)
+    const real = fs.realpathSync(folder)
+    const existing = fs.lstatSync(target, { throwIfNoEntry: false })
+    if ((real !== root && !real.startsWith(root + path.sep)) || existing?.isSymbolicLink()) {
+      return invalidRequest('docs/canvas in this project leads outside the working directory')
+    }
+
+    const content = fs.readFileSync(page.path)
+    if (existing) {
+      if (fs.readFileSync(target).equals(content)) return { data: { path: target }, status: 200 }
+      if (input.overwrite !== true) return alreadyExists('File', target)
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, content)
+    return { data: { path: target }, status: 200 }
+  } catch (err) {
+    return operationFailed('save the page', (err as Error).message)
+  }
 }
 
 // ── Canvas Interactions ───────────────────────────────────────────────────────

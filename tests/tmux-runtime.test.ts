@@ -97,7 +97,7 @@ describe('sync operations keep the argv of the shell strings they replaced', () 
     rt.repeatKeySync(S, 'BSpace', 42, { timeout: 3000 })
     expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-N', '42', 'BSpace'])
     rt.sendLiteralSync(S, '1', { timeout: 3000 })
-    expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-l', '1'])
+    expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', '1'])
   })
 
   it('call session: has-session / kill-session (stdio ignored) and new-session -d -s S -c DIR', () => {
@@ -152,7 +152,10 @@ describe('async operations keep the argv of the execFile calls they replaced', (
 
   it('call session: send-keys -l TEXT, Enter, C-c, kill-session', async () => {
     await rt.sendLiteralAsync(S, 'hi $(id)', { timeout: 5000 })
-    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', 'hi $(id)'])
+    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', 'hi $(id)'])
+    // text that starts with '-' stays text (a chat message like "- fix this" was read as tmux flags)
+    await rt.sendLiteralAsync(S, '-t other - fix this')
+    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', '-t other - fix this'])
     await rt.sendKeyAsync(S, 'Enter')
     expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, 'Enter'])
     await rt.killSessionAsync(S)
@@ -164,20 +167,20 @@ describe('async operations keep the argv of the execFile calls they replaced', (
     Object.defineProperty(process, 'platform', { value: 'linux' })
     try {
     await rt.sendLiteralAsync(S, 'ls;')
-    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', 'ls', ';', 'send-keys', '-t', S, '-H', '3b'])
+    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', 'ls', ';', 'send-keys', '-t', S, '-H', '3b'])
     rt.sendLiteralSync(S, 'é;;')
-    expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-l', 'é', ';', 'send-keys', '-t', S, '-H', '3b', '3b'])
+    expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', 'é', ';', 'send-keys', '-t', S, '-H', '3b', '3b'])
     rt.sendLiteralSync(S, ';')
     expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-H', '3b'])
     // tmux types a newline given to -l; long multi-line text stays under tmux's command limit
     await rt.sendLiteralAsync(S, 'a\nb')
-    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', 'a\nb'])
+    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', 'a\nb'])
     const long = 'x'.repeat(79).concat('\n').repeat(100)
     await rt.sendLiteralAsync(S, long)
-    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', long])
+    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', long])
     // a ";" anywhere else is safe as a literal and keeps the readable form
     await rt.sendLiteralAsync(S, 'a; b')
-    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', 'a; b'])
+    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', 'a; b'])
     } finally {
       Object.defineProperty(process, 'platform', platform)
     }

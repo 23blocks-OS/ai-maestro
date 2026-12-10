@@ -23,7 +23,7 @@ import { getSelfHost } from './hosts-config'
 import { computeSessionName } from '@/types/agent'
 import { computeHash } from './hash-utils'
 import { isSafeAgentId as isSafeAgentIdShared } from './safe-ids'
-import { paneSafeLine } from './pane-text'
+import { paneSafeLine } from './pane-text.mjs'
 
 import * as fs from 'fs'
 import * as path from 'path'

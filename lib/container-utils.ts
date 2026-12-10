@@ -109,7 +109,7 @@ export async function sendKeysToContainer(
   const literal = opts.literal !== false
   const target = `${sessionName}:0.0`
   if (keys.length > 0) {
-    const flag = literal ? '-l ' : ''
+    const flag = literal ? '-l -- ' : ''
     await execAsync(
       `docker exec ${shellQuote(containerName)} tmux send-keys -t ${shellQuote(target)} ${flag}${shellQuote(keys)}`,
       { timeout: 5000 }

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import dynamic from 'next/dynamic'
-import { pageMessage } from '@/lib/canvas-page'
+import { pageMessage, injectScript, downloadablePage, canvasLink, printHeight, BRIDGE_SCRIPT } from '@/lib/canvas-page'
 import { isA2uiFile, actionToInteraction, type A2uiAction } from '@/lib/a2ui-canvas'
 import {
   PanelTop,
@@ -12,6 +12,13 @@ import {
   Clock,
   Tag,
   Pencil,
+  Expand,
+  Maximize,
+  Link2,
+  Check,
+  Download,
+  Printer,
+  X,
 } from 'lucide-react'
 
 // A2UI pages (F114): the renderer loads only when one is opened
@@ -28,7 +35,10 @@ interface CanvasFile {
 interface CanvasPanelProps {
   agentId: string
   hostUrl?: string
+  hostId?: string
   isActive?: boolean
+  /** Show this page alone, with no list (the /canvas address) */
+  onlyFile?: string
 }
 
 function formatFileSize(bytes: number): string {
@@ -47,17 +57,25 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString()
 }
 
-export default function CanvasPanel({ agentId, hostUrl, isActive = false }: CanvasPanelProps) {
+export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false, onlyFile }: CanvasPanelProps) {
   const [files, setFiles] = useState<CanvasFile[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedFile, setSelectedFile] = useState<CanvasFile | null>(null)
   const [iframeUrl, setIframeUrl] = useState<string | null>(null)
-  const [a2uiText, setA2uiText] = useState<string | null>(null)
+  const [pageText, setPageText] = useState<string | null>(null) // the open page's file, as the agent wrote it
   const [loadingFile, setLoadingFile] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const frameRef = useRef<HTMLIFrameElement>(null)
   const prevBlobUrl = useRef<string | null>(null)
   const baseUrl = hostUrl || ''
+  const [fullPage, setFullPage] = useState(false)
+  const alone = fullPage || !!onlyFile
+  const rootRef = useRef<HTMLDivElement>(null)
+  const pageBoxRef = useRef<HTMLDivElement>(null)
+  const openCount = useRef(0)
+  const [copied, setCopied] = useState(false)
+  const [canFullscreen, setCanFullscreen] = useState(false)
+  useEffect(() => setCanFullscreen(!!document.fullscreenEnabled), []) // false on an iPhone
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [tagDraft, setTagDraft] = useState<string | null>(null) // non-null while editing the open page's tags
   const [savingTags, setSavingTags] = useState(false)
@@ -117,8 +135,8 @@ export default function CanvasPanel({ agentId, hostUrl, isActive = false }: Canv
 
   useEffect(() => {
     if (!agentId || !isActive) return
-    fetchFiles()
-  }, [agentId, isActive, fetchFiles])
+    if (!onlyFile) fetchFiles()
+  }, [agentId, isActive, onlyFile, fetchFiles])
 
   // Cleanup blob URLs
   useEffect(() => {
@@ -155,10 +173,13 @@ export default function CanvasPanel({ agentId, hostUrl, isActive = false }: Canv
   }, [selectedFile, postInteraction])
 
   const openFile = useCallback(async (file: CanvasFile) => {
+    const count = ++openCount.current // a slower answer for a page opened before is dropped
     setSelectedFile(file)
     setTagDraft(null)
     setLoadingFile(true)
     setError(null)
+    setPageText(null)
+    setIframeUrl(null)
 
     try {
       const response = await fetch(
@@ -167,50 +188,93 @@ export default function CanvasPanel({ agentId, hostUrl, isActive = false }: Canv
 
       if (!response.ok) {
         const data = await response.json().catch(() => null)
-        setError(data?.message || `Failed to load file (${response.status})`)
-        setLoadingFile(false)
+        if (count === openCount.current) setError(data?.message || `Failed to load file (${response.status})`)
         return
       }
 
       const html = await response.text()
-      if (isA2uiFile(file.path)) {
-        setA2uiText(html)
-        return
-      }
-      setA2uiText(null)
+      if (count !== openCount.current) return
+      setPageText(html)
+      if (isA2uiFile(file.path)) return
 
       // Revoke previous blob URL
       if (prevBlobUrl.current) {
         URL.revokeObjectURL(prevBlobUrl.current)
       }
 
-      // Inject maestro bridge script for canvas interactions
-      const bridgeScript = `<script>
-window.maestro = {
-  send: function(action, element, data) {
-    window.parent.postMessage({
-      type: 'canvas:interaction',
-      action: action,
-      element: element || null,
-      data: data || null
-    }, '*');
-  }
-};
-</script>`
-      const injectedHtml = html.includes('<head>')
-        ? html.replace('<head>', '<head>' + bridgeScript)
-        : bridgeScript + html
-
-      const blob = new Blob([injectedHtml], { type: 'text/html' })
+      const blob = new Blob([injectScript(html, BRIDGE_SCRIPT)], { type: 'text/html' })
       const url = URL.createObjectURL(blob)
       prevBlobUrl.current = url
       setIframeUrl(url)
     } catch (err) {
-      setError('Failed to load file')
+      if (count === openCount.current) setError('Failed to load file')
     } finally {
-      setLoadingFile(false)
+      if (count === openCount.current) setLoadingFile(false)
     }
   }, [agentId, baseUrl])
+
+  useEffect(() => {
+    if (onlyFile) openFile({ name: onlyFile.split('/').pop()!, path: onlyFile, size: 0, modifiedAt: '' })
+  }, [onlyFile, openFile])
+
+  // Esc leaves full page. Inside the page the iframe has the keyboard, so the button in the corner is always there.
+  useEffect(() => {
+    if (!fullPage) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFullPage(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [fullPage])
+
+  const copyLink = async (file: CanvasFile) => {
+    const link = window.location.origin + canvasLink(agentId, hostId, file.path)
+    try {
+      await navigator.clipboard.writeText(link)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      window.prompt('Copy this link', link) // no clipboard on a plain http address
+    }
+  }
+
+  const download = (file: CanvasFile, text: string) => {
+    const a2ui = isA2uiFile(file.path)
+    const url = URL.createObjectURL(new Blob([a2ui ? text : downloadablePage(text)], { type: a2ui ? 'application/json' : 'text/html' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = file.name
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
+
+  // Print the whole page. The sandboxed frame cannot print itself: it is sized to its content, and the dashboard prints
+  // with everything else hidden (the data-canvas-print rules in globals.css).
+  const print = async () => {
+    const page = pageBoxRef.current?.firstElementChild as HTMLElement | null
+    if (!page || page.hasAttribute('data-canvas-print')) return
+    const frame = frameRef.current
+    page.setAttribute('data-canvas-print', 'page') // the width of the paper, so the frame reports the right height
+    if (frame) {
+      const height = await new Promise<number | null>(resolve => {
+        const finish = (h: number | null) => { window.removeEventListener('message', answer); clearTimeout(timer); resolve(h) }
+        const answer = (event: MessageEvent) => {
+          const message = pageMessage(event, frame)
+          if (message?.type === 'canvas:height') finish(printHeight(message.height))
+        }
+        const timer = setTimeout(() => finish(null), 2000) // a page whose scripts are broken prints at the size it has
+        window.addEventListener('message', answer)
+        frame.contentWindow?.postMessage({ type: 'canvas:measure' }, '*')
+      })
+      frame.style.height = `${height ?? frame.clientHeight}px`
+      await new Promise(resolve => setTimeout(resolve, 200)) // charts redraw at the new size
+    }
+    const around: HTMLElement[] = []
+    for (let el = page.parentElement; el; el = el.parentElement) { el.setAttribute('data-canvas-print', 'around'); around.push(el) }
+    window.addEventListener('afterprint', () => {
+      for (const el of [page, ...around]) el.removeAttribute('data-canvas-print')
+      page.style.height = ''
+    }, { once: true })
+    window.print()
+  }
 
   if (!agentId) {
     return (
@@ -223,10 +287,40 @@ window.maestro = {
     )
   }
 
+  const actionClass = 'p-1.5 rounded text-gray-400 hover:text-gray-100 hover:bg-gray-800 flex items-center justify-center'
+  const pageActions = selectedFile && pageText !== null && (
+    <div className="flex items-center gap-0.5" role="toolbar" aria-label="Page">
+      <button onClick={() => copyLink(selectedFile)} className={actionClass} title="Copy link" aria-label="Copy link">
+        {copied ? <Check className="w-4 h-4 text-green-400" /> : <Link2 className="w-4 h-4" />}
+      </button>
+      <button onClick={() => download(selectedFile, pageText)} className={actionClass} title="Download" aria-label="Download">
+        <Download className="w-4 h-4" />
+      </button>
+      <button onClick={print} className={actionClass} title="Print or save as PDF" aria-label="Print or save as PDF">
+        <Printer className="w-4 h-4" />
+      </button>
+      {canFullscreen && (
+        <button
+          onClick={() => (document.fullscreenElement ? document.exitFullscreen() : rootRef.current?.requestFullscreen())?.catch(() => {})}
+          className={actionClass}
+          title="Full screen in the browser"
+          aria-label="Full screen in the browser"
+        >
+          <Maximize className="w-4 h-4" />
+        </button>
+      )}
+      {!onlyFile && !fullPage && (
+        <button onClick={() => setFullPage(true)} className={actionClass} title="Show only this page" aria-label="Show only this page">
+          <Expand className="w-4 h-4" />
+        </button>
+      )}
+    </div>
+  )
+
   return (
-    <div className="flex-1 h-full w-full flex flex-col bg-gray-900 text-gray-100 overflow-hidden">
+    <div ref={rootRef} className={`${fullPage ? 'fixed inset-0 z-[100]' : 'flex-1 h-full w-full'} flex flex-col bg-gray-900 text-gray-100 overflow-hidden`}>
       {/* Header */}
-      <div className="flex-shrink-0 border-b border-gray-800 px-4 py-3 flex items-center justify-between">
+      {!alone && <div className="flex-shrink-0 border-b border-gray-800 px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <PanelTop className="w-5 h-5 text-cyan-400" />
           <h2 className="text-lg font-semibold">Canvas</h2>
@@ -243,10 +337,10 @@ window.maestro = {
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
         </button>
-      </div>
+      </div>}
 
       {/* Tag filter */}
-      {allTags.length > 0 && (
+      {!alone && allTags.length > 0 && (
         <div className="flex-shrink-0 border-b border-gray-800 px-4 py-2 flex items-center gap-1.5 flex-wrap">
           <Tag className="w-3.5 h-3.5 text-gray-500" />
           <button
@@ -278,16 +372,28 @@ window.maestro = {
         </div>
       )}
 
+      {(fullPage || (alone && pageActions)) && (
+        // a row of its own: over the page it would cover the page's own buttons
+        <div className="flex-shrink-0 flex justify-end px-2 py-1 border-b border-gray-800">
+          {pageActions}
+          {fullPage && (
+            <button onClick={() => setFullPage(false)} className={actionClass} title="Back to the list (Esc)" aria-label="Back to the list">
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Main Content */}
       <div className="flex-1 overflow-hidden flex min-h-0">
-        {loading ? (
+        {loading && !onlyFile ? (
           <div className="flex-1 flex items-center justify-center">
             <div className="flex items-center gap-2 text-gray-400">
               <RefreshCw className="w-5 h-5 animate-spin" />
               <span>Loading canvas files...</span>
             </div>
           </div>
-        ) : files.length === 0 ? (
+        ) : files.length === 0 && !onlyFile ? (
           /* Empty state */
           <div className="flex-1 flex items-center justify-center">
             <div className="text-center max-w-md">
@@ -308,7 +414,7 @@ window.maestro = {
           /* Split view: file list + iframe */
           <>
             {/* File list sidebar */}
-            <div className="w-60 flex-shrink-0 border-r border-gray-800 overflow-y-auto">
+            {!alone && <div className="w-60 flex-shrink-0 border-r border-gray-800 overflow-y-auto">
               {shownFiles.map((file) => (
                 <button
                   key={file.path}
@@ -340,12 +446,12 @@ window.maestro = {
                   </div>
                 </button>
               ))}
-            </div>
+            </div>}
 
             {/* Preview area: tags bar, then the page */}
             <div className="flex-1 flex flex-col min-w-0">
-              {selectedFile && files.some(f => f.path === selectedFile.path) && (
-                <div className="flex-shrink-0 border-b border-gray-800 px-3 py-1.5 flex items-center gap-2 text-xs">
+              {!alone && selectedFile && files.some(f => f.path === selectedFile.path) && (
+                <div className="flex-shrink-0 border-b border-gray-800 px-3 py-1.5 flex flex-wrap items-center gap-2 text-xs">
                   <Tag className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
                   {tagDraft !== null ? (
                     <form
@@ -390,24 +496,26 @@ window.maestro = {
                       )}
                     </>
                   )}
+                  {pageActions}
                 </div>
               )}
-            <div className="flex-1 flex items-center justify-center min-h-0">
+            <div ref={pageBoxRef} className="flex-1 flex items-center justify-center min-h-0">
               {loadingFile ? (
                 <div className="flex items-center gap-2 text-gray-400">
                   <RefreshCw className="w-5 h-5 animate-spin" />
                   <span>Loading...</span>
                 </div>
-              ) : selectedFile && a2uiText !== null && isA2uiFile(selectedFile.path) ? (
+              ) : selectedFile && pageText !== null && isA2uiFile(selectedFile.path) ? (
                 <A2uiCanvasView
                   key={selectedFile.path + selectedFile.modifiedAt}
-                  text={a2uiText}
+                  text={pageText}
                   fileName={selectedFile.path}
                   onAction={(a: A2uiAction) => postInteraction(actionToInteraction(selectedFile.path, a))}
                 />
               ) : iframeUrl ? (
                 <iframe
                   ref={frameRef}
+                  title={selectedFile?.name}
                   src={iframeUrl}
                   sandbox="allow-scripts"
                   className="w-full h-full border-0 bg-white rounded"

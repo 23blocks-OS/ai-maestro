@@ -264,3 +264,23 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .live-avatar-breathe, .live-avatar-work, .live-avatar-sleep, .live-avatar-ring-pulse, .live-avatar-ring-pulse-orange { animation: none; }
 }
+
+/* ── Printing a canvas page (components/CanvasPanel.tsx) ────────────────────
+   While it prints, the page and everything it sits in carry data-canvas-print. Only the page reaches the paper. */
+[data-canvas-print='page'] { display: block !important; width: 7.2in !important; max-width: none !important; flex-shrink: 0 !important; }
+@media print {
+  [data-canvas-print='around'] {
+    display: block !important; position: static !important; transform: none !important;
+    width: auto !important; height: auto !important; min-height: 0 !important; max-height: none !important;
+    margin: 0 !important; padding: 0 !important; overflow: visible !important; background: #fff !important;
+  }
+  [data-canvas-print='around'] > :not([data-canvas-print]) { display: none !important; }
+  /* an A2UI page has no frame: it grows by itself, and prints dark on white */
+  div[data-canvas-print='page'] {
+    height: auto !important; overflow: visible !important;
+    --a2ui-color-background: #fff !important; --a2ui-color-surface: #fff !important; --a2ui-color-border: #d1d5db !important;
+    --a2ui-color-on-background: #111827 !important; --a2ui-color-on-surface: #111827 !important;
+    --a2ui-color-input: #fff !important; --a2ui-color-on-input: #111827 !important;
+    --a2ui-color-secondary: #e5e7eb !important; --a2ui-color-on-secondary: #111827 !important;
+  }
+}

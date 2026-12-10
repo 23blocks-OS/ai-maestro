@@ -1172,6 +1172,7 @@ export default function DashboardPage() {
                     ) : activeTab === 'canvas' ? (
                       <CanvasPanel
                         agentId={agent.id}
+                        hostId={agent.hostId}
                         hostUrl={getAgentBaseUrl(agent)}
                         isActive={true}
                       />

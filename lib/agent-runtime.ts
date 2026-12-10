@@ -362,7 +362,7 @@ export class TmuxRuntime implements AgentRuntime {
 
     if (literal) {
       // No escaping: -l takes the text as one argv entry, verbatim (hex when it ends in ";", see argv.sendLiteral).
-      await tmux(tmuxRt.argv.sendLiteral(name, keys))
+      await tmuxRt.sendLiteralAsync(name, keys)
       if (enter) {
         // Send Enter separately with a delay so TUIs (Claude Code, Codex)
         // process the literal text before receiving the submit. Without this,

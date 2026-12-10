@@ -215,6 +215,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B051** — [A click on a canvas page can answer a permission question](./backlog/B051-canvas-click-answers-permission.md) — `Done` (docs/SPEC-CANVAS.md, phase 1)
 - **B052** — [A canvas page's raw address runs in the dashboard's origin](./backlog/B052-canvas-raw-address-not-sandboxed.md) — `Done` (docs/SPEC-CANVAS.md, phase 1)
 - **B053** — [Text typed into an agent's terminal can answer a multiple-choice question](./backlog/B053-multiple-choice-question-answered-by-typing.md) — `Todo` (found with B051)
+- **B054** — [The access gate refuses the check-in of a remote agent](./backlog/B054-remote-agent-checkin-refused.md) — `Done`
 
 ## Unfiled
 

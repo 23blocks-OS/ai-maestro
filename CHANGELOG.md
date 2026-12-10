@@ -18,6 +18,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 ### Fixed
 - **Canvas pages travel with the agent** (B050) — exporting, importing or moving an agent to another host left its canvas pages behind. They are now in the export, without the record of old clicks, and an import writes them only inside the agent's canvas folder.
 - **A click on a canvas page no longer answers a permission question** (B051) — the click types a line into the agent's terminal and presses Enter, which accepted whatever menu was open there. It now checks first, like the chat does, and types nothing at a menu or a shell prompt. The click is saved in every case, and the Canvas tab says when the agent was not told and why.
+- **Remote agents show online on a host with an access token or a sign-in module** (B054) — the access gate refused their regular check-in, so they showed offline. It now accepts an agent's own token for that agent's check-in only.
 
 ### Security
 - **A canvas page opened by its raw address runs sandboxed** (B052) — in its own tab, the page's script ran with the dashboard's rights and could call every API. Both servers now send it with a sandbox policy. The Canvas tab also accepts clicks only from the page it shows, not from any other window.

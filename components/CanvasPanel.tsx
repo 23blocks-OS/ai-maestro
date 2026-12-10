@@ -19,6 +19,7 @@ import {
   Download,
   Printer,
   MessageSquarePlus,
+  FolderDown,
   X,
 } from 'lucide-react'
 
@@ -298,6 +299,25 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
     }
   }
 
+  const publish = async (file: CanvasFile, overwrite = false) => {
+    setError(null)
+    setNotice(null)
+    try {
+      const response = await fetch(`${baseUrl}/api/agents/${agentId}/canvas/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file: file.path, overwrite }),
+      })
+      const result = await response.json().catch(() => null)
+      if (response.ok && result) setNotice(`Saved to ${result.path}. It is not committed.`)
+      else if (response.status === 409 && !overwrite) {
+        if (window.confirm(`${result?.message || 'The file already exists'}. Replace it?`)) await publish(file, true)
+      } else setError(result?.message || `Failed to save to the project (${response.status})`)
+    } catch {
+      setError('Failed to save to the project')
+    }
+  }
+
   const download = (file: CanvasFile, text: string) => {
     const a2ui = isA2uiFile(file.path)
     const url = URL.createObjectURL(new Blob([a2ui ? text : downloadablePage(text)], { type: a2ui ? 'application/json' : 'text/html' }))
@@ -366,6 +386,9 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       </button>
       <button onClick={() => download(selectedFile, pageText)} className={actionClass} title="Download" aria-label="Download">
         <Download className="w-4 h-4" />
+      </button>
+      <button onClick={() => publish(selectedFile)} className={actionClass} title="Save to project" aria-label="Save to project">
+        <FolderDown className="w-4 h-4" />
       </button>
       <button onClick={print} className={actionClass} title="Print or save as PDF" aria-label="Print or save as PDF">
         <Printer className="w-4 h-4" />

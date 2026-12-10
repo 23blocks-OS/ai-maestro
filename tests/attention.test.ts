@@ -184,3 +184,12 @@ describe('weekly plan limit', () => {
     expect(items[0].detail).toContain('Switch its model or account')
   })
 })
+
+describe('messages held by the typing guard (B055)', () => {
+  it('lists the agent after 15 minutes', () => {
+    const now = 100 * 60_000
+    const at = (min: number) => buildAttention({ agents: [{ id: 'a1', name: 'a', presence: 'ready' as never, messagesHeldSince: now - min * 60_000 }], cards: [] }, now)
+    expect(at(14)).toEqual([])
+    expect(at(16).map(i => i.kind)).toEqual(['messages-held'])
+  })
+})

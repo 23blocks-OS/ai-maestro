@@ -31,7 +31,9 @@ import {
   totalPendingWakes,
   __resetWakeQueue,
   pendingWakes,
+  wakesHeldSince,
 } from '@/lib/wake-queue'
+import { getWakeRecord, __resetWakeState } from '@/lib/wake-state'
 
 function wake(over: Partial<Parameters<typeof enqueueWake>[0]> = {}) {
   return {
@@ -388,5 +390,43 @@ describe('stillNeedsDelivery (unit)', () => {
     expect(await stillNeedsDelivery({ agentId: 'a', messageId: 'm', attempts: 1 } as any)).toBe(true)
     mockQueue.getMessage.mockResolvedValueOnce({ id: 'm', status: 'read' })
     expect(await stillNeedsDelivery({ agentId: 'a', messageId: 'm', attempts: 1 } as any)).toBe(false)
+  })
+})
+
+describe('a wake the typing guard holds (B055)', () => {
+  const heldResult = { success: true, notified: false, held: true, reason: 'there is unsent text in its terminal' }
+  beforeEach(() => { vi.useFakeTimers(); __resetWakeState(); mockIdle.isSessionIdle.mockReturnValue(true) })
+  afterEach(() => vi.useRealTimers())
+
+  it('waits an hour without expiring or using an attempt, then goes out once, in order, and counts as handed over', async () => {
+    enqueueWake(wake({ heldSince: Date.now() }))
+    enqueueWake(wake({ messageId: 'msg-2' }))
+    const since = wakesHeldSince('agent-1')
+    mockNotify.notifyAgent.mockResolvedValue(heldResult)
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(pendingWakeCount('agent-1')).toBe(2)
+    expect(wakesHeldSince('agent-1')).toBe(since)
+    expect(getWakeRecord('agent-1', 'msg-1')).toBeUndefined()
+
+    mockNotify.notifyAgent.mockClear()
+    mockNotify.notifyAgent.mockResolvedValue({ success: true, notified: true, verified: true })
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(mockNotify.notifyAgent.mock.calls.filter(([o]) => o.messageId === 'msg-1')).toHaveLength(1)
+    expect(mockNotify.notifyAgent.mock.calls[0][0].messageId).toBe('msg-1')
+    expect(getWakeRecord('agent-1', 'msg-1')?.count).toBe(1)
+    expect(wakesHeldSince('agent-1')).toBeUndefined()
+  })
+
+  it('is queued once however many paths find it held', () => {
+    enqueueWake(wake({ heldSince: 1 }))
+    enqueueWake(wake({ heldSince: 2 }))
+    expect(pendingWakeCount('agent-1')).toBe(1)
+  })
+
+  it('a busy wake that turns out held starts to wait', async () => {
+    mockNotify.notifyAgent.mockResolvedValue(heldResult)
+    enqueueWake(wake())
+    await flushDueWakes()
+    expect(wakesHeldSince('agent-1')).toBeDefined()
   })
 })

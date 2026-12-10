@@ -180,3 +180,16 @@ describe('sendCommand — recovery when the text stages', () => {
     expect(mockRuntime.sendKeys.mock.calls.map((c: any[]) => c[1])).not.toContain('C-u')
   })
 })
+
+describe('sendCommand — automatic text and the typing guard (B055)', () => {
+  const rule = '─'.repeat(30)
+  beforeEach(() => mockRuntime.capturePaneRaw.mockResolvedValue(`${rule}\n❯ half a line\n${rule}\n  ? for shortcuts`))
+  it('does not type automatic text over a person', async () => {
+    const res = await sendCommand(SESSION, PROMPT, { requireIdle: false, automatic: true })
+    expect(res.status).toBe(409)
+    expect(mockRuntime.sendKeys).not.toHaveBeenCalled()
+  })
+  it('still types what someone asked for', async () => {
+    expect((await sendCommand(SESSION, PROMPT, { requireIdle: false })).status).toBe(200)
+  })
+})

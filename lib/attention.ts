@@ -18,7 +18,9 @@ import type { AgentPresence } from '@/lib/agent-presence'
 import { dueLabel, dueState, localToday } from '@/lib/task-due'
 import { USAGE_ALERT_PERCENT } from '@/lib/status-format'
 
-export type AttentionKind = 'needs-you' | 'waiting-on-you' | 'in-review' | 'overdue' | 'usage-limit'
+export type AttentionKind = 'needs-you' | 'waiting-on-you' | 'in-review' | 'overdue' | 'usage-limit' | 'messages-held'
+
+const HELD_ALERT_MS = 15 * 60_000
 
 export interface AttentionAgentInput {
   id: string
@@ -33,6 +35,8 @@ export interface AttentionAgentInput {
   /** When the feed last heard from the agent: used as "waiting since" for a needs-you agent */
   lastActivity?: string | null
   /** The plan's weekly window from the status snapshot: percent used, resetsAt in ms */
+  /** Message notices wait since then (ms): its terminal holds unsent text or a question */
+  messagesHeldSince?: number
   weekLimit?: { percent: number; resetsAt: number }
 }
 
@@ -100,6 +104,19 @@ export function buildAttention(
       key: `agent:${a.id}`, kind: 'needs-you', agentId: a.id, agentName: display(a), roleLine: agentRoleLine(a.tags),
       hostId: a.hostId, hostName: a.hostName,
       title: 'Is waiting for you', since: since === null ? null : new Date(since).toISOString(), waitedMs: since === null ? null : Math.max(0, now - since),
+    })
+  }
+
+  // The typing guard holds its message notices: it hears nothing until the text in its terminal is sent or deleted
+  for (const a of byId.values()) {
+    const since = a.messagesHeldSince
+    if (!since || now - since < HELD_ALERT_MS) continue
+    items.push({
+      key: `held:${a.id}`, kind: 'messages-held', agentId: a.id, agentName: display(a), roleLine: agentRoleLine(a.tags),
+      hostId: a.hostId, hostName: a.hostName,
+      title: 'Messages are waiting: there is unsent text or a question in its terminal',
+      detail: 'Send the text, delete it, or answer the question.',
+      since: new Date(since).toISOString(), waitedMs: now - since,
     })
   }
 
@@ -177,4 +194,5 @@ export const KIND_LABEL: Record<AttentionKind, string> = {
   'in-review': 'In review',
   'overdue': 'Overdue',
   'usage-limit': 'Weekly limit',
+  'messages-held': 'Messages waiting',
 }

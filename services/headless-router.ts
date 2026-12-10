@@ -741,6 +741,7 @@ const routes: Route[] = [
     sendServiceResult(res, await sendCommand(params.id, body.command, {
       requireIdle: body.requireIdle,
       addNewline: body.addNewline,
+      automatic: body.automatic,
       verify: body.verify,
     }))
   }},

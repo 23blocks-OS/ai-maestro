@@ -12,7 +12,8 @@ vi.mock('@/lib/wake-chain', () => ({
   describeWakeResult: () => 'pane:confirmed',
 }))
 const enqueue = vi.fn()
-vi.mock('@/lib/wake-queue', () => ({ enqueueWake: (...a: unknown[]) => enqueue(...a) }))
+
+vi.mock('@/lib/wake-queue', () => ({ enqueueWake: (...a: unknown[]) => enqueue(...a), wakesHeldSince: () => undefined }))
 
 import { ringDoorbell, type DoorbellDeps } from '@/lib/doorbell'
 import { ringDoorbellService } from '@/services/doorbell-service'

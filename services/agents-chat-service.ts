@@ -12,6 +12,7 @@ import { getRuntime } from '@/lib/agent-runtime'
 import { isPaneAtBareShell, BARE_SHELL_MESSAGE } from '@/lib/pane-occupant'
 import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight } from '@/lib/chat-verify.mjs'
 import { paneSafeText } from '@/lib/pane-text.mjs'
+import { typingHoldFor } from '@/lib/typing-guard'
 import {
   enqueueForSession,
   shouldUseAdditionalContext,
@@ -336,6 +337,11 @@ export async function sendChatMessage(
   return invalidRequest(NOT_SUBMITTED_MESSAGE)
 }
 
+const heldBack = (sessionName: string, why: string) => {
+  console.warn(`[Meeting Inject] Not typed into ${sessionName}: ${why}`)
+  return invalidRequest(`Not sent to ${sessionName}: ${why}`)
+}
+
 /**
  * Inject a meeting prompt into an agent's session.
  *
@@ -380,12 +386,16 @@ export async function injectMeetingPrompt(
 
   if (shouldUseAdditionalContext(program)) {
     // ── Queue path: enqueue + wake-ping ─────────────────────────────
-    enqueueForSession(sessionName, injection)
     // "." wakes Claude Code (bare Enter is a no-op); hook drains on next turn
-    await withPaneLock(sessionName, async () => {
+    const held = await withPaneLock(sessionName, async () => {
+      const why = await typingHoldFor(sessionName, program)
+      if (why) return why
+      enqueueForSession(sessionName, injection)
       await runtime.cancelCopyMode(sessionName)
       await runtime.sendKeys(sessionName, '.', { literal: true, enter: true })
+      return null
     })
+    if (held) return heldBack(sessionName, held)
 
     console.log(`[Meeting Inject] Queued for ${sessionName} (additionalContext path)`)
     return {
@@ -403,10 +413,14 @@ export async function injectMeetingPrompt(
 
   // ── Legacy path: sanitize + bracketed paste + send-keys ───────────
   const safe = wrapAsBracketedPaste(sanitizeForRawInject(injection))
-  await withPaneLock(sessionName, async () => {
+  const held = await withPaneLock(sessionName, async () => {
+    const why = await typingHoldFor(sessionName, program)
+    if (why) return why
     await runtime.cancelCopyMode(sessionName)
     await runtime.sendKeys(sessionName, safe, { literal: true, enter: true })
+    return null
   })
+  if (held) return heldBack(sessionName, held)
 
   console.log(`[Meeting Inject] Injected into ${sessionName} (legacy send-keys path)`)
   return {

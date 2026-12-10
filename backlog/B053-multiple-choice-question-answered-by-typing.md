@@ -1,6 +1,6 @@
 # B053 — Automated text typed into an agent's terminal answers its question
 
-**Status:** In progress
+**Status:** Completed
 **Type:** Bug
 **Created:** 2026-12-09
 

@@ -67,6 +67,8 @@ export interface WakeOutcome {
   adapter: string
   status: WakeStatus
   detail?: string
+  /** Deferred because a person's text or a question is in the terminal (lib/typing-guard.ts): not a hand-off */
+  held?: boolean
 }
 
 export interface WakeAdapter {
@@ -83,6 +85,8 @@ export interface WakeResult {
   notified: boolean
   /** A route queued the wake for later instead of delivering it now. */
   deferred: boolean
+  /** Deferred by the typing guard: the caller must not record a hand-off */
+  held?: boolean
   /** The adapter that confirmed, if any. */
   confirmedBy?: string
   /** Every route tried, in order — the record for surfacing/retry. */
@@ -163,20 +167,21 @@ export const paneAdapter: WakeAdapter = {
   proof: 'message read back off the pane via capture',
   async deliver(ctx) {
     const sessionName = computeSessionName(ctx.agentName, 0)
+    const later = {
+      agentId: ctx.agentId,
+      agentName: ctx.agentName,
+      sessionName,
+      injectBody: ctx.injectBody,
+      senderName: ctx.senderName,
+      senderHost: ctx.senderHost,
+      senderAddress: ctx.senderAddress,
+      subject: ctx.subject,
+      messageId: ctx.messageId,
+      priority: ctx.priority,
+      messageType: ctx.messageType,
+    }
     if (!isSessionIdle(sessionName)) {
-      const depth = enqueueWake({
-        agentId: ctx.agentId,
-        agentName: ctx.agentName,
-        sessionName,
-        injectBody: ctx.injectBody,
-        senderName: ctx.senderName,
-        senderHost: ctx.senderHost,
-        senderAddress: ctx.senderAddress,
-        subject: ctx.subject,
-        messageId: ctx.messageId,
-        priority: ctx.priority,
-        messageType: ctx.messageType,
-      })
+      const depth = enqueueWake(later)
       return {
         adapter: 'pane',
         status: 'deferred',
@@ -196,6 +201,10 @@ export const paneAdapter: WakeAdapter = {
       messageType: ctx.messageType,
       body: ctx.injectBody,
     })
+    if (res.held) {
+      enqueueWake({ ...later, heldSince: Date.now() })
+      return { adapter: 'pane', status: 'deferred', held: true, detail: res.reason }
+    }
     if (res.verified) return { adapter: 'pane', status: 'confirmed' }
     if (res.notified) return { adapter: 'pane', status: 'sent', detail: res.reason }
     // We typed into the pane and it did not take — most sharply when the text
@@ -270,6 +279,7 @@ export async function runWakeChain(
     confirmed: false,
     notified: attempts.some((a) => a.status === 'sent'),
     deferred: attempts.some((a) => a.status === 'deferred'),
+    ...(attempts.some((a) => a.held) ? { held: true } : {}),
     attempts,
   }
 }

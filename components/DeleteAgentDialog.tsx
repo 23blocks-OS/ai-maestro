@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useDeviceCount } from '@/hooks/useDeviceCount'
 import { motion, AnimatePresence } from 'framer-motion'
 import { AlertTriangle, Download, Trash2, X, Zap } from 'lucide-react'
 
@@ -11,6 +12,7 @@ interface DeleteAgentDialogProps {
   agentId: string
   agentAlias: string
   agentDisplayName?: string
+  hostUrl?: string  // Base URL for remote hosts
 }
 
 export default function DeleteAgentDialog({
@@ -20,7 +22,9 @@ export default function DeleteAgentDialog({
   agentId,
   agentAlias,
   agentDisplayName,
+  hostUrl = '',
 }: DeleteAgentDialogProps) {
+  const deviceCount = useDeviceCount(isOpen, hostUrl, agentId)
   const [deleting, setDeleting] = useState(false)
   const [confirmText, setConfirmText] = useState('')
   const [phase, setPhase] = useState<'confirm' | 'deleting' | 'done'>('confirm')
@@ -66,7 +70,7 @@ export default function DeleteAgentDialog({
     setExporting(true)
     setExportError(null)
     try {
-      const res = await fetch(`/api/agents/${agentId}/export`)
+      const res = await fetch(`${hostUrl}/api/agents/${agentId}/export`)
       if (!res.ok) {
         const errBody = await res.text()
         throw new Error(errBody || `Export failed (${res.status})`)
@@ -167,6 +171,12 @@ export default function DeleteAgentDialog({
                       <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
                       Associated tmux session (if running)
                     </li>
+                    {deviceCount > 0 && (
+                      <li className="flex items-center gap-2 text-gray-300">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
+                        {deviceCount === 1 ? 'Its device stops working' : `Its ${deviceCount} devices stop working`}
+                      </li>
+                    )}
                   </ul>
                 </div>
 

@@ -84,6 +84,15 @@ describe('an agent with no device costs nothing', () => {
   })
 })
 
+describe('B046: a deleted or moved agent', () => {
+  it('its key leaves the controller, and comes back from its file when the agent does', async () => {
+    const device = await pair('a')
+    g._deviceHost.dropAgent('a')
+    expect(g._deviceHost.controller.agents.size).toBe(0)
+    expect(((await svc.listAgentDevices('a')).data as any).devices.map((d: any) => d.key)).toEqual([device.key])
+  })
+})
+
 describe('F083: the active device, for the card, the chat header and the hook', () => {
   it('none until a jump, then the device; none again after leaving it', async () => {
     expect(svc.activeDeviceOf(agents.get('a'))).toBeNull()

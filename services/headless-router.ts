@@ -1442,9 +1442,9 @@ const routes: Route[] = [
   }},
 
   // Export / Transfer
-  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/export$/, paramNames: ['id'], handler: async (_req, res, params) => {
+  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/export$/, paramNames: ['id'], handler: async (_req, res, params, query) => {
     try {
-      const result = await exportAgentZip(params.id)
+      const result = await exportAgentZip(params.id, { devices: qp(query, 'devices') === 'true' })
       if (!result.data || 'error' in result.data) {
         sendServiceResult(res, result)
         return

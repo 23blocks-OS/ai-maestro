@@ -6,7 +6,7 @@
  */
 
 import { typeFields } from '@/lib/agent-brain.mjs'
-import { getAgent, getAgentByAlias, getAgentByName, getAgentSkills, loadAgents, saveAgents, folderOwner, folderTakenMessage } from '@/lib/agent-registry'
+import { getAgent, getAgentByAlias, getAgentByName, getAgentSkills, loadAgents, saveAgents, folderOwner, folderTakenMessage, dropAgentDevices } from '@/lib/agent-registry'
 import { getSkillById } from '@/lib/marketplace-skills'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 
@@ -254,7 +254,7 @@ export function cloneRepository(
 async function extractZip(zipBuffer: Buffer, destDir: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const tempZipPath = path.join(os.tmpdir(), `temp-zip-${Date.now()}.zip`)
-    fs.writeFileSync(tempZipPath, zipBuffer)
+    fs.writeFileSync(tempZipPath, zipBuffer, { mode: 0o600 })
 
     yauzl.open(tempZipPath, { lazyEntries: true }, (err, zipfile) => {
       if (err) {
@@ -348,6 +348,26 @@ function copyCanvas(src: string, dest: string): string[] {
   return refused
 }
 
+/** Copy an exported devices folder into an agent's own, only for this user. Throws when a file in it is not readable. */
+function importDevices(src: string, dest: string): void {
+  // identity.json is written last: without it nothing is used
+  const files = ['state.json', 'setup.json', 'identity.json'].filter(f => fs.existsSync(path.join(src, f)))
+  const texts = files.map(f => {
+    const text = fs.readFileSync(path.join(src, f), 'utf-8')
+    const json = JSON.parse(text)
+    if (f === 'identity.json' && (typeof json?.key !== 'string' || typeof json?.secret !== 'string')) throw new Error('not a device key')
+    return text
+  })
+  const shots = path.join(src, 'snapshots')
+  fs.mkdirSync(path.join(dest, 'snapshots'), { recursive: true, mode: 0o700 })
+  for (const f of fs.existsSync(shots) ? fs.readdirSync(shots) : []) {
+    if (!fs.lstatSync(path.join(shots, f)).isFile()) continue
+    fs.copyFileSync(path.join(shots, f), path.join(dest, 'snapshots', f))
+    fs.chmodSync(path.join(dest, 'snapshots', f), 0o600)
+  }
+  files.forEach((f, i) => fs.writeFileSync(path.join(dest, f), texts[i], { mode: 0o600 }))
+}
+
 /**
  * Resolve an agent by ID, name, or alias (deprecated).
  */
@@ -362,8 +382,10 @@ function resolveAgent(idOrName: string): Agent | null {
  *
  * Returns the ZIP buffer, filename, and agent metadata for the route
  * to set response headers.
+ *
+ * `devices` adds the agent's devices and the key they trust: whoever holds it can control them, so only when asked.
  */
-export async function exportAgentZip(agentIdOrName: string): Promise<ServiceResult<ExportZipResult>> {
+export async function exportAgentZip(agentIdOrName: string, opts: { devices?: boolean } = {}): Promise<ServiceResult<ExportZipResult>> {
   const agent = resolveAgent(agentIdOrName)
   if (!agent) {
     return notFound('Agent', agentIdOrName)
@@ -408,6 +430,8 @@ export async function exportAgentZip(agentIdOrName: string): Promise<ServiceResu
   const hasKeys = hasKeyPair(agent.id)
   const registeredProviders = listRegisteredProviders(agent.id)
   const hasRegistrations = registeredProviders.length > 0
+  const devicesDir = path.join(AGENTS_DIR, agent.id, 'devices')
+  const hasDevices = fs.existsSync(path.join(devicesDir, 'identity.json'))
 
   // Detect git repositories
   const repositories: PortableRepository[] = []
@@ -466,7 +490,8 @@ export async function exportAgentZip(agentIdOrName: string): Promise<ServiceResu
       hasHooks,
       hasKeys,
       hasRegistrations,
-      registrationProviders: hasRegistrations ? registeredProviders : undefined
+      registrationProviders: hasRegistrations ? registeredProviders : undefined,
+      devices: hasDevices ? (opts.devices ? 'included' : 'left-out') : undefined
     },
     repositories: repositories.length > 0 ? repositories : undefined
   }
@@ -554,6 +579,8 @@ export async function exportAgentZip(agentIdOrName: string): Promise<ServiceResu
       archive.directory(keysDir, 'keys')
     }
   }
+
+  if (hasDevices && opts.devices) archive.directory(devicesDir, 'devices')
 
   // Add registrations
   if (hasRegistrations) {
@@ -676,8 +703,8 @@ export async function importAgent(
   let tempDir: string | null = null
 
   try {
-    tempDir = path.join(os.tmpdir(), `aimaestro-import-${Date.now()}`)
-    ensureDir(tempDir)
+    // Private keys pass through it: only this user reads it, and it goes whatever happens below
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aimaestro-import-'))
 
     await extractZip(zipBuffer, tempDir)
 
@@ -1057,6 +1084,27 @@ export async function importAgent(
       }
     }
 
+    // Its devices (ADP) and the key they trust. A copy under a new id, or an import without keys, must not sign as it
+    if (!options.skipKeys && agentToImport.id === importedAgent.id) {
+      const devicesSrc = path.join(tempDir, 'devices')
+      const devicesDest = path.join(AGENTS_DIR, agentToImport.id, 'devices')
+      if (fs.existsSync(path.join(devicesSrc, 'identity.json'))) {
+        if (fs.existsSync(path.join(devicesDest, 'identity.json'))) {
+          warnings.push('This host already has a device key for this agent: it is kept, and the devices in the export were not imported')
+        } else {
+          try {
+            importDevices(devicesSrc, devicesDest)
+            stats.devicesImported = true
+            warnings.push('The agent\'s devices came with it. A device that connects to its host by itself, such as a phone or a board, must be set up again for this host')
+          } catch (error) {
+            warnings.push(`The agent's devices were not imported: ${error instanceof Error ? error.message : error}`)
+          }
+        }
+      } else if (manifest.contents?.devices === 'left-out') {
+        warnings.push('This agent has devices, but the export was made without them')
+      }
+    }
+
     // Import registrations
     const registrationsDir = path.join(tempDir, 'registrations')
     if (fs.existsSync(registrationsDir) && !options.skipRegistrations) {
@@ -1078,10 +1126,6 @@ export async function importAgent(
       }
     }
 
-    // Clean up
-    fs.rmSync(tempDir, { recursive: true, force: true })
-    tempDir = null
-
     const result: AgentImportResult = {
       success: true,
       agent: agentToImport,
@@ -1094,14 +1138,6 @@ export async function importAgent(
     return { data: result, status: 200 }
 
   } catch (error) {
-    if (tempDir && fs.existsSync(tempDir)) {
-      try {
-        fs.rmSync(tempDir, { recursive: true, force: true })
-      } catch {
-        // Ignore cleanup errors
-      }
-    }
-
     console.error('Failed to import agent:', error)
     errors.push(error instanceof Error ? error.message : 'Unknown error')
 
@@ -1113,6 +1149,12 @@ export async function importAgent(
     }
 
     return { data: result, status: 500 }
+  } finally {
+    try {
+      if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true })
+    } catch {
+      // Ignore cleanup errors
+    }
   }
 }
 
@@ -1147,7 +1189,7 @@ export async function transferAgent(
 
   // Step 1: Export the agent
   const selfHost = getSelfHost()
-  const exportResponse = await fetch(`${selfHost.url}/api/agents/${agent.id}/export`)
+  const exportResponse = await fetch(`${selfHost.url}/api/agents/${agent.id}/export${mode === 'move' ? '?devices=true' : ''}`)
 
   if (!exportResponse.ok) {
     const errorText = await exportResponse.text()
@@ -1189,6 +1231,22 @@ export async function transferAgent(
 
   const importResult = await importResponse.json()
 
+  // A move deletes the device key here. When the other host did not take it (an older version), that would be the only one
+  if (mode === 'move' && fs.existsSync(path.join(AGENTS_DIR, agent.id, 'devices', 'identity.json')) && !importResult.stats?.devicesImported) {
+    return {
+      data: {
+        success: true,
+        mode,
+        newAgentId: importResult.agent?.id,
+        newAlias: importResult.agent?.alias,
+        targetHost: normalizedUrl,
+        warning: 'The other host did not take the agent\'s devices, so the agent stays here too. Update that host, or delete the agent you do not want.',
+        importResult
+      },
+      status: 200
+    }
+  }
+
   // Step 3: If move mode, delete the local agent
   if (mode === 'move') {
     try {
@@ -1211,6 +1269,7 @@ export async function transferAgent(
       const agents = loadAgents()
       const filteredAgents = agents.filter(a => a.id !== agent.id)
       saveAgents(filteredAgents)
+      dropAgentDevices(agent.id)
     } catch (deleteError) {
       console.error('Failed to delete source agent after move:', deleteError)
       return {

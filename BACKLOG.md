@@ -102,7 +102,7 @@ Index of features and bugs. Each entry links to a detail file under [`backlog/`]
 - **F078** — [Agent devices, phase 1: an agent's own computers and cameras, paired and usable from its session](./backlog/F078-agent-devices-pair-and-use.md) — `Done` (0.106.87; step 5 is F079)
 - **F079** — [Agent devices, phase 2: move a device to another agent, or unassign it, from the dashboard](./backlog/F079-agent-devices-transfer-from-dashboard.md) — `Todo` (device-protocol #10 first; #789)
 - **F080** — [Companion mode makes the phone one of the agent's devices](./backlog/F080-companion-mode-phone-is-a-device.md) — `In Progress` (phone as a small device in 0.106.99; waits for live media in ADP)
-- **F081** — [An agent's devices follow it through export, import, moves and deletion](./backlog/F081-agent-lifecycle-carries-devices.md) — `Todo` (deleting and moving remove the agent's devices folder; export leaves it out, see B046)
+- **F081** — [An agent's devices follow it through export, import, moves and deletion](./backlog/F081-agent-lifecycle-carries-devices.md) — `In Progress` (export, import, move and delete done in B046; left: what a device shows while its agent hibernates)
 - **F082** — [What a person says to a device reaches the agent](./backlog/F082-device-input-reaches-the-agent.md) — `Done`
 - **F083** — [The agent and the person can see the active device, and jump](./backlog/F083-active-device-visible-and-jump.md) — `Done` (jump and Active marker in 0.106.84; the hook line and the device label on cards and headers, plugin 1.19.46)
 - **F084** — [Doctor checks for agent devices](./backlog/F084-doctor-device-checks.md) — `Todo`
@@ -207,7 +207,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B043** — [SECURITY.md contradicts the design and itself](./backlog/B043-security-md-contradicts-the-design.md) — `Done`
 - **B044** — [Any web page in the operator's browser can reach the server (no Origin check)](./backlog/B044-cross-origin-requests-reach-the-server.md) — `Done`
 - **B045** — [The agent record still carries legacy fields and migrates on every read](./backlog/B045-agent-record-legacy-fields.md) — `Done` (registry schema 1: one-time migration, model on agent.model, AgentView)
-- **B046** — [A deleted agent's device key stays in its backup, and export leaves devices behind](./backlog/B046-device-key-in-agent-backup.md) — `Todo` (see F081)
+- **B046** — [A deleted agent's device key stays in its backup, and export leaves devices behind](./backlog/B046-device-key-in-agent-backup.md) — `Completed`
 - **B047** — [The agents CLI is refused on a host that has an access token](./backlog/B047-agent-cli-refused-with-access-token.md) — `Done` (calls itself by Tailscale address; workaround AIMAESTRO_API_BASE=localhost)
 - **B048** — [Creating an agent on another host makes its folder on this computer](./backlog/B048-agent-cli-remote-create-uses-local-paths.md) — `Done` (the target host makes the folder; plugin 1.19.51)
 - **B049** — [Attachments on a message to another host point at localhost](./backlog/B049-cross-host-attachments-point-at-localhost.md) — `Done` (the link names the sending host's mesh URL)

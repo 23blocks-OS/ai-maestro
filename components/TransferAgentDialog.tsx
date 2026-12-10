@@ -24,6 +24,8 @@ interface TransferResult {
   targetHost: string
   mode: 'move' | 'clone'
   error?: string
+  warning?: string
+  importResult?: { warnings?: string[] }
 }
 
 type TransferMode = 'move' | 'clone'
@@ -245,7 +247,10 @@ export default function TransferAgentDialog({
         />
         {/* Close button overlay for complete/error states */}
         {(status === 'complete' || status === 'error') && (
-          <div className="fixed bottom-8 left-1/2 transform -translate-x-1/2 z-50">
+          <div className="fixed bottom-8 left-1/2 transform -translate-x-1/2 z-50 flex flex-col items-center gap-3">
+            {status === 'complete' && [result?.warning, ...(result?.importResult?.warnings || [])].filter(Boolean).map(w => (
+              <p key={w} className="max-w-md text-sm text-amber-200 bg-gray-900 border border-amber-500/30 rounded-lg px-4 py-2">{w}</p>
+            ))}
             <button
               onClick={onClose}
               className="px-8 py-3 bg-gray-800 hover:bg-gray-700 text-white rounded-full font-medium shadow-xl transition-all border border-gray-700"

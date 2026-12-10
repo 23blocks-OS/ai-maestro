@@ -44,6 +44,7 @@ export interface AgentExportManifest {
     // AMP Identity support (v1.2.0)
     hasKeys?: boolean          // Has keys directory (Ed25519 keypair)
     hasRegistrations?: boolean // Has external provider registrations
+    devices?: 'included' | 'left-out' // It has devices (ADP); their key is in the export only when asked
     registrationProviders?: string[] // List of registered providers (e.g., ["crabmail"])
   }
   // Git repositories the agent works with (for cloning on import)
@@ -115,6 +116,7 @@ export interface AgentImportResult {
     // AMP Identity stats (v1.2.0)
     keysImported?: boolean       // Were keys imported?
     keysGenerated?: boolean      // Were new keys generated?
+    devicesImported?: boolean    // Were its devices and their key imported?
     registrationsImported?: number // Number of provider registrations imported
   }
   // Details about repository handling

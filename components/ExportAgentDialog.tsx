@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useDeviceCount } from '@/hooks/useDeviceCount'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Download, Package, FileArchive, Check, AlertCircle, Sparkles, Database, Mail, GitBranch, FileText, FolderArchive, Zap } from 'lucide-react'
 
@@ -56,6 +57,8 @@ export default function ExportAgentDialog({
 }: ExportAgentDialogProps) {
   // Base URL for API calls - empty for local, full URL for remote hosts
   const baseUrl = hostUrl || ''
+  const deviceCount = useDeviceCount(isOpen, baseUrl, agentId)
+  const [withDevices, setWithDevices] = useState(false)
   const [phase, setPhase] = useState<ExportPhase>('idle')
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -79,7 +82,7 @@ export default function ExportAgentDialog({
         setProgress(50)
       }, 1200)
 
-      const response = await fetch(`${baseUrl}/api/agents/${agentId}/export`)
+      const response = await fetch(`${baseUrl}/api/agents/${agentId}/export${deviceCount > 0 && withDevices ? '?devices=true' : ''}`)
 
       if (!response.ok) {
         throw new Error('Export failed')
@@ -119,6 +122,7 @@ export default function ExportAgentDialog({
       onClose()
       setPhase('idle')
       setDownloadUrl(null)
+      setWithDevices(false)
     }, 500)
   }
 
@@ -129,6 +133,7 @@ export default function ExportAgentDialog({
     onClose()
     setPhase('idle')
     setDownloadUrl(null)
+    setWithDevices(false)
   }
 
   const getMessage = () => {
@@ -227,6 +232,16 @@ export default function ExportAgentDialog({
                 )}
               </AnimatePresence>
             </div>
+
+            {phase === 'idle' && deviceCount > 0 && (
+              <label className="flex items-start gap-2 mb-6 text-sm text-gray-300">
+                <input type="checkbox" checked={withDevices} onChange={e => setWithDevices(e.target.checked)} className="mt-1" />
+                <span>
+                  Include its {deviceCount === 1 ? 'device' : `${deviceCount} devices`}
+                  <span className="block text-xs text-gray-400">The file then holds the key that controls them. Keep it private.</span>
+                </span>
+              </label>
+            )}
 
             {/* Status Message */}
             {phase !== 'idle' && (

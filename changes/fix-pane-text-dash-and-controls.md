@@ -1,0 +1,2 @@
+- Text typed into a pane that starts with "-" stays text: send-keys gets "--" before it (a chat message like "- fix this" was read as tmux flags and lost). Same for container agents.
+- Chat messages (dashboard, phone, voice, API, approved held messages) and scheduled prompts drop control characters before they are typed or pasted; line breaks stay.

@@ -11,6 +11,7 @@ import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSe
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
 import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER } from './lib/access-token.mjs'
 import { verifierDeclared } from './lib/modules.mjs'
+import { paneSafeText } from './lib/pane-text.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
 import { cerebellumOf } from './lib/agent-brain.mjs'
 import { parsePermissionMenu } from './lib/pane-permission.mjs'
@@ -1105,6 +1106,8 @@ async function sendChatMessage(sessionName, message, approved) {
 }
 
 async function sendChatMessageNow(sessionName, message) {
+  // The paste buffer is not bracketed, so \r or ESC in it would act as keys
+  message = paneSafeText(message)
   // A remote agent (another machine) has no pane here: type through its API, with the same guard and proof
   try {
     const { getAgentByName } = await import('./lib/agent-registry.ts')

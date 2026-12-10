@@ -15,7 +15,7 @@ import { hasHookReport } from '@/lib/session-idle'
 import { paneHoldsProgram } from '@/lib/pane-occupant'
 import { senderLabel } from '@/lib/sender-label'
 import { withPaneLock } from '@/lib/chat-verify.mjs'
-import { paneSafeLine } from '@/lib/pane-text'
+import { paneSafeLine } from '@/lib/pane-text.mjs'
 
 // Configuration (can be overridden via environment variables)
 const NOTIFICATIONS_ENABLED = process.env.NOTIFICATIONS_ENABLED !== 'false'

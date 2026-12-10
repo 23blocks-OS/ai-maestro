@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { paneSafeLine } from '@/lib/pane-text'
+import { paneSafeLine, paneSafeText } from '@/lib/pane-text.mjs'
 
 // Used where a sender's text is typed into a pane: AMP push notices, the inbox poll, canvas actions
 describe('paneSafeLine', () => {
@@ -11,5 +11,11 @@ describe('paneSafeLine', () => {
   })
   it('keeps ordinary text, quotes and emoji', () => {
     expect(paneSafeLine("🔴 [URGENT] it's \"fine\" — ok")).toBe("🔴 [URGENT] it's \"fine\" — ok")
+  })
+})
+
+describe('paneSafeText', () => {
+  it('keeps line breaks, turns \\r\\n into \\n and tabs into spaces, drops other controls', () => {
+    expect(paneSafeText('line 1\r\nline 2\rline 3\n\tx\x03\x1b[A\x9b')).toBe('line 1\nline 2\nline 3\n  x[A')
   })
 })

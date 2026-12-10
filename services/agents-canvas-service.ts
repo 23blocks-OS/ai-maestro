@@ -17,7 +17,7 @@ import type { Agent } from '@/types/agent'
 import { computeSessionName } from '@/types/agent'
 import { getRuntime } from '@/lib/agent-runtime'
 import { withPaneLock } from '@/lib/chat-verify.mjs'
-import { paneSafeLine } from '@/lib/pane-text'
+import { paneSafeLine } from '@/lib/pane-text.mjs'
 import { isA2uiFile } from '@/lib/a2ui-canvas'
 import { readPageTags, writePageTags, validateTags } from '@/lib/canvas-tags'
 

@@ -25,6 +25,9 @@ import { TmuxRuntime } from '@/lib/agent-runtime'
 
 const TARGET = 'pas-lola:0.0'
 
+// psmux (Windows) gets no '--' before typed text
+const DASHES = process.platform === 'win32' ? [] : ['--']
+
 describe('TmuxRuntime pane methods · the notification target', () => {
   let runtime: TmuxRuntime
 
@@ -36,7 +39,7 @@ describe('TmuxRuntime pane methods · the notification target', () => {
 
   it('sendKeys types literal text into the pane, as one argv entry', async () => {
     await runtime.sendKeys(TARGET, 'hello $(id)', { literal: true })
-    expect(tmuxMock).toHaveBeenCalledWith(['send-keys', '-t', TARGET, '-l', 'hello $(id)'])
+    expect(tmuxMock).toHaveBeenCalledWith(['send-keys', '-t', TARGET, '-l', ...DASHES, 'hello $(id)'])
   })
 
   it('sendKeys presses Enter in the pane', async () => {
@@ -64,7 +67,7 @@ describe('TmuxRuntime pane methods · the notification target', () => {
 
   it('still accepts a bare session name', async () => {
     await runtime.sendKeys('pas-lola', 'x', { literal: true })
-    expect(tmuxMock).toHaveBeenCalledWith(['send-keys', '-t', 'pas-lola', '-l', 'x'])
+    expect(tmuxMock).toHaveBeenCalledWith(['send-keys', '-t', 'pas-lola', '-l', ...DASHES, 'x'])
   })
 })
 

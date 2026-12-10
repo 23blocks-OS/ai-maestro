@@ -91,7 +91,8 @@ const sim = vi.hoisted(() => {
           if (op === 'cancel') p.inMode = false
           return ''
         }
-        if (rest[0] === '-l') { p.input += rest[1]; return '' }
+        // real tmux: '--' ends the options, the next argument is the text
+        if (rest[0] === '-l') { p.input += rest[1] === '--' ? rest[2] : rest[1]; return '' }
         if (rest[0] === '-N') { times = parseInt(rest[1], 10); rest = rest.slice(2) }
         for (let t = 0; t < times; t++) {
           for (const key of rest) {

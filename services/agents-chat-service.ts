@@ -11,6 +11,7 @@ import { getAgent } from '@/lib/agent-registry'
 import { getRuntime } from '@/lib/agent-runtime'
 import { isPaneAtBareShell, BARE_SHELL_MESSAGE } from '@/lib/pane-occupant'
 import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight } from '@/lib/chat-verify.mjs'
+import { paneSafeText } from '@/lib/pane-text.mjs'
 import {
   enqueueForSession,
   shouldUseAdditionalContext,
@@ -264,6 +265,8 @@ export async function sendChatMessage(
   if (!message || typeof message !== 'string') {
     return missingField('message')
   }
+  // Voice transcripts, approved held messages and API callers type here: control characters would act as keys
+  message = paneSafeText(message)
 
   const agent = getAgent(agentId)
   if (!agent) {

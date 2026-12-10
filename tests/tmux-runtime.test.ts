@@ -32,6 +32,8 @@ beforeEach(() => {
   tmuxSyncMock.mockReturnValue('')
 })
 
+// psmux (Windows) gets no '--': not verified there
+const DASHES = process.platform === 'win32' ? [] : ['--']
 const lastSyncArgs = () => tmuxSyncMock.mock.calls.at(-1)![0]
 const lastSyncOpts = () => tmuxSyncMock.mock.calls.at(-1)![1]
 const lastAsyncArgs = () => tmuxMock.mock.calls.at(-1)![0]
@@ -97,7 +99,7 @@ describe('sync operations keep the argv of the shell strings they replaced', () 
     rt.repeatKeySync(S, 'BSpace', 42, { timeout: 3000 })
     expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-N', '42', 'BSpace'])
     rt.sendLiteralSync(S, '1', { timeout: 3000 })
-    expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', '1'])
+    expect(lastSyncArgs()).toEqual(['send-keys', '-t', S, '-l', ...DASHES, '1'])
   })
 
   it('call session: has-session / kill-session (stdio ignored) and new-session -d -s S -c DIR', () => {
@@ -152,10 +154,10 @@ describe('async operations keep the argv of the execFile calls they replaced', (
 
   it('call session: send-keys -l TEXT, Enter, C-c, kill-session', async () => {
     await rt.sendLiteralAsync(S, 'hi $(id)', { timeout: 5000 })
-    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', 'hi $(id)'])
+    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', ...DASHES, 'hi $(id)'])
     // text that starts with '-' stays text (a chat message like "- fix this" was read as tmux flags)
     await rt.sendLiteralAsync(S, '-t other - fix this')
-    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', '--', '-t other - fix this'])
+    expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, '-l', ...DASHES, '-t other - fix this'])
     await rt.sendKeyAsync(S, 'Enter')
     expect(lastAsyncArgs()).toEqual(['send-keys', '-t', S, 'Enter'])
     await rt.killSessionAsync(S)

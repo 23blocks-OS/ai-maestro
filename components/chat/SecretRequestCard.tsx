@@ -67,7 +67,7 @@ export default function SecretRequestCard({ agentId, request, onDone }: Props) {
           </div>
           <p className="text-xs text-sky-100/80 mb-2">
             It goes to your local vault. It is not sent to the chat or the model; the agent is only told the name.
-            {request.note ? <span className="block mt-1 text-sky-200/70">Why: {request.note}</span> : null}
+            {request.note ? <span className="block mt-1 text-sky-200/70 break-words">Why: {request.note}</span> : null}
           </p>
           <label className="block text-[11px] text-sky-300/80 mb-0.5" htmlFor={`secret-name-${request.id}`}>Name</label>
           <input

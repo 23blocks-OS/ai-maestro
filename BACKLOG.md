@@ -210,7 +210,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B046** — [A deleted agent's device key stays in its backup, and export leaves devices behind](./backlog/B046-device-key-in-agent-backup.md) — `Todo` (see F081)
 - **B047** — [The agents CLI is refused on a host that has an access token](./backlog/B047-agent-cli-refused-with-access-token.md) — `In progress` (calls itself by Tailscale address; workaround AIMAESTRO_API_BASE=localhost)
 - **B048** — [Creating an agent on another host makes its folder on this computer](./backlog/B048-agent-cli-remote-create-uses-local-paths.md) — `Done` (the target host makes the folder; plugin 1.19.51)
-- **B049** — [Attachments on a message to another host point at localhost](./backlog/B049-cross-host-attachments-point-at-localhost.md) — `Todo` (recipient gets HTTP 410; workaround: text in the body)
+- **B049** — [Attachments on a message to another host point at localhost](./backlog/B049-cross-host-attachments-point-at-localhost.md) — `Done` (the link names the sending host's mesh URL)
 
 ## Unfiled
 

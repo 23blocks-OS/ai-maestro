@@ -34,6 +34,7 @@ import {
   type AttachmentRecord,
 } from '@/lib/amp-attachments'
 import { getAgentIdFromApiKey, extractApiKeyFromHeader } from '@/lib/amp-auth'
+import { getSelfHost } from '@/lib/hosts-config'
 import { serviceError, type ServiceResult, type ServiceErrorCode } from '@/services/service-errors'
 
 /**
@@ -46,9 +47,12 @@ function fail(code: ServiceErrorCode, status: number, message: string): ServiceR
   return serviceError(code, message, status)
 }
 
-/** Absolute base for URLs handed to other hosts. */
+/**
+ * Absolute base for URLs handed to other hosts: this host's mesh address, never localhost (B049). The token
+ * is signed here, so only this host can serve the file; on the recipient's host localhost is another server.
+ */
 function selfBase(): string {
-  return process.env.AIMAESTRO_PUBLIC_URL || `http://localhost:${process.env.PORT || 23000}`
+  return process.env.AIMAESTRO_PUBLIC_URL || getSelfHost().url.replace(/\/+$/, '')
 }
 
 function downloadUrl(id: string, ttlMs: number): string {

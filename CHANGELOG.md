@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.86] - 2026-12-10
+
+### Changed
+- A Claude Code agent whose turn ended while work it started in the background still runs (a command, a subagent, a monitor) shows Working instead of Ready, until that work ends (F138). Plugin 1.19.52.
+- Agents get a messaging identity on a computer with OpenSSL 4 (Git for Windows now ships 4.1.0): the AMP scripts accepted only 1.1.1 and 3.x and stopped without a message. Plugin 1.19.53.
+
 ## [0.107.85] - 2026-12-10
 
 ### Changed

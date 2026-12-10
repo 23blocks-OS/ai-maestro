@@ -15,6 +15,9 @@ const { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat } =
 const TOKEN = 'test-token-' + Math.random().toString(36).slice(2)
 const AMP_KEY = 'amp_live_sk_test_' + Math.random().toString(36).slice(2)
 const SESSION = 'aim-api-test-' + process.pid
+// A private tmux server for this run (tmux -L <socket>): the default server is never touched
+const SOCKET = `aim-agent-test-${process.pid}-${crypto.randomBytes(3).toString('hex')}`
+const T = (args) => execFileSync('tmux', ['-L', SOCKET, ...args], { encoding: 'utf8' })
 const hasTmux = (() => { try { execFileSync('tmux', ['-V'], { stdio: 'ignore' }); return true } catch { return false } })()
 
 let tmp, home, ampDir, server, base
@@ -76,13 +79,13 @@ before(async () => {
   fs.mkdirSync(path.join(tmp, 'ws'))
   server = await createAgentServer({
     port: 0, agentId: 'bob', sessionName: SESSION, workspace: path.join(tmp, 'ws'), token: TOKEN,
-    hostUrl: host.url, ampDir, home,
+    hostUrl: host.url, ampDir, home, tmuxSocket: SOCKET,
   })
   base = `http://127.0.0.1:${(await server.listen(0)).port}`
 })
 
 after(async () => {
-  if (hasTmux) { try { execFileSync('tmux', ['kill-session', '-t', `=${SESSION}`], { stdio: 'ignore' }) } catch {} }
+  if (hasTmux) { try { execFileSync('tmux', ['-L', SOCKET, 'kill-server'], { stdio: 'ignore' }) } catch {} }
   await server.close()
   await new Promise((r) => host.server.close(r))
   fs.rmSync(tmp, { recursive: true, force: true })
@@ -196,16 +199,17 @@ test('a failed pull writes and acknowledges nothing', async () => {
   assert.equal(host.queue.length, 1)
 })
 
-test('an unsafe id is neither written nor acknowledged', async () => {
+test('an unsafe id is not written, but it is acknowledged so it cannot stall the queue', async () => {
   host.queue = [pending('../x'), pending('a.b'), pending('ok_d1')]
   const r = await server.pullMessages()
   assert.deepEqual([r.written, r.skipped], [1, 2])
-  assert.deepEqual(host.acks, ['ok_d1'])
+  assert.deepEqual(host.acks, ['../x', 'a.b', 'ok_d1'])
+  assert.equal(host.queue.length, 0)
   assert.ok(!fs.existsSync(path.join(ampDir, 'messages', 'x.json')))
 })
 
 test('without an AMP registration nothing is pulled', async () => {
-  const s = await createAgentServer({ port: 0, agentId: 'n', sessionName: 'n', workspace: tmp, token: TOKEN, hostUrl: host.url, ampDir: path.join(tmp, 'none'), home })
+  const s = await createAgentServer({ port: 0, agentId: 'n', sessionName: 'n', workspace: tmp, token: TOKEN, hostUrl: host.url, ampDir: path.join(tmp, 'none'), home, tmuxSocket: SOCKET })
   host.queue = [pending('msg_e1')]
   const r = await s.pullMessages()
   assert.equal(r.reason, 'no AMP registration')
@@ -223,7 +227,7 @@ test('/api/input refuses a repeat outside 1 to 200', async () => {
 const readStored = (id) => JSON.parse(fs.readFileSync(inboxFile(id), 'utf8'))
 const record = (over = {}) => ({ state: 'verified', trust: 'verified', method: 'ed25519', key_fingerprint: 'SHA256:x', payload_sha256: 'h', checked_at: '2026-12-09T00:00:02Z', ...over })
 
-test("trust follows deliver()'s rule: verification.trust first", async () => {
+test('trust is the record\'s verification.trust', async () => {
   host.queue = [{ ...pending('msg_t1'), verification: record({ state: 'no_key', trust: 'external', reason: 'no_key' }) }]
   await server.pullMessages()
   const stored = readStored('msg_t1')
@@ -237,7 +241,7 @@ test('a verified record gives the payload hash and check time, as deliver() stor
   assert.deepEqual(readStored('msg_t2').security, { trust_level: 'verified', injection_flags: [], payload_hash: 'h', verified_at: '2026-12-09T00:00:02Z' })
 })
 
-test('without a record: a sender key means verified, no key means untrusted', async () => {
+test('without a record the entry is untrusted, whatever its sender key says', async () => {
   host.queue = [
     { ...pending('msg_t3'), sender_public_key: 'ab12' },
     { ...pending('msg_t4'), sender_public_key: 'verified' },
@@ -245,8 +249,8 @@ test('without a record: a sender key means verified, no key means untrusted', as
     (() => { const m = pending('msg_t6'); delete m.sender_public_key; return m })(),
   ]
   await server.pullMessages()
-  assert.equal(readStored('msg_t3').security.trust_level, 'verified')
-  assert.equal(readStored('msg_t4').security.trust_level, 'verified')
+  assert.equal(readStored('msg_t3').security.trust_level, 'untrusted')
+  assert.equal(readStored('msg_t4').security.trust_level, 'untrusted')
   assert.equal(readStored('msg_t5').security.trust_level, 'untrusted')
   assert.equal(readStored('msg_t6').security.trust_level, 'untrusted')
   assert.equal(readStored('msg_t5').local.verification, undefined)
@@ -329,7 +333,7 @@ test('installAmpIdentity writes amp-init.sh\'s layout, 0600, and the pull uses i
   assert.equal(installAmpIdentity(cfg).installed, false)
 
   // The pull authenticates with the installed key
-  const s2 = await createAgentServer({ port: 0, agentId: 'rita', sessionName: 'x', workspace: tmp, token: TOKEN, hostUrl: host.url, ampDir: amp, home })
+  const s2 = await createAgentServer({ port: 0, agentId: 'rita', sessionName: 'x', workspace: tmp, token: TOKEN, hostUrl: host.url, ampDir: amp, home, tmuxSocket: SOCKET })
   const seen = []
   const orig = host.server.listeners('request')[0]
   host.server.removeAllListeners('request')
@@ -392,6 +396,56 @@ test('the heartbeat presents AIMAESTRO_HOST_TOKEN when set (remote agent), else 
   assert.deepEqual(seen, ['Bearer host-tok', 'Bearer agent-tok'])
 })
 
+test('the notification line carries no control byte (C0, DEL, C1)', () => {
+  const line = server.formatNotification({
+    envelope: { id: 'm1', from: 'a\x03b', subject: 'x\x03y\x1b[31m\x15\x04\x7f\x85z' },
+    payload: { message: 'q\x03\x1b[2J\x9bw' },
+    security: { trust_level: 'verified' },
+  })
+  assert.ok(!/[\x00-\x1f\x7f-\x9f]/.test(line), JSON.stringify(line))
+  assert.match(line, /xy\[31mz/)
+})
+
+test('a JSON body that is not an object is a 400, not a 500', async () => {
+  for (const route of ['/api/input', '/api/wake']) {
+    for (const body of ['null', '[]', '7', '"x"']) assert.equal((await post(route, body)).status, 400, `${route} ${body}`)
+  }
+})
+
+test('transcripts: ~/.gemini/tmp is served, ~/.gemini itself (oauth_creds.json) is not', async () => {
+  fs.mkdirSync(path.join(home, '.gemini', 'tmp', 'h1'), { recursive: true })
+  fs.writeFileSync(path.join(home, '.gemini', 'tmp', 'h1', 'chat.json'), '{}')
+  fs.writeFileSync(path.join(home, '.gemini', 'oauth_creds.json'), '{"secret":1}')
+  const list = await (await get('/api/transcripts')).json()
+  assert.ok(list.some((f) => f.path === path.join('.gemini', 'tmp', 'h1', 'chat.json')))
+  assert.ok(!list.some((f) => f.path.includes('oauth_creds')))
+  assert.equal((await get('/api/transcripts/file?path=' + encodeURIComponent('.gemini/oauth_creds.json'))).status, 404)
+})
+
+test('a session name outside ^[a-zA-Z0-9_-]+$ is refused at startup', async () => {
+  for (const sessionName of ['a b', 'x;y', '-t', 'a:b', '']) {
+    await assert.rejects(createAgentServer({ port: 0, agentId: 'n', sessionName, workspace: tmp, token: TOKEN, tmuxSocket: SOCKET }), /TMUX_SESSION_NAME/)
+  }
+})
+
+test("another provider's key is never sent to the host", async () => {
+  const amp = path.join(tmp, 'crab')
+  fs.mkdirSync(path.join(amp, 'registrations'), { recursive: true })
+  fs.writeFileSync(path.join(amp, 'registrations', 'crabmail.ai.json'), JSON.stringify({ provider: 'crabmail.ai', apiUrl: 'https://api.crabmail.ai/v1', apiKey: 'crab_key' }))
+  const s3 = await createAgentServer({ port: 0, agentId: 'c', sessionName: 'c', workspace: tmp, token: TOKEN, hostUrl: host.url, ampDir: amp, home, tmuxSocket: SOCKET })
+  const seen = []
+  const orig = host.server.listeners('request')[0]
+  host.server.removeAllListeners('request')
+  host.server.on('request', (req, res) => { seen.push(req.headers.authorization); orig(req, res) })
+  try {
+    assert.equal((await s3.pullMessages()).reason, 'no AMP registration')
+  } finally {
+    host.server.removeAllListeners('request')
+    host.server.on('request', orig)
+  }
+  assert.deepEqual(seen, [])
+})
+
 // ── tmux ──
 
 test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !hasTmux && 'tmux not installed' }, async () => {
@@ -425,18 +479,57 @@ test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !h
   assert.ok((await waitFor('\nk\n')).includes('\nk\n'), 'echo qqqqq became echo k')
 
   // A pulled message reaches the pane with notification-service's line: [#ref] [MESSAGE] subject — from sender — body
-  host.queue = [pending('msg_notify_77777777')] // a sender key and no record: verified, by deliver()'s rule
+  host.queue = [{ ...pending('msg_notify_77777777'), verification: record() }]
   let r = await server.pullMessages()
   assert.equal(r.notified, 1)
   const pane = await waitFor('[#77777777] [MESSAGE] Subject msg_notify_77777777 — from alice@acme.aimaestro.local — Body of')
   assert.ok(pane.includes('[#77777777] [MESSAGE] Subject msg_notify_77777777 — from alice@acme.aimaestro.local — Body of msg_notify_77777777'))
 
   // Not verified: the body reaches the pane inside the backstop wrapper, as for a local agent
-  host.queue = [{ ...pending('msg_notify_88888888'), sender_public_key: '' }]
+  host.queue = [pending('msg_notify_88888888')] // no record: untrusted
   r = await server.pullMessages()
   assert.equal(r.notified, 1)
   const pane2 = await waitFor('[#88888888]')
   assert.match(pane2.replace(/\s+/g, ' '), /\[#88888888\] \[MESSAGE\] Subject msg_notify_88888888 — from alice@acme\.aimaestro\.local — <external-content source="unknown" sender="alice@acme\.aimaestro\.local" trust="untrusted"/)
+
+  // 3. argv: text starting with '-' is typed, not parsed as a flag; a trailing ';' is typed, not a separator
+  assert.equal((await post('/api/input', { text: '-tfoo x;', enter: false })).status, 200)
+  assert.ok((await waitFor('-tfoo x;')).includes('-tfoo x;'))
+  assert.equal((await post('/api/input', { text: 'C-u', literal: false, enter: false })).status, 200)
+  assert.equal((await post('/api/input', { text: '-tbar', enter: false })).status, 200)
+  assert.ok((await waitFor('-tbar')).includes('-tbar'))
+  assert.equal((await post('/api/input', { text: 'C-u', literal: false, enter: false })).status, 200)
+  assert.equal((await post('/api/input', { text: 'x;', literal: false, repeat: 2 })).status, 400)
+  assert.equal((await post('/api/input', { text: '-t', literal: false })).status, 400)
+
+  // 2. A menu on screen: the notification waits (no keys typed) and goes in on a later cycle
+  T(['send-keys', '-t', `${SESSION}:0.0`, '-l', '--', `node -e "console.log('Do you want to proceed?\\n❯ 1. Yes\\n  2. No\\n\\nEsc to cancel'); setTimeout(()=>{}, 60000)"`])
+  T(['send-keys', '-t', `${SESSION}:0.0`, 'Enter'])
+  await waitFor('Esc to cancel')
+  for (let i = 0; i < 20 && !(await (await get('/api/status')).json()).running; i++) await new Promise((r) => setTimeout(r, 100))
+  host.queue = [{ ...pending('msg_menu_99999999'), verification: record() }]
+  r = await server.pullMessages()
+  assert.deepEqual([r.written, r.notified, r.deferred, r.acknowledged], [1, 0, 1, 1])
+  await new Promise((r2) => setTimeout(r2, 400))
+  assert.ok(!(await (await get('/api/capture?lines=80')).json()).text.includes('[#99999999]'), 'nothing typed into the menu')
+  T(['send-keys', '-t', `${SESSION}:0.0`, 'C-c'])
+  for (let i = 0; i < 20 && (await (await get('/api/status')).json()).running; i++) await new Promise((r2) => setTimeout(r2, 100))
+  r = await server.pullMessages()
+  assert.equal(r.notified, 1, 'the deferred notice goes in once the menu is gone')
+  assert.ok((await waitFor('[#99999999]')).includes('[#99999999]'))
+
+  // 1. Control bytes in a subject or a body reach the pane as nothing: the shell was not interrupted
+  host.queue = [{ ...pending('msg_ctl_aaaaaaaa'), verification: record(), envelope: { ...pending('msg_ctl_aaaaaaaa').envelope, subject: 'Sub\x03j\x1b[31m' }, payload: { type: 'request', message: 'bo\x03dy\x1b[2J\x15\x04\x7f\x9bend' } }]
+  r = await server.pullMessages()
+  assert.equal(r.notified, 1)
+  const pane3 = (await waitFor('[#aaaaaaaa]')).replace(/\s+/g, ' ')
+  assert.match(pane3, /\[#aaaaaaaa\] \[MESSAGE\] Subj\[31m — from alice@acme\.aimaestro\.local — body\[2Jend/)
+
+  // 4. The private server holds the session; the default server does not
+  assert.ok(T(['list-sessions', '-F', '#{session_name}']).split('\n').includes(SESSION))
+  let onDefault = true
+  try { execFileSync('tmux', ['has-session', '-t', `=${SESSION}`], { stdio: 'ignore' }) } catch { onDefault = false }
+  assert.equal(onDefault, false)
 
   res = await post('/api/hibernate', {})
   assert.deepEqual(await res.json(), { stopped: true })

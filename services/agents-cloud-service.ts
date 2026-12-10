@@ -164,7 +164,7 @@ function copyTerraformModule(provider: CloudProviderType, workDir: string): void
       fs.copyFileSync(pkgSrc, path.join(workDir, 'agent-package.json'))
     }
     // agent-server.js loads lib/access-token.mjs and lib/origin-guard.mjs from beside itself
-    for (const lib of ['access-token.mjs', 'origin-guard.mjs']) {
+    for (const lib of ['access-token.mjs', 'origin-guard.mjs', 'pane-permission.mjs', 'observed-permission.mjs', 'pane-approval.mjs', 'transcript-copilot.mjs']) {
       const src = path.join(containerDir, 'lib', lib)
       if (fs.existsSync(src)) fs.copyFileSync(src, path.join(workDir, `agent-lib-${lib}`))
     }

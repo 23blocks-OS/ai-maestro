@@ -55,6 +55,22 @@ cat > /app/lib/origin-guard.mjs << 'ORIGINGUARDEOF'
 ${agent_origin_guard}
 ORIGINGUARDEOF
 
+cat > /app/lib/pane-permission.mjs << 'AGENT_PANE_PERMISSIONEOF'
+${agent_pane_permission}
+AGENT_PANE_PERMISSIONEOF
+
+cat > /app/lib/observed-permission.mjs << 'AGENT_OBSERVED_PERMISSIONEOF'
+${agent_observed_permission}
+AGENT_OBSERVED_PERMISSIONEOF
+
+cat > /app/lib/pane-approval.mjs << 'AGENT_PANE_APPROVALEOF'
+${agent_pane_approval}
+AGENT_PANE_APPROVALEOF
+
+cat > /app/lib/transcript-copilot.mjs << 'AGENT_TRANSCRIPT_COPILOTEOF'
+${agent_transcript_copilot}
+AGENT_TRANSCRIPT_COPILOTEOF
+
 # ── 5. Install Node.js dependencies ──────────────────────────────────────────
 echo "[5/10] Installing Node.js dependencies (ws, node-pty)..."
 cd /app && npm install --production

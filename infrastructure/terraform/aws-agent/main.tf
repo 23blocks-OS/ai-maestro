@@ -99,6 +99,10 @@ resource "aws_instance" "agent" {
     agent_package_json = file("${path.module}/agent-package.json")
     agent_access_token = file("${path.module}/agent-lib-access-token.mjs")
     agent_origin_guard = file("${path.module}/agent-lib-origin-guard.mjs")
+    agent_pane_permission     = file("${path.module}/agent-lib-pane-permission.mjs")
+    agent_observed_permission = file("${path.module}/agent-lib-observed-permission.mjs")
+    agent_pane_approval       = file("${path.module}/agent-lib-pane-approval.mjs")
+    agent_transcript_copilot  = file("${path.module}/agent-lib-transcript-copilot.mjs")
     nginx_config       = templatefile("${path.module}/nginx.conf.tpl", {
       domain_name = var.domain_name
       agent_name  = var.agent_name

@@ -89,7 +89,8 @@ Agent can now:
 | `AGENT_ID` | random | The agent's id (or name) in the host's registry |
 | `AGENT_TOKEN` | - | Bearer token required on every request from off loopback, including the `/term` upgrade. Without it (or `AGENT_TOKEN_FILE`) the server listens on `127.0.0.1` only |
 | `AGENT_TOKEN_FILE` | - | File holding the token (first line), used when `AGENT_TOKEN` is not set. AI Maestro writes it to `~/.aimaestro/agents/<agent id>/agent-token` and mounts that folder |
-| `TMUX_SESSION_NAME` | `agent-session` | Name of tmux session |
+| `TMUX_SESSION_NAME` | `agent-session` | Name of tmux session: `^[a-zA-Z0-9_-]+$`, not starting with `-`; checked at start |
+| `TMUX_SOCKET` | - | The tmux server to use: a name (`tmux -L`) or a path (`tmux -S`). Empty is the default server. The tests run on a private one |
 | `WORKSPACE` | `/workspace` | Working directory for agent |
 | `AGENT_PORT` | `23000` | HTTP and WebSocket port |
 | `AI_TOOL` | - | Program to start in the session at boot (empty = shell only) |
@@ -118,17 +119,17 @@ JSON in and out. `GET /health` is open; everything else needs the token off loop
 |-------|------|
 | `GET /health` | `{"status":"ok"}` |
 | `GET /term` | Terminal WebSocket (node-pty bridge to tmux) |
-| `POST /api/input` | `{text, enter=true, literal=true, repeat=1}`: tmux send-keys into the session; `repeat` (1 to 200) sends the keys that many times in one call, for example `{text:'BSpace', literal:false, repeat:n}` |
+| `POST /api/input` | `{text, enter=true, literal=true, repeat=1}`: tmux send-keys into the session; `repeat` (1 to 200) sends the keys that many times in one call, for example `{text:'BSpace', literal:false, repeat:n}`. A literal text is typed after `--` with a trailing `;` sent as hex; a non-literal text must be one tmux key name |
 | `GET /api/capture?lines=200` | `{text}`: the pane's last lines |
 | `GET /api/status` | `{agentId, session, program, running, lastActivity}` |
 | `POST /api/wake` | `{program, args=[], cwd}`: create the session if missing and start the program (`claude`, `codex`, `gemini`, `grok`, `copilot`, `pi`, `opencode`, `openclaw`, `cursor`, `aider`, or `none` for a shell). `{started, program}` |
 | `POST /api/hibernate` | Stop the program and the session. `{stopped}` |
-| `GET /api/transcripts` | `[{path, size, mtime}]` under `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini` (paths relative to `$HOME`) |
+| `GET /api/transcripts` | `[{path, size, mtime}]` under `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/tmp` (paths relative to `$HOME`; `~/.gemini` itself holds credentials and is not served) |
 | `GET /api/transcripts/file?path=<relative>` | The file's bytes, only inside those folders (max 50 MB) |
 
 ## Messages
 
-Messages arrive through AMP, not through a route of this server. Every 60 s, after the heartbeat, the server pulls `GET /api/v1/messages/pending` from `AIMAESTRO_HOST_URL` with the agent's own AMP key (from its registration in `AMP_DIR/registrations/`), writes each message to `AMP_DIR/messages/inbox/<sender>/<id>.json` the way AI Maestro's inbox writer does (so `amp-inbox.sh` reads it), types the same notification line a local agent gets into the session, and then acknowledges with `POST /api/v1/messages/pending/ack`. A message written but not acknowledged comes back on the next pull and is recognised by its file. The trust is decided by the host's rule for a local delivery (`deliver()`): `trust = verification?.trust ?? (sender_public_key ? 'verified' : 'untrusted')`, and operator authority only when the entry's top-level `operator` is `true`. The relay entry's `verification` is stored as `local.verification` and the top-level `security` is built from it, as for a local delivery. The body of anything not verified reaches the pane inside the same `<external-content>` wrapper a local agent gets.
+Messages arrive through AMP, not through a route of this server. Every 60 s, after the heartbeat, the server pulls `GET /api/v1/messages/pending` from `AIMAESTRO_HOST_URL` with the agent's own AMP key (from its registration in `AMP_DIR/registrations/`), writes each message to `AMP_DIR/messages/inbox/<sender>/<id>.json` the way AI Maestro's inbox writer does (so `amp-inbox.sh` reads it), types the same notification line a local agent gets into the session, and then acknowledges with `POST /api/v1/messages/pending/ack`. A message written but not acknowledged comes back on the next pull and is recognised by its file. The trust is the host's record: `verification.trust`, and `untrusted` when an entry has no record (a remote agent's entries always carry one). Operator authority only when the entry's top-level `operator` is `true`. The relay entry's `verification` is stored as `local.verification` and the top-level `security` is built from it, as for a local delivery. The body of anything not verified reaches the pane inside the same `<external-content>` wrapper a local agent gets. The notification line carries no control byte (C0, DEL, C1). Before typing, the server reads the pane: when a permission or choice menu is on screen, or a turn is in progress (`esc to interrupt`), the notice waits for the next cycle (the message is already in the inbox and acknowledged). Notifications and `/api/input`/`/api/wake` share one lock, so nothing lands between a caller's text and its Enter. A pending entry with an unsafe id or sender is acknowledged without being written, so it cannot stall the queue.
 
 **The loopback allowance and forwarders.** Inside the container, a request from loopback with no proxy header (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) needs no token. A forwarder that dials the server again from inside the container's network namespace and drops those headers therefore bypasses the token: `kubectl port-forward`, `docker exec ... curl`, a sidecar that strips headers. Treat access to the container's namespace as access to the agent.
 

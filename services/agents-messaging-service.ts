@@ -58,6 +58,7 @@ import { getHosts, getSelfHostId, isSelf } from '@/lib/hosts-config'
 import { getPublicUrl } from '@/lib/host-sync'
 import type { AddAMPAddressRequest, AddEmailAddressRequest, EmailConflictError, EmailIndexResponse, FederatedEmailIndexResponse } from '@/types/agent'
 import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed } from '@/services/service-errors'
+import { queueFullRefusal } from '@/lib/amp-relay'
 import { connectedPeerItems } from '@/services/shared-state'
 import { type Caller, checkMailbox, checkSender, senderViaOf } from '@/lib/caller-identity'
 
@@ -269,6 +270,8 @@ export async function sendMessage(
         verified: result.verified ?? false,
         ...(result.verifiedBy ? { verifiedBy: result.verifiedBy } : {}),
         ...(result.deferred ? { deferred: true } : {}),
+        // Stored for the agent to pull (a remote agent): not delivered yet
+        ...(result.queued ? { queued: true } : {}),
         ...(result.wakeAttempts ? { wakeAttempts: result.wakeAttempts } : {}),
       },
       status: 201,
@@ -276,6 +279,8 @@ export async function sendMessage(
   } catch (error) {
     console.error('Failed to send message:', error)
     if (error instanceof PolicyDeniedError) return policyDeniedResult(error.decision)
+    const full = queueFullRefusal(error)
+    if (full) return full
     return operationFailed('send message', (error as Error).message)
   }
 }
@@ -386,6 +391,8 @@ export async function forwardMessage(
   } catch (error) {
     console.error('Failed to forward message:', error)
     if (error instanceof PolicyDeniedError) return policyDeniedResult(error.decision)
+    const full = queueFullRefusal(error)
+    if (full) return full
     return operationFailed('forward message', (error as Error).message)
   }
 }

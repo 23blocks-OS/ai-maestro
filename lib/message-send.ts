@@ -30,6 +30,7 @@ import { agentParty, checkPolicy, holdForApproval, resolveParty } from '@/lib/po
 import { PolicyDeniedError, type PolicyParty } from '@/lib/policy'
 import type { Message } from '@/lib/messageQueue'
 import type { SenderVia } from '@/lib/caller-identity'
+import { isRemoteAgent } from '@/lib/remote-agent-client'
 
 // Re-export Message type for consumers
 export type { Message } from '@/lib/messageQueue'
@@ -134,11 +135,27 @@ async function throwIfHeld(res: Response, host: string | null): Promise<void> {
 export interface SendOutcome {
   message: Message
   notified: boolean
+  /** Stored in the relay queue for the agent to pull (a remote or AMP-external agent): not delivered yet */
+  queued?: boolean
   verified?: boolean
   verifiedBy?: string
   deferred?: boolean
   wakeAttempts?: DeliveryResult['wakeAttempts']
 }
+
+/**
+ * Does this local recipient pull its messages from the relay queue instead of getting deliver()?
+ * A remote agent (another machine) always does: deliver() refuses it. An AMP-external agent does while it has no
+ * online session. Used by sendFromUI and forwardFromUI alike.
+ */
+export function pullsFromRelay(agent: ReturnType<typeof getAgent>, sessionName: string | undefined | null): { relay: boolean; remote: boolean } {
+  const remote = isRemoteAgent(agent)
+  const external = agent?.metadata?.amp?.registeredVia === 'amp-v1-api'
+  const noSession = !sessionName || !agent?.sessions?.some((s: any) => s.status === 'online')
+  return { relay: remote || (external && noSession), remote }
+}
+
+// ============================================================================
 // sendFromUI
 // ============================================================================
 
@@ -292,6 +309,7 @@ export async function sendFromUI(options: SendFromUIOptions): Promise<SendOutcom
 
   // ── Routing ──────────────────────────────────────────────────────────
   let notified = false
+  let queued = false
   let wake: Partial<DeliveryResult> = {}
 
   // Check for remote recipient
@@ -351,17 +369,18 @@ export async function sendFromUI(options: SendFromUIOptions): Promise<SendOutcom
     }
   } else {
     // Local recipient
-    const recipientFullAgent = getAgent(toResolved.agentId)
-    const isAMPExternalAgent = recipientFullAgent?.metadata?.amp?.registeredVia === 'amp-v1-api'
-    const hasNoActiveSession = !toResolved.sessionName ||
-      !recipientFullAgent?.sessions?.some((s: any) => s.status === 'online')
+    const relay = pullsFromRelay(getAgent(toResolved.agentId), toResolved.sessionName)
 
-    if (isAMPExternalAgent && hasNoActiveSession) {
-      // Queue to AMP relay for external agent to poll
-      console.log(`[MessageSend] Recipient ${toResolved.alias} is AMP external agent - queuing to relay`)
+    if (relay.relay) {
+      // Queue to the AMP relay for the agent to pull
+      console.log(`[MessageSend] Recipient ${toResolved.alias} pulls from the relay (${relay.remote ? 'remote agent' : 'AMP external agent'}) - queuing`)
       const { envelope, payload } = buildAMPEnvelope(message)
-      const senderPublicKey = message.amp?.senderPublicKey || ''
+      // A remote agent's entry carries what deliver() would get (its trust rule: a key, or 'verified', means verified)
+      const senderPublicKey = relay.remote
+        ? (isFromVerified ? (options.amp?.senderPublicKey || 'verified') : '')
+        : (message.amp?.senderPublicKey || '')
       queueToAMPRelay(toResolved.agentId, envelope, payload, senderPublicKey)
+      queued = true
     } else {
       // Local delivery via deliver()
       const { envelope, payload } = buildAMPEnvelope(message)
@@ -400,6 +419,7 @@ export async function sendFromUI(options: SendFromUIOptions): Promise<SendOutcom
   return {
     message,
     notified,
+    ...(queued ? { queued: true } : {}),
     verified: wake.verified,
     verifiedBy: wake.verifiedBy,
     deferred: wake.deferred,
@@ -511,6 +531,7 @@ export async function forwardFromUI(options: ForwardFromUIOptions): Promise<Send
 
   // ── Routing ──────────────────────────────────────────────────────────
   let notified = false
+  let queued = false
   let wake: Partial<DeliveryResult> = {}
 
   let recipientIsRemote = false
@@ -568,16 +589,15 @@ export async function forwardFromUI(options: ForwardFromUIOptions): Promise<Send
     }
   } else {
     // Check if recipient is an AMP-external agent without active session
-    const recipientFullAgent = getAgent(toResolved.agentId)
-    const isAMPExternalAgent = recipientFullAgent?.metadata?.amp?.registeredVia === 'amp-v1-api'
-    const hasNoActiveSession = !toResolved.sessionName ||
-      !recipientFullAgent?.sessions?.some((s: any) => s.status === 'online')
+    const relay = pullsFromRelay(getAgent(toResolved.agentId), toResolved.sessionName)
 
-    if (isAMPExternalAgent && hasNoActiveSession) {
-      // Queue to AMP relay for external agent to poll
-      console.log(`[MessageSend] Forward recipient ${toResolved.alias} is AMP external agent - queuing to relay`)
+    if (relay.relay) {
+      // Queue to the AMP relay for the agent to pull
+      console.log(`[MessageSend] Forward recipient ${toResolved.alias} pulls from the relay (${relay.remote ? 'remote agent' : 'AMP external agent'}) - queuing`)
       const { envelope, payload } = buildAMPEnvelope(forwardedMessage)
-      queueToAMPRelay(toResolved.agentId, envelope, payload, '')
+      // deliver() gets 'verified' for a forward (always from a local agent); a remote agent's entry carries the same
+      queueToAMPRelay(toResolved.agentId, envelope, payload, relay.remote ? 'verified' : '')
+      queued = true
     } else {
       // Local delivery via deliver()
       const recipientName = toResolved.alias || toResolved.agentId
@@ -612,6 +632,7 @@ export async function forwardFromUI(options: ForwardFromUIOptions): Promise<Send
   return {
     message: forwardedMessage,
     notified,
+    ...(queued ? { queued: true } : {}),
     verified: wake.verified,
     verifiedBy: wake.verifiedBy,
     deferred: wake.deferred,

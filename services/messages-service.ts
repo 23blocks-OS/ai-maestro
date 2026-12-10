@@ -49,6 +49,7 @@ import {
 } from '@/lib/meeting-registry'
 import type { SidebarMode } from '@/types/team'
 import { type ServiceResult, missingField, notFound, invalidRequest, operationFailed } from '@/services/service-errors'
+import { queueFullRefusal } from '@/lib/amp-relay'
 import { type Caller, checkMailbox, checkNotAgent, checkSender, refusal, sameAgent, senderViaOf } from '@/lib/caller-identity'
 
 /** A mailbox or sender name -> the local agent's id, for the caller checks */
@@ -261,6 +262,8 @@ export async function sendMessage(params: SendMessageParams, caller?: Caller): P
         verified: result.verified ?? false,
         ...(result.verifiedBy ? { verifiedBy: result.verifiedBy } : {}),
         ...(result.deferred ? { deferred: true } : {}),
+        // Stored for the agent to pull (a remote agent): not delivered yet
+        ...(result.queued ? { queued: true } : {}),
         ...(result.wakeAttempts ? { wakeAttempts: result.wakeAttempts } : {}),
       },
       status: 201,
@@ -268,6 +271,8 @@ export async function sendMessage(params: SendMessageParams, caller?: Caller): P
   } catch (error) {
     console.error('Error sending message:', error)
     if (error instanceof PolicyDeniedError) return policyDeniedResult(error.decision)
+    const full = queueFullRefusal(error)
+    if (full) return full
     return operationFailed('send message', (error as Error).message)
   }
 }
@@ -401,6 +406,8 @@ export async function forwardMessage(params: ForwardMessageParams, caller?: Call
   } catch (error) {
     console.error('Error forwarding message:', error)
     if (error instanceof PolicyDeniedError) return policyDeniedResult(error.decision)
+    const full = queueFullRefusal(error)
+    if (full) return full
     return operationFailed('forward message', (error as Error).message)
   }
 }

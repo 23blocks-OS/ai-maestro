@@ -1,1 +1,0 @@
-- CI: the Windows install check waits up to 60 s for the agent's messaging identity instead of a fixed 10 s (it failed twice on slow runners).

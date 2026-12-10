@@ -1,1 +1,0 @@
-- File attachments on a message to an agent on another host can be downloaded there: the link names the sending host's mesh address instead of localhost (B049).

@@ -645,7 +645,7 @@ async function createAgentServer(cfg) {
 
       case 'POST /api/hibernate': {
         if (!(await sessionExists())) return sendJson(res, 200, { stopped: false })
-        for (const s of sessions.values()) s.clients.forEach((c) => c.close(1000, 'Hibernated'))
+        for (const s of sessions.values()) s.viewers.forEach((c) => c.close(1000, 'Hibernated'))
         await tmux(['kill-session', '-t', `=${SESSION_NAME}`])
         return sendJson(res, 200, { stopped: true })
       }
@@ -703,56 +703,51 @@ async function createAgentServer(cfg) {
     try { return await tmux(args) } catch { return tmux(args.filter((a) => a !== '-e')) }
   }
 
-  function sendHistory(ws, label) {
-    capture()
-      .then((stdout) => {
-        if (stdout && ws.readyState === 1) {
-          ws.send(stdout)
-          console.log(`  ✓ Sent ${stdout.length} bytes of ${label} to client`)
-        }
-      })
-      .catch((err) => console.error(`  ✗ Failed to capture pane:`, err.message))
-  }
-
   wss.on('connection', (ws, req) => {
     console.log(`\n[${new Date().toISOString()}] New WebSocket connection from ${req.socket.remoteAddress}`)
 
-    let ptyProcess = null
     const sessionKey = SESSION_NAME
+    ws.send(JSON.stringify({ type: 'connected', agentId: cfg.agentId, sessionName: SESSION_NAME }))
 
-    // Filled by the deferred-spawn block below for new sessions; null for reused sessions.
-    // pendingInput buffers 'input' messages that arrive before the first 'resize' triggers spawn.
-    // initFallbackTimer is cleared on close to avoid phantom-PTY leak if ws disconnects pre-spawn.
-    let deferredSpawn = null
-    let initFallbackTimer = null
+    let ptyProcess = null
+    // Input that arrives before the PTY exists
     const pendingInput = []
 
-    if (sessions.has(sessionKey)) {
-      const sessionData = sessions.get(sessionKey)
-      ptyProcess = sessionData.pty
-      sessionData.clients.add(ws)
-      console.log(`  → Reusing existing PTY; clients: ${sessionData.clients.size}`)
-      sendHistory(ws, 'history')
-    } else {
-      // Defer PTY spawn until the client's first resize gives the real viewport size, so TUIs do not render at
-      // 80x24 and then jump (broken-line wrap on first paint).
-      const spawnPty = (cols, rows) => {
-        if (sessions.has(sessionKey)) return  // already spawned by a sibling connect
-        if (initFallbackTimer) { clearTimeout(initFallbackTimer); initFallbackTimer = null }
-        console.log(`  → Spawning PTY at ${cols}x${rows}`)
+    const sizeOf = (cols, rows) => {
+      const c = Math.floor(Number(cols)), r = Math.floor(Number(rows))
+      return c > 1 && r > 1 && c <= 1000 && r <= 1000 ? { cols: c, rows: r } : null
+    }
+    // tmux ignores a size the PTY already has, and another viewer would keep the window (B001): one row and back
+    const resize = ({ cols, rows }) => {
+      try {
+        if (ptyProcess.cols === cols && ptyProcess.rows === rows && rows > 2) ptyProcess.resize(cols, rows - 1)
+        ptyProcess.resize(cols, rows)
+      } catch { /* the PTY just exited */ }
+    }
 
+    // The PTY starts at this viewer's size, so a TUI never draws at 80x24 first. size null: the viewer gave none.
+    const start = (size) => {
+      clearTimeout(sizeTimer)
+      if (ws.readyState !== 1) return
+      let session = sessions.get(sessionKey)
+      if (session) {
+        ptyProcess = session.pty
+        session.viewers.add(ws)
+        console.log(`  → Reusing existing PTY; viewers: ${session.viewers.size}`)
+        if (size) resize(size)
+      } else {
+        const { cols, rows } = size || { cols: 80, rows: 24 }
+        console.log(`  → Spawning PTY at ${cols}x${rows}`)
         const pty = require('node-pty')
         ptyProcess = pty.spawn('tmux', [...SOCKET, 'attach-session', '-t', `=${sessionKey}`], {
           name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: process.env,
         })
-        sessions.set(sessionKey, { pty: ptyProcess, clients: new Set([ws]) })
-
-        setTimeout(() => sendHistory(ws, 'initial content'), 150) // wait for tmux attach
+        // viewers: every open socket; clients: those that have their history and get the live output
+        session = { pty: ptyProcess, viewers: new Set([ws]), clients: new Set() }
+        sessions.set(sessionKey, session)
 
         ptyProcess.onData((data) => {
-          const sessionData = sessions.get(sessionKey)
-          if (!sessionData) return
-          sessionData.clients.forEach((client) => {
+          session.clients.forEach((client) => {
             if (client.readyState === 1) {
               try { client.send(data) } catch (err) { console.error(`  ✗ Error sending to client:`, err.message) }
             }
@@ -761,23 +756,29 @@ async function createAgentServer(cfg) {
 
         ptyProcess.onExit(({ exitCode, signal }) => {
           console.log(`\n[${new Date().toISOString()}] PTY exited (code ${exitCode}, signal ${signal})`)
-          const sessionData = sessions.get(sessionKey)
-          if (sessionData) {
-            sessionData.clients.forEach((client) => { if (client.readyState === 1) client.close(1000, 'PTY exited') })
-          }
-          sessions.delete(sessionKey)
+          session.viewers.forEach((client) => { if (client.readyState === 1) client.close(1000, 'PTY exited') })
+          if (sessions.get(sessionKey) === session) sessions.delete(sessionKey)
         })
-
-        if (pendingInput.length > 0) {
-          pendingInput.forEach((chunk) => ptyProcess.write(chunk))
-          pendingInput.length = 0
-        }
       }
 
-      // Fallback: legacy clients that never send resize get the historical 80x24.
-      initFallbackTimer = setTimeout(() => spawnPty(80, 24), 500)
-      deferredSpawn = spawnPty
+      pendingInput.splice(0).forEach((chunk) => ptyProcess.write(chunk))
+
+      // As the host's own terminal does (server.mjs): once tmux has drawn at the new size, the history, then live
+      // output, and history-complete, which the dashboard waits for before it sends its size. In between, the
+      // attach redraw is dropped: the history already has that screen.
+      setTimeout(async () => {
+        const history = await capture().catch((err) => { console.error(`  ✗ Failed to capture pane:`, err.message); return '' })
+        if (ws.readyState !== 1) return
+        if (history) ws.send(history.replace(/\r?\n/g, '\r\n'))
+        session.clients.add(ws)
+        ws.send(JSON.stringify({ type: 'history-complete' }))
+      }, 150)
     }
+
+    const query = new URL(req.url, 'http://agent.invalid').searchParams
+    const asked = sizeOf(query.get('cols'), query.get('rows'))
+    // No size in the URL: wait half a second for the first resize
+    const sizeTimer = setTimeout(() => start(asked), asked ? 0 : 500)
 
     ws.on('message', (message) => {
       let data
@@ -787,10 +788,10 @@ async function createAgentServer(cfg) {
           if (ptyProcess) ptyProcess.write(data.data)
           else pendingInput.push(data.data)
         } else if (data.type === 'resize') {
-          const cols = Number(data.cols), rows = Number(data.rows)
-          if (!(cols > 0 && rows > 0)) return
-          if (ptyProcess) ptyProcess.resize(cols, rows)
-          else if (deferredSpawn) deferredSpawn(cols, rows)
+          const size = sizeOf(data.cols, data.rows)
+          if (!size) return
+          if (ptyProcess) resize(size)
+          else start(size)
         } else if (data.type === 'ping') {
           ws.send(JSON.stringify({ type: 'pong' }))
         }
@@ -804,15 +805,16 @@ async function createAgentServer(cfg) {
     })
 
     ws.on('close', () => {
-      if (initFallbackTimer) { clearTimeout(initFallbackTimer); initFallbackTimer = null }
+      clearTimeout(sizeTimer)
       const sessionData = sessions.get(sessionKey)
       if (sessionData) {
         sessionData.clients.delete(ws)
-        if (sessionData.clients.size === 0) {
+        sessionData.viewers.delete(ws)
+        if (sessionData.viewers.size === 0) {
           // No clients left: clean up after a 30 s grace period.
           setTimeout(() => {
             const current = sessions.get(sessionKey)
-            if (current && current.clients.size === 0) {
+            if (current && current.viewers.size === 0) {
               current.pty.kill()
               sessions.delete(sessionKey)
             }
@@ -822,8 +824,6 @@ async function createAgentServer(cfg) {
     })
 
     ws.on('error', (error) => console.error(`WebSocket error:`, error.message))
-
-    ws.send(JSON.stringify({ type: 'connected', agentId: cfg.agentId, sessionName: SESSION_NAME }))
   })
 
   /** Listen beyond loopback only with a token; without one, 127.0.0.1. Resolves with the bound address. */
@@ -841,7 +841,7 @@ async function createAgentServer(cfg) {
 
   function close() {
     sessions.forEach((s) => {
-      s.clients.forEach((c) => c.close(1000, 'Server shutting down'))
+      s.viewers.forEach((c) => c.close(1000, 'Server shutting down'))
       try { s.pty.kill() } catch { /* already gone */ }
     })
     sessions.clear()

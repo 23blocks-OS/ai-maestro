@@ -1115,6 +1115,18 @@ export function heartbeat(
   return recordHeartbeat(agentId, agent, status, claudeSessionId, credentialSeen)
 }
 
+/**
+ * Whether `bearer` is the own token of this agent, for the access gate (B054). Only an agent that has one: an agent
+ * without a token, and an unknown agent, are never accepted.
+ */
+export async function isAgentBearer(agentId: string, bearer: string): Promise<boolean> {
+  const agent = getAgent(agentId)
+  if (!agent) return false
+  if (isRemoteAgent(agent)) return (await checkRemoteAgentBearer(agent, `Bearer ${bearer}`)) === null
+  const agentToken = readAgentToken(agent.id)
+  return !!agentToken && sameToken(bearer, agentToken)
+}
+
 function recordHeartbeat(
   agentId: string, agent: ReturnType<typeof getAgent>, status?: string, claudeSessionId?: string, credentialSeen?: unknown
 ): ServiceResult<{ success: boolean }> {

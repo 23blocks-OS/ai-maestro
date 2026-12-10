@@ -1,0 +1,36 @@
+/**
+ * F138: work an agent started in the background keeps it Working after its turn ends.
+ * The sequence is the one measured on Claude Code 2.1.341 (a background `sleep 25`): Stop lists the shell as
+ * running, Claude wakes the agent when it ends (UserPromptSubmit), and that turn's Stop lists none.
+ */
+import { describe, it, expect, afterEach } from 'vitest'
+import { createReplay, claude, type Replay } from './helpers/hook-replay'
+
+let r: Replay
+afterEach(() => r?.cleanup())
+
+const shell = { id: 'b1', type: 'shell', status: 'running', description: 'build', command: 'sleep 25' }
+
+describe('background work (F138)', () => {
+  it('stays Working while a background task runs, Ready after the turn that sees it end', async () => {
+    r = createReplay()
+    const out = await r.run([
+      claude('UserPromptSubmit'),
+      claude('Stop', { background_tasks: [shell] }),
+      claude('Notification'), // idle_prompt a minute later: the job still runs
+      claude('UserPromptSubmit'), // woken by the job's end
+      claude('Stop', { background_tasks: [] }),
+    ])
+    expect(out.map(o => o.status)).toEqual(['active', 'active', 'active', 'active', 'idle'])
+  })
+
+  it('a finished task, or none, settles as before', async () => {
+    r = createReplay()
+    const out = await r.run([
+      claude('UserPromptSubmit'),
+      claude('Stop', { background_tasks: [{ ...shell, status: 'completed' }] }),
+      claude('Notification'),
+    ])
+    expect(out.map(o => o.status)).toEqual(['active', 'idle', 'waiting_for_input'])
+  })
+})

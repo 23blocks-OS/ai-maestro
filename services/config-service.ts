@@ -43,6 +43,8 @@ const execFileAsync = promisify(execFile)
 
 export interface SystemConfig {
   version: string
+  /** The public API's version: docs/api/README.md says when it goes up */
+  apiVersion: number
   loggingEnabled: boolean
   platform: string
   nodeVersion: string
@@ -262,6 +264,7 @@ export function getSystemConfig(): ServiceResult<SystemConfig> {
   return {
     data: {
       version,
+      apiVersion: 1,
       loggingEnabled: globalLoggingEnabled,
       platform: os.platform(),
       nodeVersion: process.version,

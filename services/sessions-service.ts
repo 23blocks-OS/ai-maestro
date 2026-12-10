@@ -511,12 +511,15 @@ async function fetchLocalSessions(hostId: string): Promise<Session[]> {
     // Agents with session history (e.g. hibernated agents) are NOT standalone.
     // This block runs BEFORE Docker so heartbeat-enriched entries (with agentId,
     // standalone flag, real workingDirectory) win the name-uniqueness race.
+    // A remote agent (another machine) is listed here too, as a session with a terminal: its own tmux session,
+    // which /term reaches through server.mjs's cloud dispatch.
     try {
       const allAgents = loadAgents()
       for (const agent of allAgents) {
         const agentName = agent.name || agent.alias
         if (!agentName || sessions.find(s => s.name === agentName)) continue
-        if (agent.deployment?.type === 'cloud') continue
+        const remote = isRemoteAgent(agent)
+        if (agent.deployment?.type === 'cloud' && !remote) continue
         // The listing's own verdict (liveRuntime): a stream or a session outside AI Maestro runs, whatever its
         // history; an agent that once had tmux and now runs outside was online in /api/agents and missing here
         const heartbeatTs = agentActivity.get(agent.id)
@@ -530,11 +533,11 @@ async function fetchLocalSessions(hostId: string): Promise<Session[]> {
           status: age > 3 ? 'idle' : 'active',
           createdAt: agent.createdAt,
           lastActivity: new Date(heartbeatTs || Date.now()).toISOString(),
-          windows: 0,
+          windows: remote ? 1 : 0,
           hostId,
           version: AI_MAESTRO_VERSION,
           agentId: agent.id,
-          standalone: true,
+          ...(!remote && { standalone: true }),
         })
       }
     } catch (error) {

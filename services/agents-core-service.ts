@@ -998,6 +998,18 @@ export async function listAgents(): Promise<ServiceResult<{
             runtime,
             lastRuntime,
           }
+        : isOnline && isRemoteAgent(agent)
+        // A remote agent's session lives in its machine; its name opens the terminal there (server.mjs cloud dispatch)
+        ? {
+            status: 'online',
+            tmuxSessionName: agentName,
+            workingDirectory: agent.workingDirectory || primarySession?.workingDirectory,
+            lastActivity: new Date(heartbeatTs || Date.now()).toISOString(),
+            hostId,
+            hostName,
+            runtime,
+            lastRuntime,
+          }
         : isOnline
         ? {
             status: 'online',

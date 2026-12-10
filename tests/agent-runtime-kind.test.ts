@@ -102,6 +102,24 @@ describe('one lifecycle verdict (liveRuntime, lifecycleOf)', () => {
   })
 })
 
+describe('a remote agent (deployment.cloud.provider remote)', () => {
+  const remote = (status?: string, extra = {}) => ({ name: 'far', ...extra, deployment: { type: 'cloud', cloud: { provider: 'remote', ...(status && { status }) } } })
+
+  it('runs in its terminal while its heartbeat is fresh and AI Maestro has not hibernated it', () => {
+    expect(liveRuntime(remote(), { heartbeatTs: Date.now() - 1000 })).toBe('terminal')
+    expect(liveRuntime(remote('running'), { heartbeatTs: Date.now() - 1000 })).toBe('terminal')
+    expect(liveRuntime(remote('stopped'), { heartbeatTs: Date.now() - 1000 })).toBeNull()
+    expect(liveRuntime(remote(), { heartbeatTs: Date.now() - HEARTBEAT_LIVE_MS - 1 })).toBeNull()
+    expect(liveRuntime(remote(), {})).toBeNull()
+  })
+
+  it("never reads as stopped outside: an 'outside' it stored is its terminal", () => {
+    expect(lifecycleOf(remote(undefined, { lastRuntime: 'outside' }), null)).toBe('hibernated')
+    expect(lastRuntimeOf(remote(undefined, { lastRuntime: 'outside' }))).toBe('terminal')
+    expect(lifecycleOf(remote(undefined, { sessions: [] }), null)).toBe('never-run')
+  })
+})
+
 describe('canStart: one rule for every start', () => {
   it('refuses a terminal beside a stream, a stream beside a terminal, and either beside an outside session', () => {
     expect(canStart(agent, 'terminal')).toBeNull()

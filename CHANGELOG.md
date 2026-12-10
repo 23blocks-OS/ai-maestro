@@ -5,19 +5,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [0.107.86] - 2026-12-10
 
-### Changed
-- A Claude Code agent whose turn ended while work it started in the background still runs (a command, a subagent, a monitor) shows Working instead of Ready, until that work ends (F138). Plugin 1.19.52.
+### Added
+- **Background work counts as Working** (#1016, F138). A Claude Code agent whose turn ended while something it started still runs (a command, a subagent, a monitor) shows Working instead of Ready, until that work ends. After 15 minutes with no new event it shows Ready again. Claude Code only. Plugin 1.19.52.
+
+### Fixed
 - Agents get a messaging identity on a computer with OpenSSL 4 (Git for Windows now ships 4.1.0): the AMP scripts accepted only 1.1.1 and 3.x and stopped without a message. Plugin 1.19.53.
 
 ## [0.107.85] - 2026-12-10
 
-### Changed
-- CI: the Windows install check waits up to 60 s for the agent's messaging identity instead of a fixed 10 s (it failed twice on slow runners).
-- An agent at 95% of its weekly plan limit shows in Attention ("Weekly limit", with when it resets) and sends one phone push per account per weekly window, so you can switch its model or account before it stops.
+### Added
+- **Weekly limit alert** (#1012). An agent at 95% of its weekly plan limit shows in Attention ("Weekly limit", with when it resets) and sends one phone push per account per weekly window, so you can switch its model or account before it stops.
+
+### Fixed
 - File attachments on a message to an agent on another host can be downloaded there: the link names the sending host's mesh address instead of localhost (B049).
 - Text typed into a pane that starts with "-" stays text: send-keys gets "--" before it (a chat message like "- fix this" was read as tmux flags and lost). Same for container agents.
 - Chat messages (dashboard, phone, voice, API, approved held messages) and scheduled prompts drop control characters before they are typed or pasted; line breaks stay.
 - Creating an agent on another host (`AIMAESTRO_API_BASE=… aimaestro-agent.sh create`) makes its folder and starter files on that host, with that host's home for `~`, and nothing on this computer (B048). `POST /api/agents` takes `createFolder` and `permissions`. Plugin 1.19.51.
+
+### Changed
+- CI: the Windows install check waits up to 60 s for the agent's messaging identity instead of a fixed 10 s (it failed twice on slow runners).
 
 ## [0.107.84] - 2026-12-10
 

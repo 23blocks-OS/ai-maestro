@@ -1,6 +1,6 @@
 # F081 — An agent's devices follow it through export, import, moves and deletion
 
-**Status:** Todo
+**Status:** In Progress
 **Type:** Feature
 **Created:** 2026-11-05
 

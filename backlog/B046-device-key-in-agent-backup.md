@@ -1,6 +1,6 @@
 # B046 — A deleted agent's device key stays in its backup, and export leaves devices behind
 
-**Status:** Todo
+**Status:** Completed
 **Type:** Bug
 **Created:** 2026-12-09
 

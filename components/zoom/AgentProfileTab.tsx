@@ -875,6 +875,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
         agentId={agent.id}
         agentAlias={agent.name || ''}
         agentDisplayName={agent.label}
+        hostUrl={hostUrl}
       />
 
       {/* Avatar Picker */}

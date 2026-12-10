@@ -1348,6 +1348,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
           agentId={agent.id}
           agentAlias={agent.name || ''}
           agentDisplayName={agent.label}
+          hostUrl={hostUrl}
         />
       )}
 

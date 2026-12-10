@@ -1,7 +1,7 @@
 /**
  * Agent Export API
  *
- * GET  /api/agents/[id]/export — Export agent as ZIP download
+ * GET  /api/agents/[id]/export — Export agent as ZIP download (?devices=true adds its devices and their key)
  * POST /api/agents/[id]/export — Create transcript export job
  *
  * Thin wrapper — business logic in services/agents-transfer-service.ts
@@ -13,11 +13,11 @@ import { toResponse } from '@/app/api/_helpers'
 import { isServiceError } from '@/services/service-errors'
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const result = await exportAgentZip((await params).id)
+    const result = await exportAgentZip((await params).id, { devices: new URL(request.url).searchParams.get('devices') === 'true' })
 
     if (!result.data || isServiceError(result.data)) {
       return toResponse(result)

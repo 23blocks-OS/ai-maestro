@@ -1058,6 +1058,15 @@ function killAgentSessions(agent: Agent): void {
  * Backup location: ~/.aimaestro/backups/agents/{id}-{timestamp}/
  * Backs up: agent data dir, legacy message dirs, AMP dir, registry entry, AMP index entry.
  */
+/** The running device controller stops using a deleted or moved agent's key (it lives in server.mjs; B046). */
+export function dropAgentDevices(id: string): void {
+  try {
+    (globalThis as unknown as { _deviceHost?: { dropAgent?(id: string): void } })._deviceHost?.dropAgent?.(id)
+  } catch (error) {
+    console.warn(`[Agent Registry] Could not drop the devices of ${id}:`, error)
+  }
+}
+
 function backupAgentData(agent: Agent): string | null {
   const agentName = agent.name
   const backupBaseDir = path.join(AIMAESTRO_DIR, 'backups', 'agents')
@@ -1071,7 +1080,9 @@ function backupAgentData(agent: Agent): string | null {
     const agentDir = path.join(AGENTS_DIR, agent.id)
     if (fs.existsSync(agentDir)) {
       const backupAgentDir = path.join(backupDir, 'agent-data')
-      fs.cpSync(agentDir, backupAgentDir, { recursive: true, dereference: true })
+      // Never the key its devices trust (B046). The device list and the pictures stay
+      const deviceKey = path.join(agentDir, 'devices', 'identity.json')
+      fs.cpSync(agentDir, backupAgentDir, { recursive: true, dereference: true, filter: src => src !== deviceKey })
     }
 
     // Backup legacy message directories (~/.aimaestro/messages/{inbox,sent,archived}/{id}/)
@@ -1148,6 +1159,7 @@ export function deleteAgent(id: string, hard: boolean = false, opts: { keepSessi
     agents[agentIndex].status = 'deleted'
     saveAgents(agents)
     invalidateAgentCache()
+    dropAgentDevices(id)
 
     // Clean up AMP directory and index so deleted agents stop receiving messages
     try {
@@ -1178,6 +1190,7 @@ export function deleteAgent(id: string, hard: boolean = false, opts: { keepSessi
   const filtered = agents.filter(a => a.id !== id)
   saveAgents(filtered)
   invalidateAgentCache()
+  dropAgentDevices(id)
 
   // Clean up agent-specific directory (database, etc.)
   const agentDir = path.join(AGENTS_DIR, id)

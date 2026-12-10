@@ -39,7 +39,7 @@ describe('TmuxRuntime pane methods · the notification target', () => {
 
   it('sendKeys types literal text into the pane, as one argv entry', async () => {
     await runtime.sendKeys(TARGET, 'hello $(id)', { literal: true })
-    expect(tmuxMock).toHaveBeenCalledWith(['send-keys', '-t', TARGET, '-l', ...DASHES, 'hello $(id)'])
+    expect(tmuxMock).toHaveBeenCalledWith(['send-keys', '-t', TARGET, '-l', ...DASHES, 'hello $(id)'], expect.anything())
   })
 
   it('sendKeys presses Enter in the pane', async () => {
@@ -67,7 +67,7 @@ describe('TmuxRuntime pane methods · the notification target', () => {
 
   it('still accepts a bare session name', async () => {
     await runtime.sendKeys('pas-lola', 'x', { literal: true })
-    expect(tmuxMock).toHaveBeenCalledWith(['send-keys', '-t', 'pas-lola', '-l', ...DASHES, 'x'])
+    expect(tmuxMock).toHaveBeenCalledWith(['send-keys', '-t', 'pas-lola', '-l', ...DASHES, 'x'], expect.anything())
   })
 })
 

@@ -9,9 +9,9 @@ import {
   FileCode2,
   AlertCircle,
   Clock,
+  X,
   Tag,
   Pencil,
-  X,
 } from 'lucide-react'
 
 // A2UI pages (F114): the renderer loads only when one is opened
@@ -56,13 +56,13 @@ function formatDate(iso: string): string {
 
 export default function CanvasPanel({ agentId, hostUrl, isActive = false }: CanvasPanelProps) {
   const [files, setFiles] = useState<CanvasFile[]>([])
+  const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [selectedFile, setSelectedFile] = useState<CanvasFile | null>(null)
   const [iframeUrl, setIframeUrl] = useState<string | null>(null)
   const [a2uiText, setA2uiText] = useState<string | null>(null)
   const [loadingFile, setLoadingFile] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
   const prevBlobUrl = useRef<string | null>(null)
   const baseUrl = hostUrl || ''
   const [tagFilter, setTagFilter] = useState<string | null>(null)

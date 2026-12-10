@@ -15,6 +15,7 @@ import { hasHookReport } from '@/lib/session-idle'
 import { paneHoldsProgram } from '@/lib/pane-occupant'
 import { senderLabel } from '@/lib/sender-label'
 import { withPaneLock } from '@/lib/chat-verify.mjs'
+import { paneSafeLine } from '@/lib/pane-text'
 
 // Configuration (can be overridden via environment variables)
 const NOTIFICATIONS_ENABLED = process.env.NOTIFICATIONS_ENABLED !== 'false'
@@ -163,13 +164,9 @@ export function messageRef(messageId: string): string {
   return alnum.slice(-8) || 'nomsgid'
 }
 
-// C0 and C1 control characters: typed with send-keys -l they act as keys (C-c, ESC, C-u), so a
-// sender's subject or body could cancel the echo wrapper or clear the input and submit its own text
-const PANE_UNSAFE = /[\x00-\x1f\x7f-\x9f]/g
-
 /** Collapse to one line so send-keys can't submit early on an embedded newline. */
 export function toSingleLine(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').replace(PANE_UNSAFE, '').trim()
+  const flat = paneSafeLine(text).trim()
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
 }
 
@@ -332,7 +329,7 @@ function formatNotification(options: NotificationOptions): string {
   const tail = body ? ` — ${toSingleLine(body, NOTIFICATION_BODY_MAX)}` : ''
 
   // The subject and the sender are the sender's text too: one line, no control characters
-  return `${priorityPrefix}${ref} ${message}${tail}`.replace(/\s+/g, ' ').replace(PANE_UNSAFE, '')
+  return paneSafeLine(`${priorityPrefix}${ref} ${message}${tail}`)
 }
 
 /**

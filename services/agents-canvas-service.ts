@@ -17,6 +17,7 @@ import type { Agent } from '@/types/agent'
 import { computeSessionName } from '@/types/agent'
 import { getRuntime } from '@/lib/agent-runtime'
 import { withPaneLock } from '@/lib/chat-verify.mjs'
+import { paneSafeLine } from '@/lib/pane-text'
 import { isA2uiFile } from '@/lib/a2ui-canvas'
 import { readPageTags, writePageTags, validateTags } from '@/lib/canvas-tags'
 
@@ -225,7 +226,8 @@ async function notifyCanvasInteraction(agent: Agent, summary: string): Promise<v
     const exists = await runtime.sessionExists(sessionName)
     if (!exists) return
 
-    const escaped = summary.replace(/'/g, "'\\''")
+    // action, element and file name come from the page or any LAN client: one line, no control characters
+    const escaped = paneSafeLine(summary).replace(/'/g, "'\\''")
     const target = `${sessionName}:0.0`
     await withPaneLock(sessionName, async () => {
       await runtime.sendKeys(target, `echo '${escaped}'`, { literal: true })

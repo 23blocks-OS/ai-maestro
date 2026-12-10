@@ -17,6 +17,7 @@ import {
   isSessionIdle,
   msSinceActivity,
   idleSource,
+  hasHookReport,
   IDLE_THRESHOLD_MS,
   HOOK_STATUS_TTL_MS,
 } from '@/lib/session-idle'
@@ -86,11 +87,26 @@ describe('hook status expiry', () => {
     expect(isSessionIdle(S)).toBe(true) // falls back; no PTY data ⇒ idle
   })
 
-  it('falls back to PTY recency once the hook report expires', () => {
-    reportHook('idle', undefined, HOOK_STATUS_TTL_MS + 1000)
+  it('falls back to PTY recency once a busy report expires', () => {
+    reportHook('active', undefined, HOOK_STATUS_TTL_MS + 1000)
     sessionActivity.set(S, Date.now()) // output right now ⇒ busy
     expect(isSessionIdle(S)).toBe(false)
     expect(idleSource(S)).toBe('pty')
+  })
+
+  it.each([
+    ['idle', undefined, undefined],
+    ['waiting_for_input', 'idle_prompt', undefined],
+    ['active', undefined, 1],
+  ])('keeps an old idle report (%s): a repaint of the terminal is not a turn (B037)', (status, notificationType, background) => {
+    hookStatus.set(S, { status, notificationType, background, at: Date.now() - HOOK_STATUS_TTL_MS - 1000 })
+    sessionActivity.set(S, Date.now())
+    expect(isSessionIdle(S)).toBe(true)
+    expect(idleSource(S)).toBe('hook')
+    // Typing it as plain text still needs a fresh report
+    expect(hasHookReport(S)).toBe(false)
+    reportHook('active')
+    expect(isSessionIdle(S)).toBe(false)
   })
 })
 

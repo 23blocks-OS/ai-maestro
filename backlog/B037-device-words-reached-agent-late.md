@@ -1,6 +1,6 @@
 # B037 — Words from a device reached the agent 15 seconds after they were ready (to check)
 
-**Status:** Todo (measured from 0.107.36; waiting for a slow turn to read)
+**Status:** Completed
 **Type:** Bug
 **Created:** 2026-11-07
 
@@ -26,3 +26,11 @@ Talking at a device has to feel like talking to someone.
 ## 2026-12-02: the evidence is gone, so it is measured now
 
 The server logs of 2026-11-07 have rotated away, and Lola's transcript on mini-lola has no entries between 01:00 and 02:24 UTC that night, so the 02:06 turn cannot be read back (the times may have been local, or another instance). Since 0.107.36 every device input logs one line: `[Devices] Input at <device> reached <agent> in <ms> ms: <how>`, where how is `seen (<proof>)`, `waiting: the agent was busy, it gets it when its turn ends`, `announced, not proven seen` or `in the inbox only`. The next slow turn shows which. If it is "busy", decide whether device input should interrupt (the plan above).
+
+## 2026-12-10: found and fixed
+
+The turn could be read after all: 02:06 was local time, 09:06 UTC. The agent had been idle for 25 minutes, the notice was typed once, and the host was not loaded (81% idle). Of the 25 device messages kept from 6 and 7 November, 22 arrived in under 3 seconds and two waited behind a busy turn. Only this one was slow with an idle agent.
+
+Cause: a hook report expired after 15 minutes, an idle one too. Then terminal output decided, and any repaint in the last 30 seconds (someone opens or resizes the terminal) read as a turn. The notice waited in the queue until 30 quiet seconds had passed. The log of that night is gone, so the match is by its signs; the same wrong hold was seen in a log of December, on an agent idle for 26 minutes.
+
+Fix: an idle report does not expire (`lib/session-idle.ts`). The next turn replaces it. A busy report still does, because an agent that dies in a turn leaves one behind.

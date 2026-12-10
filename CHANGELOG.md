@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.89] - 2026-12-10
+
+### Fixed
+- **Messages no longer wait for background tasks** (B056). An agent that finished its turn while a background task still runs shows as Working, as before, but now gets its messages at once instead of up to 15 minutes later.
+
 ## [0.107.88] - 2026-12-10
 
 ### Fixed

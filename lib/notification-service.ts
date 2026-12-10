@@ -163,9 +163,13 @@ export function messageRef(messageId: string): string {
   return alnum.slice(-8) || 'nomsgid'
 }
 
+// C0 and C1 control characters: typed with send-keys -l they act as keys (C-c, ESC, C-u), so a
+// sender's subject or body could cancel the echo wrapper or clear the input and submit its own text
+const PANE_UNSAFE = /[\x00-\x1f\x7f-\x9f]/g
+
 /** Collapse to one line so send-keys can't submit early on an embedded newline. */
 export function toSingleLine(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
+  const flat = text.replace(/\s+/g, ' ').replace(PANE_UNSAFE, '').trim()
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
 }
 
@@ -327,7 +331,8 @@ function formatNotification(options: NotificationOptions): string {
   // working — the body is appended, not substituted.
   const tail = body ? ` — ${toSingleLine(body, NOTIFICATION_BODY_MAX)}` : ''
 
-  return `${priorityPrefix}${ref} ${message}${tail}`
+  // The subject and the sender are the sender's text too: one line, no control characters
+  return `${priorityPrefix}${ref} ${message}${tail}`.replace(/\s+/g, ' ').replace(PANE_UNSAFE, '')
 }
 
 /**

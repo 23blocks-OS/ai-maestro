@@ -1,0 +1,1 @@
+- Message notifications typed into an agent's pane drop control characters from the subject, sender and body, so a sender's text cannot act as keys (C-c, ESC) in the terminal.

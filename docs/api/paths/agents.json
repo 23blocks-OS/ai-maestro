@@ -1,0 +1,8076 @@
+{
+ "/api/agents": {
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "List this host's agents with live session status",
+   "description": "With `q`, only `agents` is returned, without live status. A tmux session that belongs to no agent is registered as a new agent.",
+   "parameters": [
+    {
+     "name": "q",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     },
+     "description": "Search in name, label, task description and tags"
+    },
+    {
+     "name": "mesh",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "1"
+      ]
+     },
+     "description": "1 also returns the other hosts' agents"
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "The agents",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "agents": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "description": "An agent",
+           "properties": {
+            "id": {
+             "type": "string",
+             "description": "Agent id (UUID)"
+            },
+            "name": {
+             "type": "string",
+             "description": "Unique on its host"
+            },
+            "label": {
+             "type": "string",
+             "description": "Display name"
+            },
+            "title": {
+             "type": "string",
+             "description": "What the agent is, in a few words"
+            },
+            "avatar": {
+             "type": "string",
+             "description": "Image URL or emoji"
+            },
+            "kind": {
+             "type": "string",
+             "description": "An assistant connects over AMP only and has no terminal",
+             "enum": [
+              "agent",
+              "assistant"
+             ]
+            },
+            "platform": {
+             "type": "string",
+             "description": "Where an assistant lives"
+            },
+            "type": {
+             "type": "string",
+             "description": "simple (or missing), lola or jarvis"
+            },
+            "customType": {
+             "type": "string",
+             "description": "Custom type built on `type`"
+            },
+            "hostId": {
+             "type": "string",
+             "description": "Host the agent lives on"
+            },
+            "hostName": {
+             "type": "string"
+            },
+            "hostUrl": {
+             "type": "string",
+             "description": "Base URL of that host"
+            },
+            "program": {
+             "type": "string",
+             "description": "AI program it runs"
+            },
+            "model": {
+             "type": "string"
+            },
+            "programArgs": {
+             "type": "string"
+            },
+            "permissionMode": {
+             "type": "string",
+             "enum": [
+              "supervised",
+              "planOnly",
+              "trustEdits",
+              "smartAuto",
+              "fullAutonomy"
+             ]
+            },
+            "taskDescription": {
+             "type": "string"
+            },
+            "tags": {
+             "type": "array",
+             "items": {
+              "type": "string"
+             }
+            },
+            "owner": {
+             "type": "string"
+            },
+            "role": {
+             "type": "string",
+             "enum": [
+              "manager",
+              "chief-of-staff",
+              "member"
+             ]
+            },
+            "humanManager": {
+             "type": "string",
+             "description": "Person it reports to"
+            },
+            "managerAgentId": {
+             "type": "string",
+             "description": "Agent it reports to"
+            },
+            "team": {
+             "type": "string"
+            },
+            "workingDirectory": {
+             "type": "string"
+            },
+            "runtimeMode": {
+             "type": "string",
+             "enum": [
+              "terminal",
+              "streaming"
+             ]
+            },
+            "status": {
+             "type": "string",
+             "description": "Stored state: active, idle, offline or deleted. Use `session` or the activity feed for live status"
+            },
+            "sessions": {
+             "type": "array",
+             "items": {
+              "type": "object",
+              "properties": {
+               "index": {
+                "type": "integer"
+               },
+               "status": {
+                "type": "string",
+                "enum": [
+                 "online",
+                 "offline"
+                ]
+               },
+               "workingDirectory": {
+                "type": "string"
+               },
+               "lastActive": {
+                "type": "string"
+               }
+              },
+              "additionalProperties": true
+             }
+            },
+            "deployment": {
+             "type": "object",
+             "properties": {
+              "type": {
+               "type": "string",
+               "enum": [
+                "local",
+                "cloud"
+               ]
+              }
+             },
+             "additionalProperties": true
+            },
+            "preferences": {
+             "type": "object",
+             "description": "autoStart, hibernateAfterIdleHours, wakeOnMessage and more",
+             "additionalProperties": true
+            },
+            "metadata": {
+             "type": "object",
+             "description": "Free key-value data",
+             "additionalProperties": true
+            },
+            "createdAt": {
+             "type": "string"
+            },
+            "lastActive": {
+             "type": "string",
+             "description": "ISO time"
+            },
+            "launchCount": {
+             "type": "integer",
+             "description": "Times it was started"
+            },
+            "deletedAt": {
+             "type": "string",
+             "description": "Set on a soft-deleted agent"
+            },
+            "session": {
+             "type": "object",
+             "description": "Live session state; only in lists",
+             "properties": {
+              "status": {
+               "type": "string",
+               "enum": [
+                "online",
+                "offline"
+               ]
+              },
+              "runtime": {
+               "type": [
+                "string",
+                "null"
+               ],
+               "description": "How it runs now: terminal, streaming or outside; null when nothing runs"
+              },
+              "lastRuntime": {
+               "type": [
+                "string",
+                "null"
+               ],
+               "description": "How it last ran; null when it never ran"
+              },
+              "tmuxSessionName": {
+               "type": "string"
+              },
+              "workingDirectory": {
+               "type": "string"
+              },
+              "lastActivity": {
+               "type": "string",
+               "description": "ISO time"
+              },
+              "hostId": {
+               "type": "string"
+              },
+              "hostName": {
+               "type": "string"
+              }
+             },
+             "additionalProperties": true
+            },
+            "lifecycle": {
+             "type": "string",
+             "description": "What a view should show",
+             "enum": [
+              "running",
+              "hibernated",
+              "stopped-outside",
+              "never-run"
+             ]
+            },
+            "isOrphan": {
+             "type": "boolean",
+             "description": "Registered from a tmux session nobody created here"
+            },
+            "inMeeting": {
+             "type": "string",
+             "description": "Room id while it is in a meeting"
+            },
+            "messagesHeldSince": {
+             "type": "integer",
+             "description": "Message notices wait since this time (ms)"
+            }
+           },
+           "additionalProperties": true
+          }
+         },
+         "stats": {
+          "type": "object",
+          "properties": {
+           "total": {
+            "type": "integer"
+           },
+           "online": {
+            "type": "integer"
+           },
+           "offline": {
+            "type": "integer"
+           },
+           "orphans": {
+            "type": "integer"
+           },
+           "newlyRegistered": {
+            "type": "integer"
+           }
+          }
+         },
+         "hostInfo": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "name": {
+            "type": "string"
+           },
+           "url": {
+            "type": "string"
+           },
+           "isSelf": {
+            "type": "boolean"
+           }
+          }
+         },
+         "peers": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "hostId": {
+             "type": "string"
+            },
+            "version": {
+             "type": "string"
+            },
+            "okAt": {
+             "type": "integer",
+             "description": "When the copy was fresh (ms)"
+            },
+            "agents": {
+             "type": "array",
+             "items": {
+              "type": "object",
+              "description": "An agent, as in `agents`",
+              "additionalProperties": true
+             }
+            }
+           }
+          },
+          "description": "Only with mesh=1"
+         },
+         "oldVersionHosts": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string"
+          },
+          "description": "Only with mesh=1: hosts on another mesh version"
+         },
+         "unreachable": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Only with mesh=1: hosts that did not answer"
+         }
+        },
+        "required": [
+         "agents"
+        ]
+       }
+      }
+     }
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "post": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Create an agent",
+   "description": "Registers the agent; it does not start it (use wake). The name is stored in lower case. With createFolder it writes the folder and its starter files.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "Letters, digits, . _ - and /; unique on the host"
+        },
+        "id": {
+         "type": "string",
+         "description": "Your own UUID; made when missing"
+        },
+        "label": {
+         "type": "string"
+        },
+        "avatar": {
+         "type": "string"
+        },
+        "program": {
+         "type": "string",
+         "description": "AI program, for example claude"
+        },
+        "model": {
+         "type": "string"
+        },
+        "programArgs": {
+         "type": "string"
+        },
+        "launchOptions": {
+         "type": "object",
+         "additionalProperties": {
+          "type": [
+           "string",
+           "boolean"
+          ]
+         },
+         "description": "The program's launch choices; unknown ones are dropped"
+        },
+        "permissionMode": {
+         "type": "string",
+         "enum": [
+          "supervised",
+          "planOnly",
+          "trustEdits",
+          "smartAuto",
+          "fullAutonomy"
+         ]
+        },
+        "credential": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "description": "Account or key the agent uses; null is the host's own login",
+         "properties": {
+          "kind": {
+           "type": "string",
+           "enum": [
+            "host-login",
+            "oauth-token",
+            "api-key",
+            "gateway",
+            "config-dir"
+           ]
+          },
+          "secret": {
+           "type": "string",
+           "description": "Name of a vault entry, never the value"
+          },
+          "baseUrl": {
+           "type": "string",
+           "description": "Gateway address (https)"
+          },
+          "model": {
+           "type": "string",
+           "description": "Gateway model id"
+          },
+          "dir": {
+           "type": "string",
+           "description": "Login folder, for config-dir"
+          },
+          "account": {
+           "type": "string",
+           "description": "Label of the account"
+          },
+          "fallback": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Vault entry names it may move to at a usage limit",
+           "maxItems": 5
+          }
+         }
+        },
+        "type": {
+         "type": "string",
+         "description": "simple, lola, jarvis or an installed custom type"
+        },
+        "taskDescription": {
+         "type": "string"
+        },
+        "tags": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "workingDirectory": {
+         "type": "string",
+         "description": "~ is the host's home"
+        },
+        "createFolder": {
+         "type": "boolean",
+         "description": "Make workingDirectory with starter files"
+        },
+        "permissions": {
+         "type": "string",
+         "description": "With createFolder: the permission profile",
+         "enum": [
+          "full",
+          "messaging"
+         ]
+        },
+        "createSession": {
+         "type": "boolean",
+         "description": "Record a session entry; starts nothing"
+        },
+        "sessionIndex": {
+         "type": "integer"
+        },
+        "owner": {
+         "type": "string"
+        },
+        "role": {
+         "type": "string",
+         "enum": [
+          "manager",
+          "chief-of-staff",
+          "member"
+         ]
+        },
+        "humanManager": {
+         "type": "string"
+        },
+        "managerAgentId": {
+         "type": "string",
+         "description": "An agent id (UUID)"
+        },
+        "team": {
+         "type": "string"
+        },
+        "documentation": {
+         "type": "object",
+         "properties": {
+          "description": {
+           "type": "string"
+          },
+          "runbook": {
+           "type": "string"
+          },
+          "wiki": {
+           "type": "string"
+          },
+          "notes": {
+           "type": "string"
+          },
+          "links": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "title": {
+              "type": "string"
+             },
+             "url": {
+              "type": "string"
+             },
+             "description": {
+              "type": "string"
+             }
+            }
+           }
+          }
+         }
+        },
+        "metadata": {
+         "type": "object",
+         "additionalProperties": true
+        },
+        "hooks": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "string"
+         },
+         "description": "Lifecycle hooks, such as on-wake"
+        },
+        "deployment": {
+         "type": "object",
+         "description": "Only for an agent on another machine",
+         "properties": {
+          "type": {
+           "type": "string",
+           "enum": [
+            "local",
+            "cloud"
+           ]
+          },
+          "cloud": {
+           "type": "object",
+           "properties": {
+            "provider": {
+             "type": "string",
+             "enum": [
+              "remote"
+             ]
+            },
+            "apiUrl": {
+             "type": "string"
+            },
+            "websocketUrl": {
+             "type": "string"
+            },
+            "ampPublicKey": {
+             "type": "string",
+             "description": "The agent's Ed25519 public key"
+            }
+           },
+           "additionalProperties": true
+          }
+         }
+        }
+       },
+       "required": [
+        "name"
+       ],
+       "additionalProperties": true
+      }
+     }
+    }
+   },
+   "responses": {
+    "201": {
+     "description": "Created",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "agent": {
+          "type": "object",
+          "description": "An agent",
+          "properties": {
+           "id": {
+            "type": "string",
+            "description": "Agent id (UUID)"
+           },
+           "name": {
+            "type": "string",
+            "description": "Unique on its host"
+           },
+           "label": {
+            "type": "string",
+            "description": "Display name"
+           },
+           "title": {
+            "type": "string",
+            "description": "What the agent is, in a few words"
+           },
+           "avatar": {
+            "type": "string",
+            "description": "Image URL or emoji"
+           },
+           "kind": {
+            "type": "string",
+            "description": "An assistant connects over AMP only and has no terminal",
+            "enum": [
+             "agent",
+             "assistant"
+            ]
+           },
+           "platform": {
+            "type": "string",
+            "description": "Where an assistant lives"
+           },
+           "type": {
+            "type": "string",
+            "description": "simple (or missing), lola or jarvis"
+           },
+           "customType": {
+            "type": "string",
+            "description": "Custom type built on `type`"
+           },
+           "hostId": {
+            "type": "string",
+            "description": "Host the agent lives on"
+           },
+           "hostName": {
+            "type": "string"
+           },
+           "hostUrl": {
+            "type": "string",
+            "description": "Base URL of that host"
+           },
+           "program": {
+            "type": "string",
+            "description": "AI program it runs"
+           },
+           "model": {
+            "type": "string"
+           },
+           "programArgs": {
+            "type": "string"
+           },
+           "permissionMode": {
+            "type": "string",
+            "enum": [
+             "supervised",
+             "planOnly",
+             "trustEdits",
+             "smartAuto",
+             "fullAutonomy"
+            ]
+           },
+           "taskDescription": {
+            "type": "string"
+           },
+           "tags": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "owner": {
+            "type": "string"
+           },
+           "role": {
+            "type": "string",
+            "enum": [
+             "manager",
+             "chief-of-staff",
+             "member"
+            ]
+           },
+           "humanManager": {
+            "type": "string",
+            "description": "Person it reports to"
+           },
+           "managerAgentId": {
+            "type": "string",
+            "description": "Agent it reports to"
+           },
+           "team": {
+            "type": "string"
+           },
+           "workingDirectory": {
+            "type": "string"
+           },
+           "runtimeMode": {
+            "type": "string",
+            "enum": [
+             "terminal",
+             "streaming"
+            ]
+           },
+           "status": {
+            "type": "string",
+            "description": "Stored state: active, idle, offline or deleted. Use `session` or the activity feed for live status"
+           },
+           "sessions": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "index": {
+               "type": "integer"
+              },
+              "status": {
+               "type": "string",
+               "enum": [
+                "online",
+                "offline"
+               ]
+              },
+              "workingDirectory": {
+               "type": "string"
+              },
+              "lastActive": {
+               "type": "string"
+              }
+             },
+             "additionalProperties": true
+            }
+           },
+           "deployment": {
+            "type": "object",
+            "properties": {
+             "type": {
+              "type": "string",
+              "enum": [
+               "local",
+               "cloud"
+              ]
+             }
+            },
+            "additionalProperties": true
+           },
+           "preferences": {
+            "type": "object",
+            "description": "autoStart, hibernateAfterIdleHours, wakeOnMessage and more",
+            "additionalProperties": true
+           },
+           "metadata": {
+            "type": "object",
+            "description": "Free key-value data",
+            "additionalProperties": true
+           },
+           "createdAt": {
+            "type": "string"
+           },
+           "lastActive": {
+            "type": "string",
+            "description": "ISO time"
+           },
+           "launchCount": {
+            "type": "integer",
+            "description": "Times it was started"
+           },
+           "deletedAt": {
+            "type": "string",
+            "description": "Set on a soft-deleted agent"
+           }
+          },
+          "additionalProperties": true
+         },
+         "remoteTokens": {
+          "type": "object",
+          "description": "Remote agents only: shown once, to place on the agent's machine",
+          "properties": {
+           "AGENT_TOKEN": {
+            "type": "string"
+           },
+           "AIMAESTRO_HOST_TOKEN": {
+            "type": "string"
+           },
+           "AMP_API_KEY": {
+            "type": "string"
+           }
+          }
+         },
+         "amp": {
+          "type": "object",
+          "description": "Remote agents only",
+          "properties": {
+           "address": {
+            "type": "string"
+           }
+          }
+         }
+        },
+        "required": [
+         "agent"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "Bad field, or the name or folder is already taken"
+    },
+    "500": {
+     "description": "A remote agent could not be registered or its tokens could not be stored"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The host's policy does not allow it"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Get one agent",
+   "description": "The stored record, without live status.",
+   "responses": {
+    "200": {
+     "description": "The agent",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "agent": {
+          "type": "object",
+          "description": "An agent",
+          "properties": {
+           "id": {
+            "type": "string",
+            "description": "Agent id (UUID)"
+           },
+           "name": {
+            "type": "string",
+            "description": "Unique on its host"
+           },
+           "label": {
+            "type": "string",
+            "description": "Display name"
+           },
+           "title": {
+            "type": "string",
+            "description": "What the agent is, in a few words"
+           },
+           "avatar": {
+            "type": "string",
+            "description": "Image URL or emoji"
+           },
+           "kind": {
+            "type": "string",
+            "description": "An assistant connects over AMP only and has no terminal",
+            "enum": [
+             "agent",
+             "assistant"
+            ]
+           },
+           "platform": {
+            "type": "string",
+            "description": "Where an assistant lives"
+           },
+           "type": {
+            "type": "string",
+            "description": "simple (or missing), lola or jarvis"
+           },
+           "customType": {
+            "type": "string",
+            "description": "Custom type built on `type`"
+           },
+           "hostId": {
+            "type": "string",
+            "description": "Host the agent lives on"
+           },
+           "hostName": {
+            "type": "string"
+           },
+           "hostUrl": {
+            "type": "string",
+            "description": "Base URL of that host"
+           },
+           "program": {
+            "type": "string",
+            "description": "AI program it runs"
+           },
+           "model": {
+            "type": "string"
+           },
+           "programArgs": {
+            "type": "string"
+           },
+           "permissionMode": {
+            "type": "string",
+            "enum": [
+             "supervised",
+             "planOnly",
+             "trustEdits",
+             "smartAuto",
+             "fullAutonomy"
+            ]
+           },
+           "taskDescription": {
+            "type": "string"
+           },
+           "tags": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "owner": {
+            "type": "string"
+           },
+           "role": {
+            "type": "string",
+            "enum": [
+             "manager",
+             "chief-of-staff",
+             "member"
+            ]
+           },
+           "humanManager": {
+            "type": "string",
+            "description": "Person it reports to"
+           },
+           "managerAgentId": {
+            "type": "string",
+            "description": "Agent it reports to"
+           },
+           "team": {
+            "type": "string"
+           },
+           "workingDirectory": {
+            "type": "string"
+           },
+           "runtimeMode": {
+            "type": "string",
+            "enum": [
+             "terminal",
+             "streaming"
+            ]
+           },
+           "status": {
+            "type": "string",
+            "description": "Stored state: active, idle, offline or deleted. Use `session` or the activity feed for live status"
+           },
+           "sessions": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "index": {
+               "type": "integer"
+              },
+              "status": {
+               "type": "string",
+               "enum": [
+                "online",
+                "offline"
+               ]
+              },
+              "workingDirectory": {
+               "type": "string"
+              },
+              "lastActive": {
+               "type": "string"
+              }
+             },
+             "additionalProperties": true
+            }
+           },
+           "deployment": {
+            "type": "object",
+            "properties": {
+             "type": {
+              "type": "string",
+              "enum": [
+               "local",
+               "cloud"
+              ]
+             }
+            },
+            "additionalProperties": true
+           },
+           "preferences": {
+            "type": "object",
+            "description": "autoStart, hibernateAfterIdleHours, wakeOnMessage and more",
+            "additionalProperties": true
+           },
+           "metadata": {
+            "type": "object",
+            "description": "Free key-value data",
+            "additionalProperties": true
+           },
+           "createdAt": {
+            "type": "string"
+           },
+           "lastActive": {
+            "type": "string",
+            "description": "ISO time"
+           },
+           "launchCount": {
+            "type": "integer",
+            "description": "Times it was started"
+           },
+           "deletedAt": {
+            "type": "string",
+            "description": "Set on a soft-deleted agent"
+           }
+          },
+          "additionalProperties": true
+         }
+        },
+        "required": [
+         "agent"
+        ]
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "patch": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Change an agent's settings",
+   "description": "Send only the fields to change. metadata, preferences and documentation are merged. A new name also renames its tmux session. More freedom or a new credential may need approval.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        },
+        "title": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "At most 80 characters, one line; null clears it",
+         "maxLength": 80
+        },
+        "avatar": {
+         "type": "string"
+        },
+        "program": {
+         "type": "string"
+        },
+        "model": {
+         "type": "string"
+        },
+        "programArgs": {
+         "type": "string"
+        },
+        "launchOptions": {
+         "type": "object",
+         "additionalProperties": {
+          "type": [
+           "string",
+           "boolean"
+          ]
+         },
+         "description": "The program's launch choices; unknown ones are dropped"
+        },
+        "permissionMode": {
+         "type": "string",
+         "enum": [
+          "supervised",
+          "planOnly",
+          "trustEdits",
+          "smartAuto",
+          "fullAutonomy"
+         ]
+        },
+        "credential": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "description": "Account or key the agent uses; null is the host's own login",
+         "properties": {
+          "kind": {
+           "type": "string",
+           "enum": [
+            "host-login",
+            "oauth-token",
+            "api-key",
+            "gateway",
+            "config-dir"
+           ]
+          },
+          "secret": {
+           "type": "string",
+           "description": "Name of a vault entry, never the value"
+          },
+          "baseUrl": {
+           "type": "string",
+           "description": "Gateway address (https)"
+          },
+          "model": {
+           "type": "string",
+           "description": "Gateway model id"
+          },
+          "dir": {
+           "type": "string",
+           "description": "Login folder, for config-dir"
+          },
+          "account": {
+           "type": "string",
+           "description": "Label of the account"
+          },
+          "fallback": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Vault entry names it may move to at a usage limit",
+           "maxItems": 5
+          }
+         }
+        },
+        "type": {
+         "type": "string",
+         "description": "simple, lola, jarvis or an installed custom type"
+        },
+        "brain": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "description": "Jarvis agents only; null clears it",
+         "properties": {
+          "cerebellum": {
+           "type": "string",
+           "enum": [
+            "when-used",
+            "always"
+           ]
+          }
+         }
+        },
+        "voice": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "properties": {
+          "engine": {
+           "type": "string",
+           "enum": [
+            "local",
+            "elevenlabs"
+           ]
+          },
+          "voiceId": {
+           "type": "string"
+          },
+          "localVoiceId": {
+           "type": "string"
+          },
+          "hearingLanguage": {
+           "type": "string",
+           "description": "Language code: en, es, pt-BR"
+          }
+         },
+         "required": [
+          "engine"
+         ],
+         "description": "null clears it"
+        },
+        "taskDescription": {
+         "type": "string"
+        },
+        "tags": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "workingDirectory": {
+         "type": "string"
+        },
+        "owner": {
+         "type": "string"
+        },
+        "role": {
+         "type": "string",
+         "enum": [
+          "manager",
+          "chief-of-staff",
+          "member"
+         ]
+        },
+        "humanManager": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "An agent keeps at least one manager"
+        },
+        "managerAgentId": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "An agent id (UUID)"
+        },
+        "team": {
+         "type": "string"
+        },
+        "documentation": {
+         "type": "object",
+         "properties": {
+          "description": {
+           "type": "string"
+          },
+          "runbook": {
+           "type": "string"
+          },
+          "wiki": {
+           "type": "string"
+          },
+          "notes": {
+           "type": "string"
+          },
+          "links": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "title": {
+              "type": "string"
+             },
+             "url": {
+              "type": "string"
+             },
+             "description": {
+              "type": "string"
+             }
+            }
+           }
+          }
+         }
+        },
+        "metadata": {
+         "type": "object",
+         "additionalProperties": true
+        },
+        "preferences": {
+         "type": "object",
+         "properties": {
+          "autoStart": {
+           "type": "boolean"
+          },
+          "notificationLevel": {
+           "type": "string",
+           "enum": [
+            "all",
+            "urgent",
+            "none"
+           ]
+          },
+          "defaultWorkingDirectory": {
+           "type": "string"
+          },
+          "hibernateAfterIdleHours": {
+           "type": [
+            "integer",
+            "null"
+           ],
+           "description": "1 to 168; 0 or null is never",
+           "minimum": 0,
+           "maximum": 168
+          },
+          "wakeOnMessage": {
+           "type": "boolean",
+           "description": "Start the agent when a message finds it asleep"
+          }
+         }
+        },
+        "hooks": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "string"
+         }
+        },
+        "devicePeople": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "additionalProperties": {
+          "type": "object",
+          "properties": {
+           "personId": {
+            "type": "string"
+           },
+           "name": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "personId",
+           "name"
+          ]
+         },
+         "description": "Device key to the person it speaks for; null clears it"
+        }
+       },
+       "additionalProperties": true
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "The agent after the change",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "agent": {
+          "type": "object",
+          "description": "An agent",
+          "properties": {
+           "id": {
+            "type": "string",
+            "description": "Agent id (UUID)"
+           },
+           "name": {
+            "type": "string",
+            "description": "Unique on its host"
+           },
+           "label": {
+            "type": "string",
+            "description": "Display name"
+           },
+           "title": {
+            "type": "string",
+            "description": "What the agent is, in a few words"
+           },
+           "avatar": {
+            "type": "string",
+            "description": "Image URL or emoji"
+           },
+           "kind": {
+            "type": "string",
+            "description": "An assistant connects over AMP only and has no terminal",
+            "enum": [
+             "agent",
+             "assistant"
+            ]
+           },
+           "platform": {
+            "type": "string",
+            "description": "Where an assistant lives"
+           },
+           "type": {
+            "type": "string",
+            "description": "simple (or missing), lola or jarvis"
+           },
+           "customType": {
+            "type": "string",
+            "description": "Custom type built on `type`"
+           },
+           "hostId": {
+            "type": "string",
+            "description": "Host the agent lives on"
+           },
+           "hostName": {
+            "type": "string"
+           },
+           "hostUrl": {
+            "type": "string",
+            "description": "Base URL of that host"
+           },
+           "program": {
+            "type": "string",
+            "description": "AI program it runs"
+           },
+           "model": {
+            "type": "string"
+           },
+           "programArgs": {
+            "type": "string"
+           },
+           "permissionMode": {
+            "type": "string",
+            "enum": [
+             "supervised",
+             "planOnly",
+             "trustEdits",
+             "smartAuto",
+             "fullAutonomy"
+            ]
+           },
+           "taskDescription": {
+            "type": "string"
+           },
+           "tags": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "owner": {
+            "type": "string"
+           },
+           "role": {
+            "type": "string",
+            "enum": [
+             "manager",
+             "chief-of-staff",
+             "member"
+            ]
+           },
+           "humanManager": {
+            "type": "string",
+            "description": "Person it reports to"
+           },
+           "managerAgentId": {
+            "type": "string",
+            "description": "Agent it reports to"
+           },
+           "team": {
+            "type": "string"
+           },
+           "workingDirectory": {
+            "type": "string"
+           },
+           "runtimeMode": {
+            "type": "string",
+            "enum": [
+             "terminal",
+             "streaming"
+            ]
+           },
+           "status": {
+            "type": "string",
+            "description": "Stored state: active, idle, offline or deleted. Use `session` or the activity feed for live status"
+           },
+           "sessions": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "index": {
+               "type": "integer"
+              },
+              "status": {
+               "type": "string",
+               "enum": [
+                "online",
+                "offline"
+               ]
+              },
+              "workingDirectory": {
+               "type": "string"
+              },
+              "lastActive": {
+               "type": "string"
+              }
+             },
+             "additionalProperties": true
+            }
+           },
+           "deployment": {
+            "type": "object",
+            "properties": {
+             "type": {
+              "type": "string",
+              "enum": [
+               "local",
+               "cloud"
+              ]
+             }
+            },
+            "additionalProperties": true
+           },
+           "preferences": {
+            "type": "object",
+            "description": "autoStart, hibernateAfterIdleHours, wakeOnMessage and more",
+            "additionalProperties": true
+           },
+           "metadata": {
+            "type": "object",
+            "description": "Free key-value data",
+            "additionalProperties": true
+           },
+           "createdAt": {
+            "type": "string"
+           },
+           "lastActive": {
+            "type": "string",
+            "description": "ISO time"
+           },
+           "launchCount": {
+            "type": "integer",
+            "description": "Times it was started"
+           },
+           "deletedAt": {
+            "type": "string",
+            "description": "Set on a soft-deleted agent"
+           }
+          },
+          "additionalProperties": true
+         }
+        },
+        "required": [
+         "agent"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "A field is not valid, or the name or folder is taken"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "410": {
+     "description": "The agent was deleted"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The host's policy does not allow it"
+    }
+   }
+  },
+  "delete": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Delete an agent",
+   "description": "A soft delete keeps the data. A hard delete removes the data after a backup, and its container when it has one.",
+   "parameters": [
+    {
+     "name": "hard",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "true"
+      ]
+     },
+     "description": "Delete for good"
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "Deleted",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "hard": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "410": {
+     "description": "Already deleted, and hard was not asked"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The host's policy does not allow it"
+    }
+   }
+  }
+ },
+ "/api/agents/unified": {
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "List the agents of every known host",
+   "description": "Calls the hosts that are not connected to this one. Answers with an ETag.",
+   "parameters": [
+    {
+     "name": "q",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     },
+     "description": "Search text"
+    },
+    {
+     "name": "includeOffline",
+     "in": "query",
+     "schema": {
+      "type": "boolean",
+      "default": true
+     },
+     "description": "false leaves out hosts that did not answer"
+    },
+    {
+     "name": "timeout",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 3000
+     },
+     "description": "Milliseconds to wait for each host"
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "The agents of all hosts",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "agents": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "agent": {
+             "type": "object",
+             "description": "An agent",
+             "properties": {
+              "id": {
+               "type": "string",
+               "description": "Agent id (UUID)"
+              },
+              "name": {
+               "type": "string",
+               "description": "Unique on its host"
+              },
+              "label": {
+               "type": "string",
+               "description": "Display name"
+              },
+              "title": {
+               "type": "string",
+               "description": "What the agent is, in a few words"
+              },
+              "avatar": {
+               "type": "string",
+               "description": "Image URL or emoji"
+              },
+              "kind": {
+               "type": "string",
+               "description": "An assistant connects over AMP only and has no terminal",
+               "enum": [
+                "agent",
+                "assistant"
+               ]
+              },
+              "platform": {
+               "type": "string",
+               "description": "Where an assistant lives"
+              },
+              "type": {
+               "type": "string",
+               "description": "simple (or missing), lola or jarvis"
+              },
+              "customType": {
+               "type": "string",
+               "description": "Custom type built on `type`"
+              },
+              "hostId": {
+               "type": "string",
+               "description": "Host the agent lives on"
+              },
+              "hostName": {
+               "type": "string"
+              },
+              "hostUrl": {
+               "type": "string",
+               "description": "Base URL of that host"
+              },
+              "program": {
+               "type": "string",
+               "description": "AI program it runs"
+              },
+              "model": {
+               "type": "string"
+              },
+              "programArgs": {
+               "type": "string"
+              },
+              "permissionMode": {
+               "type": "string",
+               "enum": [
+                "supervised",
+                "planOnly",
+                "trustEdits",
+                "smartAuto",
+                "fullAutonomy"
+               ]
+              },
+              "taskDescription": {
+               "type": "string"
+              },
+              "tags": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              },
+              "owner": {
+               "type": "string"
+              },
+              "role": {
+               "type": "string",
+               "enum": [
+                "manager",
+                "chief-of-staff",
+                "member"
+               ]
+              },
+              "humanManager": {
+               "type": "string",
+               "description": "Person it reports to"
+              },
+              "managerAgentId": {
+               "type": "string",
+               "description": "Agent it reports to"
+              },
+              "team": {
+               "type": "string"
+              },
+              "workingDirectory": {
+               "type": "string"
+              },
+              "runtimeMode": {
+               "type": "string",
+               "enum": [
+                "terminal",
+                "streaming"
+               ]
+              },
+              "status": {
+               "type": "string",
+               "description": "Stored state: active, idle, offline or deleted. Use `session` or the activity feed for live status"
+              },
+              "sessions": {
+               "type": "array",
+               "items": {
+                "type": "object",
+                "properties": {
+                 "index": {
+                  "type": "integer"
+                 },
+                 "status": {
+                  "type": "string",
+                  "enum": [
+                   "online",
+                   "offline"
+                  ]
+                 },
+                 "workingDirectory": {
+                  "type": "string"
+                 },
+                 "lastActive": {
+                  "type": "string"
+                 }
+                },
+                "additionalProperties": true
+               }
+              },
+              "deployment": {
+               "type": "object",
+               "properties": {
+                "type": {
+                 "type": "string",
+                 "enum": [
+                  "local",
+                  "cloud"
+                 ]
+                }
+               },
+               "additionalProperties": true
+              },
+              "preferences": {
+               "type": "object",
+               "description": "autoStart, hibernateAfterIdleHours, wakeOnMessage and more",
+               "additionalProperties": true
+              },
+              "metadata": {
+               "type": "object",
+               "description": "Free key-value data",
+               "additionalProperties": true
+              },
+              "createdAt": {
+               "type": "string"
+              },
+              "lastActive": {
+               "type": "string",
+               "description": "ISO time"
+              },
+              "launchCount": {
+               "type": "integer",
+               "description": "Times it was started"
+              },
+              "deletedAt": {
+               "type": "string",
+               "description": "Set on a soft-deleted agent"
+              },
+              "session": {
+               "type": "object",
+               "description": "Live session state; only in lists",
+               "properties": {
+                "status": {
+                 "type": "string",
+                 "enum": [
+                  "online",
+                  "offline"
+                 ]
+                },
+                "runtime": {
+                 "type": [
+                  "string",
+                  "null"
+                 ],
+                 "description": "How it runs now: terminal, streaming or outside; null when nothing runs"
+                },
+                "lastRuntime": {
+                 "type": [
+                  "string",
+                  "null"
+                 ],
+                 "description": "How it last ran; null when it never ran"
+                },
+                "tmuxSessionName": {
+                 "type": "string"
+                },
+                "workingDirectory": {
+                 "type": "string"
+                },
+                "lastActivity": {
+                 "type": "string",
+                 "description": "ISO time"
+                },
+                "hostId": {
+                 "type": "string"
+                },
+                "hostName": {
+                 "type": "string"
+                }
+               },
+               "additionalProperties": true
+              },
+              "lifecycle": {
+               "type": "string",
+               "description": "What a view should show",
+               "enum": [
+                "running",
+                "hibernated",
+                "stopped-outside",
+                "never-run"
+               ]
+              },
+              "isOrphan": {
+               "type": "boolean",
+               "description": "Registered from a tmux session nobody created here"
+              },
+              "inMeeting": {
+               "type": "string",
+               "description": "Room id while it is in a meeting"
+              },
+              "messagesHeldSince": {
+               "type": "integer",
+               "description": "Message notices wait since this time (ms)"
+              }
+             },
+             "additionalProperties": true
+            },
+            "sourceHost": {
+             "type": "object",
+             "properties": {
+              "id": {
+               "type": "string"
+              },
+              "name": {
+               "type": "string"
+              },
+              "url": {
+               "type": "string"
+              }
+             }
+            },
+            "qualifiedName": {
+             "type": "string",
+             "description": "name@host"
+            }
+           },
+           "required": [
+            "agent",
+            "sourceHost",
+            "qualifiedName"
+           ]
+          }
+         },
+         "stats": {
+          "type": "object",
+          "properties": {
+           "total": {
+            "type": "integer"
+           },
+           "online": {
+            "type": "integer"
+           },
+           "offline": {
+            "type": "integer"
+           },
+           "orphans": {
+            "type": "integer"
+           },
+           "newlyRegistered": {
+            "type": "integer"
+           }
+          }
+         },
+         "hosts": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "host": {
+             "type": "object",
+             "properties": {
+              "id": {
+               "type": "string"
+              },
+              "name": {
+               "type": "string"
+              },
+              "url": {
+               "type": "string"
+              },
+              "isSelf": {
+               "type": "boolean"
+              }
+             }
+            },
+            "success": {
+             "type": "boolean",
+             "description": "The host answered"
+            },
+            "agentCount": {
+             "type": "integer"
+            },
+            "error": {
+             "type": "string"
+            }
+           }
+          }
+         },
+         "selfHost": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "name": {
+            "type": "string"
+           },
+           "url": {
+            "type": "string"
+           }
+          }
+         },
+         "totalHosts": {
+          "type": "integer"
+         },
+         "successfulHosts": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "agents",
+         "hosts"
+        ]
+       }
+      }
+     }
+    },
+    "304": {
+     "description": "Not changed since the ETag in If-None-Match"
+    }
+   }
+  }
+ },
+ "/api/agents/signals": {
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "List online agents with status, for a status board",
+   "responses": {
+    "200": {
+     "description": "The board's data",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "generatedAt": {
+          "type": "integer",
+          "description": "ms"
+         },
+         "counts": {
+          "type": "object",
+          "properties": {
+           "working": {
+            "type": "integer"
+           },
+           "needsYou": {
+            "type": "integer"
+           }
+          }
+         },
+         "agents": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "name": {
+             "type": "string"
+            },
+            "hostId": {
+             "type": "string"
+            },
+            "presence": {
+             "type": "string",
+             "enum": [
+              "working",
+              "needs-you",
+              "ready",
+              "unknown"
+             ]
+            },
+            "level": {
+             "type": "number",
+             "description": "How busy it is, when known"
+            }
+           },
+           "required": [
+            "id",
+            "name",
+            "hostId",
+            "presence"
+           ]
+          }
+         },
+         "hostsDown": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "since": {
+             "type": "integer",
+             "description": "ms"
+            }
+           }
+          }
+         },
+         "events": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "agentId": {
+             "type": "string",
+             "description": "The receiver"
+            },
+            "at": {
+             "type": "integer",
+             "description": "ms"
+            }
+           }
+          },
+          "description": "Messages delivered in the last 20 seconds"
+         }
+        },
+        "required": [
+         "generatedAt",
+         "counts",
+         "agents",
+         "hostsDown",
+         "events"
+        ]
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "/api/agents/resolve": {
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Find the agent a name, label or id means",
+   "description": "Looks at this host's agents only.",
+   "parameters": [
+    {
+     "name": "q",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     },
+     "description": "Id, name, alias or label",
+     "required": true
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "The match",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "enum": [
+           "found",
+           "ambiguous",
+           "none"
+          ]
+         },
+         "via": {
+          "type": "string",
+          "description": "What matched; not with none",
+          "enum": [
+           "id",
+           "name",
+           "alias",
+           "label"
+          ]
+         },
+         "agent": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "name": {
+            "type": "string"
+           },
+           "label": {
+            "type": "string"
+           },
+           "alias": {
+            "type": "string"
+           },
+           "hostId": {
+            "type": "string"
+           },
+           "via": {
+            "type": "string",
+            "description": "What matched",
+            "enum": [
+             "id",
+             "name",
+             "alias",
+             "label"
+            ]
+           }
+          },
+          "description": "With found"
+         },
+         "candidates": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "name": {
+             "type": "string"
+            },
+            "label": {
+             "type": "string"
+            },
+            "alias": {
+             "type": "string"
+            },
+            "hostId": {
+             "type": "string"
+            },
+            "via": {
+             "type": "string",
+             "description": "What matched",
+             "enum": [
+              "id",
+              "name",
+              "alias",
+              "label"
+             ]
+            }
+           }
+          },
+          "description": "With ambiguous"
+         },
+         "suggestions": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "name": {
+             "type": "string"
+            },
+            "label": {
+             "type": "string"
+            },
+            "alias": {
+             "type": "string"
+            },
+            "hostId": {
+             "type": "string"
+            },
+            "via": {
+             "type": "string",
+             "description": "What matched",
+             "enum": [
+              "id",
+              "name",
+              "alias",
+              "label"
+             ]
+            }
+           }
+          },
+          "description": "With none: close names"
+         }
+        },
+        "required": [
+         "status"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "q is missing"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/email-index": {
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Map email addresses to the agents that own them",
+   "description": "For mail gateways. federated=true calls the other hosts; a peer's call carries the header X-Federated-Query: true and is answered locally.",
+   "parameters": [
+    {
+     "name": "address",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     },
+     "description": "Look up one address"
+    },
+    {
+     "name": "agentId",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     },
+     "description": "All addresses of one agent"
+    },
+    {
+     "name": "federated",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "true"
+      ]
+     },
+     "description": "Ask every host"
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "Address to agent; an unknown address gives an empty object. With federated=true: { emails, meta }",
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "type": "object",
+          "additionalProperties": {
+           "type": "object",
+           "properties": {
+            "agentId": {
+             "type": "string"
+            },
+            "agentName": {
+             "type": "string"
+            },
+            "hostId": {
+             "type": "string"
+            },
+            "hostUrl": {
+             "type": "string"
+            },
+            "displayName": {
+             "type": "string"
+            },
+            "primary": {
+             "type": "boolean"
+            },
+            "metadata": {
+             "type": "object",
+             "additionalProperties": {
+              "type": "string"
+             }
+            }
+           }
+          },
+          "description": "Keyed by address"
+         },
+         {
+          "type": "object",
+          "properties": {
+           "emails": {
+            "type": "object",
+            "additionalProperties": {
+             "type": "object",
+             "properties": {
+              "agentId": {
+               "type": "string"
+              },
+              "agentName": {
+               "type": "string"
+              },
+              "hostId": {
+               "type": "string"
+              },
+              "hostUrl": {
+               "type": "string"
+              },
+              "displayName": {
+               "type": "string"
+              },
+              "primary": {
+               "type": "boolean"
+              },
+              "metadata": {
+               "type": "object",
+               "additionalProperties": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           },
+           "meta": {
+            "type": "object",
+            "properties": {
+             "federated": {
+              "type": "boolean"
+             },
+             "hostsQueried": {
+              "type": "integer"
+             },
+             "hostsSucceeded": {
+              "type": "integer"
+             },
+             "hostsFailed": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              }
+             },
+             "queryTime": {
+              "type": "integer",
+              "description": "ms"
+             }
+            }
+           }
+          },
+          "required": [
+           "emails",
+           "meta"
+          ]
+         }
+        ]
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "No agent with this agentId"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/startup": {
+  "get": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Show how many agent databases are loaded",
+   "responses": {
+    "200": {
+     "description": "success, discoveredAgents, activeAgents, agents"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Open every agent's database and background work",
+   "responses": {
+    "200": {
+     "description": "success, message, initialized, failed"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/health": {
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Fetch a health URL from the server",
+   "description": "Sends a GET to the given URL.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "url": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "url"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "The JSON that the URL returned"
+    },
+    "400": {
+     "description": "url is missing"
+    },
+    "500": {
+     "description": "The URL failed or answered with an error"
+    },
+    "504": {
+     "description": "No answer in 10 seconds"
+    }
+   }
+  }
+ },
+ "/api/agents/register": {
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Register an agent from a session or cloud config",
+   "description": "Give sessionName, or id with deployment.cloud.websocketUrl. Writes a file under ~/.aimaestro/agents.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "sessionName": {
+         "type": "string"
+        },
+        "workingDirectory": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "deployment": {
+         "type": "object",
+         "properties": {
+          "cloud": {
+           "type": "object",
+           "properties": {
+            "websocketUrl": {
+             "type": "string"
+            }
+           },
+           "additionalProperties": true
+          }
+         }
+        }
+       },
+       "additionalProperties": true
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "success, message, agentId, agent, registryAgent"
+    },
+    "400": {
+     "description": "Fields are missing"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/by-name/{name}": {
+  "parameters": [
+   {
+    "name": "name",
+    "in": "path",
+    "required": true,
+    "description": "Agent name",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Check whether this host has an agent by name",
+   "description": "Another host asks this before it forwards a message.",
+   "responses": {
+    "200": {
+     "description": "exists, and agent (id, name, hostId, ampRegistered)"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/directory": {
+  "get": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Return this host's agent directory for peers",
+   "responses": {
+    "200": {
+     "description": "success, entries, stats"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/directory/lookup/{name}": {
+  "parameters": [
+   {
+    "name": "name",
+    "in": "path",
+    "required": true,
+    "description": "Agent name, label or alias",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Find which host an agent lives on",
+   "responses": {
+    "200": {
+     "description": "found, with agent, or candidates (ambiguous) or suggestions"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/directory/sync": {
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Rebuild this host's agent directory",
+   "responses": {
+    "200": {
+     "description": "success, stats, message"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/manager-links": {
+  "get": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Preview linking agents to their managers",
+   "description": "May call peer hosts.",
+   "responses": {
+    "200": {
+     "description": "applied (false), links, unmatched, unreachable"
+    }
+   }
+  },
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Link agents to the people or agents that manage them",
+   "description": "Without apply: true it is the same preview. May call peer hosts.",
+   "requestBody": {
+    "required": false,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "apply": {
+         "type": "boolean"
+        }
+       }
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "applied, links, unmatched, unreachable"
+    }
+   }
+  }
+ },
+ "/api/agents/normalize-hosts": {
+  "get": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Report agents with a non-standard host id",
+   "responses": {
+    "200": {
+     "description": "success, diagnosis, message"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Rewrite agent host ids to the standard form",
+   "responses": {
+    "200": {
+     "description": "success, result, message"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/docker/create": {
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Create an agent in a Docker container",
+   "description": "Starts a container, on this host or on hostId.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "agentType": {
+         "type": "string"
+        },
+        "workingDirectory": {
+         "type": "string"
+        },
+        "hostId": {
+         "type": "string"
+        },
+        "program": {
+         "type": "string"
+        },
+        "permissionMode": {
+         "type": "string",
+         "enum": [
+          "supervised",
+          "planOnly",
+          "trustEdits",
+          "smartAuto",
+          "fullAutonomy"
+         ]
+        },
+        "yolo": {
+         "type": "boolean",
+         "description": "Deprecated: use permissionMode fullAutonomy"
+        },
+        "model": {
+         "type": "string"
+        },
+        "programArgs": {
+         "type": "string"
+        },
+        "prompt": {
+         "type": "string"
+        },
+        "githubToken": {
+         "type": "string"
+        },
+        "cpus": {
+         "type": "number"
+        },
+        "memory": {
+         "type": "string"
+        },
+        "autoRemove": {
+         "type": "boolean"
+        },
+        "label": {
+         "type": "string"
+        },
+        "avatar": {
+         "type": "string"
+        },
+        "mounts": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "hostPath": {
+            "type": "string"
+           },
+           "containerPath": {
+            "type": "string"
+           },
+           "readOnly": {
+            "type": "boolean"
+           }
+          }
+         }
+        },
+        "extraEnv": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "name"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "success, agentId, containerId, port, containerName"
+    },
+    "400": {
+     "description": "A field is not valid, or Docker is not available"
+    },
+    "500": {
+     "description": "The container or the target host failed"
+    },
+    "503": {
+     "description": "No free port"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The host's policy does not allow it"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/recreate": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Rebuild a Docker agent's container",
+   "description": "Removes the old container and soft-deletes the old agent: the agent gets a new id.",
+   "responses": {
+    "200": {
+     "description": "success, agentId (new), containerId, port, containerName, recreatedFromAgentId, recreatedFromContainerName, preservedFields"
+    },
+    "400": {
+     "description": "Not a local container agent, or Docker refused"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "410": {
+     "description": "The agent was deleted"
+    },
+    "500": {
+     "description": "The old container could not be removed, or the new one failed"
+    },
+    "503": {
+     "description": "No free port"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The host's policy does not allow it"
+    }
+   }
+  }
+ },
+ "/api/agents/cloud/create": {
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Create an agent on AWS",
+   "description": "Runs terraform and creates paid AWS resources. ec2 also needs domainName, sslEmail and keyName.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "provider": {
+         "type": "string",
+         "enum": [
+          "ec2",
+          "ecs"
+         ]
+        },
+        "agentType": {
+         "type": "string"
+        },
+        "ecrImageUrl": {
+         "type": "string"
+        },
+        "awsRegion": {
+         "type": "string"
+        },
+        "awsProfile": {
+         "type": "string"
+        },
+        "domainName": {
+         "type": "string"
+        },
+        "sslEmail": {
+         "type": "string"
+        },
+        "githubToken": {
+         "type": "string"
+        },
+        "anthropicApiKey": {
+         "type": "string"
+        },
+        "instanceType": {
+         "type": "string"
+        },
+        "keyName": {
+         "type": "string"
+        },
+        "allowedSshCidr": {
+         "type": "string"
+        },
+        "cpu": {
+         "type": "number"
+        },
+        "memory": {
+         "type": "number"
+        },
+        "program": {
+         "type": "string"
+        },
+        "model": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        },
+        "avatar": {
+         "type": "string"
+        },
+        "tags": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "name",
+        "provider"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "201": {
+     "description": "agent (id, name, provider, websocketUrl, healthCheckUrl), cloud, dnsInstructions"
+    },
+    "400": {
+     "description": "A field is not valid, or terraform, Docker or AWS credentials are missing"
+    },
+    "500": {
+     "description": "The build or terraform failed"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The host's policy does not allow it"
+    }
+   }
+  }
+ },
+ "/api/agents/cloud/{id}/destroy": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Destroy an agent's AWS resources",
+   "description": "Runs terraform destroy and removes the agent.",
+   "responses": {
+    "200": {
+     "description": "destroyed"
+    },
+    "400": {
+     "description": "Not a cloud agent, or it has no terraform state"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "terraform failed"
+    }
+   }
+  }
+ },
+ "/api/agents/cloud/{id}/status": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Show the state of an agent's AWS resources",
+   "responses": {
+    "200": {
+     "description": "agentId, name, provider, runtime, hasTerraformState, cloud, outputs, infrastructureStatus"
+    },
+    "400": {
+     "description": "Not a cloud agent"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/import": {
+  "post": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Import an agent from an export ZIP",
+   "description": "Writes the agent's data on this host. Can clone its git repositories.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "multipart/form-data": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "file": {
+         "type": "string",
+         "description": "The ZIP",
+         "format": "binary"
+        },
+        "options": {
+         "type": "string",
+         "description": "JSON text with any of: newName, newId, overwrite, skipMessages, skipSkills, skipHooks, skipKeys, skipRegistrations, cloneRepositories (booleans except newName), and repositoryMappings (list)"
+        }
+       },
+       "required": [
+        "file"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "Imported",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "agent": {
+          "type": "object",
+          "description": "An agent",
+          "properties": {
+           "id": {
+            "type": "string",
+            "description": "Agent id (UUID)"
+           },
+           "name": {
+            "type": "string",
+            "description": "Unique on its host"
+           },
+           "label": {
+            "type": "string",
+            "description": "Display name"
+           },
+           "title": {
+            "type": "string",
+            "description": "What the agent is, in a few words"
+           },
+           "avatar": {
+            "type": "string",
+            "description": "Image URL or emoji"
+           },
+           "kind": {
+            "type": "string",
+            "description": "An assistant connects over AMP only and has no terminal",
+            "enum": [
+             "agent",
+             "assistant"
+            ]
+           },
+           "platform": {
+            "type": "string",
+            "description": "Where an assistant lives"
+           },
+           "type": {
+            "type": "string",
+            "description": "simple (or missing), lola or jarvis"
+           },
+           "customType": {
+            "type": "string",
+            "description": "Custom type built on `type`"
+           },
+           "hostId": {
+            "type": "string",
+            "description": "Host the agent lives on"
+           },
+           "hostName": {
+            "type": "string"
+           },
+           "hostUrl": {
+            "type": "string",
+            "description": "Base URL of that host"
+           },
+           "program": {
+            "type": "string",
+            "description": "AI program it runs"
+           },
+           "model": {
+            "type": "string"
+           },
+           "programArgs": {
+            "type": "string"
+           },
+           "permissionMode": {
+            "type": "string",
+            "enum": [
+             "supervised",
+             "planOnly",
+             "trustEdits",
+             "smartAuto",
+             "fullAutonomy"
+            ]
+           },
+           "taskDescription": {
+            "type": "string"
+           },
+           "tags": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "owner": {
+            "type": "string"
+           },
+           "role": {
+            "type": "string",
+            "enum": [
+             "manager",
+             "chief-of-staff",
+             "member"
+            ]
+           },
+           "humanManager": {
+            "type": "string",
+            "description": "Person it reports to"
+           },
+           "managerAgentId": {
+            "type": "string",
+            "description": "Agent it reports to"
+           },
+           "team": {
+            "type": "string"
+           },
+           "workingDirectory": {
+            "type": "string"
+           },
+           "runtimeMode": {
+            "type": "string",
+            "enum": [
+             "terminal",
+             "streaming"
+            ]
+           },
+           "status": {
+            "type": "string",
+            "description": "Stored state: active, idle, offline or deleted. Use `session` or the activity feed for live status"
+           },
+           "sessions": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "index": {
+               "type": "integer"
+              },
+              "status": {
+               "type": "string",
+               "enum": [
+                "online",
+                "offline"
+               ]
+              },
+              "workingDirectory": {
+               "type": "string"
+              },
+              "lastActive": {
+               "type": "string"
+              }
+             },
+             "additionalProperties": true
+            }
+           },
+           "deployment": {
+            "type": "object",
+            "properties": {
+             "type": {
+              "type": "string",
+              "enum": [
+               "local",
+               "cloud"
+              ]
+             }
+            },
+            "additionalProperties": true
+           },
+           "preferences": {
+            "type": "object",
+            "description": "autoStart, hibernateAfterIdleHours, wakeOnMessage and more",
+            "additionalProperties": true
+           },
+           "metadata": {
+            "type": "object",
+            "description": "Free key-value data",
+            "additionalProperties": true
+           },
+           "createdAt": {
+            "type": "string"
+           },
+           "lastActive": {
+            "type": "string",
+            "description": "ISO time"
+           },
+           "launchCount": {
+            "type": "integer",
+            "description": "Times it was started"
+           },
+           "deletedAt": {
+            "type": "string",
+            "description": "Set on a soft-deleted agent"
+           }
+          },
+          "additionalProperties": true
+         },
+         "warnings": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "errors": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "stats": {
+          "type": "object",
+          "properties": {
+           "registryImported": {
+            "type": "boolean"
+           },
+           "databaseImported": {
+            "type": "boolean"
+           },
+           "messagesImported": {
+            "type": "object",
+            "properties": {
+             "inbox": {
+              "type": "integer"
+             },
+             "sent": {
+              "type": "integer"
+             },
+             "archived": {
+              "type": "integer"
+             }
+            }
+           },
+           "repositoriesCloned": {
+            "type": "integer"
+           },
+           "repositoriesSkipped": {
+            "type": "integer"
+           },
+           "keysImported": {
+            "type": "boolean"
+           },
+           "keysGenerated": {
+            "type": "boolean"
+           },
+           "devicesImported": {
+            "type": "boolean"
+           },
+           "registrationsImported": {
+            "type": "integer"
+           }
+          }
+         },
+         "repositoryResults": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "name": {
+             "type": "string"
+            },
+            "remoteUrl": {
+             "type": "string"
+            },
+            "status": {
+             "type": "string",
+             "enum": [
+              "cloned",
+              "skipped",
+              "exists",
+              "failed"
+             ]
+            },
+            "localPath": {
+             "type": "string"
+            },
+            "error": {
+             "type": "string"
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "No file, or it is not an agent export"
+    },
+    "409": {
+     "description": "The name or the folder is already used"
+    },
+    "500": {
+     "description": "The import failed"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/export": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id or name",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Download an agent as a ZIP",
+   "description": "The ZIP holds the agent's private keys. Keep it safe.",
+   "parameters": [
+    {
+     "name": "devices",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "true"
+      ]
+     },
+     "description": "Also include its devices and their key"
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "The ZIP file, with headers X-Agent-Id, X-Agent-Name and X-Export-Version",
+     "content": {
+      "application/zip": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "A remote agent cannot be exported"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Ask for a transcript export (not working yet)",
+   "description": "A placeholder: it answers with a pending job that nothing processes.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "format": {
+         "type": "string",
+         "enum": [
+          "json",
+          "markdown",
+          "plaintext"
+         ]
+        },
+        "sessionId": {
+         "type": "string"
+        },
+        "startDate": {
+         "type": "string"
+        },
+        "endDate": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "format"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "success, job, message. No job runs"
+    },
+    "400": {
+     "description": "A field is not valid"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/transfer": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id or name",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Copy or move an agent to another host",
+   "description": "Calls the other host. With mode move, deletes the agent and its messages here after the copy.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "targetHostUrl": {
+         "type": "string",
+         "description": "Base URL of the other host"
+        },
+        "mode": {
+         "type": "string",
+         "description": "Anything but move copies",
+         "enum": [
+          "move",
+          "clone"
+         ]
+        },
+        "newAlias": {
+         "type": "string",
+         "description": "Name on the other host"
+        },
+        "cloneRepositories": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "targetHostUrl"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "Transferred",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "mode": {
+          "type": "string"
+         },
+         "newAgentId": {
+          "type": "string"
+         },
+         "newAlias": {
+          "type": "string"
+         },
+         "targetHost": {
+          "type": "string"
+         },
+         "warning": {
+          "type": "string",
+          "description": "Set when the agent could not be removed here"
+         },
+         "importResult": {
+          "type": "object",
+          "description": "The other host's import answer",
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "targetHostUrl is missing, or it is a remote agent"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "The export, or the import on the other host, failed"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The host's policy does not allow it"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/wake": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Start the agent's program in its terminal",
+   "description": "Forwards to the agent's own host. May type its start-up prompt into the terminal.",
+   "requestBody": {
+    "required": false,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "startProgram": {
+         "type": "boolean",
+         "description": "false opens the terminal only",
+         "default": true
+        },
+        "sessionIndex": {
+         "type": "integer",
+         "default": 0
+        },
+        "program": {
+         "type": "string",
+         "description": "Run this program in place of the agent's own"
+        },
+        "projectDirectory": {
+         "type": "string"
+        },
+        "permissionMode": {
+         "type": "string",
+         "enum": [
+          "supervised",
+          "planOnly",
+          "trustEdits",
+          "smartAuto",
+          "fullAutonomy"
+         ]
+        },
+        "launchOptions": {
+         "type": "object",
+         "additionalProperties": {
+          "type": [
+           "string",
+           "boolean"
+          ]
+         },
+         "description": "The program's launch choices; unknown ones are dropped"
+        },
+        "remember": {
+         "type": "boolean",
+         "description": "Save these choices on the agent"
+        },
+        "allowHostFallback": {
+         "type": "boolean",
+         "description": "A container agent may run on the host when its container cannot"
+        },
+        "hostUrl": {
+         "type": "string",
+         "description": "Host to ask, when this host does not know the agent"
+        }
+       }
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "Awake. programStarted false with programError means the terminal opened but the program did not start",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "agentId": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "sessionName": {
+          "type": "string"
+         },
+         "sessionIndex": {
+          "type": "integer"
+         },
+         "workingDirectory": {
+          "type": "string"
+         },
+         "woken": {
+          "type": "boolean"
+         },
+         "alreadyRunning": {
+          "type": "boolean"
+         },
+         "programStarted": {
+          "type": "boolean"
+         },
+         "programError": {
+          "type": "string"
+         },
+         "credentialWarnings": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "hooksExecuted": {
+          "type": "boolean"
+         },
+         "message": {
+          "type": "string",
+          "description": "Text for the person"
+         }
+        },
+        "required": [
+         "success",
+         "woken",
+         "message"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "No usable folder, or the container is not available"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "409": {
+     "description": "It is starting now, runs elsewhere, or has nothing to start"
+    },
+    "410": {
+     "description": "The agent was deleted"
+    },
+    "500": {
+     "description": "The terminal or container could not start"
+    },
+    "502": {
+     "description": "The agent's host did not answer"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The host's policy does not allow it"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/hibernate": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Stop the agent's program and close its terminal",
+   "description": "Also stops a streaming session. Forwards to the agent's own host.",
+   "requestBody": {
+    "required": false,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "sessionIndex": {
+         "type": "integer",
+         "default": 0
+        },
+        "hostUrl": {
+         "type": "string",
+         "description": "Host to ask, when this host does not know the agent"
+        }
+       }
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "Stopped",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "agentId": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "sessionName": {
+          "type": "string"
+         },
+         "sessionIndex": {
+          "type": "integer"
+         },
+         "hibernated": {
+          "type": "boolean"
+         },
+         "message": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "success",
+         "hibernated"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "The agent's record is not complete"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "It did not stop"
+    },
+    "502": {
+     "description": "The agent's host did not answer"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/runtime-mode": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Switch the agent between terminal and streaming",
+   "description": "Stops the mode that runs now. terminal starts the program; streaming starts when its stream connects.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "mode": {
+         "type": "string",
+         "enum": [
+          "terminal",
+          "streaming"
+         ]
+        },
+        "hostUrl": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "mode"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "Switched",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "agentId": {
+          "type": "string"
+         },
+         "mode": {
+          "type": "string",
+          "enum": [
+           "terminal",
+           "streaming"
+          ]
+         },
+         "resumed": {
+          "type": "boolean",
+          "description": "It continues the same conversation"
+         },
+         "message": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "mode is not valid"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "409": {
+     "description": "It is starting now, runs outside AI Maestro, or connects over AMP only"
+    },
+    "500": {
+     "description": "The other mode did not stop"
+    },
+    "502": {
+     "description": "The agent's host did not answer"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/session": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Get the state of the agent's terminal session",
+   "responses": {
+    "200": {
+     "description": "The session",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "agentId": {
+          "type": "string"
+         },
+         "sessionName": {
+          "type": "string"
+         },
+         "hasSession": {
+          "type": "boolean"
+         },
+         "exists": {
+          "type": "boolean",
+          "description": "The tmux session is alive"
+         },
+         "idle": {
+          "type": "boolean"
+         },
+         "lastActivity": {
+          "type": [
+           "integer",
+           "null"
+          ],
+          "description": "ms"
+         },
+         "timeSinceActivity": {
+          "type": [
+           "integer",
+           "null"
+          ],
+          "description": "ms"
+         },
+         "idleThreshold": {
+          "type": "integer",
+          "description": "ms"
+         }
+        }
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Link a tmux session to an agent",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "sessionName": {
+         "type": "string"
+        },
+        "workingDirectory": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "sessionName"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "success"
+    },
+    "400": {
+     "description": "sessionName is missing"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    }
+   }
+  },
+  "patch": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Type a command into the agent's terminal",
+   "description": "Raw keys, with no check of what the terminal shows. To talk to the agent, use chat.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "command": {
+         "type": "string"
+        },
+        "requireIdle": {
+         "type": "boolean",
+         "description": "Refuse while the terminal is busy",
+         "default": true
+        },
+        "addNewline": {
+         "type": "boolean",
+         "description": "Press Enter after it",
+         "default": true
+        }
+       },
+       "required": [
+        "command"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "Typed",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "agentId": {
+          "type": "string"
+         },
+         "sessionName": {
+          "type": "string"
+         },
+         "commandSent": {
+          "type": "string"
+         },
+         "method": {
+          "type": "string"
+         },
+         "wasIdle": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "command is missing"
+    },
+    "404": {
+     "description": "No such agent, or its terminal is not running"
+    },
+    "409": {
+     "description": "The terminal is busy; nothing was typed",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "idle": {
+          "type": "boolean"
+         },
+         "timeSinceActivity": {
+          "type": "integer",
+          "description": "ms"
+         },
+         "idleThreshold": {
+          "type": "integer",
+          "description": "ms"
+         }
+        }
+       }
+      }
+     }
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "delete": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Unlink the agent's session, or delete the agent",
+   "description": "deleteAgent=true deletes the agent for good, after a backup.",
+   "parameters": [
+    {
+     "name": "kill",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "true"
+      ]
+     },
+     "description": "Also close the tmux session"
+    },
+    {
+     "name": "deleteAgent",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "true"
+      ]
+     },
+     "description": "Delete the agent too"
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "Done",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "agentId": {
+          "type": "string"
+         },
+         "sessionUnlinked": {
+          "type": "boolean"
+         },
+         "sessionKilled": {
+          "type": "boolean"
+         },
+         "deleted": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The host's policy does not allow it"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/chat": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Chat"
+   ],
+   "summary": "Read the agent's current conversation",
+   "description": "For live updates use the chat WebSocket.",
+   "parameters": [
+    {
+     "name": "since",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "description": "Only entries after this time"
+    },
+    {
+     "name": "limit",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 100
+     },
+     "description": "Newest entries to return"
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "The conversation",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "messages": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "uuid": {
+             "type": "string",
+             "description": "Entry id; use it to react"
+            },
+            "type": {
+             "type": "string",
+             "description": "user, assistant, thinking, summary and others"
+            },
+            "timestamp": {
+             "type": "string",
+             "description": "ISO time"
+            },
+            "message": {
+             "type": "object",
+             "description": "The program's own message",
+             "additionalProperties": true
+            }
+           },
+           "additionalProperties": true
+          },
+          "description": "Oldest first"
+         },
+         "conversationFile": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "totalMessages": {
+          "type": "integer",
+          "description": "Before the limit"
+         },
+         "lastModified": {
+          "type": "string"
+         },
+         "hookState": {
+          "type": [
+           "object",
+           "null"
+          ],
+          "description": "What the agent last reported, such as a question it asks",
+          "additionalProperties": true
+         },
+         "terminalPrompt": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "description": "Text of a prompt on the terminal"
+         },
+         "promptType": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "description": "permission or input"
+         },
+         "message": {
+          "type": "string",
+          "description": "Set when there is no conversation"
+         }
+        },
+        "required": [
+         "success",
+         "messages"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "The agent has no folder"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "The conversation could not be read"
+    }
+   }
+  },
+  "post": {
+   "tags": [
+    "Chat"
+   ],
+   "summary": "Send a chat message to the agent",
+   "description": "Types into the agent's terminal and checks that the text was submitted. The agent must live on this host.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "message": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "message"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "The agent's program took it",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "message": {
+          "type": "string"
+         },
+         "sessionName": {
+          "type": "string"
+         },
+         "verified": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "No message; the agent is not online, shows a question, has no program running, or did not take the text"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The host's policy does not allow it"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/chat/reactions": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Chat"
+   ],
+   "summary": "Get the reactions on chat messages",
+   "parameters": [
+    {
+     "name": "ids",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     },
+     "description": "Message ids, comma separated",
+     "required": true
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "Reactions by message id",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "reactions": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "emoji": {
+              "type": "string"
+             },
+             "by": {
+              "type": "string"
+             },
+             "byKind": {
+              "type": "string",
+              "enum": [
+               "person",
+               "agent",
+               "operator"
+              ]
+             },
+             "byName": {
+              "type": "string"
+             },
+             "at": {
+              "type": "string",
+              "description": "ISO time"
+             }
+            }
+           }
+          }
+         }
+        },
+        "required": [
+         "reactions"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "ids is missing"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    }
+   }
+  },
+  "post": {
+   "tags": [
+    "Chat"
+   ],
+   "summary": "React to a chat message",
+   "description": "A thumbs up, thumbs down or question mark on the agent's message also types a note into its terminal.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "description": "Without deviceId and agentId, the dashboard's operator reacts",
+       "properties": {
+        "messageId": {
+         "type": "string",
+         "description": "Transcript entry id (uuid)"
+        },
+        "emoji": {
+         "type": "string",
+         "enum": [
+          "👍",
+          "👎",
+          "❓",
+          "✅",
+          "👀",
+          "❤️"
+         ]
+        },
+        "deviceId": {
+         "type": "string",
+         "description": "The paired app of the person who reacts"
+        },
+        "agentId": {
+         "type": "string",
+         "description": "The agent that reacts"
+        }
+       },
+       "required": [
+        "messageId",
+        "emoji"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "The message's reactions",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "reactions": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "emoji": {
+             "type": "string"
+            },
+            "by": {
+             "type": "string"
+            },
+            "byKind": {
+             "type": "string",
+             "enum": [
+              "person",
+              "agent",
+              "operator"
+             ]
+            },
+            "byName": {
+             "type": "string"
+            },
+            "at": {
+             "type": "string",
+             "description": "ISO time"
+            }
+           }
+          }
+         },
+         "added": {
+          "type": "boolean",
+          "description": "false when it was there already"
+         },
+         "delivered": {
+          "type": "boolean",
+          "description": "The agent was told"
+         },
+         "reason": {
+          "type": "string",
+          "description": "Why it was not told"
+         }
+        },
+        "required": [
+         "reactions",
+         "added",
+         "delivered"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "A field is missing or not valid"
+    },
+    "403": {
+     "description": "The device has no approved key, or the person is deactivated"
+    },
+    "404": {
+     "description": "No such agent or device"
+    }
+   }
+  },
+  "delete": {
+   "tags": [
+    "Chat"
+   ],
+   "summary": "Remove a reaction from a chat message",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "description": "Without deviceId and agentId, the dashboard's operator reacts",
+       "properties": {
+        "messageId": {
+         "type": "string",
+         "description": "Transcript entry id (uuid)"
+        },
+        "emoji": {
+         "type": "string",
+         "enum": [
+          "👍",
+          "👎",
+          "❓",
+          "✅",
+          "👀",
+          "❤️"
+         ]
+        },
+        "deviceId": {
+         "type": "string",
+         "description": "The paired app of the person who reacts"
+        },
+        "agentId": {
+         "type": "string",
+         "description": "The agent that reacts"
+        }
+       },
+       "required": [
+        "messageId",
+        "emoji"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "The message's reactions",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "reactions": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "emoji": {
+             "type": "string"
+            },
+            "by": {
+             "type": "string"
+            },
+            "byKind": {
+             "type": "string",
+             "enum": [
+              "person",
+              "agent",
+              "operator"
+             ]
+            },
+            "byName": {
+             "type": "string"
+            },
+            "at": {
+             "type": "string",
+             "description": "ISO time"
+            }
+           }
+          }
+         },
+         "removed": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "reactions",
+         "removed"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "A field is missing or not valid"
+    },
+    "403": {
+     "description": "The device has no approved key, or the person is deactivated"
+    },
+    "404": {
+     "description": "No such agent or device"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/files": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "tags": [
+    "Chat"
+   ],
+   "summary": "Give files to the agent",
+   "description": "Saves the files on the agent's host and types their paths into its chat. At most 10 files of 25 MB each.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "multipart/form-data": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "files": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "format": "binary"
+         },
+         "maxItems": 10
+        }
+       },
+       "required": [
+        "files"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "Saved",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         },
+         "files": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "path": {
+             "type": "string",
+             "description": "Where it is on the agent's host"
+            },
+            "filename": {
+             "type": "string"
+            },
+            "size": {
+             "type": "integer",
+             "description": "Bytes"
+            }
+           }
+          }
+         },
+         "announced": {
+          "type": "boolean",
+          "description": "The agent was told"
+         },
+         "announceError": {
+          "type": "string",
+          "description": "Why it was not told"
+         }
+        },
+        "required": [
+         "success",
+         "files",
+         "announced"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "No files, more than 10, or a file was refused"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/speech": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "tags": [
+    "Chat"
+   ],
+   "summary": "Turn text into speech in the agent's voice",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "text": {
+         "type": "string",
+         "description": "1 to 500 bytes"
+        }
+       },
+       "required": [
+        "text"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "The audio, 16-bit mono WAV",
+     "content": {
+      "audio/wav": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "text is empty or longer than 500 bytes"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "409": {
+     "description": "The agent has no voice here, or lives on another host"
+    },
+    "500": {
+     "description": "The speech could not be made"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/messages": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id or name",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Messages"
+   ],
+   "summary": "List an agent's messages",
+   "parameters": [
+    {
+     "name": "box",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "inbox",
+       "sent",
+       "stats"
+      ],
+      "default": "inbox"
+     }
+    },
+    {
+     "name": "status",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "unread",
+       "read",
+       "archived"
+      ]
+     },
+     "description": "Inbox only"
+    },
+    {
+     "name": "priority",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "low",
+       "normal",
+       "high",
+       "urgent"
+      ]
+     }
+    },
+    {
+     "name": "from",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     },
+     "description": "Inbox only: sender"
+    },
+    {
+     "name": "to",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     },
+     "description": "Sent only: receiver"
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "messages, or stats with box=stats",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "messages": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "from": {
+             "type": "string",
+             "description": "Agent id"
+            },
+            "fromAlias": {
+             "type": "string",
+             "description": "Sender's name"
+            },
+            "fromLabel": {
+             "type": "string"
+            },
+            "fromHost": {
+             "type": "string"
+            },
+            "fromVerified": {
+             "type": "boolean",
+             "description": "The sender is a registered agent"
+            },
+            "senderKind": {
+             "type": "string",
+             "description": "contact, unknown_outside or person, when not an agent"
+            },
+            "to": {
+             "type": "string"
+            },
+            "toAlias": {
+             "type": "string"
+            },
+            "toLabel": {
+             "type": "string"
+            },
+            "toHost": {
+             "type": "string"
+            },
+            "timestamp": {
+             "type": "string",
+             "description": "ISO time"
+            },
+            "subject": {
+             "type": "string"
+            },
+            "priority": {
+             "type": "string",
+             "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+             ]
+            },
+            "status": {
+             "type": "string",
+             "enum": [
+              "unread",
+              "read",
+              "archived"
+             ]
+            },
+            "type": {
+             "type": "string",
+             "enum": [
+              "request",
+              "response",
+              "notification",
+              "update"
+             ]
+            },
+            "preview": {
+             "type": "string"
+            }
+           },
+           "additionalProperties": true
+          }
+         },
+         "stats": {
+          "type": "object",
+          "properties": {
+           "unread": {
+            "type": "integer"
+           },
+           "total": {
+            "type": "integer"
+           },
+           "byPriority": {
+            "type": "object",
+            "properties": {
+             "low": {
+              "type": "integer"
+             },
+             "normal": {
+              "type": "integer"
+             },
+             "high": {
+              "type": "integer"
+             },
+             "urgent": {
+              "type": "integer"
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The calling agent may use only its own mailbox"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "post": {
+   "tags": [
+    "Messages"
+   ],
+   "summary": "Send a message from this agent",
+   "description": "Sends as the agent in the path. May type a notice into the receiver's terminal or call its host.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "to": {
+         "type": "string",
+         "description": "Agent id, name, or name@host"
+        },
+        "subject": {
+         "type": "string"
+        },
+        "content": {
+         "type": "object",
+         "properties": {
+          "type": {
+           "type": "string",
+           "enum": [
+            "request",
+            "response",
+            "notification",
+            "update"
+           ]
+          },
+          "message": {
+           "type": "string"
+          },
+          "context": {
+           "type": "object",
+           "additionalProperties": true
+          },
+          "attachments": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "additionalProperties": true
+           }
+          }
+         },
+         "required": [
+          "type",
+          "message"
+         ],
+         "additionalProperties": true
+        },
+        "priority": {
+         "type": "string",
+         "enum": [
+          "low",
+          "normal",
+          "high",
+          "urgent"
+         ]
+        },
+        "inReplyTo": {
+         "type": "string",
+         "description": "Message id"
+        }
+       },
+       "required": [
+        "to",
+        "subject",
+        "content"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "201": {
+     "description": "Sent",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "message": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "from": {
+            "type": "string",
+            "description": "Agent id"
+           },
+           "fromAlias": {
+            "type": "string",
+            "description": "Sender's name"
+           },
+           "fromLabel": {
+            "type": "string"
+           },
+           "fromHost": {
+            "type": "string"
+           },
+           "fromVerified": {
+            "type": "boolean",
+            "description": "The sender is a registered agent"
+           },
+           "senderKind": {
+            "type": "string",
+            "description": "contact, unknown_outside or person, when not an agent"
+           },
+           "to": {
+            "type": "string"
+           },
+           "toAlias": {
+            "type": "string"
+           },
+           "toLabel": {
+            "type": "string"
+           },
+           "toHost": {
+            "type": "string"
+           },
+           "timestamp": {
+            "type": "string",
+            "description": "ISO time"
+           },
+           "subject": {
+            "type": "string"
+           },
+           "priority": {
+            "type": "string",
+            "enum": [
+             "low",
+             "normal",
+             "high",
+             "urgent"
+            ]
+           },
+           "status": {
+            "type": "string",
+            "enum": [
+             "unread",
+             "read",
+             "archived"
+            ]
+           },
+           "content": {
+            "type": "object",
+            "properties": {
+             "type": {
+              "type": "string",
+              "enum": [
+               "request",
+               "response",
+               "notification",
+               "update"
+              ]
+             },
+             "message": {
+              "type": "string"
+             },
+             "context": {
+              "type": "object",
+              "additionalProperties": true
+             },
+             "attachments": {
+              "type": "array",
+              "items": {
+               "type": "object",
+               "additionalProperties": true
+              }
+             }
+            },
+            "required": [
+             "type",
+             "message"
+            ],
+            "additionalProperties": true
+           },
+           "inReplyTo": {
+            "type": "string"
+           },
+           "forwardedFrom": {
+            "type": "object",
+            "description": "The original message, on a forward",
+            "additionalProperties": true
+           }
+          },
+          "additionalProperties": true
+         },
+         "notified": {
+          "type": "boolean",
+          "description": "The receiver was told"
+         },
+         "verified": {
+          "type": "boolean",
+          "description": "It was seen to arrive"
+         },
+         "verifiedBy": {
+          "type": "string"
+         },
+         "deferred": {
+          "type": "boolean",
+          "description": "The notice waits"
+         },
+         "queued": {
+          "type": "boolean",
+          "description": "Stored for the receiver to collect"
+         },
+         "wakeAttempts": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "additionalProperties": true
+          }
+         }
+        },
+        "required": [
+         "message"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "to, subject or content is missing"
+    },
+    "403": {
+     "description": "The policy does not allow it, or the calling agent is not this agent"
+    },
+    "429": {
+     "description": "The receiver's queue is full"
+    },
+    "500": {
+     "description": "Failed, for example an unknown receiver"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/messages/{messageId}": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id or name",
+    "schema": {
+     "type": "string"
+    }
+   },
+   {
+    "name": "messageId",
+    "in": "path",
+    "required": true,
+    "description": "Message id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Messages"
+   ],
+   "summary": "Read one message",
+   "description": "Does not mark it as read.",
+   "parameters": [
+    {
+     "name": "box",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "inbox",
+       "sent"
+      ],
+      "default": "inbox"
+     }
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "The message",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "message": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "from": {
+            "type": "string",
+            "description": "Agent id"
+           },
+           "fromAlias": {
+            "type": "string",
+            "description": "Sender's name"
+           },
+           "fromLabel": {
+            "type": "string"
+           },
+           "fromHost": {
+            "type": "string"
+           },
+           "fromVerified": {
+            "type": "boolean",
+            "description": "The sender is a registered agent"
+           },
+           "senderKind": {
+            "type": "string",
+            "description": "contact, unknown_outside or person, when not an agent"
+           },
+           "to": {
+            "type": "string"
+           },
+           "toAlias": {
+            "type": "string"
+           },
+           "toLabel": {
+            "type": "string"
+           },
+           "toHost": {
+            "type": "string"
+           },
+           "timestamp": {
+            "type": "string",
+            "description": "ISO time"
+           },
+           "subject": {
+            "type": "string"
+           },
+           "priority": {
+            "type": "string",
+            "enum": [
+             "low",
+             "normal",
+             "high",
+             "urgent"
+            ]
+           },
+           "status": {
+            "type": "string",
+            "enum": [
+             "unread",
+             "read",
+             "archived"
+            ]
+           },
+           "content": {
+            "type": "object",
+            "properties": {
+             "type": {
+              "type": "string",
+              "enum": [
+               "request",
+               "response",
+               "notification",
+               "update"
+              ]
+             },
+             "message": {
+              "type": "string"
+             },
+             "context": {
+              "type": "object",
+              "additionalProperties": true
+             },
+             "attachments": {
+              "type": "array",
+              "items": {
+               "type": "object",
+               "additionalProperties": true
+              }
+             }
+            },
+            "required": [
+             "type",
+             "message"
+            ],
+            "additionalProperties": true
+           },
+           "inReplyTo": {
+            "type": "string"
+           },
+           "forwardedFrom": {
+            "type": "object",
+            "description": "The original message, on a forward",
+            "additionalProperties": true
+           }
+          },
+          "additionalProperties": true
+         }
+        },
+        "required": [
+         "message"
+        ]
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The calling agent may use only its own mailbox"
+    },
+    "404": {
+     "description": "No such message"
+    },
+    "500": {
+     "description": "Failed, or no agent with this id"
+    }
+   }
+  },
+  "patch": {
+   "tags": [
+    "Messages"
+   ],
+   "summary": "Mark a message read, or archive it",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "action": {
+         "type": "string",
+         "enum": [
+          "read",
+          "archive"
+         ]
+        }
+       },
+       "required": [
+        "action"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "Done",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "action is not valid"
+    },
+    "403": {
+     "description": "The calling agent may use only its own mailbox"
+    },
+    "404": {
+     "description": "No such message"
+    },
+    "500": {
+     "description": "Failed, or no agent with this id"
+    }
+   }
+  },
+  "post": {
+   "tags": [
+    "Messages"
+   ],
+   "summary": "Forward a message to another agent",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "to": {
+         "type": "string",
+         "description": "Agent id, name, or name@host"
+        },
+        "note": {
+         "type": "string",
+         "description": "Text to add above it"
+        }
+       },
+       "required": [
+        "to"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "201": {
+     "description": "Forwarded",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "message": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "from": {
+            "type": "string",
+            "description": "Agent id"
+           },
+           "fromAlias": {
+            "type": "string",
+            "description": "Sender's name"
+           },
+           "fromLabel": {
+            "type": "string"
+           },
+           "fromHost": {
+            "type": "string"
+           },
+           "fromVerified": {
+            "type": "boolean",
+            "description": "The sender is a registered agent"
+           },
+           "senderKind": {
+            "type": "string",
+            "description": "contact, unknown_outside or person, when not an agent"
+           },
+           "to": {
+            "type": "string"
+           },
+           "toAlias": {
+            "type": "string"
+           },
+           "toLabel": {
+            "type": "string"
+           },
+           "toHost": {
+            "type": "string"
+           },
+           "timestamp": {
+            "type": "string",
+            "description": "ISO time"
+           },
+           "subject": {
+            "type": "string"
+           },
+           "priority": {
+            "type": "string",
+            "enum": [
+             "low",
+             "normal",
+             "high",
+             "urgent"
+            ]
+           },
+           "status": {
+            "type": "string",
+            "enum": [
+             "unread",
+             "read",
+             "archived"
+            ]
+           },
+           "content": {
+            "type": "object",
+            "properties": {
+             "type": {
+              "type": "string",
+              "enum": [
+               "request",
+               "response",
+               "notification",
+               "update"
+              ]
+             },
+             "message": {
+              "type": "string"
+             },
+             "context": {
+              "type": "object",
+              "additionalProperties": true
+             },
+             "attachments": {
+              "type": "array",
+              "items": {
+               "type": "object",
+               "additionalProperties": true
+              }
+             }
+            },
+            "required": [
+             "type",
+             "message"
+            ],
+            "additionalProperties": true
+           },
+           "inReplyTo": {
+            "type": "string"
+           },
+           "forwardedFrom": {
+            "type": "object",
+            "description": "The original message, on a forward",
+            "additionalProperties": true
+           }
+          },
+          "additionalProperties": true
+         }
+        },
+        "required": [
+         "message"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "to is missing"
+    },
+    "429": {
+     "description": "The receiver's queue is full"
+    },
+    "500": {
+     "description": "Failed, or no such message or receiver"
+    },
+    "202": {
+     "description": "Held: a person must approve it first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "status": {
+          "type": "string",
+          "description": "Always 'quarantined'"
+         },
+         "message": {
+          "type": "string"
+         },
+         "quarantine": {
+          "type": "object",
+          "properties": {
+           "quarantine_id": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "rules_triggered": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "reason_text": {
+            "type": "string"
+           },
+           "reviewers": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           "expires_at": {
+            "type": "string"
+           }
+          },
+          "additionalProperties": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The policy does not allow it, or the calling agent is not this agent"
+    }
+   }
+  },
+  "delete": {
+   "tags": [
+    "Messages"
+   ],
+   "summary": "Delete a message",
+   "responses": {
+    "200": {
+     "description": "Deleted",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "403": {
+     "description": "The calling agent may use only its own mailbox"
+    },
+    "404": {
+     "description": "No such message"
+    },
+    "500": {
+     "description": "Failed, or no agent with this id"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/canvas": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id or name",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Canvas"
+   ],
+   "summary": "List the agent's canvas pages, or read one",
+   "description": "A page is HTML or A2UI JSON, served with a sandbox Content-Security-Policy. Use the agent's own host.",
+   "parameters": [
+    {
+     "name": "file",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     },
+     "description": "Path of one page"
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "The list, newest first. With `file`: the page itself",
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "type": "object",
+          "properties": {
+           "files": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "properties": {
+              "name": {
+               "type": "string"
+              },
+              "path": {
+               "type": "string",
+               "description": "Use it as `file`"
+              },
+              "size": {
+               "type": "integer",
+               "description": "Bytes"
+              },
+              "modifiedAt": {
+               "type": "string",
+               "description": "ISO time"
+              },
+              "tags": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           }
+          },
+          "required": [
+           "files"
+          ]
+         },
+         {
+          "type": "object",
+          "description": "An A2UI page",
+          "additionalProperties": true
+         }
+        ]
+       }
+      },
+      "text/html": {
+       "schema": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "304": {
+     "description": "List only: not changed since the ETag in If-None-Match"
+    },
+    "400": {
+     "description": "The file path is not valid"
+    },
+    "404": {
+     "description": "No such agent or page"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/canvas/interactions": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id or name",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Canvas"
+   ],
+   "summary": "List what people did on the agent's pages",
+   "parameters": [
+    {
+     "name": "limit",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 50
+     }
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "Newest first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "interactions": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "timestamp": {
+             "type": "string"
+            },
+            "canvasFile": {
+             "type": "string"
+            },
+            "action": {
+             "type": "string"
+            },
+            "element": {
+             "type": "string"
+            },
+            "data": {
+             "type": "object",
+             "additionalProperties": true
+            },
+            "summary": {
+             "type": "string"
+            }
+           }
+          }
+         }
+        },
+        "required": [
+         "interactions"
+        ]
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "post": {
+   "tags": [
+    "Canvas"
+   ],
+   "summary": "Report a click or form answer on a page",
+   "description": "Saves it and types a [CANVAS] line into the agent's terminal. Action edit-request asks the agent to change the page: data.request is the text, at most 2000 characters.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "action": {
+         "type": "string",
+         "description": "What the person did, for example click or submit"
+        },
+        "canvasFile": {
+         "type": "string",
+         "description": "Path of the page"
+        },
+        "element": {
+         "type": "string"
+        },
+        "data": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       },
+       "required": [
+        "action",
+        "canvasFile"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "201": {
+     "description": "Saved",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "summary": {
+          "type": "string"
+         },
+         "notified": {
+          "type": "boolean",
+          "description": "The agent was told"
+         },
+         "reason": {
+          "type": "string",
+          "description": "Why it was not told",
+          "enum": [
+           "not_running",
+           "at_shell",
+           "question_open",
+           "failed"
+          ]
+         }
+        },
+        "required": [
+         "id",
+         "summary",
+         "notified"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "action or canvasFile is missing, or the edit request is empty or too long"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/canvas/tags": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id or name",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "put": {
+   "tags": [
+    "Canvas"
+   ],
+   "summary": "Set the tags of a canvas page",
+   "description": "Rewrites the tags inside the page file.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "file": {
+         "type": "string",
+         "description": "Path of the page"
+        },
+        "tags": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "maxLength": 32
+         },
+         "description": "At most 20, without commas"
+        }
+       },
+       "required": [
+        "file",
+        "tags"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "The tags",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "file": {
+          "type": "string"
+         },
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "file",
+         "tags"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "The file or tags are not valid, or the page is JSONL"
+    },
+    "404": {
+     "description": "No such agent or page"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/canvas/publish": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id or name",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "tags": [
+    "Canvas"
+   ],
+   "summary": "Save a canvas page into the agent's project",
+   "description": "Copies it to docs/canvas in the agent's folder. Does not commit it.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "file": {
+         "type": "string",
+         "description": "Path of the page"
+        },
+        "overwrite": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "file"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "Saved",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string",
+          "description": "Where the copy is"
+         }
+        },
+        "required": [
+         "path"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "The file is not valid, or the agent has no folder on this host"
+    },
+    "404": {
+     "description": "No such agent or page"
+    },
+    "409": {
+     "description": "A different file is there; send overwrite"
+    },
+    "500": {
+     "description": "The copy failed"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/secret-requests": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Approvals"
+   ],
+   "summary": "List the credentials the agent asks for",
+   "description": "Forwards to the agent's own host.",
+   "responses": {
+    "200": {
+     "description": "Waiting requests; names only",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "requests": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "name": {
+             "type": "string",
+             "description": "For example OPENAI_API_KEY"
+            },
+            "note": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "createdAt": {
+             "type": "integer",
+             "description": "ms"
+            }
+           }
+          }
+         }
+        },
+        "required": [
+         "requests"
+        ]
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "502": {
+     "description": "The agent's host did not answer"
+    }
+   }
+  },
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Approvals"
+   ],
+   "summary": "Ask the person for a credential",
+   "description": "The agent's aim-secret command calls it.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "note": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "name"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "alreadyStored true: the vault has it"
+    },
+    "201": {
+     "description": "requestId, name, alreadyStored"
+    },
+    "400": {
+     "description": "name is not valid"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "502": {
+     "description": "The agent's host did not answer"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/secret-requests/{rid}": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   },
+   {
+    "name": "rid",
+    "in": "path",
+    "required": true,
+    "description": "Request id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "tags": [
+    "Approvals"
+   ],
+   "summary": "Give or decline a credential the agent asks for",
+   "description": "Stores the value in the host's vault and tells the agent its name. Send value, or decline: true.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "value": {
+         "type": "string",
+         "description": "The credential",
+         "format": "password"
+        },
+        "name": {
+         "type": "string",
+         "description": "Store it under another name"
+        },
+        "decline": {
+         "type": "boolean"
+        }
+       }
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "Answered. The value is never returned",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "stored": {
+          "type": "boolean"
+         },
+         "declined": {
+          "type": "boolean"
+         },
+         "name": {
+          "type": "string"
+         },
+         "notified": {
+          "type": "boolean",
+          "description": "The agent was told"
+         }
+        },
+        "required": [
+         "name"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "No value, a bad name, or the vault refused it"
+    },
+    "404": {
+     "description": "No such agent, or the request expired"
+    },
+    "502": {
+     "description": "The agent's host did not answer"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/sql-write-requests": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "x-internal": true,
+   "tags": [
+    "Approvals"
+   ],
+   "summary": "List the database changes the agent asks to make",
+   "responses": {
+    "200": {
+     "description": "requests: id, agent, kind, table, environment, rows, maxRows, sql, values, reason, columns, diff, moreRows, hasPk, createdAt, expiresAt, changed"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "502": {
+     "description": "The agent's host did not answer"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/sql-write-requests/{rid}": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   },
+   {
+    "name": "rid",
+    "in": "path",
+    "required": true,
+    "description": "Request id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Approvals"
+   ],
+   "summary": "Approve or reject a database change",
+   "description": "Only the dashboard's own page may answer. To approve, environment must be the exact name.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "action": {
+         "type": "string",
+         "enum": [
+          "approve",
+          "reject"
+         ]
+        },
+        "environment": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "action"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "approved or rejected, id, notified"
+    },
+    "400": {
+     "description": "action or environment is not valid"
+    },
+    "403": {
+     "description": "Not sent by a page of this server"
+    },
+    "404": {
+     "description": "No such agent or request"
+    },
+    "409": {
+     "description": "Not pending, or changed since it was asked"
+    },
+    "410": {
+     "description": "It expired"
+    },
+    "502": {
+     "description": "The agent's host did not answer"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/credential": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id or name",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Show which account or key the agent uses",
+   "responses": {
+    "200": {
+     "description": "Names only, never a value",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "credential": {
+          "type": [
+           "object",
+           "null"
+          ],
+          "description": "Account or key the agent uses; null is the host's own login",
+          "properties": {
+           "kind": {
+            "type": "string",
+            "enum": [
+             "host-login",
+             "oauth-token",
+             "api-key",
+             "gateway",
+             "config-dir"
+            ]
+           },
+           "secret": {
+            "type": "string",
+            "description": "Name of a vault entry, never the value"
+           },
+           "baseUrl": {
+            "type": "string",
+            "description": "Gateway address (https)"
+           },
+           "model": {
+            "type": "string",
+            "description": "Gateway model id"
+           },
+           "dir": {
+            "type": "string",
+            "description": "Login folder, for config-dir"
+           },
+           "account": {
+            "type": "string",
+            "description": "Label of the account"
+           },
+           "fallback": {
+            "type": "array",
+            "items": {
+             "type": "string"
+            },
+            "description": "Vault entry names it may move to at a usage limit",
+            "maxItems": 5
+           }
+          }
+         },
+         "description": {
+          "type": "string",
+          "description": "In words"
+         },
+         "warnings": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          },
+          "description": "Settings in its folder that would defeat it"
+         },
+         "check": {
+          "type": [
+           "object",
+           "null"
+          ],
+          "description": "The profile against what its session reported",
+          "properties": {
+           "state": {
+            "type": "string",
+            "enum": [
+             "match",
+             "unverified",
+             "mismatch"
+            ]
+           },
+           "detail": {
+            "type": "string"
+           },
+           "at": {
+            "type": "string"
+           }
+          }
+         },
+         "lastSwitch": {
+          "type": [
+           "object",
+           "null"
+          ],
+          "description": "Last automatic move to a fallback",
+          "properties": {
+           "at": {
+            "type": "string"
+           },
+           "from": {
+            "type": "string"
+           },
+           "to": {
+            "type": "string"
+           },
+           "reason": {
+            "type": "string"
+           },
+           "resetsAt": {
+            "type": "string"
+           }
+          }
+         }
+        },
+        "required": [
+         "credential",
+         "description",
+         "warnings"
+        ]
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/metrics": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Get the agent's usage numbers",
+   "responses": {
+    "200": {
+     "description": "The numbers",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "metrics": {
+          "type": "object",
+          "properties": {
+           "totalSessions": {
+            "type": "number"
+           },
+           "totalMessages": {
+            "type": "number"
+           },
+           "totalTasksCompleted": {
+            "type": "number"
+           },
+           "uptimeHours": {
+            "type": "number"
+           },
+           "averageResponseTime": {
+            "type": "number",
+            "description": "ms"
+           },
+           "totalApiCalls": {
+            "type": "number"
+           },
+           "totalTokensUsed": {
+            "type": "number"
+           },
+           "estimatedCost": {
+            "type": "number",
+            "description": "USD"
+           },
+           "lastCostUpdate": {
+            "type": "string",
+            "description": "ISO time"
+           },
+           "customMetrics": {
+            "type": "object",
+            "additionalProperties": true
+           }
+          },
+          "additionalProperties": true
+         }
+        },
+        "required": [
+         "metrics"
+        ]
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "patch": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Report the agent's usage numbers",
+   "description": "Send the fields to set, or action increment with metric and amount.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "action": {
+         "type": "string",
+         "enum": [
+          "increment"
+         ]
+        },
+        "metric": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number"
+        },
+        "totalSessions": {
+         "type": "number"
+        },
+        "totalMessages": {
+         "type": "number"
+        },
+        "totalTasksCompleted": {
+         "type": "number"
+        },
+        "uptimeHours": {
+         "type": "number"
+        },
+        "averageResponseTime": {
+         "type": "number",
+         "description": "ms"
+        },
+        "totalApiCalls": {
+         "type": "number"
+        },
+        "totalTokensUsed": {
+         "type": "number"
+        },
+        "estimatedCost": {
+         "type": "number",
+         "description": "USD"
+        },
+        "customMetrics": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       },
+       "additionalProperties": true
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "metrics"
+    },
+    "400": {
+     "description": "Could not be saved"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/metadata": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Get the agent's free key-value data",
+   "responses": {
+    "200": {
+     "description": "The data",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "metadata": {
+          "type": "object",
+          "additionalProperties": true
+         }
+        },
+        "required": [
+         "metadata"
+        ]
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "patch": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Add to the agent's free key-value data",
+   "description": "Merges the top-level keys; keys you leave out stay.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "description": "The keys to set",
+       "additionalProperties": true
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "All the data",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "metadata": {
+          "type": "object",
+          "additionalProperties": true
+         }
+        },
+        "required": [
+         "metadata"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "Could not be saved"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    }
+   }
+  },
+  "delete": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Clear the agent's free key-value data",
+   "description": "Today it removes nothing: the empty data is merged with what is there.",
+   "responses": {
+    "200": {
+     "description": "Done",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "success": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/commits": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "List the commits and pull requests the agent made",
+   "description": "Asks the agent's host when it lives elsewhere.",
+   "parameters": [
+    {
+     "name": "session",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     },
+     "description": "One session's id"
+    },
+    {
+     "name": "limit",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 200,
+      "minimum": 1,
+      "maximum": 1000
+     }
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "By session, newest first",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "agentId": {
+          "type": "string"
+         },
+         "hostId": {
+          "type": "string"
+         },
+         "sessions": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "sessionId": {
+             "type": "string"
+            },
+            "commits": {
+             "type": "integer"
+            },
+            "prs": {
+             "type": "integer"
+            },
+            "first": {
+             "type": "string"
+            },
+            "last": {
+             "type": "string"
+            }
+           }
+          }
+         },
+         "commits": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "sha": {
+             "type": "string"
+            },
+            "subject": {
+             "type": "string"
+            },
+            "branch": {
+             "type": "string"
+            },
+            "ts": {
+             "type": "string",
+             "description": "ISO time"
+            },
+            "repoDir": {
+             "type": "string"
+            },
+            "line": {
+             "type": "integer",
+             "description": "Line in the transcript"
+            },
+            "via": {
+             "type": "string"
+            },
+            "command": {
+             "type": "string"
+            },
+            "evidence": {
+             "type": "string"
+            }
+           }
+          }
+         },
+         "prs": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "pr": {
+             "type": "integer"
+            },
+            "repo": {
+             "type": "string"
+            },
+            "kind": {
+             "type": "string",
+             "enum": [
+              "create",
+              "merge"
+             ]
+            },
+            "ts": {
+             "type": "string"
+            },
+            "branch": {
+             "type": "string"
+            },
+            "command": {
+             "type": "string"
+            }
+           }
+          }
+         },
+         "truncated": {
+          "type": "boolean",
+          "description": "There are more commits"
+         },
+         "partial": {
+          "type": "boolean",
+          "description": "Not every transcript was read yet"
+         }
+        },
+        "required": [
+         "agentId",
+         "hostId",
+         "sessions",
+         "commits",
+         "prs"
+        ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "session is not valid, or the agent does not run Claude Code"
+    },
+    "404": {
+     "description": "No such agent on any host"
+    },
+    "504": {
+     "description": "The agent's host did not answer"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/playback": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id or name",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "get": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Get playback state (not working yet)",
+   "parameters": [
+    {
+     "name": "sessionId",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "responses": {
+    "200": {
+     "description": "success, playbackState, message. Always the start state"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  },
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Control playback (not working yet)",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "action": {
+         "type": "string",
+         "enum": [
+          "play",
+          "pause",
+          "seek",
+          "setSpeed",
+          "reset"
+         ]
+        },
+        "sessionId": {
+         "type": "string"
+        },
+        "value": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "action"
+       ]
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "success, playbackState, message. Nothing is saved"
+    },
+    "400": {
+     "description": "action or value is not valid"
+    },
+    "404": {
+     "description": "No such agent or session"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/status-snapshot": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "x-internal": true,
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Report an agent's status line values",
+   "description": "The status line script calls it.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "sessionId": {
+         "type": "string"
+        },
+        "model": {
+         "type": "string"
+        },
+        "modelId": {
+         "type": "string"
+        },
+        "effort": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "contextTokens": {
+         "type": "integer"
+        },
+        "contextWindow": {
+         "type": "integer"
+        },
+        "contextPercent": {
+         "type": "number"
+        },
+        "cost": {
+         "type": "number"
+        },
+        "ts": {
+         "type": "number"
+        },
+        "cacheWarm": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "cacheExpiresAt": {
+         "type": [
+          "number",
+          "null"
+         ],
+         "description": "Epoch seconds"
+        },
+        "exceeds200k": {
+         "type": "boolean"
+        },
+        "limits": {
+         "type": "object",
+         "properties": {
+          "fiveHour": {
+           "type": "object",
+           "properties": {
+            "percent": {
+             "type": "number"
+            },
+            "resetsAt": {
+             "type": "number",
+             "description": "Epoch seconds"
+            }
+           }
+          },
+          "week": {
+           "type": "object",
+           "properties": {
+            "percent": {
+             "type": "number"
+            },
+            "resetsAt": {
+             "type": "number",
+             "description": "Epoch seconds"
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "ok"
+    },
+    "400": {
+     "description": "The body is not valid"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "413": {
+     "description": "The body is over 4096 characters"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/heartbeat": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id or name",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Report that an agent is alive",
+   "description": "The hook calls it. An agent with its own token sends it as Authorization: Bearer.",
+   "requestBody": {
+    "required": false,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "status": {
+         "type": "string"
+        },
+        "claudeSessionId": {
+         "type": "string"
+        },
+        "credentialSeen": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       }
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "success"
+    },
+    "401": {
+     "description": "The agent's token is missing or wrong"
+    },
+    "403": {
+     "description": "A remote agent's token was refused"
+    },
+    "500": {
+     "description": "Unexpected failure"
+    }
+   }
+  }
+ }
+}

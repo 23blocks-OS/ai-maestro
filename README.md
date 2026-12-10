@@ -426,6 +426,7 @@ The documentation site is **[aimaestro.sh](https://aimaestro.sh)** (install and 
 - [Rules and approvals](https://aimaestro.sh/rules.html) — who may reach whom, and what needs a person · [Spec](./docs/SPEC-POLICY-RULES.md)
 - [Claude Code mods](./docs/CLAUDE-CODE-MODS.md) — inbox and secrets mods, and Claude Code versions
 - [Agent programs](./docs/AGENT-PROGRAMS.md) — what Claude Code, Codex and Grok Build each support
+- [API](./docs/api/README.md) — every route and WebSocket, public and internal
 - [Operations Guide](./docs/OPERATIONS-GUIDE.md)
 
 **Troubleshooting:**

@@ -355,3 +355,38 @@ describe('peers', () => {
     expect(urlTransport('not a url')).toBe('http')
   })
 })
+
+describe('an agent on another machine checks in with its own token (B054)', () => {
+  const own = async (id: string, bearer: string) => id === 'acme-1' && bearer === 'agent-secret'
+  const at = (o: Req = {}) => req({ method: 'POST', url: '/api/agents/acme-1/heartbeat', headers: { authorization: 'Bearer agent-secret' }, ...o })
+  const make = (opts: object = {}) => createAccessGate({ getToken: () => TOKEN, checkAgentBearer: own, env: {}, log: () => {}, now: () => 1_000_000, ...opts })
+
+  it('passes, with no subject and no role, and never asks the verifier', async () => {
+    expect(await make().check(at())).toEqual({ allow: true, why: 'agent-heartbeat', subject: null, role: null })
+    const asked: string[] = []
+    const g = make({ getToken: () => '', getVerifier: () => async (c: string) => { asked.push(c); return null } })
+    expect((await g.check(at())).allow).toBe(true)
+    expect(asked).toEqual([])
+  })
+  it('opens nothing else', async () => {
+    for (const [name, o, opts] of [
+      ['another agent', { url: '/api/agents/acme-2/heartbeat' }, {}],
+      ['another route of it', { url: '/api/agents/acme-1' }, {}],
+      ['a longer path', { url: '/api/agents/acme-1/heartbeat/x' }, {}],
+      ['a path that climbs', { url: '/api/agents/acme-1/heartbeat/../wake' }, {}],
+      ['an encoded path', { url: '/api/agents/acme-1%2fwake/heartbeat' }, {}],
+      ['a GET', { method: 'GET' }, {}],
+      ['a wrong token', { headers: { authorization: 'Bearer nope' } }, {}],
+      ['the token in a cookie', { headers: { cookie: `${COOKIE}=agent-secret` } }, {}],
+      ['a WebSocket', {}, { upgrade: true }],
+    ] as Array<[string, Req, object]>) expect((await make().check(at(o), opts)).allow, name).toBe(false)
+  })
+  it('never over plain HTTP from a LAN', async () => {
+    expect(await make().check(at({ socket: { remoteAddress: '192.168.1.9' } }))).toMatchObject({ allow: false, why: 'insecure-transport' })
+  })
+  it('60 check-ins do not slow the address down; a check that fails refuses', async () => {
+    const g = make()
+    for (let i = 0; i < 60; i++) expect((await g.check(at())).allow).toBe(true)
+    expect((await make({ checkAgentBearer: async () => { throw new Error('vault') } }).check(at())).allow).toBe(false)
+  })
+})

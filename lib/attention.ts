@@ -16,8 +16,9 @@
 import { agentRoleLine } from '@/lib/agent-role-line'
 import type { AgentPresence } from '@/lib/agent-presence'
 import { dueLabel, dueState, localToday } from '@/lib/task-due'
+import { USAGE_ALERT_PERCENT } from '@/lib/status-format'
 
-export type AttentionKind = 'needs-you' | 'waiting-on-you' | 'in-review' | 'overdue'
+export type AttentionKind = 'needs-you' | 'waiting-on-you' | 'in-review' | 'overdue' | 'usage-limit'
 
 export interface AttentionAgentInput {
   id: string
@@ -31,6 +32,8 @@ export interface AttentionAgentInput {
   presence: AgentPresence
   /** When the feed last heard from the agent: used as "waiting since" for a needs-you agent */
   lastActivity?: string | null
+  /** The plan's weekly window from the status snapshot: percent used, resetsAt in ms */
+  weekLimit?: { percent: number; resetsAt: number }
 }
 
 export interface AttentionCardInput {
@@ -100,6 +103,19 @@ export function buildAttention(
     })
   }
 
+  // Near the weekly plan limit: switch its model or account before it stops (the phone gets one push per account)
+  for (const a of byId.values()) {
+    const w = a.weekLimit
+    if (!w || w.percent < USAGE_ALERT_PERCENT || w.resetsAt <= now) continue
+    items.push({
+      key: `limit:${a.id}`, kind: 'usage-limit', agentId: a.id, agentName: display(a), roleLine: agentRoleLine(a.tags),
+      hostId: a.hostId, hostName: a.hostName,
+      title: `Weekly model limit at ${Math.floor(w.percent)}%`,
+      detail: `Resets ${new Date(w.resetsAt).toLocaleString()}. Switch its model or account before it stops.`,
+      since: null, waitedMs: null,
+    })
+  }
+
   // The same card can come from two hosts: keep the most recently updated copy
   const cards = new Map<string, AttentionCardInput>()
   for (const c of input.cards) {
@@ -160,4 +176,5 @@ export const KIND_LABEL: Record<AttentionKind, string> = {
   'waiting-on-you': 'Waiting on you',
   'in-review': 'In review',
   'overdue': 'Overdue',
+  'usage-limit': 'Weekly limit',
 }

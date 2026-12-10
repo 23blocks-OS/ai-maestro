@@ -14,6 +14,7 @@ import { loadDevices, clearPushToken, clearRing } from '@/lib/person-devices-reg
 import { getAgent, getAgentBySession } from '@/lib/agent-registry'
 import { getSelfHostId } from '@/lib/hosts-config'
 import { getPerson } from '@/lib/people-registry'
+import { USAGE_ALERT_PERCENT } from '@/lib/status-format'
 import type { PersonDevice, PushType } from '@/types/person-device'
 
 const SEND_URL = 'https://exp.host/--/api/v2/push/send'
@@ -137,6 +138,38 @@ export async function pushNeedsYou(agentId?: string, sessionName?: string): Prom
     priority: 'high',
     sound: 'default',
     interruptionLevel: 'time-sensitive',
+  }))
+}
+
+// shortcut: in memory, so a server restart can repeat one alert per account and window; persist it if that annoys
+const usageAlerted = new Map<string, number>()
+
+/**
+ * An agent's account is near its weekly limit. One push per account per weekly window (agents on one
+ * account share it), on the needs_you channel: the tap opens the agent, where its model or account changes.
+ */
+export async function pushUsageLimit(agentId: string, week: { percent: number; resetsAt: number }, now = Date.now()): Promise<void> {
+  if (!(week.percent >= USAGE_ALERT_PERCENT) || !(week.resetsAt > now)) return
+  const agent = getAgent(agentId)
+  if (!agent) return
+  const c = agent.credential
+  // Agents on one account share the alert: the vault name or config dir names it, else this host's own login
+  const account = c?.secret || c?.dir || c?.account || `${c?.kind || 'host-login'}@${getSelfHostId()}`
+  if (usageAlerted.get(account) === week.resetsAt) return
+  usageAlerted.set(account, week.resetsAt)
+  for (const [k, r] of usageAlerted) if (r <= now) usageAlerted.delete(k)
+  const targets = loadDevices().filter(d => d.pushToken && d.pushTypes?.includes('needs_you'))
+  if (!targets.length) return
+  const name = agentHeading(agent) || agent.name || 'An agent'
+  const hostId = getSelfHostId()
+  await deliver(targets, to => ({
+    to,
+    title: `${name}: weekly limit at ${Math.floor(week.percent)}%`,
+    body: `Resets ${new Date(week.resetsAt).toLocaleString()}. Switch its model or account before it stops.`,
+    data: { type: 'needs_you', agentId: agent.id, hostId },
+    channelId: 'needs_you',
+    priority: 'high',
+    sound: 'default',
   }))
 }
 

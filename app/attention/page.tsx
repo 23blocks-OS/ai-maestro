@@ -20,7 +20,7 @@ export default function AttentionPage() {
   const { hosts } = useHosts()
   const { agents, hostErrors } = useAgents()
   const { cards, unreachable: cardHostsDown, loading } = useOpenTasks(hosts)
-  const { presenceOf, getSessionActivity } = useSessionActivity()
+  const { presenceOf, getSessionActivity, snapshotOf } = useSessionActivity()
   // Re-rank every 30 s so "waited" stays true between feed updates
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -33,9 +33,10 @@ export default function AttentionPage() {
       id: a.id, name: a.name, label: a.label, alias: a.alias, tags: a.tags, hostId: a.hostId, hostName: a.hostName,
       presence: presenceOf(a),
       lastActivity: getSessionActivity(a.name || a.session?.tmuxSessionName || '', a.id)?.lastActivity,
+      weekLimit: snapshotOf(a)?.limits?.week,
     })),
     cards,
-  }, now), [agents, cards, presenceOf, getSessionActivity, now])
+  }, now), [agents, cards, presenceOf, getSessionActivity, snapshotOf, now])
 
   const down = unreachableHosts(cardHostsDown, Object.keys(hostErrors).map(id => hosts.find(h => h.id === id)?.name || id))
 

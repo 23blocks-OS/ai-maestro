@@ -21,6 +21,7 @@
  */
 
 import fs from 'fs'
+import { pushUsageLimit } from '@/lib/push-expo'
 import os from 'os'
 import path from 'path'
 import { loadAgents, getAgent } from '@/lib/agent-registry'
@@ -264,6 +265,7 @@ export function ingestStatusSnapshot(agentId: string, body: unknown, now: number
   const store = reportStore()
   store.set(agent.id, out)
   persistSoon()
+  if (out.limits?.week) void pushUsageLimit(agent.id, out.limits.week, now).catch(() => {})
   // Keep the store small: drop what is long past, and the oldest if it ever grows
   if (store.size > 64) {
     for (const [k, v] of store) if (now - v.receivedAt > REPORT_KEEP_MS) store.delete(k)

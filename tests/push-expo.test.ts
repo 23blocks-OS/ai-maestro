@@ -20,7 +20,7 @@ vi.mock('@/lib/agent-registry', () => ({
 
 import { pairDevice, listDevices } from '@/services/person-devices-service'
 import { getDevice } from '@/lib/person-devices-registry'
-import { pushNeedsYou, pushCall, pushMessage, COOLDOWN_MS, agentHeading } from '@/lib/push-expo'
+import { pushNeedsYou, pushCall, pushMessage, pushUsageLimit, COOLDOWN_MS, agentHeading } from '@/lib/push-expo'
 
 const TOKEN = 'ExponentPushToken[abcdefghijklmnop]'
 const P1 = 'f3b1c2d4-0000-4000-8000-000000000001'
@@ -68,6 +68,30 @@ describe('push fields on the paired device', () => {
     expect(pair('device-ana-1', { pushToken: 42 }).status).toBe(400)
     expect(pair('device-ana-1', { pushTypes: ['spam'] }).status).toBe(400)
     expect(pair('device-ana-1', { pushTypes: 'needs_you' }).status).toBe(400)
+  })
+})
+
+describe('pushUsageLimit (weekly plan limit)', () => {
+  it('pushes at 95% once per account and weekly window, opening the agent', async () => {
+    pair('device-ana-1', { pushToken: TOKEN, pushTypes: ['needs_you'] })
+    const fetchMock = vi.fn(async () => ok())
+    vi.stubGlobal('fetch', fetchMock)
+    const now = Date.now(), week = now + 3 * 86_400_000
+    await pushUsageLimit('agent-1', { percent: 94.9, resetsAt: week }, now)
+    expect(fetchMock).not.toHaveBeenCalled()
+    await pushUsageLimit('agent-1', { percent: 95, resetsAt: week }, now)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body)
+    expect(sent[0].title).toBe('titania: weekly limit at 95%')
+    expect(sent[0].data).toMatchObject({ type: 'needs_you', agentId: 'agent-1' })
+    // the same window again, and another agent on the same account (this host's login): no second push
+    await pushUsageLimit('agent-1', { percent: 98, resetsAt: week }, now)
+    await pushUsageLimit('agent-2', { percent: 97, resetsAt: week }, now)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    // the next week's window alerts again; a window already over never does
+    await pushUsageLimit('agent-1', { percent: 96, resetsAt: week + 7 * 86_400_000 }, now)
+    await pushUsageLimit('agent-2', { percent: 99, resetsAt: now - 1 }, now)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
 

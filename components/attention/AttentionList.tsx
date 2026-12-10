@@ -1,6 +1,6 @@
 'use client'
 
-import { Hourglass, Eye, BellRing, CalendarClock } from 'lucide-react'
+import { Hourglass, Eye, BellRing, CalendarClock, Gauge } from 'lucide-react'
 import { KIND_LABEL, type AttentionItem, type AttentionKind } from '@/lib/attention'
 
 const TONE: Record<AttentionKind, { icon: typeof Hourglass; cls: string }> = {
@@ -8,6 +8,7 @@ const TONE: Record<AttentionKind, { icon: typeof Hourglass; cls: string }> = {
   'waiting-on-you': { icon: Hourglass, cls: 'text-orange-300' },
   'in-review': { icon: Eye, cls: 'text-sky-300' },
   'overdue': { icon: CalendarClock, cls: 'text-red-300' },
+  'usage-limit': { icon: Gauge, cls: 'text-amber-300' },
 }
 
 /** "3h", "12m", "2d": how long something has waited */

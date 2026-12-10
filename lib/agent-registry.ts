@@ -782,7 +782,8 @@ export function createAgent(request: CreateAgentRequest): Agent {
     metadata: request.metadata,
     deployment: {
       type: deploymentType,
-      ...(remoteCloud && { cloud: { ...remoteCloud, status: 'stopped' as const } }),
+      // No status: only a hibernate stores 'stopped', which the listing reads as hibernated (liveRuntime)
+      ...(remoteCloud && { cloud: { ...remoteCloud } }),
       ...(deploymentType === 'local' && {
         local: {
           hostname: os.hostname(),

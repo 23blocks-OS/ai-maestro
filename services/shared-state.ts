@@ -50,6 +50,8 @@ export interface StatusUpdate {
 export interface HookStatusState {
   status: string
   notificationType?: string
+  /** 'active' only because background work runs; the turn is over (B056) */
+  background?: number
   at: number
 }
 

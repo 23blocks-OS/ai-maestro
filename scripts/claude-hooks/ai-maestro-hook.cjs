@@ -257,6 +257,8 @@ async function broadcastStatusUpdate(cwd, state) {
                 status: state.status,
                 hookStatus: state.status,
                 notificationType: state.notificationType,
+                // Its turn is over; only background work runs. Shown as Working, but it can take a message (B056)
+                ...(state.background && { background: state.background }),
                 ...(hookStateData && { hookState: hookStateData })
             })
         });
@@ -1306,6 +1308,14 @@ function reduceState(prev, ctx) {
             // 15 min). Unknown (no transcript, Grok, Codex) keeps the old rule.
             const settled = prev.status === 'idle' || (prev.status === 'waiting_for_input' && prev.notificationType === 'idle_prompt');
             if (settled && ctx.workSince && ctx.workSince(new Date(prev.updatedAt).getTime()) === false) return null;
+            if (prev.status === 'active' && prev.background) {
+                // Waiting at its prompt while background work runs (F138). The same rule decides if this batch is a
+                // real resume; if not, the work goes on: refresh, and keep the mark (B056).
+                if (isSubagentEvent(input) || (ctx.workSince && ctx.workSince(new Date(prev.updatedAt).getTime()) === false)) {
+                    return ageOf(prev, now) < ACTIVE_REFRESH_MS ? null : make({ status: 'active', message: null, background: prev.background });
+                }
+                return make({ status: 'active', message: null });
+            }
             if (prev.status === 'active') {
                 if (ageOf(prev, now) < ACTIVE_REFRESH_MS) return null;
                 return make({ status: 'active', message: null });
@@ -1336,7 +1346,8 @@ function reduceState(prev, ctx) {
             // working. Claude wakes it when that work ends, and that turn's Stop lists none (measured 2.1.341).
             // A job that never wakes it ages out with the 15-minute active TTL.
             const background = runningBackgroundTasks(input);
-            if (background) return make({ status: 'active', message: null, background });
+            // A Stop that forces a continuation is mid-turn, so it carries no mark (B056).
+            if (background) return make({ status: 'active', message: null, ...(!ctx.blocked && { background }) });
             return make({ status: ctx.blocked ? 'active' : 'idle', message: null });
         }
 

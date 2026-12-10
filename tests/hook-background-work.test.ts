@@ -24,6 +24,21 @@ describe('background work (F138)', () => {
     expect(out.map(o => o.status)).toEqual(['active', 'active', 'active', 'active', 'idle'])
   })
 
+  it('a batch after that Stop is a resume, so it drops the mark; a subagent batch keeps it (B056)', async () => {
+    r = createReplay()
+    const out = await r.run([
+      claude('UserPromptSubmit'),
+      claude('Stop', { background_tasks: [shell] }),
+      { wait: 70_000 },
+      claude('PostToolBatch', { agent_id: 'sub1' }),
+      { wait: 5_000 },
+      claude('PostToolBatch'),
+    ])
+    expect(out.map(o => [o.status, o.state?.background])).toEqual([
+      ['active', undefined], ['active', 1], ['active', 1], ['active', undefined],
+    ])
+  })
+
   it('a finished task, or none, settles as before', async () => {
     r = createReplay()
     const out = await r.run([

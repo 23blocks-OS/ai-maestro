@@ -989,7 +989,8 @@ export function broadcastActivityUpdate(
   hookStatus?: string,
   notificationType?: string,
   agentId?: string,
-  hookState?: any
+  hookState?: any,
+  background?: number
 ): ServiceResult<{ success: boolean }> {
   if (!sessionName && !agentId) {
     return missingField('sessionName')
@@ -1011,6 +1012,7 @@ export function broadcastActivityUpdate(
       hookStatusMap.set(sessionName, {
         status: reported,
         notificationType,
+        ...(background && { background }),
         at: Date.now(),
       })
       pruneHookStatusMap()

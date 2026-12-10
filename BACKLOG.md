@@ -217,6 +217,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B053** — [Automated text typed into an agent's terminal answers its question](./backlog/B053-multiple-choice-question-answered-by-typing.md) — `Completed` (found with B051)
 - **B054** — [The access gate refuses the check-in of a remote agent](./backlog/B054-remote-agent-checkin-refused.md) — `Done`
 - **B055** — [A message notice is typed into the line a person is writing](./backlog/B055-notice-typed-into-a-persons-line.md) — `Completed` (docs/DESIGN-TYPING-GUARD.md)
+- **B056** — [A background task holds an agent's messages back](./backlog/B056-background-task-holds-messages.md) — `In Progress`
 
 ## Unfiled
 

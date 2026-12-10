@@ -51,12 +51,14 @@ export const HOOK_STATUS_TTL_MS = 15 * 60 * 1000
  * while injecting into a PERMISSION PROMPT types the message into a modal and
  * answers it. Only states we positively recognise as waiting count as idle.
  */
-function hookStateIsIdle(state: { status: string; notificationType?: string }): boolean {
+function hookStateIsIdle(state: { status: string; notificationType?: string; background?: number }): boolean {
   // Stop fired without blocking: the turn is over.
   if (state.status === 'idle') return true
   // A notification that the agent is waiting on the user — but ONLY the
   // idle-prompt kind. permission_prompt means a modal is up.
   if (state.status === 'waiting_for_input') return state.notificationType === 'idle_prompt'
+  // Shown as Working because background work runs (F138), but the turn is over and it is at its prompt (B056).
+  if (state.status === 'active' && state.background) return true
   // 'active', 'permission_request', and anything unrecognised: do not inject.
   return false
 }

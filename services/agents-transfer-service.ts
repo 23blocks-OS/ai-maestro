@@ -272,6 +272,12 @@ async function extractZip(zipBuffer: Buffer, destDir: string): Promise<void> {
       zipfile.on('entry', (entry) => {
         const fullPath = path.join(destDir, entry.fileName)
 
+        // A symlink entry would become a plain file that holds the link's target
+        if (((entry.externalFileAttributes >>> 16) & 0o170000) === 0o120000) {
+          zipfile.readEntry()
+          return
+        }
+
         if (/\/$/.test(entry.fileName)) {
           ensureDir(fullPath)
           zipfile.readEntry()
@@ -310,6 +316,36 @@ async function extractZip(zipBuffer: Buffer, destDir: string): Promise<void> {
       })
     })
   })
+}
+
+/** The regular files of a canvas folder, as relative paths: no symlinks, and no interactions/ (old clicks). */
+function canvasFilePaths(canvasDir: string, sub = ''): string[] {
+  const dir = path.join(canvasDir, sub)
+  if (!fs.existsSync(dir)) return []
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const rel = path.join(sub, entry.name)
+    if (entry.isDirectory()) return rel === 'interactions' ? [] : canvasFilePaths(canvasDir, rel)
+    return entry.isFile() ? [rel] : []
+  })
+}
+
+/** Copy a canvas folder's files into another one, replacing files that exist. Returns the paths it could not write. */
+function copyCanvas(src: string, dest: string): string[] {
+  const refused: string[] = []
+  for (const rel of canvasFilePaths(src)) {
+    try {
+      const target = path.join(dest, rel)
+      // a symlink already in the canvas must not take the file outside it
+      for (let p = target; p !== dest; p = path.dirname(p)) {
+        if (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('symlink')
+      }
+      ensureDir(path.dirname(target))
+      fs.copyFileSync(path.join(src, rel), target)
+    } catch {
+      refused.push(rel)
+    }
+  }
+  return refused
 }
 
 /**
@@ -473,6 +509,9 @@ export async function exportAgentZip(agentIdOrName: string): Promise<ServiceResu
   // only plays them, so it never needs to render anything.
   const avatarLoopsDir = path.join(agentDbDir, 'avatar')
   if (fs.existsSync(avatarLoopsDir)) archive.directory(avatarLoopsDir, 'avatar')
+
+  const canvasDir = path.join(agentDbDir, 'canvas')
+  for (const rel of canvasFilePaths(canvasDir)) archive.file(path.join(canvasDir, rel), { name: path.posix.join('canvas', ...rel.split(path.sep)) })
 
   if (hasInbox) archive.directory(inboxDir, 'messages/inbox')
   if (hasSent) archive.directory(sentDir, 'messages/sent')
@@ -778,6 +817,15 @@ export async function importAgent(
       for (const f of fs.readdirSync(avatarSrc).filter(f => /^(idle|working|waiting|sleeping)\.mp4$/.test(f))) {
         fs.copyFileSync(path.join(avatarSrc, f), path.join(avatarDest, f))
       }
+    }
+
+    // Canvas pages. An overwrite may give the agent a new id: the pages of the one it replaces stay
+    const canvasDest = path.join(AGENTS_DIR, agentToImport.id, 'canvas')
+    const canvasSources = [path.join(tempDir, 'canvas')]
+    if (existingAgent && options.overwrite && existingAgent.id !== agentToImport.id) canvasSources.unshift(path.join(AGENTS_DIR, existingAgent.id, 'canvas'))
+    for (const src of canvasSources) {
+      const refused = copyCanvas(src, canvasDest)
+      if (refused.length) warnings.push(`Canvas pages not imported: ${refused.join(', ')}`)
     }
 
     // Import messages

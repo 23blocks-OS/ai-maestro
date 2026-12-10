@@ -284,14 +284,6 @@ window.maestro = {
         </div>
       )}
 
-      {/* Error */}
-      {error && (
-        <div className="flex-shrink-0 mx-4 mt-3 p-3 bg-red-900/30 border border-red-800 rounded-lg flex items-center gap-2 text-red-400 text-sm">
-          <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
       {notice && (
         <div role="status" className="flex-shrink-0 mx-4 mt-3 p-3 bg-amber-900/30 border border-amber-800 rounded-lg flex items-center gap-2 text-amber-300 text-sm">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -299,6 +291,14 @@ window.maestro = {
           <button onClick={() => setNotice(null)} aria-label="Dismiss" className="p-0.5 rounded hover:bg-amber-900/50">
             <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {/* Error */}
+      {error && (
+        <div className="flex-shrink-0 mx-4 mt-3 p-3 bg-red-900/30 border border-red-800 rounded-lg flex items-center gap-2 text-red-400 text-sm">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 

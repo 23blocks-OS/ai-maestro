@@ -13,14 +13,15 @@ export type RemoteChatResult = { ok: true } | { ok: false; error: string; unreac
 export async function sendRemoteChat(
   agent: Pick<Agent, 'id' | 'name' | 'deployment' | 'program'>,
   message: string,
-  client?: RemoteAgentClient
+  client?: RemoteAgentClient,
+  answering = false
 ): Promise<RemoteChatResult> {
   try {
     const remote = client ?? remoteClientFor(agent)
     const state = await remote.status()
     if (!remoteSessionExists(state)) return { ok: false, error: 'Agent session is not online' }
     // No program running in the session means its pane is a shell, which would run the text as a command
-    const refusal = chatPreflight({ atShell: !state.running, paneText: await remote.capture(200), program: agent.program })
+    const refusal = chatPreflight({ atShell: !state.running, paneText: await remote.capture(200), program: agent.program, answering })
     if (refusal) return { ok: false, error: refusal }
     const { submitted } = await withPaneLock(`remote:${agent.id}`, () => deliverAndVerify(message, {
       capture: () => remote.capture(200),

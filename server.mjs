@@ -998,7 +998,7 @@ async function handleChatFrame(ws, sessionName, sessionState, parsed) {
     await handleCallSaid(ws, sessionName, sessionState, parsed)
   } else if (parsed.type === 'chat:send') {
     if (parsed.message) {
-      const result = await sendChatMessage(sessionName, parsed.message)
+      const result = await sendChatMessage(sessionName, parsed.message, undefined, true)
       if (result.ok) {
         if (ws.readyState === 1) {
           // The text, so the client marks THAT bubble delivered (B038); matches chat:sendFailed
@@ -1045,7 +1045,7 @@ async function handleCallSaid(ws, sessionName, sessionState, parsed) {
     return reply({ ok: false, error: refused.reason, held: refused.held })
   }
   const viaPane = async () => {
-    reply(await withPaneLock(sessionName, () => sendChatMessageNow(sessionName, text)))
+    reply(await withPaneLock(sessionName, () => sendChatMessageNow(sessionName, text, true)))
     for (const delay of [500, 1500, 3000, 5000, 8000]) setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
   }
   let taken = false
@@ -1099,14 +1099,15 @@ async function handleCallSaid(ws, sessionName, sessionState, parsed) {
   if (!taken) await viaPane()
 }
 
-async function sendChatMessage(sessionName, message, approved) {
+/** `answering`: a person said it in the chat or a call, so it may answer the agent's open question (chatPreflight) */
+async function sendChatMessage(sessionName, message, approved, answering = false) {
   const refused = await chatPolicyRefusal(sessionName, message, approved)
   // A held one is not a failure: the chat shows it as waiting (chat:held), with no Retry
   if (refused) return { ok: false, error: refused.reason, ...(refused.held ? { held: refused.held } : {}) }
-  return withPaneLock(sessionName, () => sendChatMessageNow(sessionName, message))
+  return withPaneLock(sessionName, () => sendChatMessageNow(sessionName, message, answering))
 }
 
-async function sendChatMessageNow(sessionName, message) {
+async function sendChatMessageNow(sessionName, message, answering = false) {
   // The paste buffer is not bracketed, so \r or ESC in it would act as keys
   message = paneSafeText(message)
   // A remote agent (another machine) has no pane here: type through its API, with the same guard and proof
@@ -1115,7 +1116,7 @@ async function sendChatMessageNow(sessionName, message) {
     const agent = getAgentByName(sessionName)
     if (agent?.deployment?.type === 'cloud' && agent.deployment.cloud?.provider === 'remote') {
       const { sendRemoteChat } = await import('./lib/remote-agent-chat.ts')
-      const r = await sendRemoteChat(agent, message)
+      const r = await sendRemoteChat(agent, message, undefined, answering)
       if (!r.ok) console.log(`[Chat] ${sessionName}: remote send failed: ${r.error.slice(0, 120)}`)
       return r.ok ? { ok: true } : { ok: false, error: r.error }
     }
@@ -1162,7 +1163,7 @@ async function sendChatMessageNow(sessionName, message) {
 
   // 2. Refuse only when the PANE shows a shell or a live prompt right now: the one check every chat path makes
   const { isPaneAtBareShell } = await import('./lib/pane-occupant.ts')
-  const refusal = chatPreflight({ atShell: await isPaneAtBareShell(sessionName), paneText, program })
+  const refusal = chatPreflight({ atShell: await isPaneAtBareShell(sessionName), paneText, program, answering })
   if (refusal) {
     console.warn(`[Chat] ${sessionName}: not sent: ${refusal.slice(0, 60)}`)
     return { ok: false, error: refusal }
@@ -1277,7 +1278,7 @@ async function sendPermissionResponse(sessionName, key) {
   const k = String(key ?? '').trim()
   if (!/^[0-9a-z]$/i.test(k)) {
     // Not a single menu key — treat as typed feedback via the normal path.
-    return sendChatMessage(sessionName, key)
+    return sendChatMessage(sessionName, key, undefined, true)
   }
   exitCopyMode(sessionName)
   try {
@@ -1951,7 +1952,7 @@ async function startServer(handleRequest) {
       const text = data.text.trim()
       if (!text) return
       import('./services/agents-chat-service.ts')
-        .then(({ sendChatMessage }) => sendChatMessage(agentId, text))
+        .then(({ sendChatMessage }) => sendChatMessage(agentId, text, { answering: true }))
         .then((result) => { if (result.error) console.error('[COMPANION-WS] voice:transcript delivery failed:', result.error) })
         .catch((err) => console.error('[COMPANION-WS] voice:transcript error:', err))
     })

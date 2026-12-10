@@ -35,7 +35,7 @@ const server = fs.readFileSync(path.join(__dirname, '..', 'server.mjs'), 'utf8')
 
 /** The body of sendChatMessage (sendChatMessageNow, behind the pane lock), where the refusal lives. */
 const sendChat = server.slice(
-  server.indexOf('async function sendChatMessageNow(sessionName, message)'),
+  server.indexOf('async function sendChatMessageNow(sessionName, message, answering = false)'),
   server.indexOf('* Answer a permission / choice menu')
 )
 
@@ -63,7 +63,7 @@ describe('sendChatMessage never refuses on memory alone', () => {
 
   it('refuses only when the pane itself shows a prompt', () => {
     // The refusal comes from the shared preflight on the live pane text, not from the remembered state
-    expect(sendChat).toMatch(/chatPreflight\(\{ atShell: await isPaneAtBareShell\(sessionName\), paneText, program \}\)/)
+    expect(sendChat).toMatch(/chatPreflight\(\{ atShell: await isPaneAtBareShell\(sessionName\), paneText, program, answering \}\)/)
     expect(sendChat).not.toMatch(/if \(sessionState\?\._lastPermission[^\n]*\)\s*\{?\s*return \{ ok: false/)
   })
 })

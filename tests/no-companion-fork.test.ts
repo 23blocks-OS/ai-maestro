@@ -25,6 +25,6 @@ describe('the companion socket talks to the agent itself', () => {
 
   it("still gives an old phone build's voice:transcript to the agent itself", () => {
     expect(companion).toMatch(/voice:transcript/)
-    expect(companion).toMatch(/sendChatMessage\(agentId, text\)/)
+    expect(companion).toMatch(/sendChatMessage\(agentId, text, \{ answering: true \}\)/)
   })
 })

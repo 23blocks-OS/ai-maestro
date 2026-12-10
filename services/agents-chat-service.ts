@@ -259,8 +259,8 @@ export const CHAT_NOT_SUBMITTED_MESSAGE =
 export async function sendChatMessage(
   agentId: string,
   message: string,
-  /** An approved held message this send delivers (F118): its one pass through the policy check */
-  opts: { approved?: string } = {}
+  /** approved: the held message this send delivers (F118), its one pass through the policy check. answering: a person said it (chatPreflight) */
+  opts: { approved?: string; answering?: boolean } = {}
 ): Promise<ServiceResult<Record<string, unknown>>> {
   if (!message || typeof message !== 'string') {
     return missingField('message')
@@ -287,7 +287,7 @@ export async function sendChatMessage(
 
   // A remote agent's pane is in its machine: the same checks and proof, through its API
   if (isRemoteAgent(agent)) {
-    const r = await sendRemoteChat(agent, message)
+    const r = await sendRemoteChat(agent, message, undefined, opts.answering)
     if (r.ok) return { data: { success: true, message: 'Message sent to session', sessionName, verified: true }, status: 200 }
     return r.unreachable ? operationFailed('reach the remote agent', r.error) : invalidRequest(r.error)
   }
@@ -305,7 +305,7 @@ export async function sendChatMessage(
   // "Steve: command not found".
   // and Enter on a live permission menu answers it: the same check the dashboard chat makes (lib/chat-verify)
   const paneText = (await Promise.resolve(runtime.capturePane?.(sessionName, 200)).catch(() => '')) || ''
-  const refusal = chatPreflight({ atShell: await isPaneAtBareShell(sessionName), paneText, program: agent.program })
+  const refusal = chatPreflight({ atShell: await isPaneAtBareShell(sessionName), paneText, program: agent.program, answering: opts.answering })
   if (refusal) {
     console.warn(`[Chat Service] Refusing to send to ${sessionName}: ${refusal.slice(0, 60)}`)
     return invalidRequest(refusal)

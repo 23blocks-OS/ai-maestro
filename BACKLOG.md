@@ -156,8 +156,8 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F141** — [Task cards with stages, and partial progress in the fleet view](./backlog/F141-task-stages-and-partial-progress.md) — `Todo` (relates F138, F076)
 - **F142** — [An agent map: what an agent is made of, in one view](./backlog/F142-agent-map-view.md) — `Todo`
 - **F143** — [The default working folder for new agents is a setting](./backlog/F143-default-working-folder-setting.md) — `Todo` (was the unfiled configuration line)
-- **F144** — [Canvas pages: full screen, download, and editing](./backlog/F144-canvas-full-screen-download-edit.md) — `Todo` (spec: docs/SPEC-CANVAS.md) (edit in three levels, asking the agent first)
-- **F145** — [Where canvas pages live: in the agent's data, optionally published to its repository](./backlog/F145-canvas-pages-live-with-the-agent.md) — `Todo` (spec: docs/SPEC-CANVAS.md) (today not in the repo; check they survive a move)
+- **F144** — [Canvas pages: full screen, download, and editing](./backlog/F144-canvas-full-screen-download-edit.md) — `In progress` (spec: docs/SPEC-CANVAS.md) (edit in three levels, asking the agent first)
+- **F145** — [Where canvas pages live: in the agent's data, optionally published to its repository](./backlog/F145-canvas-pages-live-with-the-agent.md) — `Done` (spec: docs/SPEC-CANVAS.md) (today not in the repo; check they survive a move)
 - **F146** — [Canvas apps: pages that link to each other, with the agent behind them](./backlog/F146-canvas-apps-linked-pages.md) — `Todo` (spec: docs/SPEC-CANVAS.md) (AAP proposal first)
 - **F147** — [Antigravity CLI (`agy`) as a first-class agent program](./backlog/F147-antigravity-cli-support.md) — `Todo` (Gemini CLI no longer serves personal accounts; needs a Google login to test)
 
@@ -208,12 +208,14 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B044** — [Any web page in the operator's browser can reach the server (no Origin check)](./backlog/B044-cross-origin-requests-reach-the-server.md) — `Done`
 - **B045** — [The agent record still carries legacy fields and migrates on every read](./backlog/B045-agent-record-legacy-fields.md) — `Done` (registry schema 1: one-time migration, model on agent.model, AgentView)
 - **B046** — [A deleted agent's device key stays in its backup, and export leaves devices behind](./backlog/B046-device-key-in-agent-backup.md) — `Todo` (see F081)
-- **B047** — [The agents CLI is refused on a host that has an access token](./backlog/B047-agent-cli-refused-with-access-token.md) — `In progress` (calls itself by Tailscale address; workaround AIMAESTRO_API_BASE=localhost)
+- **B047** — [The agents CLI is refused on a host that has an access token](./backlog/B047-agent-cli-refused-with-access-token.md) — `Done` (calls itself by Tailscale address; workaround AIMAESTRO_API_BASE=localhost)
 - **B048** — [Creating an agent on another host makes its folder on this computer](./backlog/B048-agent-cli-remote-create-uses-local-paths.md) — `Done` (the target host makes the folder; plugin 1.19.51)
 - **B049** — [Attachments on a message to another host point at localhost](./backlog/B049-cross-host-attachments-point-at-localhost.md) — `Done` (the link names the sending host's mesh URL)
-- **B050** — [Canvas pages are lost when an agent is exported or moved](./backlog/B050-canvas-pages-lost-on-move.md) — `Todo` (docs/SPEC-CANVAS.md, phase 1)
-- **B051** — [A click on a canvas page can answer a permission question](./backlog/B051-canvas-click-answers-permission.md) — `Todo` (docs/SPEC-CANVAS.md, phase 1)
-- **B052** — [A canvas page's raw address runs in the dashboard's origin](./backlog/B052-canvas-raw-address-not-sandboxed.md) — `Todo` (docs/SPEC-CANVAS.md, phase 1)
+- **B050** — [Canvas pages are lost when an agent is exported or moved](./backlog/B050-canvas-pages-lost-on-move.md) — `Done` (docs/SPEC-CANVAS.md, phase 1)
+- **B051** — [A click on a canvas page can answer a permission question](./backlog/B051-canvas-click-answers-permission.md) — `Done` (docs/SPEC-CANVAS.md, phase 1)
+- **B052** — [A canvas page's raw address runs in the dashboard's origin](./backlog/B052-canvas-raw-address-not-sandboxed.md) — `Done` (docs/SPEC-CANVAS.md, phase 1)
+- **B053** — [Text typed into an agent's terminal can answer a multiple-choice question](./backlog/B053-multiple-choice-question-answered-by-typing.md) — `Todo` (found with B051)
+- **B054** — [The access gate refuses the check-in of a remote agent](./backlog/B054-remote-agent-checkin-refused.md) — `Done`
 
 ## Unfiled
 

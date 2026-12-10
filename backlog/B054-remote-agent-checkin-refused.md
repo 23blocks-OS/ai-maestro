@@ -1,6 +1,6 @@
 # B054 — The access gate refuses the check-in of a remote agent
 
-**Status:** In progress
+**Status:** Done (v0.107.87)
 **Type:** Bug
 **Created:** 2026-12-09
 

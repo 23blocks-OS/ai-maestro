@@ -1,6 +1,6 @@
 # F144 — Canvas pages: full screen, download, and editing
 
-**Status:** Todo
+**Status:** In progress (full screen, download, print and edit level 1 shipped in v0.107.87; levels 2 and 3 undecided)
 **Type:** Feature
 **Created:** 2026-12-09
 **Requested by:** Juan, 2026-12-09: "canvas documents, i need to be able to make them use the whole screen, download, them or edit them (edit could be complicated, lets think that carefully)."

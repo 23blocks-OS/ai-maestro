@@ -1,6 +1,6 @@
 # F145 — Where canvas pages live: in the agent's data, optionally published to its repository
 
-**Status:** Todo
+**Status:** Done (v0.107.87)
 **Type:** Feature
 **Created:** 2026-12-09
 **Requested by:** Juan, 2026-12-09: "canvas document goes to the agent repo, right? right?"

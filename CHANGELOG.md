@@ -3,6 +3,26 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.87] - 2026-12-10
+
+### Added
+- **Ask the agent to change a canvas page** (F144) — "Ask for a change" on an open page lets you click the part that is wrong and say what should change, or ask about the whole page. The request goes to the agent, and you see if it was told.
+- **Canvas pages: full screen, a link, download and print** (F144) — an open page can be shown alone, and keeps its state when you switch. "Copy link" gives an address that opens only that page, also on a phone. A page can be downloaded, and printed or saved as PDF whole, not only the visible part.
+- **Save a canvas page to the project** (F145) — "Save to project" on an open page copies it to `docs/canvas/` in the agent's working directory, and says where it is. It asks before it replaces a file, and never commits. It does not work for an agent in a container or on its own machine, because the folder is not on this host.
+
+### Changed
+- A host with an access token works with your other hosts (B047). When `hosts.json` has a host's token, every call to it carries the token: the server's calls, the agents CLI's, and the dashboard's, which go through the host you opened (the browser never gets the token).
+- A dashboard request passed on to another host no longer carries your cookies, including the access cookie, to that host.
+- The agents CLI says that a host requires its access token, instead of "AI Maestro is not running". Agent identity accepts OpenSSL 4. Plugin 1.19.54.
+
+### Fixed
+- **Canvas pages travel with the agent** (B050) — exporting, importing or moving an agent to another host left its canvas pages behind. They are now in the export, without the record of old clicks, and an import writes them only inside the agent's canvas folder.
+- **A click on a canvas page no longer answers a permission question** (B051) — the click types a line into the agent's terminal and presses Enter, which accepted whatever menu was open there. It now checks first, like the chat does, and types nothing at a menu or a shell prompt. The click is saved in every case, and the Canvas tab says when the agent was not told and why.
+- **Remote agents show online on a host with an access token or a sign-in module** (B054) — the access gate refused their regular check-in, so they showed offline. It now accepts an agent's own token for that agent's check-in only.
+
+### Security
+- **A canvas page opened by its raw address runs sandboxed** (B052) — in its own tab, the page's script ran with the dashboard's rights and could call every API. Both servers now send it with a sandbox policy. The Canvas tab also accepts clicks only from the page it shows, not from any other window.
+
 ## [0.107.86] - 2026-12-10
 
 ### Added

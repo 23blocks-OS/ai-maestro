@@ -1,0 +1,1 @@
+- Creating an agent on another host (`AIMAESTRO_API_BASE=… aimaestro-agent.sh create`) makes its folder and starter files on that host, with that host's home for `~`, and nothing on this computer (B048). `POST /api/agents` takes `createFolder` and `permissions`. Plugin 1.19.51.

@@ -100,6 +100,7 @@ import { isRemoteAgent, remoteClientFor, remoteProgramName, remoteSessionExists,
 import type { Host } from '@/types/host'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { resolveWorkingDirectory } from '@/lib/working-directory'
+import { createAgentFolder, expandHome } from '@/lib/agent-folder'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { raisesMode } from '@/lib/freedom'
@@ -1170,7 +1171,16 @@ export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): 
     const refused = governanceCheck('agent.create', party, caller)
       || (grantedNames(null, body.credential).length ? governanceCheck('secret.grant', party, caller) : null)
     if (refused) return policyDeniedResult(refused)
-    const agent = createAgent(body)
+    // "~" is this host's home, never the caller's (B048: a create from another computer)
+    if (typeof body.workingDirectory === 'string') body = { ...body, workingDirectory: expandHome(body.workingDirectory.trim()) }
+    if (body.createFolder) {
+      if (!body.workingDirectory) return invalidField('workingDirectory', 'createFolder needs workingDirectory')
+      const made = createAgentFolder(body.workingDirectory, body.name, body.permissions)
+      if (!made.ok) return invalidField('workingDirectory', made.error)
+      body = { ...body, workingDirectory: made.dir }
+    }
+    const { createFolder: _cf, permissions: _p, ...record } = body
+    const agent = createAgent(record)
     return { data: { agent }, status: 201 }
   } catch (error) {
     console.error('Failed to create agent:', error)

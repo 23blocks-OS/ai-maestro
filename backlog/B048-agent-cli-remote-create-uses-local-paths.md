@@ -1,6 +1,6 @@
 # B048 — Creating an agent on another host makes its folder on this computer, with this computer's home path
 
-**Status:** Todo
+**Status:** Done
 **Type:** Bug
 **Created:** 2026-12-09
 

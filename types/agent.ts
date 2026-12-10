@@ -622,6 +622,10 @@ export interface AgentSummary {
  */
 export interface CreateAgentRequest {
   id?: string                   // Client-provided UUID (offline-first). Generated if not provided.
+  /** B048: make workingDirectory ("~" = this host's home) with the starter files, here where the agent runs */
+  createFolder?: boolean
+  /** With createFolder: the Claude permission profile written to .claude/settings.local.json */
+  permissions?: 'full' | 'messaging'
   name: string                  // Agent identity (was alias)
   label?: string                // Optional display override (was displayName)
   avatar?: string

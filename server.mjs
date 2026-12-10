@@ -1412,6 +1412,7 @@ async function startServer(handleRequest) {
     getVerifierExpected: () => verifierDeclaredBy.length > 0,
     // only the verifier module's declared sign-in routes (its start page, an OAuth callback) are open; nothing else of a module is
     getOpenPaths: () => globalThis._privateParts?.verifierOpenPaths || [],
+    checkAgentBearer: async (agentId, bearer) => (await import('./services/sessions-service.ts')).isAgentBearer(agentId, bearer),
   })
   globalThis._accessGate = accessGate
   console.log(`[access-token] ${accessGate.enabled ? `on (loopback ${accessGate.loopback}, amp ${accessGate.amp}${verifierDeclaredBy.length ? `; verifier declared by ${verifierDeclaredBy.join(', ')}: module credentials are refused until it loads` : ''})` : 'off: no token set and no module declares a verifier'}`)

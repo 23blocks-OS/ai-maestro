@@ -107,6 +107,7 @@ This means that **whoever can open a host that holds the token can also reach th
 
 - Requests from the same machine (127.0.0.1 or ::1) **that have no `X-Forwarded-For`, `X-Real-IP` or `Forwarded` header**. These are the hook and the scripts of the agents on the host.
 - The signed AMP federation routes, `/api/v1/*` and `/.well-known/*`. The messages are signed, and other providers have no token. A load balancer can use `/api/v1/health` as its health check.
+- The check-in of an agent on another machine, `POST /api/agents/<id>/heartbeat`, **with that agent's own token**. The token opens nothing else.
 - The access page, `/access`, and the phone pairing endpoint, `/access/pair` (a wrong code counts like a wrong token).
 
 `AIMAESTRO_ACCESS_TOKEN_AMP=require` closes the AMP routes too. `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require` closes the loopback rule. **Today the local tools do not send the token yet**, so with `LOOPBACK=require` the hook and the AMP scripts of the agents on that host stop working. Use it only on a host where that is acceptable, until the plugin reads the token file.

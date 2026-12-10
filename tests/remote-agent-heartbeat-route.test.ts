@@ -22,6 +22,7 @@ vi.mock('@/lib/secret-vault.mjs', async (orig) => ({
 
 import { POST } from '@/app/api/agents/[id]/heartbeat/route'
 import { createHeadlessRouter } from '@/services/headless-router'
+import { isAgentBearer } from '@/services/sessions-service'
 import { agentActivity } from '@/services/shared-state'
 
 function next(id: string, authorization?: string) {
@@ -73,5 +74,20 @@ describe.each([['Next route', next], ['headless router', headless]] as const)('h
   it('accepts a local agent without any bearer, as before', async () => {
     expect(await call('local')).toBe(200)
     expect(agentActivity.has('local')).toBe(true)
+  })
+})
+
+/** B054: what the access gate asks before it lets a check-in through. */
+describe('isAgentBearer', () => {
+  it('accepts only the own token of a remote agent', async () => {
+    expect(await isAgentBearer(ID, 'host-bearer-value-456')).toBe(true)
+    expect(await isAgentBearer(ID, 'nope')).toBe(false)
+    expect(await isAgentBearer(ID, '')).toBe(false)
+  })
+
+  it('never accepts an agent without a token, or an unknown one, which the heartbeat route itself would', async () => {
+    expect(await isAgentBearer('local', 'anything')).toBe(false)
+    expect(await isAgentBearer('local', '')).toBe(false)
+    expect(await isAgentBearer('unknown', 'host-bearer-value-456')).toBe(false)
   })
 })

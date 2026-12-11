@@ -33,7 +33,7 @@ import { useKeepScrollOnPrepend } from '@/hooks/useKeepScrollOnPrepend'
 import { groupMessages, getToolPreviewText, messageTime, withDividers, type ToolBurst } from '@/lib/chat-utils'
 import { useChatFind } from '@/hooks/useChatFind'
 import { ChatFind, ChatDividerLine } from '@/components/chat/ChatFind'
-import { useT } from '@/lib/i18n'
+import { getT, useT } from '@/lib/i18n'
 
 interface MobileChatViewProps {
   agentId: string
@@ -518,7 +518,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
             }
 
             case 'chat:error': {
-              setError(data.error || t('Unknown error'))
+              setError(data.error || getT()('Unknown error'))
               break
             }
           }

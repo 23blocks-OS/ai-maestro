@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { ConnectInfo } from '@/lib/connect-info'
-import { useT, rich } from '@/lib/i18n'
+import { getT, rich, useT } from '@/lib/i18n'
 
 export default function ConnectPhoneDialog({ baseUrl = '', onClose }: { baseUrl?: string; onClose: () => void }) {
   const t = useT()
@@ -18,7 +18,7 @@ export default function ConnectPhoneDialog({ baseUrl = '', onClose }: { baseUrl?
     let live = true
     fetch(`${baseUrl}/api/hosts/connect-info`, { signal: AbortSignal.timeout(10000) })
       .then(async (res) => {
-        if (!res.ok) throw new Error(res.status === 404 ? t('This host needs a newer AI Maestro') : res.status === 401 ? t('That host asks for its access token: open its own dashboard to show its code') : t('HTTP {status}', { status: res.status }))
+        if (!res.ok) throw new Error(res.status === 404 ? getT()('This host needs a newer AI Maestro') : res.status === 401 ? getT()('That host asks for its access token: open its own dashboard to show its code') : getT()('HTTP {status}', { status: res.status }))
         return res.json()
       })
       .then((data) => { if (live) setInfo(data) })

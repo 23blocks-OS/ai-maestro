@@ -98,7 +98,7 @@ export default function SkillsSection({ agentId, hostUrl = '' }: SkillsSectionPr
           setBacklog(data.memory_backlog || null)
         }
       } else if (res.status !== 404) {
-        throw new Error(t('Failed to load settings'))
+        throw new Error(getT()('Failed to load settings'))
       }
       // The agent's host decides when consolidation runs; an older host has no such settings
       fetch(`${hostUrl}/api/settings/memory`)
@@ -106,7 +106,7 @@ export default function SkillsSection({ agentId, hostUrl = '' }: SkillsSectionPr
         .then(d => setHost(d?.consolidation || null))
         .catch(() => setHost(null))
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('Failed to load settings'))
+      setError(err instanceof Error ? err.message : getT()('Failed to load settings'))
     } finally {
       setLoading(false)
     }

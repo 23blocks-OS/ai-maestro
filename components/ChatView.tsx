@@ -567,7 +567,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
             }
 
             case 'chat:error': {
-              setError(data.error || t('Unknown error'))
+              setError(data.error || getT()('Unknown error'))
               setIsLoading(false)
               break
             }

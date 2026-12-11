@@ -449,8 +449,8 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
       // On mobile, clipboard access might fail - show user-friendly message
       addToast({
         type: 'warning',
-        title: t('Clipboard unavailable'),
-        message: t('Unable to access clipboard. Try using the Prompt Builder tab to paste text.'),
+        title: getT()('Clipboard unavailable'),
+        message: getT()('Unable to access clipboard. Try using the Prompt Builder tab to paste text.'),
       })
     }
   }, [isConnected, addToast])

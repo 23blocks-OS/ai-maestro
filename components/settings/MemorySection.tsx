@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Brain, KeyRound, CheckCircle2, AlertCircle, Loader2, Trash2 } from 'lucide-react'
 import MemoryConsolidationCard from './MemoryConsolidationCard'
-import { useT, rich } from '@/lib/i18n'
+import { getT, rich, useT } from '@/lib/i18n'
 
 interface ClassifierView {
   provider: 'jev'
@@ -39,10 +39,10 @@ export default function MemorySection() {
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/settings/memory')
-      if (!res.ok) throw new Error(t('HTTP {status}', { status: res.status }))
+      if (!res.ok) throw new Error(getT()('HTTP {status}', { status: res.status }))
       apply((await res.json()).classifier)
     } catch (err) {
-      setStatus({ ok: false, message: t('Could not load settings: {message}', { message: (err as Error).message }) })
+      setStatus({ ok: false, message: getT()('Could not load settings: {message}', { message: (err as Error).message }) })
     }
   }, [])
 

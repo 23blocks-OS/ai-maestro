@@ -232,11 +232,11 @@ export default function LaunchChoicePanel({
                     {d.type === 'toggle' ? (
                       <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                         <input type="checkbox" checked={raw === true} onChange={(e) => setOption(d.id, e.target.checked)} disabled={isWaking} className="rounded border-zinc-600" />
-                        {d.label}
+                        {t(d.label)}
                       </label>
                     ) : (
                       <label className="block">
-                        <span className="block text-xs text-zinc-400 mb-1">{d.label}</span>
+                        <span className="block text-xs text-zinc-400 mb-1">{t(d.label)}</span>
                         {d.type === 'choice' ? (
                           <select
                             value={typed}
@@ -261,7 +261,7 @@ export default function LaunchChoicePanel({
                       </label>
                     )}
                     <p className={`mt-1 text-[11px] ${invalid ? 'text-red-300' : 'text-zinc-600'}`}>
-                      {invalid ? t('Letters, digits and . _ - / : @ + ~ only, no spaces. This value will not be used.') : d.help}
+                      {invalid ? t('Letters, digits and . _ - / : @ + ~ only, no spaces. This value will not be used.') : t(d.help)}
                     </p>
                   </div>
                 )

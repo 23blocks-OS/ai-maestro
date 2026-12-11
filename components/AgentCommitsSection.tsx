@@ -110,10 +110,10 @@ export default function AgentCommitsSection({ agentId, hostUrl }: { agentId: str
       .then(async r => {
         const data = await r.json().catch(() => ({}))
         if (!alive) return
-        if (!r.ok) setError((data as { message?: string }).message || t('The host answered {status}', { status: r.status }))
+        if (!r.ok) setError((data as { message?: string }).message || getT()('The host answered {status}', { status: r.status }))
         else setList(data as AgentCommitsResult)
       })
-      .catch(() => { if (alive) setError(t('Could not reach the host this agent lives on')) })
+      .catch(() => { if (alive) setError(getT()('Could not reach the host this agent lives on')) })
     return () => { alive = false }
   }, [agentId, hostUrl])
 

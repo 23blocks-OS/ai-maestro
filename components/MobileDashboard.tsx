@@ -444,7 +444,7 @@ export default function MobileDashboard({
               23blocks
             </a>
             {' '}•{' '}
-            <LanguageSelect className="bg-transparent text-xs text-gray-400" />
+            <LanguageSelect className="max-w-28 bg-transparent text-xs text-gray-400" />
           </p>
         </div>
       </footer>

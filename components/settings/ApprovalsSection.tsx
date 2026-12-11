@@ -59,13 +59,13 @@ export default function ApprovalsSection() {
       const all = await Promise.all(statuses.map(async status => {
         const res = await fetch(`/api/v1/quarantine?status=${status}&limit=100`)
         const data = await res.json()
-        if (!res.ok) throw new Error(data.message || data.error || t('HTTP {status}', { status: res.status }))
+        if (!res.ok) throw new Error(data.message || data.error || getT()('HTTP {status}', { status: res.status }))
         return data as { items?: QuarantineView[]; unreachable?: { host: string }[] }
       }))
       setRequests(all.flatMap(d => d.items || []).sort((a, b) => b.quarantined_at.localeCompare(a.quarantined_at)))
       setUnreachable([...new Set(all.flatMap(d => (d.unreachable || []).map(u => u.host)))])
     } catch (e) {
-      setError(t('Could not load the quarantine: {message}', { message: (e as Error).message }))
+      setError(getT()('Could not load the quarantine: {message}', { message: (e as Error).message }))
     } finally {
       setLoading(false)
     }

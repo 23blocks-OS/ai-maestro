@@ -155,6 +155,7 @@ through argv, never shell strings.
 - Next.js 15 route params are a Promise: `{ params: Promise<{ id: string }> }`.
 - No nested buttons (hydration errors); use a `div` with `onClick`.
 - Category colours are hash-based (`AgentList.tsx`), never hardcoded.
+- Text a person reads goes through `t()` from `lib/i18n` (`const t = useT()`), with its translation in `lib/i18n/es.json` (`docs/SPEC-LANGUAGES.md`).
 - Marketing content goes in `marketing/` (gitignored).
 
 ## Where things are

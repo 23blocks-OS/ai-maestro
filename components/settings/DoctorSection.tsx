@@ -45,7 +45,7 @@ export default function DoctorSection() {
       const report = await res.json() as DiagnosticReport
       setState(s => ({ ...s, [host.id]: { ...s[host.id], loading: false, report, error: null } }))
     } catch (err) {
-      const msg = err instanceof Error && err.name === 'TimeoutError' ? t('no answer in {n} s', { n: TIMEOUT_MS / 1000 }) : (err as Error).message
+      const msg = err instanceof Error && err.name === 'TimeoutError' ? getT()('no answer in {n} s', { n: TIMEOUT_MS / 1000 }) : (err as Error).message
       setState(s => ({ ...s, [host.id]: { ...s[host.id], loading: false, report: null, error: msg } }))
     }
   }, [])

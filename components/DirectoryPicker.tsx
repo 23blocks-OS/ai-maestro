@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { Folder, FolderOpen, Home, ChevronRight, Monitor, FileText, Code2, GitBranch, ArrowUp, Loader2, FolderPlus, Copy, Check, AlertTriangle, CornerDownLeft } from 'lucide-react'
-import { useT, rich } from '@/lib/i18n'
+import { getT, rich, useT } from '@/lib/i18n'
 
 interface DirectoryEntry {
   name: string
@@ -67,7 +67,7 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
       const resp = await fetch(`/api/browse?${params}`)
       if (!resp.ok) {
         const data = await resp.json()
-        throw new Error(data.message || data.error || t('Failed to browse directory'))
+        throw new Error(data.message || data.error || getT()('Failed to browse directory'))
       }
       const data: BrowseResponse = await resp.json()
       setCurrentPath(data.path)
@@ -83,7 +83,7 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
       setChildEntries({})
       if (select) onChange(data.path)
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('Failed to browse'))
+      setError(err instanceof Error ? err.message : getT()('Failed to browse'))
     } finally {
       setLoading(false)
     }
@@ -139,11 +139,11 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
         body: JSON.stringify({ parent: currentPath, name }),
       })
       const data = await resp.json().catch(() => ({}))
-      if (!resp.ok) throw new Error(data.message || data.error || t('Could not create the folder'))
+      if (!resp.ok) throw new Error(data.message || data.error || getT()('Could not create the folder'))
       setNewFolder(null)
       await fetchDirectory(data.path)
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('Could not create the folder'))
+      setError(err instanceof Error ? err.message : getT()('Could not create the folder'))
     }
   }, [newFolder, currentPath, fetchDirectory])
 

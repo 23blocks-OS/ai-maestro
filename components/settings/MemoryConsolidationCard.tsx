@@ -90,10 +90,10 @@ export default function MemoryConsolidationCard() {
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/settings/memory')
-      if (!res.ok) throw new Error(t('HTTP {status}', { status: res.status }))
+      if (!res.ok) throw new Error(getT()('HTTP {status}', { status: res.status }))
       apply(await res.json())
     } catch (err) {
-      setMessage({ ok: false, text: t('Could not load: {message}', { message: (err as Error).message }) })
+      setMessage({ ok: false, text: getT()('Could not load: {message}', { message: (err as Error).message }) })
     }
   }, [])
 

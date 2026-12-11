@@ -264,8 +264,8 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
 
   // --- Create agent ---
   const handleCreate = useCallback(async () => {
-    if (!agentName) { setNameError(t('Give it a name')); return }
-    if (!/^[a-zA-Z0-9_\-]+$/.test(agentName)) { setNameError(t('Only letters, numbers, dashes, and underscores')); return }
+    if (!agentName) { setNameError(getT()('Give it a name')); return }
+    if (!/^[a-zA-Z0-9_\-]+$/.test(agentName)) { setNameError(getT()('Only letters, numbers, dashes, and underscores')); return }
     setNameError('')
     setIsCreating(true)
 
@@ -273,7 +273,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
     const avatarUrl = getPreviewAvatarUrl(agentName)
     // The tool chosen in the summary. A container runs it by its command (claude, codex, gemini); a local agent is stored under its program name.
     const program = runtime === 'tmux' ? programForCreate(launch.selected) : launch.selected.command
-    const chosenType = jarvisSupport && typesFor(runtime, agentTypes).some(t => t.name === agentType) && agentType !== 'simple' ? agentType : undefined
+    const chosenType = jarvisSupport && typesFor(runtime, agentTypes).some(t => getT().name === agentType) && agentType !== 'simple' ? agentType : undefined
 
     try {
       if (runtime === 'ec2' || runtime === 'ecs') {
@@ -307,7 +307,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
         })
         if (!response.ok) {
           const data = await response.json()
-          throw new Error(data.message || data.error || t('Failed to create cloud agent'))
+          throw new Error(data.message || data.error || getT()('Failed to create cloud agent'))
         }
       } else if (runtime === 'docker') {
         const dockerPayload: Record<string, unknown> = {
@@ -350,7 +350,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
         })
         if (!response.ok) {
           const data = await response.json()
-          throw new Error(data.message || data.error || t('Failed to create Docker agent'))
+          throw new Error(data.message || data.error || getT()('Failed to create Docker agent'))
         }
       } else {
         const response = await fetch('/api/sessions/create', {
@@ -372,7 +372,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
         })
         const data = await response.json().catch(() => ({}))
         if (!response.ok) {
-          throw new Error(data.message || data.error || t('Failed to create agent'))
+          throw new Error(data.message || data.error || getT()('Failed to create agent'))
         }
         if (skillPlugins.length > 0 && data?.agentId) {
           const picked = await fetch(`/api/agents/${data.agentId}/skills/install`, {
@@ -382,7 +382,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
           }).then(r => r.json()).catch(() => null)
           const failedPlugins = (picked?.results || []).filter((r: { installed: boolean }) => !r.installed)
           if (!picked || failedPlugins.length > 0) {
-            setCreationWarning(t('The agent was created, but {skills} did not install. Add them from its profile.', { skills: picked ? failedPlugins.map((r: { plugin: string; error?: string }) => `${r.plugin}${r.error ? ` (${r.error})` : ''}`).join(', ') : t('its skills') }))
+            setCreationWarning(getT()('The agent was created, but {skills} did not install. Add them from its profile.', { skills: picked ? failedPlugins.map((r: { plugin: string; error?: string }) => `${r.plugin}${r.error ? ` (${r.error})` : ''}`).join(', ') : getT()('its skills') }))
           }
         }
         if (data?.programStarted === false && data?.programError) {
@@ -394,7 +394,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
       }
       setCreationSuccess(true)
     } catch (err) {
-      setCreationError(err instanceof Error ? err.message : t('Failed to create agent'))
+      setCreationError(err instanceof Error ? err.message : getT()('Failed to create agent'))
       setAnimationPhase('error')
       setIsCreating(false)
     }

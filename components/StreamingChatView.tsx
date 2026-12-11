@@ -12,7 +12,7 @@ import { User, Bot, Wrench, Loader2, Send, Zap, AlertCircle, ShieldAlert } from 
 import { MarkdownContent } from '@/components/chat/MarkdownRenderer'
 import { systemNoticeKind } from '@/lib/transcript-records.mjs'
 import type { Agent, AgentView } from '@/types/agent'
-import { useT, rich } from '@/lib/i18n'
+import { getT, rich, useT } from '@/lib/i18n'
 
 /**
  * EXPERIMENTAL streaming-chat PoC. Drives Claude Code in stream-json mode
@@ -173,7 +173,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
           break
         }
         case 'stream:error':
-          setError(msg.error || t('Stream error'))
+          setError(msg.error || getT()('Stream error'))
           setThinking(false)
           break
         case 'stream:restarted':
@@ -183,7 +183,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
         case 'stream:exit':
           setConnected(false)
           setThinking(false)
-          setError(t('Claude process exited (code {code})', { code: msg.code ?? '?' }))
+          setError(getT()('Claude process exited (code {code})', { code: msg.code ?? '?' }))
           break
         case 'stream:event': {
           const ev = msg.event
@@ -230,7 +230,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
     }
 
     ws.onclose = () => { setConnected(false); setThinking(false) }
-    ws.onerror = () => setError(t('WebSocket error'))
+    ws.onerror = () => setError(getT()('WebSocket error'))
 
     return () => { ws.close(); wsRef.current = null }
   }, [agent.id, agent.name, agent.alias, isActive, appendText, addTool, generation])

@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.99] - 2026-12-11
+
+### Added
+- **New tokens for a remote agent without re-creating it** (F154) — `POST /api/agents/{id}/rotate-tokens` gives a new `AGENT_TOKEN` and `AIMAESTRO_HOST_TOKEN` once. The agent keeps working with its old tokens until it heartbeats with the new host token (whoever runs its machine placed both and restarted it), or until a deadline (`hours`, 7 days by default; `0` stops the old tokens at once, after a leak). Then the old tokens are deleted.
+
+### Fixed
+- **A remote agent's server limits wrong tokens** (B062) — after 5 wrong tokens in a minute from one address it answers `429` with `Retry-After`, on HTTP and on the terminal WebSocket, and logs one line. A request with no token is not counted, and the right token always passes.
+
 ## [0.107.98] - 2026-12-11
 
 ### Added

@@ -741,9 +741,10 @@ export async function importAgent(
     // Check for name conflict
     const newAgentName = options.newName || options.newAlias || importedAgentName
     const existingAgent = getAgentByName(newAgentName) || getAgentByAlias(newAgentName)
-    const takenOn = existingAgent ? null : nameTakenElsewhere(newAgentName)
+    // The same agent from another computer is a move: only another agent with the name blocks it
+    const takenOn = existingAgent ? null : nameTakenElsewhere(newAgentName, options.newId ? undefined : importedAgent.id)
     if (takenOn) {
-      return { data: { success: false, warnings, errors: [`An agent named "${newAgentName}" is already on ${takenOn}. Agent names are unique across your computers: import it with another name.`], stats } as AgentImportResult, status: 409 }
+      return { data: { success: false, error: 'name_taken', warnings, errors: [`An agent named "${newAgentName}" is already on ${takenOn}. Agent names are unique across your computers: import it with another name.`], stats } as AgentImportResult, status: 409 }
     }
     if (existingAgent && !options.overwrite) {
       return {

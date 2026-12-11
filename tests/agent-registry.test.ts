@@ -1193,4 +1193,10 @@ describe('nameTakenElsewhere (B061 rule 4)', () => {
     expect(nameTakenElsewhere('nobody')).toBeNull()
     expect(nameTakenElsewhere(undefined)).toBeNull()
   })
+
+  it('the same agent listed on another computer is a move, not a second agent', () => {
+    ;(globalThis as any).__aimDirectory = { b: entry('2', 'crm', 'mac-mini') }
+    expect(nameTakenElsewhere('crm', '2')).toBeNull()
+    expect(nameTakenElsewhere('crm', '9')).toBe('mac-mini')
+  })
 })

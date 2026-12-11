@@ -1240,11 +1240,11 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
     }
   }
 
-  // Verify Docker is available
   // A name is unique across the computers (B061 rule 4); the predecessor of a recreate lives here, so it does not count
   const takenOn = nameTakenElsewhere(name)
-  if (takenOn) return nameTakenOn(name, takenOn)
+  if (takenOn) return nameTakenOn(name, takenOn, n => !nameTakenElsewhere(n))
 
+  // Verify Docker is available
   try {
     await execFileAsync('docker', ['version', '--format', '{{.Server.Version}}'], { timeout: 5000 })
   } catch {

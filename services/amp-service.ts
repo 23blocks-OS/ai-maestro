@@ -930,7 +930,7 @@ export async function registerAgent(
       }
     } else {
       // A name is unique across the computers (B061 rule 4, spec 03)
-      const takenOn = nameTakenElsewhere(normalizedName)
+      const takenOn = nameTakenElsewhere(normalizedName, body.agent_id)
       if (takenOn) {
         return {
           data: { error: 'name_taken', message: `Agent name '${normalizedName}' is already registered on ${takenOn}`, details: { suggestions: generateNameSuggestions(normalizedName) } } as any,

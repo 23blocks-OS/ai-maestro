@@ -1,0 +1,2 @@
+### Fixed
+- **A remote agent woken into a new session starts its program.** The agent server checked "is a program already running?" right after creating the tmux session; for its first moments the pane does not show its shell yet, so the check could say yes and the program (Claude, Codex…) never started, leaving the agent at a bare shell. The check now runs only on a session that was already there.

@@ -520,7 +520,7 @@ MIT — see [LICENSE](./LICENSE). Free for any purpose, including commercial.
 
 **Made with love in Boulder (USA), Roma (Italy), and many other cool places**
 
-[Juan Pelaez](https://x.com/jkpelaez) · [23blocks](https://23blocks.com)
+[Juan Peláez](https://x.com/jkpelaez) · [23blocks](https://23blocks.com)
 
 *Built by AI Agents with Humans in the driver seat — for AI-first organizations, AI-enabled humans, and autonomous agents*
 

@@ -297,6 +297,6 @@ Give them memory. They've earned it.
 
 ---
 
-*Built by [Juan Pelaez](https://x.com/jkpelaez) in Boulder, Colorado. Star us on GitHub if this resonates.*
+*Built by [Juan Peláez](https://x.com/jkpelaez) in Boulder, Colorado. Star us on GitHub if this resonates.*
 
 **Tags:** #AI #MachineLearning #SoftwareEngineering #DeveloperTools #AIAgents #ClaudeCode #OpenSource

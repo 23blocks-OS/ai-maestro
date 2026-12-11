@@ -26,8 +26,12 @@ import type { AMPEnvelope, AMPPayload } from '@/lib/types/amp'
 // Connection Registry
 // ============================================================================
 
-/** Map of agent address → Set of connected WebSocket clients */
-const connections = new Map<string, Set<WebSocket>>()
+/**
+ * Map of agent address → Set of connected WebSocket clients. On globalThis: the sockets connect to server.mjs's copy of
+ * this module, and the Next routes that deliver have their own (the same pattern as lib/streaming-runtime.mjs)
+ */
+const shared = globalThis as { _ampConnections?: Map<string, Set<WebSocket>> }
+const connections = (shared._ampConnections ??= new Map())
 
 /** Map of WebSocket → agent info (for cleanup on disconnect) */
 const wsMetadata = new Map<WebSocket, { address: string; agentId: string }>()

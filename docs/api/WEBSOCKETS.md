@@ -29,7 +29,7 @@ There is no other authentication, except on `/v1/ws` (the agent's AMP key). `/v1
 
 **A socket that drops stays dropped.** The server never calls back. Every client opens a new one, and gets the state again as described under "On connect".
 
-**Wait for the first frame before you send.** On `/term` (terminal), `/stream-chat` and `/v1/ws` the server does some work before it listens. A frame sent in the first moments after the open event can be lost. Wait for `history-complete` (or `connected`) on the terminal and `stream:ready` on the stream. On `/v1/ws` nothing arrives first: if the socket closes with 4001, try again.
+**You can send as soon as the socket opens.** Frames are kept until the server is ready for them (hosts before this rule lost them on `/term`, `/stream-chat` and `/v1/ws`).
 
 ## `/term`: the terminal
 
@@ -85,7 +85,7 @@ The server never types a JSON object with a string `type` into the terminal. It 
 | Who | What |
 |---|---|
 | Client | Send `ping` every 30 seconds. If nothing at all arrives in the next 10 seconds, close and reopen |
-| Server | Sends nothing on a plain terminal socket. On a chat socket it sends a protocol ping every 30 seconds and cuts a client that misses about two. Today this also cuts a **terminal** socket 60 to 90 seconds after `chat:subscribe`, even a healthy one: use a separate chat-only socket |
+| Server | Sends nothing on a plain terminal socket. On a chat socket, and on a terminal socket after `chat:subscribe`, it sends a protocol ping every 30 seconds and cuts a client that misses about two |
 
 ### Close codes
 
@@ -101,9 +101,9 @@ The server never types a JSON object with a string `type` into the terminal. It 
 
 | The agent is | What happens |
 |---|---|
-| On another host (`host=<id>`) | This host connects to that one and passes every frame both ways, after `status` frames. It tries 5 times, then closes with 4000. An agent with no session arrives as 1000, not 4004. This proxy does not send the other host's access token, so it fails when that host asks for one: connect to that host directly |
+| On another host (`host=<id>`) | This host connects to that one and passes every frame both ways, after `status` frames. It tries 5 times, then closes with 4000. An agent with no session arrives as 1000, not 4004. When that host asks for an access token, this host sends the one it has for it (Settings → Hosts) |
 | On another host, connected directly | Works like a local agent. Leave `host` out |
-| In a container, or on a machine of its own (a remote agent) | The host passes the frames to the agent's machine. That side knows only text, `input` (`data`: string, the keys), `resize` and `ping`. It ignores chat frames and `tmux-scroll`: use a chat-only socket |
+| In a container, or on a machine of its own (a remote agent) | The host passes the frames to the agent's machine. That side knows only text, `input` (`data`: string, the keys), `resize` and `ping`. It ignores `tmux-scroll`. A chat frame is answered with `chat:error` (and `chat:sendFailed` for a message): use a chat-only socket |
 
 ## The chat
 
@@ -134,7 +134,7 @@ On a terminal socket the same frames work; send `chat:subscribe` as well to rece
 | `chat:historyPage` | `data`: `messages`, `start` (integer, the next `before`), `hasMore`, `before`, `conversationFile`; `failed`: true when it could not be read | An older page |
 | `chat:searchResults` | `data`: `query`, `total` (integer), `results` (at most 50, newest first: `index`, `uuid`, `timestamp`, `type`, `snippet`); `failed`: true when it could not be read | After `chat:search` |
 | `chat:sent` | `message`: string, the text you sent | The server saw it submitted in the terminal |
-| `chat:sendFailed` | `message`, `error`: strings | Not delivered: a permission menu is open, only a shell runs, no terminal, or it was never submitted. For `chat:send`, a `chat:error` with the same text follows |
+| `chat:sendFailed` | `message`, `error`: strings | Not delivered: a permission menu is open, only a shell runs, no terminal, or it was never submitted. For `chat:send`, a `chat:error` with the same text follows. |
 | `chat:quarantined` | `message`, `reason`: strings; `quarantine`: `id`, `expiresAt`, `held` (true), `reviewers` | The host's rules hold the message until a person approves it |
 | `chat:permissionAnswered` | `key`: string | The key was pressed |
 | `chat:error` | `error`: string | Any other failure |
@@ -202,7 +202,7 @@ A paired phone sends what the person said; the agent's voice answers with audio 
 | Client | Send `ping` every 30 seconds and answer protocol pings (libraries and browsers do) |
 | Server | A protocol ping every 30 seconds; it drops a client that misses about two in a row (code 1006) |
 | Close codes | As on [the terminal](#close-codes): 1000, 1008, 1011, 4000. A chat of an agent with no terminal stays open: history works, `chat:send` fails |
-| A quiet socket | When the agent's terminal ends while somebody has it open (the agent stops or restarts), the chat socket stays open but gets no more live frames. Reopen it when `/status` shows the agent again |
+| When the terminal ends | The agent stops or restarts: a chat-only socket stays open and gets the live frames of the agent's next terminal. A terminal socket closes with 1000 |
 
 ### Chat with agents elsewhere
 
@@ -210,7 +210,7 @@ A paired phone sends what the person said; the agent's voice answers with audio 
 |---|---|
 | On another host | Use `host=<id>`, with the same proxy rules as the terminal, or connect to that host directly |
 | A remote agent (its own machine) | `chat:send` works through the agent's machine. `chat:permissionResponse` with one key and `chat:cycleMode` do not |
-| In a container | `chat:send` fails: the host has no terminal of it. Type on the terminal socket |
+| In a container | `chat:send`, `chat:permissionResponse` and `chat:cycleMode` fail, and the error says so: the host has no terminal of it. Type on the terminal socket |
 | In streaming mode | Use [`/stream-chat`](#stream-chat) |
 
 ### Example
@@ -234,7 +234,7 @@ server  {"type":"pong"}
 
 `/stream-chat?agentId=<agent id>[&name=<agent name>]`
 
-Public, because the phone app uses it. Send `agentId` always, and the same one from every client: the session is kept under the value you send.
+Public, because the phone app uses it. Send `agentId`; `name` alone works for an agent of this host. An agent has one session, however the client names it.
 
 **Opening it has side effects.** It starts the agent when it is not running, and sets the agent's mode to streaming. Open it only for an agent that streams. The agent stops 15 minutes after the last client leaves.
 
@@ -262,10 +262,10 @@ Public, because the phone app uses it. Send `agentId` always, and the same one f
 | | |
 |---|---|
 | Keepalive | None from the server. Send `ping` |
-| Close codes | 1008 `agent runs in the other mode`, `agent is starting`, `no working directory` (also an unknown agent); 1011 `runtime error`. A `stream:error` with the reason comes first |
+| Close codes | 1008 `agent runs in the other mode` (also a container or remote agent), `agent is starting`, `no working directory` (also an unknown agent); 1011 `runtime error`. A `stream:error` with the reason comes first |
 | Dead socket | The client reopens it. The replay brings everything back |
 | Agent on another host | No `host` parameter and no proxy: connect to that host directly |
-| Container or remote agent | Not supported. The session would run on this host: do not open it |
+| Container or remote agent | Refused: `stream:error` (`runtime_conflict`), then 1008 |
 
 ## `/status`
 
@@ -328,7 +328,7 @@ An agent receives its messages by the [Agent Messaging Protocol](https://agentme
 | | |
 |---|---|
 | Queue | At most 100 waiting messages for each connection; reconnect for more. **A queued message is removed as it is sent**, so save it as soon as it arrives |
-| Live messages | Not guaranteed. A message queued while the socket is open comes only on the next connection, and a full (not headless) host does not push messages today. Also ask `GET /api/v1/messages/pending` |
+| Live messages | Not guaranteed. A message queued while the socket is open comes only on the next connection. Also ask `GET /api/v1/messages/pending` |
 | Payload | A live message is the copy with safety marks for an agent; a queued one is as it was signed |
 | Keepalive | A protocol ping from the server every 30 seconds. It does not check the answer |
 | Close codes | 4001 no `auth` in 10 seconds; 4002 the first frame was not `auth`; 4003 wrong key; 1011 internal error |

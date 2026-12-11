@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { TeamDocument } from '@/types/document'
+import { getT } from '@/lib/i18n'
 
 interface UseDocumentsResult {
   documents: TeamDocument[]
@@ -23,12 +24,12 @@ export function useDocuments(teamId: string | null): UseDocumentsResult {
     if (!teamId) return
     try {
       const res = await fetch(`/api/teams/${teamId}/documents`)
-      if (!res.ok) throw new Error('Failed to fetch documents')
+      if (!res.ok) throw new Error(getT()('Failed to fetch documents'))
       const data = await res.json()
       setDocuments(data.documents || [])
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch documents')
+      setError(err instanceof Error ? err.message : getT()('Failed to fetch documents'))
     }
   }, [teamId])
 
@@ -58,7 +59,7 @@ export function useDocuments(teamId: string | null): UseDocumentsResult {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     })
-    if (!res.ok) throw new Error('Failed to create document')
+    if (!res.ok) throw new Error(getT()('Failed to create document'))
     await fetchDocuments()
   }, [teamId, fetchDocuments])
 
@@ -73,7 +74,7 @@ export function useDocuments(teamId: string | null): UseDocumentsResult {
     })
     if (!res.ok) {
       await fetchDocuments() // Revert optimistic update
-      throw new Error('Failed to update document')
+      throw new Error(getT()('Failed to update document'))
     }
     await fetchDocuments()
   }, [teamId, fetchDocuments])
@@ -85,7 +86,7 @@ export function useDocuments(teamId: string | null): UseDocumentsResult {
     const res = await fetch(`/api/teams/${teamId}/documents/${docId}`, { method: 'DELETE' })
     if (!res.ok) {
       await fetchDocuments() // Revert
-      throw new Error('Failed to delete document')
+      throw new Error(getT()('Failed to delete document'))
     }
   }, [teamId, fetchDocuments])
 

@@ -5,6 +5,7 @@ import type { AgentView as Agent, AgentsApiResponse, AgentStats, AgentHostInfo }
 import type { Host } from '@/types/host'
 import { useHosts } from './useHosts'
 import { cacheRemoteAgents, getCachedAgents } from '@/lib/agent-cache'
+import { getT } from '@/lib/i18n'
 
 const REFRESH_INTERVAL = 10000 // 10 seconds
 const SELF_FETCH_TIMEOUT = 8000 // 8 seconds for self host (tmux queries can be slow)
@@ -178,7 +179,7 @@ function hostFailed(host: Host, error: unknown): HostFetchResult {
   return {
     hostId: host.id,
     success: false,
-    error: error instanceof Error ? error : new Error('Unknown error')
+    error: error instanceof Error ? error : new Error(getT()('Unknown error'))
   }
 }
 
@@ -325,7 +326,7 @@ export function useAgents() {
           const old = oldVersion[host.id]
           // Not in this host's answer: it could not reach that host either (it asks once for every page, with a
           // backoff). The page never asks another host itself (F107)
-          if (!agents) return hostFailed(host, new Error(`${host.name} is not reachable from this host`))
+          if (!agents) return hostFailed(host, new Error(getT()('{name} is not reachable from this host', { name: host.name })))
           const result = asHostResult(host, {
             agents,
             stats: { total: agents.length, online: 0, offline: 0, orphans: 0, newlyRegistered: 0 },
@@ -353,7 +354,7 @@ export function useAgents() {
 
     } catch (err) {
       console.error('[useAgents] Failed to load agents:', err)
-      setError(err instanceof Error ? err : new Error('Unknown error'))
+      setError(err instanceof Error ? err : new Error(getT()('Unknown error')))
     } finally {
       setLoading(false)
     }

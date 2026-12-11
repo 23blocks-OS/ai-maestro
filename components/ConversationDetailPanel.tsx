@@ -3,6 +3,7 @@
 import { serverText } from '@/lib/server-text'
 import { useState, useEffect, useRef } from 'react'
 import { X, Clock, FileCode, GitBranch, MessageSquare, Wrench, ChevronRight, User, Bot, Terminal, Sparkles, List, MessageCircle, Search, ChevronUp, ChevronDown, Copy, Check } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 interface ConversationDetailPanelProps {
   conversationFile: string
@@ -56,6 +57,7 @@ interface ConversationMetadata {
 }
 
 export default function ConversationDetailPanel({ conversationFile, projectPath, agentId, hostUrl = '', onClose }: ConversationDetailPanelProps) {
+  const t = useT()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -95,12 +97,12 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
 
       if (!response.ok) {
         console.error('[ConversationDetail] API error:', response.status, data)
-        throw new Error(data.message || data.error || `Failed to load conversation (${response.status})`)
+        throw new Error(data.message || data.error || t('Failed to load conversation ({status})', { status: response.status }))
       }
 
       if (!data.success) {
         console.error('[ConversationDetail] API returned success=false:', data)
-        throw new Error(data.message || data.error || 'Failed to parse conversation')
+        throw new Error(data.message || data.error || t('Failed to parse conversation'))
       }
 
       console.log('[ConversationDetail] API returned', data.messages?.length, 'messages')
@@ -110,7 +112,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
       setMetadata(data.metadata || null)
     } catch (err) {
       console.error('[ConversationDetail] Error:', err)
-      setError(err instanceof Error ? err.message : 'Unknown error')
+      setError(err instanceof Error ? err.message : t('Unknown error'))
     } finally {
       setLoading(false)
     }
@@ -129,7 +131,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
   const formatTimestamp = (timestamp?: string) => {
     if (!timestamp) return ''
     const date = new Date(timestamp)
-    return date.toLocaleTimeString('en-US', {
+    return date.toLocaleTimeString(t.locale('en-US'), {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit'
@@ -214,7 +216,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
     // Handle tool results (nested in user messages)
     if (hasToolResults(message)) {
       const results = getToolResultsFromMessage(message)
-      return `Tool result${results.length > 1 ? 's' : ''} returned`
+      return results.length > 1 ? t('Tool results returned') : t('Tool result returned')
     }
 
     // Handle system messages
@@ -227,12 +229,12 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
         const reminderMatch = content.match(/<system-reminder>(.*?)<\/system-reminder>/)
         if (reminderMatch) return reminderMatch[1].substring(0, 150)
       }
-      return 'System notification'
+      return t('System notification')
     }
 
     // Handle tool use
     if (message.type === 'tool_use' && message.toolName) {
-      return `Tool: ${message.toolName}`
+      return t('Tool: {name}', { name: message.toolName })
     }
 
     // Handle message content
@@ -253,7 +255,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
       }
     }
 
-    return 'Click to expand'
+    return t('Click to expand')
   }
 
   const getFullMessageContent = (message: Message): string => {
@@ -318,7 +320,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
               if (nameMatch) {
                 return (
                   <div key={idx} className="text-xs text-gray-500">
-                    Command: {nameMatch[1]}
+                    {t('Command: {name}', { name: nameMatch[1] })}
                   </div>
                 )
               }
@@ -370,7 +372,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
               if (block.type === 'tool_use') {
                 return (
                   <div key={idx} className="text-xs bg-gray-900/50 p-3 rounded">
-                    <div className="text-gray-400 mb-1">Tool: {block.name || 'unknown'}</div>
+                    <div className="text-gray-400 mb-1">{t('Tool: {name}', { name: block.name || t('unknown') })}</div>
                     <pre className="text-gray-300 overflow-x-auto">
                       {JSON.stringify(block.input || block, null, 2)}
                     </pre>
@@ -382,7 +384,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                   <div key={idx} className="text-xs bg-yellow-900/30 p-3 rounded border border-yellow-800/50">
                     <div className="text-yellow-400 mb-1 flex items-center gap-1">
                       <FileCode className="w-3 h-3" />
-                      Tool Result {block.tool_use_id ? `(${block.tool_use_id.slice(0, 20)}...)` : ''}
+                      {t('Tool Result')}{' '}{block.tool_use_id ? `(${block.tool_use_id.slice(0, 20)}...)` : ''}
                     </div>
                     <pre className="text-gray-200 overflow-x-auto whitespace-pre-wrap max-h-64">
                       {typeof block.content === 'string' ? block.content : JSON.stringify(block.content, null, 2)}
@@ -618,7 +620,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
       <div className="px-6 py-4 border-b border-gray-800 flex-shrink-0 space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex-1 min-w-0">
-            <h2 className="text-lg font-semibold text-white truncate">Conversation Details</h2>
+            <h2 className="text-lg font-semibold text-white truncate">{t('Conversation Details')}</h2>
             <p className="text-sm text-gray-400 truncate font-mono">{getFileName()}</p>
           </div>
           <button
@@ -637,7 +639,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={useSemanticSearch ? "AI semantic search..." : "Search in conversation..."}
+              placeholder={useSemanticSearch ? t('AI semantic search...') : t('Search in conversation...')}
               className="w-full pl-10 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
             {isSearching && (
@@ -654,19 +656,19 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                   ? 'bg-purple-600 text-white hover:bg-purple-700'
                   : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-white'
               }`}
-              title={useSemanticSearch ? "Using AI semantic search" : "Using text search"}
+              title={useSemanticSearch ? t('Using AI semantic search') : t('Using text search')}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{useSemanticSearch ? 'AI Search' : 'Text Search'}</span>
+              <span>{useSemanticSearch ? t('AI Search') : t('Text Search')}</span>
             </button>
           )}
           {searchQuery && (
             <>
               <div className="flex items-center gap-1 text-xs text-gray-400 min-w-[80px] justify-end">
                 {totalMatches > 0 ? (
-                  <span>{currentMatchIndex + 1} of {totalMatches}</span>
+                  <span>{t('{n} of {total}', { n: currentMatchIndex + 1, total: totalMatches })}</span>
                 ) : (
-                  <span>No matches</span>
+                  <span>{t('No matches')}</span>
                 )}
               </div>
               <div className="flex items-center gap-1">
@@ -674,7 +676,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                   onClick={goToPrevMatch}
                   disabled={totalMatches === 0}
                   className="p-1.5 text-gray-400 hover:text-white hover:bg-gray-700 rounded disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                  title="Previous match"
+                  title={t('Previous match')}
                 >
                   <ChevronUp className="w-4 h-4" />
                 </button>
@@ -682,7 +684,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                   onClick={goToNextMatch}
                   disabled={totalMatches === 0}
                   className="p-1.5 text-gray-400 hover:text-white hover:bg-gray-700 rounded disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                  title="Next match"
+                  title={t('Next match')}
                 >
                   <ChevronDown className="w-4 h-4" />
                 </button>
@@ -699,27 +701,27 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
             <div className="grid grid-cols-2 gap-4 text-sm flex-1">
               <div className="flex items-center gap-2">
                 <MessageSquare className="w-4 h-4 text-blue-400" />
-                <span className="text-gray-400">Messages:</span>
+                <span className="text-gray-400">{t('Messages:')}</span>
                 <span className="text-white font-medium">{metadata.totalMessages}</span>
               </div>
               {metadata.model && (
                 <div className="flex items-center gap-2">
                   <Bot className="w-4 h-4 text-purple-400" />
-                  <span className="text-gray-400">Model:</span>
+                  <span className="text-gray-400">{t('Model:')}</span>
                   <span className="text-white font-medium">{metadata.model}</span>
                 </div>
               )}
               {metadata.gitBranch && (
                 <div className="flex items-center gap-2">
                   <GitBranch className="w-4 h-4 text-green-400" />
-                  <span className="text-gray-400">Branch:</span>
+                  <span className="text-gray-400">{t('Branch:')}</span>
                   <span className="text-white font-medium">{metadata.gitBranch}</span>
                 </div>
               )}
               {metadata.toolsUsed.length > 0 && (
                 <div className="flex items-center gap-2">
                   <Wrench className="w-4 h-4 text-orange-400" />
-                  <span className="text-gray-400">Tools:</span>
+                  <span className="text-gray-400">{t('Tools:')}</span>
                   <span className="text-white font-medium">{metadata.toolsUsed.length}</span>
                 </div>
               )}
@@ -736,7 +738,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                 }`}
               >
                 <List className="w-4 h-4" />
-                <span className="text-sm font-medium">List</span>
+                <span className="text-sm font-medium">{t('List')}</span>
               </button>
               <button
                 onClick={() => setViewMode('chat')}
@@ -747,7 +749,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                 }`}
               >
                 <MessageCircle className="w-4 h-4" />
-                <span className="text-sm font-medium">Chat</span>
+                <span className="text-sm font-medium">{t('Chat')}</span>
               </button>
             </div>
           </div>
@@ -766,7 +768,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
           <div className="flex items-center justify-center h-full">
             <div className="text-center">
               <div className="w-8 h-8 border-4 border-blue-400 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-              <p className="text-gray-400">Loading conversation...</p>
+              <p className="text-gray-400">{t('Loading conversation...')}</p>
             </div>
           </div>
         )}
@@ -774,13 +776,13 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
         {error && (
           <div className="flex items-center justify-center h-full">
             <div className="text-center max-w-md px-6">
-              <p className="text-red-400 mb-2">Failed to load conversation</p>
+              <p className="text-red-400 mb-2">{t('Failed to load conversation')}</p>
               <p className="text-sm text-gray-500">{serverText(error)}</p>
               <button
                 onClick={loadConversation}
                 className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
               >
-                Retry
+                {t('Retry')}
               </button>
             </div>
           </div>
@@ -788,7 +790,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
 
         {!loading && !error && messages.length === 0 && (
           <div className="flex items-center justify-center h-full">
-            <p className="text-gray-500">No messages found in this conversation</p>
+            <p className="text-gray-500">{t('No messages found in this conversation')}</p>
           </div>
         )}
 
@@ -829,7 +831,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                       }`}>
                         <div className="flex items-center gap-2 mb-2">
                           <Terminal className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                          <span className="text-xs font-medium text-gray-300">System Message</span>
+                          <span className="text-xs font-medium text-gray-300">{t('System Message')}</span>
                           {message.timestamp && (
                             <span className="ml-auto text-xs text-gray-500">
                               {formatTimestamp(message.timestamp)}
@@ -841,7 +843,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                               copyMessageToClipboard(message, index)
                             }}
                             className="p-1 rounded transition-colors hover:bg-gray-700 text-gray-400"
-                            title="Copy message to clipboard"
+                            title={t('Copy message to clipboard')}
                           >
                             {copiedMessageIndex === index ? (
                               <Check className="w-3.5 h-3.5" />
@@ -885,7 +887,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                       }`}>
                         <div className="flex items-center gap-2 mb-2">
                           <MessageCircle className="w-4 h-4 text-purple-400 flex-shrink-0" />
-                          <span className="text-xs font-medium text-purple-300">Thinking</span>
+                          <span className="text-xs font-medium text-purple-300">{t('Thinking')}</span>
                           {message.timestamp && (
                             <span className="ml-auto text-xs text-gray-500">
                               {formatTimestamp(message.timestamp)}
@@ -897,7 +899,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                               copyMessageToClipboard(message, index)
                             }}
                             className="p-1 rounded transition-colors hover:bg-purple-800/50 text-purple-300"
-                            title="Copy thinking to clipboard"
+                            title={t('Copy thinking to clipboard')}
                           >
                             {copiedMessageIndex === index ? (
                               <Check className="w-3.5 h-3.5" />
@@ -1106,7 +1108,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                                 ? 'hover:bg-blue-700/50 text-blue-200'
                                 : 'hover:bg-gray-700 text-gray-400'
                             }`}
-                            title="Copy message to clipboard"
+                            title={t('Copy message to clipboard')}
                           >
                             {copiedMessageIndex === index ? (
                               <Check className="w-3.5 h-3.5" />
@@ -1166,7 +1168,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                                     <div>
                                       <div className="flex items-center gap-2 mb-2 pb-2 border-b border-orange-700/30">
                                         <Terminal className="w-4 h-4 text-blue-400" />
-                                        <span className="text-sm font-semibold text-blue-300">Input</span>
+                                        <span className="text-sm font-semibold text-blue-300">{t('Input')}</span>
                                       </div>
                                       <pre className="text-xs bg-gray-950/70 p-3 rounded border border-gray-800 overflow-x-auto text-gray-300 max-h-64 overflow-y-auto whitespace-pre-wrap break-words">
                                         {JSON.stringify(toolInput, null, 2)}
@@ -1199,7 +1201,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                                               <div>
                                                 <div className="flex items-center gap-2 mb-2 pb-2 border-b border-orange-700/30">
                                                   <FileCode className="w-4 h-4 text-green-400" />
-                                                  <span className="text-sm font-semibold text-green-300">Result</span>
+                                                  <span className="text-sm font-semibold text-green-300">{t('Result')}</span>
                                                 </div>
                                                 <pre className="text-xs bg-gray-950/70 p-3 rounded border border-gray-800 overflow-x-auto text-gray-300 max-h-96 overflow-y-auto whitespace-pre-wrap break-words">
                                                   {typeof block.content === 'string'
@@ -1276,47 +1278,47 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                         <>
                           <FileCode className="w-4 h-4 text-yellow-400 flex-shrink-0" />
                           <span className="text-sm font-medium text-white">
-                            Tool Result{getToolResultsFromMessage(message).length > 1 ? 's' : ''}
+                            {getToolResultsFromMessage(message).length > 1 ? t('Tool Results') : t('Tool Result')}
                           </span>
                         </>
                       ) : isSystemMessage(message) ? (
                         <>
                           <Terminal className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                          <span className="text-sm font-medium text-gray-300">System</span>
+                          <span className="text-sm font-medium text-gray-300">{t('System')}</span>
                         </>
                       ) : message.type === 'skill' ? (
                         <>
                           <Sparkles className="w-4 h-4 text-cyan-400 flex-shrink-0" />
-                          <span className="text-sm font-medium text-cyan-300">Skill Expansion</span>
+                          <span className="text-sm font-medium text-cyan-300">{t('Skill Expansion')}</span>
                         </>
                       ) : message.type === 'user' ? (
                         <>
                           <User className="w-4 h-4 text-blue-400 flex-shrink-0" />
-                          <span className="text-sm font-medium text-white">User</span>
+                          <span className="text-sm font-medium text-white">{t('User')}</span>
                         </>
                       ) : message.type === 'assistant' && hasTools(message) ? (
                         <>
                           <Wrench className="w-4 h-4 text-orange-400 flex-shrink-0" />
                           <span className="text-sm font-medium text-white truncate">
-                            Tools: {getToolsFromMessage(message).join(', ')}
+                            {t('Tools: {names}', { names: getToolsFromMessage(message).join(', ') })}
                           </span>
                         </>
                       ) : message.type === 'assistant' ? (
                         <>
                           <Bot className="w-4 h-4 text-purple-400 flex-shrink-0" />
-                          <span className="text-sm font-medium text-white">Assistant</span>
+                          <span className="text-sm font-medium text-white">{t('Assistant')}</span>
                         </>
                       ) : message.type === 'tool_result' ? (
                         <>
                           <FileCode className="w-4 h-4 text-yellow-400 flex-shrink-0" />
                           <span className="text-sm font-medium text-white">
-                            Tool Result: {message.toolName || 'Unknown'}
+                            {t('Tool Result: {name}', { name: message.toolName || t('Unknown') })}
                           </span>
                         </>
                       ) : message.type === 'thinking' ? (
                         <>
                           <MessageCircle className="w-4 h-4 text-purple-400 flex-shrink-0" />
-                          <span className="text-sm font-medium text-purple-300">Thinking</span>
+                          <span className="text-sm font-medium text-purple-300">{t('Thinking')}</span>
                         </>
                       ) : (
                         <>
@@ -1337,7 +1339,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                           copyMessageToClipboard(message, index)
                         }}
                         className="p-1 rounded transition-colors hover:bg-gray-700 text-gray-400"
-                        title="Copy message to clipboard"
+                        title={t('Copy message to clipboard')}
                       >
                         {copiedMessageIndex === index ? (
                           <Check className="w-3.5 h-3.5" />
@@ -1370,7 +1372,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                     {/* Tool Use Details */}
                     {message.type === 'tool_use' && message.toolName && (
                       <div className="space-y-2">
-                        <div className="text-xs text-gray-400 font-semibold">Tool: {message.toolName}</div>
+                        <div className="text-xs text-gray-400 font-semibold">{t('Tool: {name}', { name: message.toolName })}</div>
                         {message.toolInput && (
                           <pre className="text-xs bg-gray-900/50 p-3 rounded overflow-x-auto text-gray-300">
                             {JSON.stringify(message.toolInput, null, 2)}
@@ -1382,7 +1384,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                     {/* Tool Result */}
                     {message.type === 'tool_result' && message.toolResult && (
                       <div className="space-y-2">
-                        <div className="text-xs text-gray-400 font-semibold">Result:</div>
+                        <div className="text-xs text-gray-400 font-semibold">{t('Result:')}</div>
                         <pre className="text-xs bg-gray-900/50 p-3 rounded overflow-x-auto text-gray-300 max-h-64">
                           {typeof message.toolResult === 'string'
                             ? message.toolResult
@@ -1394,7 +1396,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
                     {/* Model Info */}
                     {message.message?.model && (
                       <div className="text-xs text-gray-500">
-                        Model: {message.message.model}
+                        {t('Model: {model}', { model: message.message.model })}
                       </div>
                     )}
                   </div>

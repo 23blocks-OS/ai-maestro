@@ -15,17 +15,18 @@
  * dropped: it tells you nothing the building did not.
  */
 
+import { getT, msg } from '@/lib/i18n/languages'
 import { tagValues } from '@/lib/organization'
 import type { AgentTie } from '@/lib/world/relations'
 
 export type ZoneMode = 'none' | 'manager' | 'together' | 'role' | 'team'
 
 export const ZONE_MODES: Array<{ id: ZoneMode; label: string; title: string }> = [
-  { id: 'none', label: 'None', title: 'One room, everyone in it' },
-  { id: 'manager', label: 'Manager', title: 'By who the agent reports to (set it on the agent\'s card, or in the Reports lens)' },
-  { id: 'together', label: 'Together', title: 'By who actually messages whom (the last 24 hours): groups that work together' },
-  { id: 'role', label: 'Role', title: 'By the role: tag (gm, cmo, support, ...)' },
-  { id: 'team', label: 'Team', title: 'By the biggest team an agent is on' },
+  { id: 'none', label: msg('None'), title: msg('One room, everyone in it') },
+  { id: 'manager', label: msg('Manager'), title: msg('By who the agent reports to (set it on the agent\'s card, or in the Reports lens)') },
+  { id: 'together', label: msg('Together'), title: msg('By who actually messages whom (the last 24 hours): groups that work together') },
+  { id: 'role', label: msg('Role'), title: msg('By the role: tag (gm, cmo, support, ...)') },
+  { id: 'team', label: msg('Team'), title: msg('By the biggest team an agent is on') },
 ]
 
 export interface ZoneAgent {
@@ -74,7 +75,7 @@ function assemble(groups: Map<string, { label: string; ids: string[] }>, rest: s
   // One room is no grouping, and an "Other" of one agent is not a room either
   if (rooms.length < 2 && !(rooms.length === 1 && other.length >= MIN_ZONE)) return []
   if (rooms.length > 0 && rooms[0].ids.length / Math.max(1, total) > MAX_SHARE) return []
-  if (other.length > 0) rooms.push({ key: OTHER_KEY, label: 'Other', ids: other })
+  if (other.length > 0) rooms.push({ key: OTHER_KEY, label: getT()('Other||agents'), ids: other })
   return rooms
 }
 
@@ -130,8 +131,8 @@ export function zoneAgents(agents: ZoneAgent[], mode: ZoneMode, ctx: ZoneContext
   if (mode === 'manager') {
     for (const a of agents) {
       const m = a.managerAgentId?.toLowerCase()
-      if (m) put(`agent:${m}`, `${nameOf(m)}'s team`, a.id)
-      else if (a.humanManager) put(`person:${a.humanManager.toLowerCase()}`, `${a.humanManager}'s team`, a.id)
+      if (m) put(`agent:${m}`, getT()("{name}'s team", { name: nameOf(m) }), a.id)
+      else if (a.humanManager) put(`person:${a.humanManager.toLowerCase()}`, getT()("{name}'s team", { name: a.humanManager }), a.id)
       else rest.push(a.id)
     }
   } else if (mode === 'together') {
@@ -148,7 +149,7 @@ export function zoneAgents(agents: ZoneAgent[], mode: ZoneMode, ctx: ZoneContext
       if (list.length < MIN_ZONE) { rest.push(...list); continue }
       // Named for the agent most messaged inside the group: its centre
       const hub = [...list].sort((x, y) => (weight.get(y) || 0) - (weight.get(x) || 0) || x.localeCompare(y))[0]
-      for (const id of list) put(`together:${gid}`, `${nameOf(hub)}'s circle`, id)
+      for (const id of list) put(`together:${gid}`, getT()("{name}'s circle", { name: nameOf(hub) }), id)
     }
   } else if (mode === 'role') {
     for (const a of agents) {

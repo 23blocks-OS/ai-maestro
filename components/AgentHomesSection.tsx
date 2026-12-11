@@ -6,6 +6,7 @@
  */
 import { serverText } from '@/lib/server-text'
 import { useCallback, useEffect, useState } from 'react'
+import { getT, msg, rich, useT } from '@/lib/i18n'
 
 export interface AgentHome {
   key: string
@@ -26,25 +27,26 @@ export interface AgentHome {
 
 /** S011, one line: genuine, what it says it is, or why the maker's proof failed */
 export function identityLine(home: AgentHome): { text: string; tone: string } | null {
+  const t = getT()
   const g = home.genuine, a = home.about
-  const details = [a?.hardware, a?.firmware && `firmware ${a.firmware}`, home.serial && `serial ${home.serial}`].filter(Boolean).join(' · ')
+  const details = [a?.hardware, a?.firmware && t('firmware {version}', { version: a.firmware }), home.serial && t('serial {serial}', { serial: home.serial })].filter(Boolean).join(' · ')
   const tail = details ? ` · ${details}` : ''
-  if (g?.state === 'genuine') return { text: `Genuine ${g.maker} ${g.model}${tail}`, tone: 'text-green-400' }
+  if (g?.state === 'genuine') return { text: t('Genuine {model}', { model: `${g.maker} ${g.model}` }) + tail, tone: 'text-green-400' }
   if (!a) return null
-  if (g?.state === 'not-verified') return { text: `Says it is ${a.maker} ${a.model} · not verified: ${g.reason}${tail}`, tone: 'text-amber-400' }
-  return { text: `Says it is ${a.maker} ${a.model}${tail}`, tone: 'text-gray-500' }
+  if (g?.state === 'not-verified') return { text: t('Says it is {model} · not verified: {reason}', { model: `${a.maker} ${a.model}`, reason: g.reason }) + tail, tone: 'text-amber-400' }
+  return { text: t('Says it is {model}', { model: `${a.maker} ${a.model}` }) + tail, tone: 'text-gray-500' }
 }
 
 const STATE: Record<AgentHome['state'], { label: string; tone: string }> = {
-  online: { label: 'Online', tone: 'text-green-400' },
-  offline: { label: 'Offline', tone: 'text-gray-400' },
-  unverified: { label: 'Not confirmed', tone: 'text-amber-400' },
-  revoked: { label: 'Owned by another agent', tone: 'text-red-400' },
+  online: { label: msg('Online'), tone: 'text-green-400' },
+  offline: { label: msg('Offline'), tone: 'text-gray-400' },
+  unverified: { label: msg('Not confirmed'), tone: 'text-amber-400' },
+  revoked: { label: msg('Owned by another agent'), tone: 'text-red-400' },
 }
 
 export const homeState = (home: AgentHome) => STATE[home.state] ?? STATE.unverified
 
-const WORKING = 'Working…'
+const WORKING = msg('Working…')
 
 async function call(url: string, init?: RequestInit) {
   // A device call can take 30 s: a refresh, then the exchange
@@ -58,6 +60,7 @@ const post = (url: string, body?: unknown) =>
   call(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
 
 function AddHome({ base, onAdded }: { base: string; onAdded: () => void }) {
+  const t = useT()
   const [identity, setIdentity] = useState<{ address: string; key: string } | null>(null)
   const [form, setForm] = useState({ key: '', endpoint: '', name: '' })
   const [note, setNote] = useState('')
@@ -78,7 +81,7 @@ function AddHome({ base, onAdded }: { base: string; onAdded: () => void }) {
     setNote('')
     try {
       const data = await post(base, form)
-      setNote(data.pending ? `Added, not confirmed yet: ${data.pending}. Run the command on the device, then check again.` : 'Added.')
+      setNote(data.pending ? t('Added, not confirmed yet: {pending}. Run the command on the device, then check again.', { pending: data.pending }) : t('Added.'))
       setForm({ key: '', endpoint: '', name: '' })
       onAdded()
     } catch (err) {
@@ -89,7 +92,7 @@ function AddHome({ base, onAdded }: { base: string; onAdded: () => void }) {
   if (!identity) {
     return (
       <div className="mt-3">
-        <button type="button" onClick={open} className="text-xs px-3 py-1.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-200" data-testid="add-home">Add a device</button>
+        <button type="button" onClick={open} className="text-xs px-3 py-1.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-200" data-testid="add-home">{t('Add a device')}</button>
         {error && <p role="alert" className="mt-2 text-xs text-red-300">{serverText(error)}</p>}
       </div>
     )
@@ -98,22 +101,22 @@ function AddHome({ base, onAdded }: { base: string; onAdded: () => void }) {
   const input = 'block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-gray-100'
   return (
     <form onSubmit={add} className="mt-3 space-y-2 border border-gray-700 rounded-lg p-3 text-xs text-gray-300" data-testid="add-home-form">
-      <p>1. On the device, run:</p>
+      <p>{t('1. On the device, run:')}</p>
       <pre className="whitespace-pre-wrap break-all bg-gray-950 rounded p-2 text-gray-200">{`node clients/linux/cli.mjs assign ${identity.address} ${identity.key}`}</pre>
-      <p className="text-gray-500">Add <code>--camera</code> to allow the camera. Start the bridge with <code>cli.mjs serve</code>.</p>
-      <p>2. Then enter what the device prints:</p>
-      <label className="block">Device public key
+      <p className="text-gray-500">{rich(t('Add {flag} to allow the camera. Start the bridge with {command}.'), { flag: <code>--camera</code>, command: <code>cli.mjs serve</code> })}</p>
+      <p>{t('2. Then enter what the device prints:')}</p>
+      <label className="block">{t('Device public key')}
         <input required value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} className={input} />
       </label>
-      <label className="block">Address (Tailscale)
+      <label className="block">{t('Address (Tailscale)')}
         <input required placeholder="http://100.64.0.2:23110" value={form.endpoint} onChange={(e) => setForm({ ...form, endpoint: e.target.value })} className={input} />
       </label>
-      <label className="block">Name
-        <input maxLength={80} placeholder="Kitchen" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={input} />
+      <label className="block">{t('Name')}
+        <input maxLength={80} placeholder={t('Kitchen')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={input} />
       </label>
       <div className="flex gap-2">
-        <button type="submit" className="px-3 py-1.5 rounded bg-blue-700 hover:bg-blue-600 text-white">Add</button>
-        <button type="button" onClick={() => setIdentity(null)} className="px-3 py-1.5 rounded text-gray-400 hover:text-gray-200">Close</button>
+        <button type="submit" className="px-3 py-1.5 rounded bg-blue-700 hover:bg-blue-600 text-white">{t('Add')}</button>
+        <button type="button" onClick={() => setIdentity(null)} className="px-3 py-1.5 rounded text-gray-400 hover:text-gray-200">{t('Close')}</button>
       </div>
       {note && <p role="status" className="text-amber-300 break-words">{serverText(note)}</p>}
       {error && <p role="alert" className="text-red-300 break-words">{serverText(error)}</p>}
@@ -123,6 +126,7 @@ function AddHome({ base, onAdded }: { base: string; onAdded: () => void }) {
 
 /** F129: the Wi-Fi networks of the agent's boards. Names only come back; the password field is write-only */
 function Networks({ base }: { base: string }) {
+  const t = useT()
   const url = `${base}/networks`
   const [networks, setNetworks] = useState<{ ssid: string; open: boolean }[]>([])
   const [form, setForm] = useState({ ssid: '', password: '' })
@@ -140,7 +144,7 @@ function Networks({ base }: { base: string }) {
       const data = await request()
       setNetworks(data.networks)
       const ok = data.pushed.filter((p) => p.ok).length
-      setNote(data.pushed.length ? `Sent to ${ok} of ${data.pushed.length} online devices. The others get it when they connect.` : 'Saved. Devices get it when they connect.')
+      setNote(data.pushed.length ? t('Sent to {n} of {total} online devices. The others get it when they connect.', { n: ok, total: data.pushed.length }) : t('Saved. Devices get it when they connect.'))
       return true
     } catch (err) {
       setNote((err as Error).message)
@@ -159,20 +163,20 @@ function Networks({ base }: { base: string }) {
   const button = 'text-xs px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-200 disabled:opacity-40'
   return (
     <div className="mt-4 border border-gray-700 rounded-lg p-3" data-testid="agent-networks">
-      <p className="text-sm text-gray-100">Wi-Fi networks</p>
-      <p className="text-xs text-gray-500">For boards that travel. The first one in range is joined first.</p>
+      <p className="text-sm text-gray-100">{t('Wi-Fi networks')}</p>
+      <p className="text-xs text-gray-500">{t('For boards that travel. The first one in range is joined first.')}</p>
       <ul className="mt-2 space-y-1">
         {networks.map((n) => (
           <li key={n.ssid} className="flex items-center justify-between gap-2 text-xs text-gray-200">
-            <span className="truncate">{n.ssid}{n.open && <span className="ml-2 text-gray-500">open</span>}</span>
-            <button type="button" disabled={busy} className={button} onClick={() => void run(() => call(`${url}?ssid=${encodeURIComponent(n.ssid)}`, { method: 'DELETE' }))}>Remove</button>
+            <span className="truncate">{n.ssid}{n.open && <span className="ml-2 text-gray-500">{t('open')}</span>}</span>
+            <button type="button" disabled={busy} className={button} onClick={() => void run(() => call(`${url}?ssid=${encodeURIComponent(n.ssid)}`, { method: 'DELETE' }))}>{t('Remove')}</button>
           </li>
         ))}
       </ul>
       <form onSubmit={add} className="mt-2 flex flex-wrap gap-2">
-        <input required aria-label="Network name" placeholder="Network name" maxLength={32} value={form.ssid} onChange={(e) => setForm({ ...form, ssid: e.target.value })} className={input} />
-        <input type="password" autoComplete="new-password" aria-label="Password" placeholder="Password (empty if open)" maxLength={63} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={input} />
-        <button type="submit" disabled={busy || networks.length >= 8} className={button}>Add</button>
+        <input required aria-label={t('Network name')} placeholder={t('Network name')} maxLength={32} value={form.ssid} onChange={(e) => setForm({ ...form, ssid: e.target.value })} className={input} />
+        <input type="password" autoComplete="new-password" aria-label={t('Password')} placeholder={t('Password (empty if open)')} maxLength={63} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={input} />
+        <button type="submit" disabled={busy || networks.length >= 8} className={button}>{t('Add')}</button>
       </form>
       {note && <p role="status" className="mt-2 text-xs text-gray-400 break-words">{serverText(note)}</p>}
     </div>
@@ -180,6 +184,7 @@ function Networks({ base }: { base: string }) {
 }
 
 export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: string; hostUrl?: string }) {
+  const t = useT()
   const base = `${hostUrl}/api/agents/${encodeURIComponent(agentId)}/devices`
   const [homes, setHomes] = useState<AgentHome[] | null>(null)
   const [error, setError] = useState('')
@@ -231,69 +236,69 @@ export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: 
     await call(`${hostUrl}/api/agents/${encodeURIComponent(agentId)}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ devicePeople: Object.keys(map).length ? map : null }),
     })
-    return person ? `What is said here now counts as ${person.displayName}.` : 'What is said here is from someone not verified again.'
+    return person ? t('What is said here now counts as {name}.', { name: person.displayName }) : t('What is said here is from someone not verified again.')
   })
   const button = 'text-xs px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-200 disabled:opacity-40'
 
   return (
     <div data-testid="agent-homes">
       {error && <p role="alert" className="text-xs text-red-300 mb-2">{serverText(error)}</p>}
-      {homes === null && !error && <p className="text-xs text-gray-500">Loading…</p>}
-      {homes?.length === 0 && <p className="text-xs text-gray-500">No devices. An agent works fine without one.</p>}
+      {homes === null && !error && <p className="text-xs text-gray-500">{t('Loading…')}</p>}
+      {homes?.length === 0 && <p className="text-xs text-gray-500">{t('No devices. An agent works fine without one.')}</p>}
       <ul className="space-y-3">
         {homes?.map((home) => (
           <li key={home.key} className="border border-gray-700 rounded-lg p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm text-gray-100 truncate">{home.name}{home.active && <span className="ml-2 text-xs text-green-400">Active</span>}</span>
-              <span className={`text-xs ${homeState(home).tone}`}>{homeState(home).label}</span>
+              <span className="text-sm text-gray-100 truncate">{home.name}{home.active && <span className="ml-2 text-xs text-green-400">{t('Active')}</span>}</span>
+              <span className={`text-xs ${homeState(home).tone}`}>{t(homeState(home).label)}</span>
             </div>
             {identityLine(home) && <p data-testid="device-identity" className={`mt-1 text-xs break-words ${identityLine(home)!.tone}`}>{identityLine(home)!.text}</p>}
-            <p className="mt-1 text-xs text-gray-500 break-words">{home.capabilities.join(' · ') || 'No capabilities yet'}</p>
+            <p className="mt-1 text-xs text-gray-500 break-words">{home.capabilities.join(' · ') || t('No capabilities yet')}</p>
             {(people.length > 0 || home.speaksAs) && (
               <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-400">
-                Speaks as
+                {t('Speaks as')}
                 <select
                   value={home.speaksAs?.personId ?? ''}
                   disabled={status[home.key] === WORKING}
                   onChange={(e) => void setSpeaksAs(home, e.target.value)}
                   className="bg-gray-800 border border-gray-700 rounded px-1 py-0.5 text-gray-200"
                 >
-                  <option value="">Someone not verified</option>
+                  <option value="">{t('Someone not verified')}</option>
                   {home.speaksAs && !people.some((p) => p.id === home.speaksAs!.personId) && <option value={home.speaksAs.personId}>{home.speaksAs.name}</option>}
                   {people.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
                 </select>
-                <span className="text-gray-500">Choose a person only if they are the one who uses this device: what is said here then counts as theirs.</span>
+                <span className="text-gray-500">{t('Choose a person only if they are the one who uses this device: what is said here then counts as theirs.')}</span>
               </label>
             )}
             {picture[home.key] && (
               // eslint-disable-next-line @next/next/no-img-element -- a local capture, not a site asset
-              <img src={`${device(home)}/snapshot?t=${picture[home.key]}`} alt={`Latest picture from ${home.name}`} className="mt-2 rounded max-h-48" />
+              <img src={`${device(home)}/snapshot?t=${picture[home.key]}`} alt={t('Latest picture from {name}', { name: home.name })} className="mt-2 rounded max-h-48" />
             )}
             <div className="mt-2 flex flex-wrap gap-2">
-              {!home.active && <button type="button" disabled={!home.verified} className={button} onClick={() => act(home, async () => { await post(`${device(home)}/jump`) })}>Make active</button>}
-              <button type="button" className={button} title="Ask the device how it is doing" onClick={() => act(home, async () => {
+              {!home.active && <button type="button" disabled={!home.verified} className={button} onClick={() => act(home, async () => { await post(`${device(home)}/jump`) })}>{t('Make active')}</button>}
+              <button type="button" className={button} title={t('Ask the device how it is doing')} onClick={() => act(home, async () => {
                 const { value } = await post(`${device(home)}/invoke`, { capability: 'device.health' })
-                return `Health: ${value.status}`
-              })}>Health</button>
-              <button type="button" disabled={!home.active} title={home.active ? 'Take a picture with its camera' : 'Only the active device can use the camera'} className={button} onClick={() => act(home, async () => {
+                return t('Health: {status}', { status: value.status })
+              })}>{t('Health')}</button>
+              <button type="button" disabled={!home.active} title={home.active ? t('Take a picture with its camera') : t('Only the active device can use the camera')} className={button} onClick={() => act(home, async () => {
                 await post(`${device(home)}/invoke`, { capability: 'camera.snapshot' })
                 setPicture((p) => ({ ...p, [home.key]: Date.now() }))
-              })}>Picture</button>
-              <button type="button" title="Read again what the device can do and whether it is online" className={button} onClick={() => act(home, async () => { await post(`${device(home)}/refresh`) })}>Check again</button>
+              })}>{t('Picture')}</button>
+              <button type="button" title={t('Read again what the device can do and whether it is online')} className={button} onClick={() => act(home, async () => { await post(`${device(home)}/refresh`) })}>{t('Check again')}</button>
               {forgetting === home.key ? (
                 <>
-                  <span className="text-xs text-amber-300">This removes it here only. The device stays assigned.</span>
+                  <span className="text-xs text-amber-300">{t('This removes it here only. The device stays assigned.')}</span>
                   <button type="button" className={button} onClick={() => act(home, async () => {
                     await call(device(home), { method: 'DELETE' })
                     setForgetting(null)
-                  })}>Forget it</button>
-                  <button type="button" className={button} onClick={() => setForgetting(null)}>Keep</button>
+                  })}>{t('Forget it')}</button>
+                  <button type="button" className={button} onClick={() => setForgetting(null)}>{t('Keep')}</button>
                 </>
               ) : (
-                <button type="button" title="Remove it from this agent on this server" className={button} onClick={() => setForgetting(home.key)}>Forget</button>
+                <button type="button" title={t('Remove it from this agent on this server')} className={button} onClick={() => setForgetting(home.key)}>{t('Forget')}</button>
               )}
             </div>
-            {status[home.key] && <p role="status" className="mt-2 text-xs text-gray-400 break-words">{status[home.key]}</p>}
+            {status[home.key] && <p role="status" className="mt-2 text-xs text-gray-400 break-words">{status[home.key] === WORKING ? t(WORKING) : status[home.key]}</p>}
           </li>
         ))}
       </ul>

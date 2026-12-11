@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { SearchQuery, SearchResult, HighlightedSearchResult } from '@/types/search'
+import { getT } from '@/lib/i18n'
 
 /**
  * Debounce delay for search queries (in milliseconds)
@@ -89,7 +90,7 @@ export function useAgentSearch(agentId: string) {
       if (!isMountedRef.current) return
 
       console.error('[useAgentSearch] Search failed:', err)
-      setError(err instanceof Error ? err : new Error('Unknown search error'))
+      setError(err instanceof Error ? err : new Error(getT()('Unknown search error')))
       setResults(null)
     } finally {
       if (isMountedRef.current) {

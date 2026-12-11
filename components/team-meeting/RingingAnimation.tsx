@@ -7,6 +7,7 @@ import { useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Check, Phone } from 'lucide-react'
 import type { Agent } from '@/types/agent'
+import { useT } from '@/lib/i18n'
 
 interface RingingAnimationProps {
   agents: Agent[]
@@ -23,6 +24,7 @@ export default function RingingAnimation({
   onAgentJoined,
   onAllJoined,
 }: RingingAnimationProps) {
+  const t = useT()
   // Use refs for callbacks to avoid effect re-runs
   const onAgentJoinedRef = useRef(onAgentJoined)
   const onAllJoinedRef = useRef(onAllJoined)
@@ -78,11 +80,11 @@ export default function RingingAnimation({
           <div className="flex items-center gap-3 mb-3">
             <Phone className="w-8 h-8 text-emerald-400" />
             <h2 className="text-3xl text-white font-medium">
-              Calling {teamName || 'team'}...
+              {t('Calling {name}...', { name: teamName || t('team||calling') })}
             </h2>
           </div>
           <p className="text-lg text-gray-400">
-            {joinedAgentIds.length} of {agents.length} joined
+            {t('{n} of {total} joined', { n: joinedAgentIds.length, total: agents.length })}
           </p>
         </motion.div>
 

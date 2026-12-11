@@ -27,6 +27,7 @@ import {
   LayoutGrid,
   FolderTree
 } from 'lucide-react'
+import { msg, useT } from '@/lib/i18n'
 
 interface DocStats {
   documents: number
@@ -67,20 +68,21 @@ interface DocumentationPanelProps {
 
 // Document type icons and colors
 const DOC_TYPE_CONFIG: Record<string, { icon: React.ElementType; color: string; label: string }> = {
-  adr: { icon: Lightbulb, color: '#f59e0b', label: 'Architecture Decision Records' },
-  readme: { icon: BookOpen, color: '#3b82f6', label: 'README Files' },
-  design: { icon: FileCode, color: '#8b5cf6', label: 'Design Documents' },
-  api: { icon: ScrollText, color: '#06b6d4', label: 'API Documentation' },
-  setup: { icon: Settings, color: '#22c55e', label: 'Setup Guides' },
-  guide: { icon: MapIcon, color: '#ec4899', label: 'Guides & Tutorials' },
-  spec: { icon: FileText, color: '#f97316', label: 'Specifications' },
-  changelog: { icon: GitBranch, color: '#64748b', label: 'Changelogs' },
-  contributing: { icon: Users, color: '#14b8a6', label: 'Contributing Guidelines' },
-  roadmap: { icon: MapIcon, color: '#a855f7', label: 'Roadmaps' },
-  doc: { icon: File, color: '#94a3b8', label: 'General Documentation' },
+  adr: { icon: Lightbulb, color: '#f59e0b', label: msg('Architecture Decision Records') },
+  readme: { icon: BookOpen, color: '#3b82f6', label: msg('README Files') },
+  design: { icon: FileCode, color: '#8b5cf6', label: msg('Design Documents') },
+  api: { icon: ScrollText, color: '#06b6d4', label: msg('API Documentation') },
+  setup: { icon: Settings, color: '#22c55e', label: msg('Setup Guides') },
+  guide: { icon: MapIcon, color: '#ec4899', label: msg('Guides & Tutorials') },
+  spec: { icon: FileText, color: '#f97316', label: msg('Specifications') },
+  changelog: { icon: GitBranch, color: '#64748b', label: msg('Changelogs') },
+  contributing: { icon: Users, color: '#14b8a6', label: msg('Contributing Guidelines') },
+  roadmap: { icon: MapIcon, color: '#a855f7', label: msg('Roadmaps') },
+  doc: { icon: File, color: '#94a3b8', label: msg('General Documentation') },
 }
 
 export default function DocumentationPanel({ sessionName, agentId, workingDirectory, hostUrl, isActive = false }: DocumentationPanelProps) {
+  const t = useT()
   const [loading, setLoading] = useState(true)
   const [indexing, setIndexing] = useState(false)
   // Base URL for API calls - empty for local, full URL for remote hosts
@@ -192,25 +194,25 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
       const data = await response.json()
 
       if (data.success) {
-        setSuccess(`Indexed ${data.stats?.documentsProcessed || data.stats?.documents || '?'} documents with ${data.stats?.chunksCreated || data.stats?.chunks || '?'} searchable chunks`)
+        setSuccess(t('Indexed {documents} documents with {chunks} searchable chunks', { documents: data.stats?.documentsProcessed || data.stats?.documents || '?', chunks: data.stats?.chunksCreated || data.stats?.chunks || '?' }))
         setShowIndexForm(false)
         await fetchStats()
         await fetchDocuments()
       } else {
-        setError(data.message || data.error || 'Failed to index documentation')
+        setError(data.message || data.error || t('Failed to index documentation'))
       }
     } catch (err: any) {
       console.error('[DocumentationPanel] Indexing error:', err)
       if (err.name === 'AbortError') {
         // Indexing is still running in background, just timed out on client
-        setSuccess('Indexing is running in the background. Refresh in a few minutes to see results.')
+        setSuccess(t('Indexing is running in the background. Refresh in a few minutes to see results.'))
         setShowIndexForm(false)
       } else if (err.message === 'Failed to fetch' || err.message === '') {
         // Network error or empty body - indexing might still be running
-        setSuccess('Indexing request sent. The operation may still be running - refresh in a few minutes.')
+        setSuccess(t('Indexing request sent. The operation may still be running - refresh in a few minutes.'))
         setShowIndexForm(false)
       } else {
-        setError(err.message || 'Failed to connect to indexer')
+        setError(err.message || t('Failed to connect to indexer'))
       }
     } finally {
       setIndexing(false)
@@ -234,10 +236,10 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
         setSearchResults(data.result || [])
         setActiveView('search')
       } else {
-        setError(data.message || data.error || 'Search failed')
+        setError(data.message || data.error || t('Search failed'))
       }
     } catch (err) {
-      setError('Failed to search documentation')
+      setError(t('Failed to search documentation'))
     } finally {
       setSearching(false)
     }
@@ -365,7 +367,7 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
       <div className="h-full flex items-center justify-center text-gray-500">
         <div className="text-center">
           <AlertCircle className="w-12 h-12 mx-auto mb-4 opacity-50" />
-          <p>No agent selected</p>
+          <p>{t('No agent selected')}</p>
         </div>
       </div>
     )
@@ -378,7 +380,7 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <FileText className="w-5 h-5 text-blue-400" />
-            <h2 className="text-lg font-semibold">Documentation</h2>
+            <h2 className="text-lg font-semibold">{t('Documentation')}</h2>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -386,12 +388,12 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
               className="flex items-center gap-1 px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-700 rounded transition-colors"
             >
               <Play className="w-4 h-4" />
-              Index
+              {t('Index')}
             </button>
             <button
               onClick={() => { fetchStats(); fetchDocuments(); }}
               className="p-1.5 hover:bg-gray-800 rounded transition-colors"
-              title="Refresh"
+              title={t('Refresh')}
             >
               <RefreshCw className="w-4 h-4" />
             </button>
@@ -406,7 +408,7 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
                 type="text"
                 value={projectPath}
                 onChange={(e) => setProjectPath(e.target.value)}
-                placeholder="Project path to index..."
+                placeholder={t('Project path to index...')}
                 className="flex-1 px-3 py-2 bg-gray-700 border border-gray-600 rounded text-sm focus:outline-none focus:border-blue-500"
               />
               <button
@@ -417,18 +419,18 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
                 {indexing ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    Indexing (may take minutes)...
+                    {t('Indexing (may take minutes)...')}
                   </>
                 ) : (
                   <>
                     <Play className="w-4 h-4" />
-                    Index Docs
+                    {t('Index Docs')}
                   </>
                 )}
               </button>
             </div>
             <p className="text-xs text-gray-400">
-              Indexes README, ADRs, design docs, and other markdown files for semantic search.
+              {t('Indexes README, ADRs, design docs, and other markdown files for semantic search.')}
             </p>
           </div>
         )}
@@ -438,7 +440,7 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
           <div className="flex flex-wrap items-center gap-3 mb-4 text-sm">
             <div className="flex items-center gap-1.5 px-2 py-1 bg-gray-800 rounded">
               <FileText className="w-3.5 h-3.5 text-blue-400" />
-              <span className="text-gray-400">Docs:</span>
+              <span className="text-gray-400">{t('Docs:')}</span>
               <span className="font-medium">{stats.documents}</span>
             </div>
             {/* The browse list is capped and ordered by most-recently-updated,
@@ -447,21 +449,21 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
             {docTotal !== null && docTotal > documents.length && (
               <div
                 className="flex items-center gap-1.5 px-2 py-1 bg-yellow-900/40 border border-yellow-700/50 rounded"
-                title={`Showing the ${documents.length} most recently updated of ${docTotal} documents. Re-index or narrow the project to see the rest.`}
+                title={t('Showing the {n} most recently updated of {total} documents. Re-index or narrow the project to see the rest.', { n: documents.length, total: docTotal })}
               >
                 <span className="text-yellow-300">
-                  Showing {documents.length} of {docTotal}
+                  {t('Showing {n} of {total}', { n: documents.length, total: docTotal })}
                 </span>
               </div>
             )}
             <div className="flex items-center gap-1.5 px-2 py-1 bg-gray-800 rounded">
               <BookOpen className="w-3.5 h-3.5 text-green-400" />
-              <span className="text-gray-400">Sections:</span>
+              <span className="text-gray-400">{t('Sections:')}</span>
               <span className="font-medium">{stats.sections}</span>
             </div>
             <div className="flex items-center gap-1.5 px-2 py-1 bg-gray-800 rounded">
               <Search className="w-3.5 h-3.5 text-purple-400" />
-              <span className="text-gray-400">Chunks:</span>
+              <span className="text-gray-400">{t('Chunks:')}</span>
               <span className="font-medium">{stats.chunks}</span>
             </div>
             {/* Group by toggle */}
@@ -471,20 +473,20 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
                 className={`flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors ${
                   groupBy === 'folder' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200'
                 }`}
-                title="Group by folder"
+                title={t('Group by folder')}
               >
                 <FolderTree className="w-3.5 h-3.5" />
-                Folders
+                {t('Folders')}
               </button>
               <button
                 onClick={() => setGroupBy('type')}
                 className={`flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors ${
                   groupBy === 'type' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200'
                 }`}
-                title="Group by type"
+                title={t('Group by type')}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                Types
+                {t('Types')}
               </button>
             </div>
           </div>
@@ -499,7 +501,7 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Search documentation..."
+              placeholder={t('Search documentation...')}
               className="w-full pl-10 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm focus:outline-none focus:border-blue-500"
             />
           </div>
@@ -513,7 +515,7 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
             ) : (
               <Search className="w-4 h-4" />
             )}
-            Search
+            {t('Search')}
           </button>
         </div>
 
@@ -526,7 +528,7 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
                 activeView === 'browse' ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'
               }`}
             >
-              Browse
+              {t('Browse')}
             </button>
             <button
               onClick={() => setActiveView('search')}
@@ -534,7 +536,7 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
                 activeView === 'search' ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'
               }`}
             >
-              Search Results ({searchResults.length})
+              {t('Search Results ({n})', { n: searchResults.length })}
             </button>
           </div>
         )}
@@ -567,23 +569,23 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
           <div className="flex-1 flex items-center justify-center">
             <div className="flex items-center gap-2 text-gray-400">
               <RefreshCw className="w-5 h-5 animate-spin" />
-              <span>Loading documentation...</span>
+              <span>{t('Loading documentation...')}</span>
             </div>
           </div>
         ) : !stats || stats.documents === 0 ? (
           <div className="flex-1 flex items-center justify-center">
             <div className="text-center max-w-md">
               <FileText className="w-16 h-16 mx-auto mb-4 text-gray-600" />
-              <h3 className="text-lg font-medium mb-2">No Documentation Indexed</h3>
+              <h3 className="text-lg font-medium mb-2">{t('No Documentation Indexed')}</h3>
               <p className="text-gray-400 text-sm mb-4">
-                Index your project&apos;s documentation to enable semantic search across README files, ADRs, design documents, and more.
+                {t("Index your project's documentation to enable semantic search across README files, ADRs, design documents, and more.")}
               </p>
               <button
                 onClick={() => setShowIndexForm(true)}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
               >
                 <Play className="w-4 h-4" />
-                Index Documentation
+                {t('Index Documentation')}
               </button>
             </div>
           </div>
@@ -610,13 +612,13 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
                         <span className="font-medium truncate">{result.title}</span>
                         {result.similarity && (
                           <span className="flex-shrink-0 text-xs px-1.5 py-0.5 bg-blue-900/50 text-blue-400 rounded">
-                            {Math.round(result.similarity * 100)}% match
+                            {t('{n}% match', { n: Math.round(result.similarity * 100) })}
                           </span>
                         )}
                       </div>
                       {result.heading && (
                         <div className="text-sm text-gray-400 mb-2">
-                          Section: {result.heading}
+                          {t('Section: {heading}', { heading: result.heading })}
                         </div>
                       )}
                       <p className="text-sm text-gray-300 line-clamp-3">{result.content}</p>
@@ -736,7 +738,7 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
                           <ChevronRight className="w-4 h-4 text-gray-500" />
                         )}
                         <Icon className="w-4 h-4" style={{ color: typeConfig.color }} />
-                        <span className="flex-1 text-left text-sm font-medium">{typeConfig.label}</span>
+                        <span className="flex-1 text-left text-sm font-medium">{t(typeConfig.label)}</span>
                         <span className="text-xs text-gray-500 bg-gray-800 px-2 py-0.5 rounded">
                           {docs.length}
                         </span>
@@ -813,7 +815,7 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
                 <div className="flex items-center justify-center h-full text-gray-500">
                   <div className="text-center">
                     <BookOpen className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                    <p>Select a document to preview</p>
+                    <p>{t('Select a document to preview')}</p>
                   </div>
                 </div>
               )}

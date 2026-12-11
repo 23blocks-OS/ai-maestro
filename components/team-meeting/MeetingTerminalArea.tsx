@@ -6,6 +6,7 @@ import ChatView from '@/components/ChatView'
 import ChatTerminalSwitch, { useChatOrTerminal } from '@/components/ChatTerminalSwitch'
 import { agentToSession } from '@/lib/agent-utils'
 import type { AgentView as Agent } from '@/types/agent'
+import { useT } from '@/lib/i18n'
 
 interface MeetingTerminalAreaProps {
   agents: Agent[]
@@ -13,6 +14,7 @@ interface MeetingTerminalAreaProps {
 }
 
 function MeetingTerminalAreaInner({ agents, activeAgentId }: MeetingTerminalAreaProps) {
+  const t = useT()
   const [mode, setMode] = useChatOrTerminal('meeting')
   // Only render the active agent's terminal - matches main dashboard pattern.
   // Mounting all agents simultaneously creates N WebGL contexts which exhausts
@@ -31,7 +33,7 @@ function MeetingTerminalAreaInner({ agents, activeAgentId }: MeetingTerminalArea
     return (
       <div className="flex-1 relative">
         <div className="absolute inset-0 flex items-center justify-center text-gray-500">
-          <p className="text-sm">Select an agent from the sidebar</p>
+          <p className="text-sm">{t('Select an agent from the sidebar')}</p>
         </div>
       </div>
     )
@@ -57,7 +59,7 @@ function MeetingTerminalAreaInner({ agents, activeAgentId }: MeetingTerminalArea
             <div className="absolute inset-0 flex items-center justify-center">
               <div className="text-center text-gray-500">
                 <p className="text-lg mb-1">{name}</p>
-                <p className="text-sm">No active terminal session</p>
+                <p className="text-sm">{t('No active terminal session')}</p>
               </div>
             </div>
           )}

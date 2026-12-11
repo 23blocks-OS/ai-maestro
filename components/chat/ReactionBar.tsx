@@ -29,7 +29,7 @@ export default function ReactionBar({ reactions = [], onToggle }: {
             key={emoji}
             onClick={() => onToggle(emoji)}
             aria-pressed={mine}
-            aria-label={`${REACTIONS[emoji]}: ${who.length}`}
+            aria-label={`${t(REACTIONS[emoji])}: ${who.length}`}
             title={who.map(reactorName).join(', ')}
             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-xs border transition-colors ${
               mine ? 'bg-blue-600/30 border-blue-500/60 text-blue-100' : 'bg-gray-800 border-gray-700 text-gray-300 hover:border-gray-500'
@@ -44,8 +44,8 @@ export default function ReactionBar({ reactions = [], onToggle }: {
         <button
           key={emoji}
           onClick={() => { setPicking(false); onToggle(emoji) }}
-          aria-label={t('React: {name}', { name: REACTIONS[emoji] })}
-          title={REACTIONS[emoji]}
+          aria-label={t('React: {name}', { name: t(REACTIONS[emoji]) })}
+          title={t(REACTIONS[emoji])}
           className="px-1.5 py-0.5 rounded-full text-sm hover:bg-gray-700 transition-colors"
         >
           {emoji}

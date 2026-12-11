@@ -2519,7 +2519,7 @@ async function startServer(handleRequest) {
             cols: initialCols,
             rows: initialRows,
             cwd: process.env.HOME || process.cwd(),
-            env: process.env
+            env: tmuxRt.attachEnv(process.env)
           })
           break // Success, exit retry loop
         } catch (spawnError) {

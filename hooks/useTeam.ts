@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import type { Team } from '@/types/team'
+import { getT } from '@/lib/i18n'
 
 interface UseTeamResult {
   team: Team | null
@@ -20,12 +21,12 @@ export function useTeam(teamId: string | null): UseTeamResult {
     if (!teamId) return
     try {
       const res = await fetch(`/api/teams/${teamId}`)
-      if (!res.ok) throw new Error('Failed to fetch team')
+      if (!res.ok) throw new Error(getT()('Failed to fetch team'))
       const data = await res.json()
       setTeam(data.team || null)
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch team')
+      setError(err instanceof Error ? err.message : getT()('Failed to fetch team'))
     }
   }, [teamId])
 
@@ -50,7 +51,7 @@ export function useTeam(teamId: string | null): UseTeamResult {
     })
     if (!res.ok) {
       await fetchTeam() // Revert optimistic update
-      throw new Error('Failed to update team')
+      throw new Error(getT()('Failed to update team'))
     }
     const data = await res.json()
     setTeam(data.team)

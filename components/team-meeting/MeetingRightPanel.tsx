@@ -6,6 +6,7 @@ import type { Agent } from '@/types/agent'
 import type { TaskWithDeps, TaskStatus } from '@/types/task'
 import TaskPanel from './TaskPanel'
 import MeetingChatPanel, { type MeetingDeliveryProps } from './MeetingChatPanel'
+import { useT } from '@/lib/i18n'
 
 export type RightPanelTab = 'tasks' | 'chat'
 
@@ -56,6 +57,7 @@ export default function MeetingRightPanel({
   chatOverlayOpen,
   onCollapseChat,
 }: MeetingRightPanelProps) {
+  const t = useT()
   const taskCount = tasks.filter(t => t.status !== 'completed').length
 
   // Mark chat as read when viewing the chat tab
@@ -78,7 +80,7 @@ export default function MeetingRightPanel({
           }`}
         >
           <ListTodo className="w-3.5 h-3.5" />
-          Tasks
+          {t('Tasks')}
           {taskCount > 0 && (
             <span className="text-[10px] bg-gray-800 text-gray-400 rounded-full px-1.5 min-w-[18px] text-center">
               {taskCount}
@@ -94,7 +96,7 @@ export default function MeetingRightPanel({
           }`}
         >
           <MessageSquare className="w-3.5 h-3.5" />
-          Chat
+          {t('Chat')}
           {chatUnreadCount > 0 && (
             <span className="text-[10px] bg-emerald-600 text-white rounded-full px-1.5 min-w-[18px] text-center">
               {chatUnreadCount}
@@ -106,7 +108,7 @@ export default function MeetingRightPanel({
           <button
             onClick={onExpandChat}
             className="p-1.5 text-gray-500 hover:text-emerald-400 hover:bg-gray-800 rounded transition-colors"
-            title="Open chat in focus mode (covers terminal, larger text)"
+            title={t('Open chat in focus mode (covers terminal, larger text)')}
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
@@ -135,14 +137,14 @@ export default function MeetingRightPanel({
         ) : chatOverlayOpen ? (
           <div className="flex flex-col items-center justify-center h-full px-4 text-center gap-3">
             <p className="text-sm text-gray-400">
-              Chat is in focus mode (middle slot).
+              {t('Chat is in focus mode (middle slot).')}
             </p>
             {onCollapseChat && (
               <button
                 onClick={onCollapseChat}
                 className="text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded transition-colors"
               >
-                Exit focus mode
+                {t('Exit focus mode')}
               </button>
             )}
           </div>

@@ -3,6 +3,7 @@
 import { serverText } from '@/lib/server-text'
 import { useState } from 'react'
 import { Building2, Users, Globe, ArrowRight, AlertCircle, CheckCircle2, Loader2, Plus, UserPlus, ArrowLeft, Server, Link2 } from 'lucide-react'
+import { useT, rich } from '@/lib/i18n'
 
 interface OrganizationSetupProps {
   onComplete: () => void
@@ -28,6 +29,7 @@ interface JoinResult {
  * The organization name becomes the tenant identifier in AMP addresses.
  */
 export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSetupProps) {
+  const t = useT()
   const [mode, setMode] = useState<SetupMode>('choose')
 
   // Create mode state
@@ -52,27 +54,27 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
     const normalized = value.toLowerCase().trim()
 
     if (normalized.length < 1) {
-      return { valid: false, error: 'Organization name is required' }
+      return { valid: false, error: t('Organization name is required') }
     }
 
     if (normalized.length > 63) {
-      return { valid: false, error: 'Name must be 63 characters or less' }
+      return { valid: false, error: t('Name must be 63 characters or less') }
     }
 
     if (!/^[a-z]/.test(normalized)) {
-      return { valid: false, error: 'Must start with a letter' }
+      return { valid: false, error: t('Must start with a letter') }
     }
 
     if (/[^a-z0-9-]/.test(normalized)) {
-      return { valid: false, error: 'Only lowercase letters, numbers, and hyphens allowed' }
+      return { valid: false, error: t('Only lowercase letters, numbers, and hyphens allowed') }
     }
 
     if (normalized.endsWith('-')) {
-      return { valid: false, error: 'Cannot end with a hyphen' }
+      return { valid: false, error: t('Cannot end with a hyphen') }
     }
 
     if (!ORGANIZATION_REGEX.test(normalized)) {
-      return { valid: false, error: 'Invalid format' }
+      return { valid: false, error: t('Invalid format') }
     }
 
     return { valid: true }
@@ -100,7 +102,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
 
     const validation = validateName(name)
     if (!validation.valid) {
-      setError(validation.error || 'Invalid organization name')
+      setError(validation.error || t('Invalid organization name'))
       setValidationState('invalid')
       return
     }
@@ -118,12 +120,12 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
       const data = await response.json()
 
       if (!response.ok) {
-        throw new Error(data.message || data.error || 'Failed to set organization')
+        throw new Error(data.message || data.error || t('Failed to set organization'))
       }
 
       onComplete()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to set organization')
+      setError(err instanceof Error ? err.message : t('Failed to set organization'))
       setValidationState('invalid')
     } finally {
       setIsSubmitting(false)
@@ -148,7 +150,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
     e.preventDefault()
 
     if (!hostUrl.trim()) {
-      setError('Please enter a host URL')
+      setError(t('Please enter a host URL'))
       return
     }
 
@@ -167,13 +169,13 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
 
       if (!identityResponse.ok) {
         const errorText = await identityResponse.text()
-        throw new Error(`Could not connect to host: ${identityResponse.status} ${errorText}`)
+        throw new Error(t('Could not connect to host: {status} {errorText}', { status: identityResponse.status, errorText }))
       }
 
       const identity = await identityResponse.json()
 
       if (!identity.organization) {
-        throw new Error('The remote host has not set up an organization yet. They need to create a network first.')
+        throw new Error(t('The remote host has not set up an organization yet. They need to create a network first.'))
       }
 
       // Store the result for confirmation
@@ -186,9 +188,9 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
     } catch (err) {
       console.error('[OrganizationSetup] Join connect error:', err)
       if (err instanceof TypeError && err.message.includes('fetch')) {
-        setError('Could not reach the host. Please check the URL and ensure the host is running.')
+        setError(t('Could not reach the host. Please check the URL and ensure the host is running.'))
       } else {
-        setError(err instanceof Error ? err.message : 'Failed to connect to host')
+        setError(err instanceof Error ? err.message : t('Failed to connect to host'))
       }
     } finally {
       setIsConnecting(false)
@@ -216,7 +218,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
 
       if (!orgResponse.ok) {
         const data = await orgResponse.json()
-        throw new Error(data.message || data.error || 'Failed to adopt organization')
+        throw new Error(data.message || data.error || t('Failed to adopt organization'))
       }
 
       // 2. Add the remote host to our hosts list
@@ -248,7 +250,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
 
       onComplete()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to join network')
+      setError(err instanceof Error ? err.message : t('Failed to join network'))
     } finally {
       setIsSubmitting(false)
     }
@@ -290,8 +292,8 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
             <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl mb-4 shadow-lg shadow-blue-500/20">
               <Building2 className="w-8 h-8 text-white" />
             </div>
-            <h1 className="text-3xl font-bold text-white mb-2">Welcome to AI Maestro</h1>
-            <p className="text-gray-400">How would you like to get started?</p>
+            <h1 className="text-3xl font-bold text-white mb-2">{t('Welcome to AI Maestro')}</h1>
+            <p className="text-gray-400">{t('How would you like to get started?')}</p>
           </div>
 
           {/* Choice Cards */}
@@ -304,12 +306,12 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
               <div className="w-12 h-12 bg-blue-500/10 rounded-xl flex items-center justify-center mb-4 group-hover:bg-blue-500/20 transition-colors">
                 <Plus className="w-6 h-6 text-blue-400" />
               </div>
-              <h3 className="text-lg font-semibold text-white mb-2">Create New Network</h3>
+              <h3 className="text-lg font-semibold text-white mb-2">{t('Create New Network')}</h3>
               <p className="text-sm text-gray-400 mb-4">
-                Start fresh with your own organization name. You&apos;ll be the first host in the network.
+                {t("Start fresh with your own organization name. You'll be the first host in the network.")}
               </p>
               <div className="flex items-center text-blue-400 text-sm font-medium">
-                Get started
+                {t('Get started')}
                 <ArrowRight className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform" />
               </div>
             </button>
@@ -322,12 +324,12 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
               <div className="w-12 h-12 bg-purple-500/10 rounded-xl flex items-center justify-center mb-4 group-hover:bg-purple-500/20 transition-colors">
                 <UserPlus className="w-6 h-6 text-purple-400" />
               </div>
-              <h3 className="text-lg font-semibold text-white mb-2">Join Existing Network</h3>
+              <h3 className="text-lg font-semibold text-white mb-2">{t('Join Existing Network')}</h3>
               <p className="text-sm text-gray-400 mb-4">
-                Connect to an existing host to join their network and adopt their organization.
+                {t('Connect to an existing host to join their network and adopt their organization.')}
               </p>
               <div className="flex items-center text-purple-400 text-sm font-medium">
-                Connect
+                {t('Connect')}
                 <ArrowRight className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform" />
               </div>
             </button>
@@ -340,7 +342,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                 onClick={onSkip}
                 className="text-sm text-gray-500 hover:text-gray-400 transition-colors"
               >
-                Skip for now
+                {t('Skip for now')}
               </button>
             </div>
           )}
@@ -362,7 +364,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
             className="flex items-center gap-2 text-gray-400 hover:text-white mb-6 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back
+            {t('Back')}
           </button>
 
           {/* Header */}
@@ -370,8 +372,8 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
             <div className="inline-flex items-center justify-center w-12 h-12 bg-blue-500/10 rounded-xl mb-4">
               <Plus className="w-6 h-6 text-blue-400" />
             </div>
-            <h1 className="text-2xl font-bold text-white mb-2">Create New Network</h1>
-            <p className="text-gray-400">Choose a name for your organization</p>
+            <h1 className="text-2xl font-bold text-white mb-2">{t('Create New Network')}</h1>
+            <p className="text-gray-400">{t('Choose a name for your organization')}</p>
           </div>
 
           {/* Main Card */}
@@ -380,14 +382,14 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
               {/* Input Section */}
               <div className="mb-6">
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Organization Name
+                  {t('Organization Name')}
                 </label>
                 <div className="relative">
                   <input
                     type="text"
                     value={name}
                     onChange={(e) => handleInputChange(e.target.value)}
-                    placeholder="e.g., acme-corp"
+                    placeholder={t('e.g., acme-corp')}
                     className={`w-full px-4 py-3 bg-gray-800 border rounded-xl text-white placeholder-gray-500 focus:outline-none focus:ring-4 transition-all ${getInputBorderClass()}`}
                     autoFocus
                     disabled={isSubmitting}
@@ -403,7 +405,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                 {/* Preview */}
                 {name && validationState === 'valid' && (
                   <div className="mt-3 p-3 bg-gray-800/50 rounded-lg border border-gray-700">
-                    <p className="text-xs text-gray-500 mb-1">Your agents will be addressed as:</p>
+                    <p className="text-xs text-gray-500 mb-1">{t('Your agents will be addressed as:')}</p>
                     <p className="text-sm font-mono text-blue-400">
                       agent-name@<span className="text-green-400">{name.toLowerCase()}</span>.aimaestro.local
                     </p>
@@ -424,15 +426,15 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                 <div className="flex items-start gap-3 p-3 bg-gray-800/30 rounded-lg">
                   <Users className="w-5 h-5 text-blue-400 mt-0.5 flex-shrink-0" />
                   <div>
-                    <p className="text-sm text-gray-300">Shared Identity</p>
-                    <p className="text-xs text-gray-500">All machines joining your network will adopt this name</p>
+                    <p className="text-sm text-gray-300">{t('Shared Identity')}</p>
+                    <p className="text-xs text-gray-500">{t('All machines joining your network will adopt this name')}</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-3 p-3 bg-gray-800/30 rounded-lg">
                   <Globe className="w-5 h-5 text-purple-400 mt-0.5 flex-shrink-0" />
                   <div>
-                    <p className="text-sm text-gray-300">Permanent Choice</p>
-                    <p className="text-xs text-gray-500">This name cannot be changed once set</p>
+                    <p className="text-sm text-gray-300">{t('Permanent Choice')}</p>
+                    <p className="text-xs text-gray-500">{t('This name cannot be changed once set')}</p>
                   </div>
                 </div>
               </div>
@@ -446,11 +448,11 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                 {isSubmitting ? (
                   <>
                     <Loader2 className="w-5 h-5 animate-spin" />
-                    Creating network...
+                    {t('Creating network...')}
                   </>
                 ) : (
                   <>
-                    Create Network
+                    {t('Create Network')}
                     <ArrowRight className="w-5 h-5" />
                   </>
                 )}
@@ -459,7 +461,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
 
             {/* Examples */}
             <div className="mt-6 pt-6 border-t border-gray-800">
-              <p className="text-xs text-gray-500 mb-2">Examples of valid names:</p>
+              <p className="text-xs text-gray-500 mb-2">{t('Examples of valid names:')}</p>
               <div className="flex flex-wrap gap-2">
                 {['acme-corp', 'my-team', 'dev-lab', 'agents23'].map((example) => (
                   <button
@@ -492,7 +494,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
             className="flex items-center gap-2 text-gray-400 hover:text-white mb-6 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back
+            {t('Back')}
           </button>
 
           {/* Header */}
@@ -500,8 +502,8 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
             <div className="inline-flex items-center justify-center w-12 h-12 bg-purple-500/10 rounded-xl mb-4">
               <UserPlus className="w-6 h-6 text-purple-400" />
             </div>
-            <h1 className="text-2xl font-bold text-white mb-2">Join Existing Network</h1>
-            <p className="text-gray-400">Connect to a host already in the network</p>
+            <h1 className="text-2xl font-bold text-white mb-2">{t('Join Existing Network')}</h1>
+            <p className="text-gray-400">{t('Connect to a host already in the network')}</p>
           </div>
 
           {/* Main Card */}
@@ -511,7 +513,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
               <form onSubmit={handleJoinConnect}>
                 <div className="mb-6">
                   <label className="block text-sm font-medium text-gray-300 mb-2">
-                    Host URL
+                    {t('Host URL')}
                   </label>
                   <div className="relative">
                     <div className="absolute left-3 top-1/2 -translate-y-1/2">
@@ -528,7 +530,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                     />
                   </div>
                   <p className="mt-2 text-xs text-gray-500">
-                    Enter the URL of any AI Maestro host already in the network
+                    {t('Enter the URL of any AI Maestro host already in the network')}
                   </p>
 
                   {/* Error */}
@@ -544,9 +546,9 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                 <div className="flex items-start gap-3 p-3 bg-gray-800/30 rounded-lg mb-6">
                   <Server className="w-5 h-5 text-purple-400 mt-0.5 flex-shrink-0" />
                   <div>
-                    <p className="text-sm text-gray-300">What happens next?</p>
+                    <p className="text-sm text-gray-300">{t('What happens next?')}</p>
                     <p className="text-xs text-gray-500">
-                      We&apos;ll connect to the host, fetch their organization name, and add them to your network.
+                      {t("We'll connect to the host, fetch their organization name, and add them to your network.")}
                     </p>
                   </div>
                 </div>
@@ -560,11 +562,11 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                   {isConnecting ? (
                     <>
                       <Loader2 className="w-5 h-5 animate-spin" />
-                      Connecting...
+                      {t('Connecting...')}
                     </>
                   ) : (
                     <>
-                      Connect
+                      {t('Connect')}
                       <ArrowRight className="w-5 h-5" />
                     </>
                   )}
@@ -578,8 +580,8 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                   <div className="inline-flex items-center justify-center w-12 h-12 bg-green-500/10 rounded-full mb-4">
                     <CheckCircle2 className="w-6 h-6 text-green-400" />
                   </div>
-                  <h3 className="text-lg font-semibold text-white mb-1">Connected!</h3>
-                  <p className="text-sm text-gray-400">Found an existing network</p>
+                  <h3 className="text-lg font-semibold text-white mb-1">{t('Connected!')}</h3>
+                  <p className="text-sm text-gray-400">{t('Found an existing network')}</p>
                 </div>
 
                 {/* Organization Details */}
@@ -589,7 +591,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                       <Building2 className="w-5 h-5 text-purple-400" />
                     </div>
                     <div>
-                      <p className="text-xs text-gray-500">Organization</p>
+                      <p className="text-xs text-gray-500">{t('Organization')}</p>
                       <p className="text-lg font-semibold text-white">{joinResult.organization}</p>
                     </div>
                   </div>
@@ -598,7 +600,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                       <Server className="w-5 h-5 text-blue-400" />
                     </div>
                     <div>
-                      <p className="text-xs text-gray-500">Host</p>
+                      <p className="text-xs text-gray-500">{t('Host')}</p>
                       <p className="text-sm font-medium text-white">{joinResult.hostName}</p>
                     </div>
                   </div>
@@ -606,7 +608,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
 
                 {/* Address Preview */}
                 <div className="p-3 bg-gray-800/30 rounded-lg border border-gray-700 mb-6">
-                  <p className="text-xs text-gray-500 mb-1">Your agents will be addressed as:</p>
+                  <p className="text-xs text-gray-500 mb-1">{t('Your agents will be addressed as:')}</p>
                   <p className="text-sm font-mono text-blue-400">
                     agent-name@<span className="text-green-400">{joinResult.organization}</span>.aimaestro.local
                   </p>
@@ -627,7 +629,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                     disabled={isSubmitting}
                     className="flex-1 px-4 py-3 bg-gray-800 text-gray-300 font-medium rounded-xl hover:bg-gray-700 transition-colors disabled:opacity-50"
                   >
-                    Cancel
+                    {t('Cancel')}
                   </button>
                   <button
                     onClick={handleJoinConfirm}
@@ -637,11 +639,11 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                     {isSubmitting ? (
                       <>
                         <Loader2 className="w-5 h-5 animate-spin" />
-                        Joining...
+                        {t('Joining...')}
                       </>
                     ) : (
                       <>
-                        Join Network
+                        {t('Join Network')}
                         <ArrowRight className="w-5 h-5" />
                       </>
                     )}

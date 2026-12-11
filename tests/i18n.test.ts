@@ -56,8 +56,11 @@ describe('translations', async () => {
     const missing = [...keys.keys()].filter(k => !(k in dict))
     const extra = Object.keys(dict).filter(k => !keys.has(k))
 
-    it(`${code}: translates every key (lib/i18n/${code}.json)`, () => expect(missing).toEqual([]))
-    it(`${code}: has no key the source does not use`, () => expect(extra).toEqual([]))
+    // A draft language never fails for what another pull request added or removed
+    const complete = (what: string, keys: string[]) =>
+      language.draft ? keys.length && console.warn(`${code} (draft): ${keys.length} keys ${what}`) : expect(keys).toEqual([])
+    it(`${code}: translates every key (lib/i18n/${code}.json)`, () => { complete('to translate', missing) })
+    it(`${code}: has no key the source does not use`, () => { complete('that the source does not use', extra) })
     it(`${code}: is sorted, so two pull requests rarely touch the same line`, () => {
       const order = Object.keys(dict)
       expect(order).toEqual([...order].sort())
@@ -65,7 +68,7 @@ describe('translations', async () => {
     it(`${code}: keeps every {placeholder}, and has plural forms exactly where t.n asks for them`, () => {
       const bad: string[] = []
       for (const [key, value] of Object.entries(dict)) {
-        if ((typeof value === 'object') !== keys.get(key)) { bad.push(`plural: ${key}`); continue }
+        if ((typeof value === 'object') !== keys.get(key)) { if (!language.draft) bad.push(`plural: ${key}`); continue }
         if (typeof value === 'object' && !value.other) bad.push(`no "other": ${key}`)
         for (const text of typeof value === 'object' ? Object.values(value) : [value]) {
           // The form for 1 may leave the number out
@@ -104,6 +107,10 @@ describe('t', () => {
     expect(en('a{x}b{y}c', { x: null, y: false })).toBe('abc')
     expect(es('Hi {name}', { name: '{name}' })).toBe('Hola, {name}')
   })
+  it('counts in a language with one plural form', () => {
+    const ja = makeT('ja', { '{n} tasks': { other: 'タスク {n} 件' } })
+    expect([0, 1, 2].map(n => ja.n(n, '{n} task', '{n} tasks'))).toEqual(['タスク 0 件', 'タスク 1 件', 'タスク 2 件'])
+  })
   it('leaves English dates as they were', () => {
     expect(en.locale()).toBeUndefined()
     expect(en.locale('en-US')).toBe('en-US')
@@ -117,11 +124,16 @@ describe('t', () => {
 
 describe('which language', () => {
   it('follows the choice, else the browser, else English', () => {
-    expect(pickLanguage('es', ['en-US'], ['es'])).toBe('es')
-    expect(pickLanguage('en', ['es-CO'], ['es'])).toBe('en')
-    expect(pickLanguage('auto', ['fr-FR', 'es-CO', 'en'], ['es'])).toBe('es')
-    expect(pickLanguage(null, ['en-US', 'es'], ['es'])).toBe('en')
-    expect(pickLanguage('xx', ['ja'], ['es'])).toBe('en')
+    const pick = (saved: string | null, browser: string[]) => pickLanguage(saved, browser, ['es', 'ja'], ['es'])
+    expect(pick('es', ['en-US'])).toBe('es')
+    expect(pick('en', ['es-CO'])).toBe('en')
+    expect(pick('auto', ['fr-FR', 'es-CO', 'en'])).toBe('es')
+    expect(pick(null, ['en-US', 'es'])).toBe('en')
+    expect(pick('xx', ['fr'])).toBe('en')
+    // A draft (ja) only when a person picks it
+    expect(pick('ja', ['en-US'])).toBe('ja')
+    expect(pick('auto', ['ja-JP', 'es'])).toBe('es')
+    expect(pick(null, ['ja'])).toBe('en')
   })
   it('the first script runs on its own and hides the page only for another language', () => {
     const run = (saved: string | null, languages: string[]) => {
@@ -133,5 +145,17 @@ describe('which language', () => {
     expect(run(null, ['es-CO'])).toEqual(['es', 'data-language-wait'])
     expect(run(null, ['en-US'])).toEqual(['en', ''])
     expect(run('en', ['es'])).toEqual(['en', ''])
+    const draft = Object.keys(LANGUAGES).find(code => LANGUAGES[code].draft)
+    if (draft) {
+      expect(run(null, [draft])).toEqual(['en', ''])
+      expect(run(draft, ['en-US'])).toEqual([draft, 'data-language-wait'])
+    }
   })
+})
+
+// The pass that translated the wizard turned `t.name` (a type) into `getT().name`, so a chosen agent type was never sent
+it('no list lookup reads a field of the translator', () => {
+  const wizard = fs.readFileSync(path.join(ROOT, 'components/AgentCreationWizard.tsx'), 'utf8')
+  expect(wizard).not.toMatch(/getT\(\)\.name/)
+  expect(wizard).toMatch(/typesFor\(runtime, agentTypes\)\.some\(type => type\.name === agentType\)/)
 })

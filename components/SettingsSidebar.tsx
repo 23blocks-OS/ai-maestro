@@ -1,7 +1,7 @@
 'use client'
 
 import { ShieldCheck, Server, KeyRound, Stethoscope, HelpCircle, Info, Compass, FlaskConical, Webhook, Globe, Store, Brain, SquareTerminal, Languages, AudioLines, Shapes, Puzzle } from 'lucide-react'
-import { useT } from '@/lib/i18n'
+import { LANGUAGES, useT } from '@/lib/i18n'
 
 interface SettingsSidebarProps {
   activeSection: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'language' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules'
@@ -63,7 +63,7 @@ export default function SettingsSidebar({ activeSection, onSectionChange }: Sett
       id: 'language' as const,
       label: t('Language'),
       icon: Languages,
-      description: 'English, Español',
+      description: ['English', ...Object.values(LANGUAGES).map(l => l.name)].join(', '),
     },
     {
       id: 'voice' as const,

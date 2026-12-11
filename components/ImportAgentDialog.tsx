@@ -4,6 +4,7 @@ import { useState, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Upload, Package, FolderOpen, Check, AlertCircle, Sparkles, Home, Database, Mail, GitBranch, FileText, User, Zap } from 'lucide-react'
 import type { AgentImportResult } from '@/types/portable'
+import { msg, rich, useT } from '@/lib/i18n'
 
 interface ImportAgentDialogProps {
   isOpen: boolean
@@ -14,26 +15,26 @@ interface ImportAgentDialogProps {
 type ImportPhase = 'idle' | 'unpacking' | 'setting-up' | 'ready' | 'error'
 
 const UNPACKING_MESSAGES = [
-  "Opening the package... 📦",
-  "Careful with the memories!",
-  "Unwrapping personality modules...",
-  "Finding all the pieces...",
-  "Almost unpacked...",
+  msg("Opening the package... 📦"),
+  msg("Careful with the memories!"),
+  msg("Unwrapping personality modules..."),
+  msg("Finding all the pieces..."),
+  msg("Almost unpacked..."),
 ]
 
 const SETUP_MESSAGES = [
-  "Setting up the new home... 🏠",
-  "Arranging the furniture...",
-  "Connecting the wires...",
-  "Running system checks...",
-  "Making everything cozy...",
+  msg("Setting up the new home... 🏠"),
+  msg("Arranging the furniture..."),
+  msg("Connecting the wires..."),
+  msg("Running system checks..."),
+  msg("Making everything cozy..."),
 ]
 
 const READY_MESSAGES = [
-  "Welcome home! 🎉",
-  "All systems go!",
-  "Ready to get to work!",
-  "New agent, who dis?",
+  msg("Welcome home! 🎉"),
+  msg("All systems go!"),
+  msg("Ready to get to work!"),
+  msg("New agent, who dis?"),
 ]
 
 const ITEMS_UNPACKING = [
@@ -49,6 +50,7 @@ export default function ImportAgentDialog({
   onClose,
   onImportComplete,
 }: ImportAgentDialogProps) {
+  const t = useT()
   const [phase, setPhase] = useState<ImportPhase>('idle')
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -72,7 +74,7 @@ export default function ImportAgentDialog({
       setSelectedFile(file)
       setError(null)
     } else {
-      setError('Please drop a .zip file')
+      setError(t('Please drop a .zip file'))
     }
   }
 
@@ -113,7 +115,7 @@ export default function ImportAgentDialog({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.message || data.error || 'Import failed')
+        throw new Error(data.message || data.error || t('Import failed'))
       }
 
       const data: AgentImportResult = await response.json()
@@ -130,7 +132,7 @@ export default function ImportAgentDialog({
     } catch (err) {
       clearInterval(unpackInterval)
       setPhase('error')
-      setError(err instanceof Error ? err.message : 'Import failed')
+      setError(err instanceof Error ? err.message : t('Import failed'))
     }
   }
 
@@ -154,7 +156,7 @@ export default function ImportAgentDialog({
 
     if (messages.length === 0) return ''
     const index = Math.floor((progress / 100) * messages.length)
-    return messages[Math.min(index, messages.length - 1)]
+    return t(messages[Math.min(index, messages.length - 1)])
   }
 
   if (!isOpen) return null
@@ -210,11 +212,11 @@ export default function ImportAgentDialog({
                   )}
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-gray-100">Import Agent</h2>
+                  <h2 className="text-lg font-semibold text-gray-100">{t('Import Agent')}</h2>
                   <p className="text-sm text-gray-400">
                     {phase === 'ready' && result?.agent
                       ? result.agent.alias
-                      : selectedFile?.name || 'Upload an agent package'}
+                      : selectedFile?.name || t('Upload an agent package')}
                   </p>
                 </div>
               </div>
@@ -275,8 +277,8 @@ export default function ImportAgentDialog({
                   className="w-4 h-4 rounded bg-gray-700 border-gray-600 text-purple-500 focus:ring-purple-500 focus:ring-offset-gray-900"
                 />
                 <div className="flex-1">
-                  <span className="text-sm font-medium text-gray-200">Clone git repositories</span>
-                  <p className="text-xs text-gray-500">Automatically clone repos to local paths</p>
+                  <span className="text-sm font-medium text-gray-200">{t('Clone git repositories')}</span>
+                  <p className="text-xs text-gray-500">{t('Automatically clone repos to local paths')}</p>
                 </div>
               </motion.label>
             )}
@@ -310,19 +312,19 @@ export default function ImportAgentDialog({
                   <div className="text-lg font-bold text-white">
                     {(result.stats.messagesImported?.inbox || 0) + (result.stats.messagesImported?.sent || 0)}
                   </div>
-                  <div className="text-xs text-gray-400">Messages</div>
+                  <div className="text-xs text-gray-400">{t('Messages')}</div>
                 </div>
                 <div className="text-center">
                   <div className="text-lg font-bold text-white">
                     {result.stats.repositoriesCloned || 0}
                   </div>
-                  <div className="text-xs text-gray-400">Repos Cloned</div>
+                  <div className="text-xs text-gray-400">{t('Repos Cloned')}</div>
                 </div>
                 <div className="text-center">
                   <div className="text-lg font-bold text-white">
                     {result.stats.databaseImported ? '✓' : '-'}
                   </div>
-                  <div className="text-xs text-gray-400">Database</div>
+                  <div className="text-xs text-gray-400">{t('Database')}</div>
                 </div>
               </motion.div>
             )}
@@ -349,7 +351,7 @@ export default function ImportAgentDialog({
                     onClick={handleClose}
                     className="px-4 py-2 text-gray-400 hover:text-gray-200 transition-colors"
                   >
-                    Cancel
+                    {t('Cancel')}
                   </button>
                   <button
                     onClick={handleImport}
@@ -357,7 +359,7 @@ export default function ImportAgentDialog({
                     className="px-5 py-2.5 bg-purple-600 text-white rounded-lg hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all font-medium flex items-center gap-2"
                   >
                     <Upload className="w-4 h-4" />
-                    Import Agent
+                    {t('Import Agent')}
                   </button>
                 </>
               )}
@@ -370,7 +372,7 @@ export default function ImportAgentDialog({
                   className="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-500 transition-all font-medium flex items-center gap-2 shadow-lg shadow-green-500/25"
                 >
                   <Check className="w-5 h-5" />
-                  Done
+                  {t('Done')}
                 </motion.button>
               )}
               {phase === 'error' && (
@@ -379,7 +381,7 @@ export default function ImportAgentDialog({
                     onClick={handleClose}
                     className="px-4 py-2 text-gray-400 hover:text-gray-200 transition-colors"
                   >
-                    Close
+                    {t('Close')}
                   </button>
                   <button
                     onClick={() => {
@@ -388,7 +390,7 @@ export default function ImportAgentDialog({
                     }}
                     className="px-5 py-2.5 bg-orange-600 text-white rounded-lg hover:bg-orange-500 transition-all font-medium flex items-center gap-2"
                   >
-                    Try Again
+                    {t('Try Again')}
                   </button>
                 </>
               )}
@@ -410,6 +412,7 @@ function IdleAnimation({
   onFileSelect: () => void
   onDrop: (e: React.DragEvent) => void
 }) {
+  const t = useT()
   const [isDragging, setIsDragging] = useState(false)
 
   return (
@@ -450,8 +453,8 @@ function IdleAnimation({
           <div className="flex flex-col items-center gap-3">
             <FolderOpen className={`w-12 h-12 ${isDragging ? 'text-purple-400' : 'text-gray-500'}`} />
             <div>
-              <p className="text-sm font-medium text-gray-300">Drop agent package here</p>
-              <p className="text-xs text-gray-500">or click to browse</p>
+              <p className="text-sm font-medium text-gray-300">{t('Drop agent package here')}</p>
+              <p className="text-xs text-gray-500">{t('or click to browse')}</p>
             </div>
           </div>
         )}
@@ -572,6 +575,7 @@ function SetupAnimation() {
 
 // Ready animation - agent settled in
 function ReadyAnimation({ agentName }: { agentName?: string }) {
+  const t = useT()
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -604,7 +608,7 @@ function ReadyAnimation({ agentName }: { agentName?: string }) {
           transition={{ delay: 0.4 }}
           className="text-sm text-gray-400"
         >
-          Say hello to <span className="text-white font-medium">{agentName}</span>!
+          {rich(t('Say hello to {name}!'), { name: <span className="text-white font-medium">{agentName}</span> })}
         </motion.p>
       )}
 
@@ -634,6 +638,7 @@ function ReadyAnimation({ agentName }: { agentName?: string }) {
 
 // Error animation
 function ErrorAnimation() {
+  const t = useT()
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -648,7 +653,7 @@ function ErrorAnimation() {
         <AlertCircle className="w-16 h-16 text-red-400" />
       </motion.div>
       <p className="text-gray-400 text-center">
-        Oops! Something went wrong
+        {t('Oops! Something went wrong')}
       </p>
     </motion.div>
   )

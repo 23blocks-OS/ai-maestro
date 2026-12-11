@@ -30,6 +30,7 @@ import {
 } from 'lucide-react'
 import { tutorials, categoryLabels, categoryOrder, type Tutorial } from '@/lib/tutorialData'
 import MobileChatView from './MobileChatView'
+import { useT, getT } from '@/lib/i18n'
 
 // Map icon names to components
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -59,6 +60,7 @@ interface HelpPanelProps {
 type HelpTab = 'assistant' | 'browse'
 
 export default function HelpPanel({ isOpen, onClose }: HelpPanelProps) {
+  const t = useT()
   const [activeTab, setActiveTab] = useState<HelpTab>('assistant')
   const [selectedTutorial, setSelectedTutorial] = useState<Tutorial | null>(null)
   const [currentStep, setCurrentStep] = useState(0)
@@ -106,11 +108,11 @@ export default function HelpPanel({ isOpen, onClose }: HelpPanelProps) {
         }
       } else {
         setAgentStatus('error')
-        setAgentError(data.message || data.error || 'Failed to create assistant')
+        setAgentError(data.message || data.error || getT()('Failed to create assistant'))
       }
     } catch (err) {
       setAgentStatus('error')
-      setAgentError(err instanceof Error ? err.message : 'Connection error')
+      setAgentError(err instanceof Error ? err.message : getT()('Connection error'))
     } finally {
       agentCreatingRef.current = false
     }
@@ -178,8 +180,8 @@ export default function HelpPanel({ isOpen, onClose }: HelpPanelProps) {
 
   const groupedTutorials = categoryOrder.map(category => ({
     category,
-    label: categoryLabels[category],
-    tutorials: tutorials.filter(t => t.category === category),
+    label: t(categoryLabels[category]),
+    tutorials: tutorials.filter(x => x.category === category),
   }))
 
   return (
@@ -198,7 +200,7 @@ export default function HelpPanel({ isOpen, onClose }: HelpPanelProps) {
                 className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors group"
               >
                 <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
-                <span className="text-sm font-medium">All Tutorials</span>
+                <span className="text-sm font-medium">{t('All Tutorials')}</span>
               </button>
             ) : (
               <div className="flex items-center gap-2.5">
@@ -206,15 +208,15 @@ export default function HelpPanel({ isOpen, onClose }: HelpPanelProps) {
                   <BookOpen className="w-4 h-4 text-blue-400" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-semibold text-white">AI Maestro Help</h2>
-                  <p className="text-xs text-gray-500">Ask anything or browse tutorials</p>
+                  <h2 className="text-sm font-semibold text-white">{t('AI Maestro Help')}</h2>
+                  <p className="text-xs text-gray-500">{t('Ask anything or browse tutorials')}</p>
                 </div>
               </div>
             )}
             <button
               onClick={onClose}
               className="p-1.5 rounded-lg hover:bg-gray-800/50 text-gray-500 hover:text-gray-300 transition-colors"
-              aria-label="Close help panel"
+              aria-label={t('Close help panel')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -232,7 +234,7 @@ export default function HelpPanel({ isOpen, onClose }: HelpPanelProps) {
                 }`}
               >
                 <MessageSquare className="w-3.5 h-3.5" />
-                Assistant
+                {t('Assistant')}
               </button>
               <button
                 onClick={() => setActiveTab('browse')}
@@ -243,7 +245,7 @@ export default function HelpPanel({ isOpen, onClose }: HelpPanelProps) {
                 }`}
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                Tutorials
+                {t('Tutorials')}
               </button>
             </div>
           )}
@@ -279,14 +281,14 @@ export default function HelpPanel({ isOpen, onClose }: HelpPanelProps) {
         {/* Footer */}
         <div className="flex-shrink-0 px-4 py-2 border-t border-gray-800/50 bg-gray-900/50">
           <div className="flex items-center justify-between text-xs text-gray-500">
-            <span>Press ESC to {selectedTutorial ? 'go back' : 'close'}</span>
+            <span>{selectedTutorial ? t('Press ESC to go back') : t('Press ESC to close')}</span>
             <a
               href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs"
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-blue-400 transition-colors"
             >
-              Full Documentation
+              {t('Full Documentation')}
             </a>
           </div>
         </div>
@@ -304,14 +306,15 @@ interface AssistantViewProps {
 }
 
 function AssistantView({ agentId, status, error, onRetry }: AssistantViewProps) {
+  const t = useT()
   if (status === 'starting' || status === 'idle') {
     return (
       <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
         <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500/20 to-purple-500/20 flex items-center justify-center border border-blue-500/20 mb-4">
           <Loader2 className="w-6 h-6 text-blue-400 animate-spin" />
         </div>
-        <p className="text-sm text-gray-300 mb-1">Starting AI Maestro Assistant...</p>
-        <p className="text-xs text-gray-500">Launching agent with access to all docs and code</p>
+        <p className="text-sm text-gray-300 mb-1">{t('Starting AI Maestro Assistant...')}</p>
+        <p className="text-xs text-gray-500">{t('Launching agent with access to all docs and code')}</p>
       </div>
     )
   }
@@ -322,13 +325,13 @@ function AssistantView({ agentId, status, error, onRetry }: AssistantViewProps) 
         <div className="w-12 h-12 rounded-xl bg-red-500/10 flex items-center justify-center border border-red-500/20 mb-4">
           <AlertTriangle className="w-6 h-6 text-red-400" />
         </div>
-        <p className="text-sm text-red-300 mb-1">Failed to start assistant</p>
+        <p className="text-sm text-red-300 mb-1">{t('Failed to start assistant')}</p>
         <p className="text-xs text-gray-500 mb-4">{serverText(error)}</p>
         <button
           onClick={onRetry}
           className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors"
         >
-          Try Again
+          {t('Try Again')}
         </button>
       </div>
     )
@@ -353,6 +356,7 @@ interface TopicListProps {
 }
 
 function TopicList({ groupedTutorials, onSelect }: TopicListProps) {
+  const t = useT()
   return (
     <div className="py-4 space-y-4">
       {groupedTutorials.map(({ category, label, tutorials }) => (
@@ -378,18 +382,18 @@ function TopicList({ groupedTutorials, onSelect }: TopicListProps) {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium text-gray-200 group-hover:text-white transition-colors">
-                          {tutorial.title}
+                          {t(tutorial.title)}
                         </span>
                         <ChevronRight className="w-3.5 h-3.5 text-gray-600 group-hover:text-gray-400 group-hover:translate-x-0.5 transition-all" />
                       </div>
                       <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">
-                        {tutorial.description}
+                        {t(tutorial.description)}
                       </p>
                       <div className="flex items-center gap-1.5 mt-1.5">
                         <Clock className="w-3 h-3 text-gray-600" />
                         <span className="text-[10px] text-gray-600">{tutorial.estimatedTime}</span>
                         <span className="text-gray-700 mx-1">&bull;</span>
-                        <span className="text-[10px] text-gray-600">{tutorial.steps.length} steps</span>
+                        <span className="text-[10px] text-gray-600">{t.n(tutorial.steps.length, '{n} steps', '{n} steps')}</span>
                       </div>
                     </div>
                   </div>
@@ -411,6 +415,7 @@ interface TutorialViewProps {
 }
 
 function TutorialView({ tutorial, currentStep, onStepChange }: TutorialViewProps) {
+  const t = useT()
   const IconComponent = iconMap[tutorial.icon] || Sparkles
 
   return (
@@ -421,14 +426,14 @@ function TutorialView({ tutorial, currentStep, onStepChange }: TutorialViewProps
             <IconComponent className="w-5 h-5 text-blue-400" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-white">{tutorial.title}</h2>
+            <h2 className="text-base font-semibold text-white">{t(tutorial.title)}</h2>
             <div className="flex items-center gap-2 mt-0.5">
               <Clock className="w-3 h-3 text-gray-500" />
               <span className="text-xs text-gray-500">{tutorial.estimatedTime}</span>
             </div>
           </div>
         </div>
-        <p className="text-sm text-gray-400">{tutorial.description}</p>
+        <p className="text-sm text-gray-400">{t(tutorial.description)}</p>
       </div>
 
       <div className="px-5 py-3 flex items-center gap-1.5">
@@ -443,7 +448,7 @@ function TutorialView({ tutorial, currentStep, onStepChange }: TutorialViewProps
                   ? 'w-3 bg-blue-500/50'
                   : 'w-3 bg-gray-700'
             }`}
-            aria-label={`Go to step ${idx + 1}`}
+            aria-label={t('Go to step {idx}', { idx: idx + 1 })}
           />
         ))}
         <span className="ml-auto text-xs text-gray-500">
@@ -481,19 +486,19 @@ function TutorialView({ tutorial, currentStep, onStepChange }: TutorialViewProps
                   <h4 className={`text-sm font-medium transition-colors ${
                     idx === currentStep ? 'text-white' : 'text-gray-400'
                   }`}>
-                    {step.title}
+                    {t(step.title)}
                   </h4>
                   {idx === currentStep && (
                     <div className="mt-2 space-y-3 animate-fadeIn">
                       <p className="text-sm text-gray-400 leading-relaxed">
-                        {step.description}
+                        {t(step.description)}
                       </p>
                       {step.tip && (
                         <div className="relative">
                           <div className="bg-gray-900 rounded-lg border border-gray-800 overflow-hidden">
                             <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-800/50 border-b border-gray-800">
                               <Terminal className="w-3 h-3 text-gray-500" />
-                              <span className="text-[10px] text-gray-500 uppercase tracking-wide">Command</span>
+                              <span className="text-[10px] text-gray-500 uppercase tracking-wide">{t('Command')}</span>
                             </div>
                             <pre className="px-3 py-2.5 text-sm text-green-400 font-mono overflow-x-auto">
                               <code>{step.tip}</code>
@@ -516,14 +521,14 @@ function TutorialView({ tutorial, currentStep, onStepChange }: TutorialViewProps
           disabled={currentStep === 0}
           className="flex-1 px-4 py-2 rounded-lg border border-gray-700 text-sm text-gray-400 hover:text-white hover:border-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
-          Previous
+          {t('Previous')}
         </button>
         <button
           onClick={() => onStepChange(Math.min(tutorial.steps.length - 1, currentStep + 1))}
           disabled={currentStep === tutorial.steps.length - 1}
           className="flex-1 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
-          {currentStep === tutorial.steps.length - 1 ? 'Complete' : 'Next'}
+          {currentStep === tutorial.steps.length - 1 ? t('Complete') : t('Next')}
         </button>
       </div>
     </div>

@@ -6,6 +6,7 @@ import { getAgentBaseUrl } from '@/lib/agent-utils'
 import { useState, useMemo } from 'react'
 import { Search, Check } from 'lucide-react'
 import type { AgentView as Agent } from '@/types/agent'
+import { useT } from '@/lib/i18n'
 
 interface AgentPickerProps {
   agents: Agent[]
@@ -14,6 +15,7 @@ interface AgentPickerProps {
 }
 
 export default function AgentPicker({ agents, selectedAgentIds, onToggleAgent }: AgentPickerProps) {
+  const t = useT()
   const [searchQuery, setSearchQuery] = useState('')
 
   const filteredAgents = useMemo(() => {
@@ -38,7 +40,7 @@ export default function AgentPicker({ agents, selectedAgentIds, onToggleAgent }:
           type="text"
           value={searchQuery}
           onChange={e => setSearchQuery(e.target.value)}
-          placeholder="Search agents by name, tags, or host..."
+          placeholder={t('Search agents by name, tags, or host...')}
           className="w-full pl-10 pr-4 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
           autoFocus
         />
@@ -99,7 +101,7 @@ export default function AgentPicker({ agents, selectedAgentIds, onToggleAgent }:
 
         {filteredAgents.length === 0 && (
           <div className="col-span-full text-center text-gray-500 py-8">
-            No agents found matching &quot;{searchQuery}&quot;
+            {t('No agents found matching "{searchQuery}"', { searchQuery })}
           </div>
         )}
       </div>

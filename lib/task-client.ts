@@ -4,6 +4,7 @@
  */
 
 import type { TaskUpdates } from '@/hooks/useTasks'
+import { getT } from '@/lib/i18n/languages'
 
 export interface CardRef {
   id: string
@@ -41,12 +42,12 @@ export async function patchCard(base: string, card: CardRef, updates: TaskUpdate
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  if (!res.ok) throw new Error(await failMessage(res, 'Failed to update the card'))
+  if (!res.ok) throw new Error(await failMessage(res, getT()('Failed to update the card')))
 }
 
 export async function deleteCard(base: string, card: CardRef): Promise<void> {
   const res = await fetch(cardUrl(base, card), { method: 'DELETE' })
-  if (!res.ok) throw new Error(await failMessage(res, 'Failed to delete the card'))
+  if (!res.ok) throw new Error(await failMessage(res, getT()('Failed to delete the card')))
 }
 
 export async function commentOnCard(base: string, card: CardRef, text: string, deliver: boolean): Promise<{ delivered?: boolean; reason?: string }> {
@@ -55,7 +56,7 @@ export async function commentOnCard(base: string, card: CardRef, text: string, d
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ author: { kind: 'operator' }, text, deliver }),
   })
-  if (!res.ok) throw new Error(await failMessage(res, 'Could not save the comment'))
+  if (!res.ok) throw new Error(await failMessage(res, getT()('Could not save the comment')))
   const data = await res.json()
   return { delivered: data.delivered, reason: data.reason }
 }

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { PlaybackState, PlaybackControl } from '@/types/playback'
+import { getT } from '@/lib/i18n'
 
 /**
  * Default playback speed
@@ -83,7 +84,7 @@ export function useAgentPlayback(
       if (!isMountedRef.current) return
 
       console.error('[useAgentPlayback] Failed to load state:', err)
-      setError(err instanceof Error ? err : new Error('Failed to load playback state'))
+      setError(err instanceof Error ? err : new Error(getT()('Failed to load playback state')))
       
       // Set default state on error
       setState({
@@ -140,7 +141,7 @@ export function useAgentPlayback(
       if (!isMountedRef.current) return
 
       console.error('[useAgentPlayback] Failed to update state:', err)
-      setError(err instanceof Error ? err : new Error('Failed to update playback state'))
+      setError(err instanceof Error ? err : new Error(getT()('Failed to update playback state')))
     }
   }, [agentId, sessionId, state])
 

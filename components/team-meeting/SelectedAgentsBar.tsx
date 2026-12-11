@@ -3,6 +3,7 @@
 import { getAvatarThumbUrl } from '@/lib/hash-utils'
 import { X, Phone, Bell } from 'lucide-react'
 import type { Agent } from '@/types/agent'
+import { useT } from '@/lib/i18n'
 
 interface SelectedAgentsBarProps {
   agents: Agent[]
@@ -29,6 +30,7 @@ export default function SelectedAgentsBar({
   onSaveTeam,
   onLoadTeam,
 }: SelectedAgentsBarProps) {
+  const t = useT()
   const selectedAgents = selectedAgentIds
     .map(id => agents.find(a => a.id === id))
     .filter(Boolean) as Agent[]
@@ -39,7 +41,7 @@ export default function SelectedAgentsBar({
         {/* Selected agent chips */}
         <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
           {selectedAgents.length === 0 ? (
-            <span className="text-sm text-gray-500">Select agents to start a meeting</span>
+            <span className="text-sm text-gray-500">{t('Select agents to start a meeting')}</span>
           ) : (
             selectedAgents.map(agent => {
               const displayName = agent.label || agent.name || ''
@@ -75,7 +77,7 @@ export default function SelectedAgentsBar({
           type="text"
           value={teamName}
           onChange={e => onSetTeamName(e.target.value)}
-          placeholder="Team name..."
+          placeholder={t('Team name...')}
           className="w-40 px-3 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-emerald-500"
         />
 
@@ -92,7 +94,7 @@ export default function SelectedAgentsBar({
           }`}>
             {notifyAmp && <Bell className="w-2.5 h-2.5 text-white" />}
           </div>
-          <span className="text-xs whitespace-nowrap">Notify</span>
+          <span className="text-xs whitespace-nowrap">{t('Notify')}</span>
         </label>
 
         {/* Save / Load buttons */}
@@ -102,13 +104,13 @@ export default function SelectedAgentsBar({
             disabled={selectedAgentIds.length === 0}
             className="text-xs px-2.5 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            Save
+            {t('Save')}
           </button>
           <button
             onClick={onLoadTeam}
             className="text-xs px-2.5 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded transition-colors"
           >
-            Load
+            {t('Load')}
           </button>
         </div>
 
@@ -119,7 +121,7 @@ export default function SelectedAgentsBar({
           className="flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Phone className="w-3.5 h-3.5" />
-          Start Meeting
+          {t('Start Meeting')}
         </button>
       </div>
     </div>

@@ -2,6 +2,9 @@
  * The browser's side of answering a SQL write request (F037). One POST to the AI Maestro server from the
  * page (so the browser adds the same-origin headers the server requires); nothing is stored or logged.
  */
+
+import { getT } from '@/lib/i18n/languages'
+
 export type SqlWriteAnswer = { action: 'approve'; environment: string } | { action: 'reject' }
 
 export interface SqlWriteAnswerResult {
@@ -25,9 +28,9 @@ export async function answerSqlWriteRequestApi(
       cache: 'no-store',
     })
     const data: any = await res.json().catch(() => ({}))
-    if (!res.ok) return { ok: false, message: String(data?.message || data?.error || `Could not save it (${res.status})`).slice(0, 200) }
+    if (!res.ok) return { ok: false, message: String(data?.message || data?.error || getT()('Could not save it ({status})', { status: res.status })).slice(0, 200) }
     return { ok: true, approved: data?.approved === true, rejected: data?.rejected === true }
   } catch {
-    return { ok: false, message: 'Could not reach AI Maestro.' }
+    return { ok: false, message: getT()('Could not reach AI Maestro.') }
   }
 }

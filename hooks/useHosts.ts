@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import type { Host } from '@/types/host'
 import { setTokenHosts } from '@/lib/https-agent-calls'
+import { getT } from '@/lib/i18n'
 
 const HOSTS_FETCH_TIMEOUT = 10000 // 10 seconds (increased from 5s for mobile networks)
 const REFRESH_INTERVAL = 30000 // 30 seconds periodic refresh
@@ -40,7 +41,7 @@ export function useHosts() {
       clearTimeout(timeoutId)
 
       if (!response.ok) {
-        throw new Error('Failed to fetch hosts')
+        throw new Error(getT()('Failed to fetch hosts'))
       }
 
       const data = await response.json()
@@ -52,10 +53,10 @@ export function useHosts() {
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         console.error('Hosts fetch timed out after', HOSTS_FETCH_TIMEOUT, 'ms')
-        setError(new Error('Hosts fetch timed out'))
+        setError(new Error(getT()('Hosts fetch timed out')))
       } else {
         console.error('Failed to fetch hosts:', err)
-        setError(err instanceof Error ? err : new Error('Unknown error'))
+        setError(err instanceof Error ? err : new Error(getT()('Unknown error')))
       }
 
       // Retry with exponential backoff

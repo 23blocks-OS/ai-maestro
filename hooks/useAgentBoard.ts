@@ -7,6 +7,7 @@ import { cardUrl, dedupeCards } from '@/lib/task-client'
 import { fetchFeedFromHosts } from '@/lib/mesh-fetch'
 import { assignedTo, coOwnedBy, type BoardFeed } from '@/lib/board-feed'
 import type { TaskUpdates, CommentResult } from '@/hooks/useTasks'
+import { getT } from '@/lib/i18n'
 
 /**
  * One agent's board: its own cards plus the cards of its teams assigned to it.
@@ -25,8 +26,8 @@ export function useAgentBoard(agentId: string | null, hostUrl: string = '', host
     if (!agentId) return
     try {
       const res = await fetch(`${hostUrl}/api/agents/${agentId}/board`, { signal: AbortSignal.timeout(10000) })
-      if (res.status === 404) throw new Error('This host does not know this agent')
-      if (!res.ok) throw new Error('Could not load the board')
+      if (res.status === 404) throw new Error(getT()('This host does not know this agent'))
+      if (!res.ok) throw new Error(getT()('Could not load the board'))
       const data = await res.json()
       // Project cards assigned to it and cards listing it as a co-owner, from every host: this page's own host answers
       // for all of them (the boardCards mesh feed), so no other host is asked from here. The agent's own host already
@@ -40,7 +41,7 @@ export function useAgentBoard(agentId: string | null, hostUrl: string = '', host
       setTasks(dedupeCards([...(data.cards || []), ...projectCards, ...sharedCards]))
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The host is offline or out of reach')
+      setError(err instanceof Error ? err.message : getT()('The host is offline or out of reach'))
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId, hostUrl, aliases.join(','), hosts.map(h => `${h.id}|${h.url}|${h.enabled}`).join(',')])
@@ -72,7 +73,7 @@ export function useAgentBoard(agentId: string | null, hostUrl: string = '', host
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ subject: data.subject, description: data.description, blockedBy: data.blockedBy, priority: data.priority }),
     })
-    if (!res.ok) throw new Error('Failed to create task')
+    if (!res.ok) throw new Error(getT()('Failed to create task'))
     await fetchBoard()
   }, [agentId, hostUrl, fetchBoard])
 
@@ -90,7 +91,7 @@ export function useAgentBoard(agentId: string | null, hostUrl: string = '', host
     if (!res.ok) {
       await fetchBoard()
       const detail = await res.json().catch(() => ({}))
-      throw new Error(detail?.message || detail?.error || 'Failed to update task')
+      throw new Error(detail?.message || detail?.error || getT()('Failed to update task'))
     }
     const data = await res.json()
     await fetchBoard()
@@ -104,7 +105,7 @@ export function useAgentBoard(agentId: string | null, hostUrl: string = '', host
     const res = await fetch(base(task), { method: 'DELETE' })
     if (!res.ok) {
       await fetchBoard()
-      throw new Error('Failed to delete task')
+      throw new Error(getT()('Failed to delete task'))
     }
   }, [tasks, base, fetchBoard])
 
@@ -114,7 +115,7 @@ export function useAgentBoard(agentId: string | null, hostUrl: string = '', host
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ author: { kind: 'operator' }, text, deliver }),
     })
-    if (!res.ok) throw new Error('Could not save the comment')
+    if (!res.ok) throw new Error(getT()('Could not save the comment'))
     const data = await res.json()
     await fetchBoard()
     return { delivered: data.delivered, reason: data.reason }

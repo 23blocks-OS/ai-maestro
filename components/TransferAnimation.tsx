@@ -2,6 +2,7 @@
 
 import { motion, AnimatePresence } from 'framer-motion'
 import { Package, Rocket, Home, Check, AlertCircle, GitBranch, Database, Mail, FileText } from 'lucide-react'
+import { msg, rich, useT } from '@/lib/i18n'
 
 interface TransferAnimationProps {
   phase: 'packing' | 'traveling' | 'arriving' | 'ready' | 'error'
@@ -23,11 +24,11 @@ const PHASE_CONFIG = {
     color: 'text-blue-400',
     bgGlow: 'bg-blue-500/20',
     messages: [
-      "Backing up memories... 🧠",
-      "Folding the git repos neatly...",
-      "Did I pack my .env file?",
-      "Making sure nothing gets lost...",
-      "One last look around...",
+      msg("Backing up memories... 🧠"),
+      msg("Folding the git repos neatly..."),
+      msg("Did I pack my .env file?"),
+      msg("Making sure nothing gets lost..."),
+      msg("One last look around..."),
     ]
   },
   traveling: {
@@ -35,11 +36,11 @@ const PHASE_CONFIG = {
     color: 'text-purple-400',
     bgGlow: 'bg-purple-500/20',
     messages: [
-      "Zooming through the internet... 🚀",
-      "Excuse me, coming through!",
-      "Are we there yet?",
-      "This is faster than npm install!",
-      "Surfing the data streams...",
+      msg("Zooming through the internet... 🚀"),
+      msg("Excuse me, coming through!"),
+      msg("Are we there yet?"),
+      msg("This is faster than npm install!"),
+      msg("Surfing the data streams..."),
     ]
   },
   arriving: {
@@ -47,11 +48,11 @@ const PHASE_CONFIG = {
     color: 'text-green-400',
     bgGlow: 'bg-green-500/20',
     messages: [
-      "New machine, who dis? 👀",
-      "Checking out the new digs...",
-      "Unpacking my favorite configs...",
-      "Setting up my workspace...",
-      "Almost ready!",
+      msg("New machine, who dis? 👀"),
+      msg("Checking out the new digs..."),
+      msg("Unpacking my favorite configs..."),
+      msg("Setting up my workspace..."),
+      msg("Almost ready!"),
     ]
   },
   ready: {
@@ -59,10 +60,10 @@ const PHASE_CONFIG = {
     color: 'text-emerald-400',
     bgGlow: 'bg-emerald-500/20',
     messages: [
-      "Home sweet /home 🏡",
-      "Let's get to work! 💪",
-      "All systems operational!",
-      "Ready to ship some code!",
+      msg("Home sweet /home 🏡"),
+      msg("Let's get to work! 💪"),
+      msg("All systems operational!"),
+      msg("Ready to ship some code!"),
     ]
   },
   error: {
@@ -70,9 +71,9 @@ const PHASE_CONFIG = {
     color: 'text-red-400',
     bgGlow: 'bg-red-500/20',
     messages: [
-      "Oops, hit a snag! 😅",
-      "This is awkward...",
-      "Houston, we have a problem",
+      msg("Oops, hit a snag! 😅"),
+      msg("This is awkward..."),
+      msg("Houston, we have a problem"),
     ]
   }
 }
@@ -93,12 +94,13 @@ export default function TransferAnimation({
   progress,
   transferDetails,
 }: TransferAnimationProps) {
+  const t = useT()
   const config = PHASE_CONFIG[phase]
   const Icon = config.icon
 
   // Cycle through messages based on progress
   const messageIndex = Math.floor((progress / 100) * config.messages.length)
-  const currentMessage = config.messages[Math.min(messageIndex, config.messages.length - 1)]
+  const currentMessage = t(config.messages[Math.min(messageIndex, config.messages.length - 1)])
 
   return (
     <motion.div
@@ -137,12 +139,14 @@ export default function TransferAnimation({
               className="mb-4"
             >
               <h2 className="text-2xl font-bold text-white mb-2">
-                {phase === 'ready' ? 'Transfer Complete!' : 'Agent Transfer in Progress'}
+                {phase === 'ready' ? t('Transfer Complete!') : t('Agent Transfer in Progress')}
               </h2>
               <p className="text-gray-400">
-                Moving <span className="font-semibold text-white">{agentName}</span> from{' '}
-                <span className="text-blue-400">{sourceName}</span> to{' '}
-                <span className="text-purple-400">{targetName}</span>
+                {rich(t('Moving {agent} from {source} to {target}'), {
+                  agent: <span className="font-semibold text-white">{agentName}</span>,
+                  source: <span className="text-blue-400">{sourceName}</span>,
+                  target: <span className="text-purple-400">{targetName}</span>,
+                })}
               </p>
             </motion.div>
           </div>
@@ -202,9 +206,9 @@ export default function TransferAnimation({
               <div className="mt-2 flex justify-between text-sm text-gray-500">
                 <span>{progress}%</span>
                 <span>
-                  {phase === 'packing' && 'Preparing data...'}
-                  {phase === 'traveling' && 'Transferring...'}
-                  {phase === 'arriving' && 'Setting up...'}
+                  {phase === 'packing' && t('Preparing data...')}
+                  {phase === 'traveling' && t('Transferring...')}
+                  {phase === 'arriving' && t('Setting up...')}
                 </span>
               </div>
             </div>
@@ -222,7 +226,7 @@ export default function TransferAnimation({
                   <div className="text-2xl font-bold text-white">
                     {transferDetails.messagesImported}
                   </div>
-                  <div className="text-xs text-gray-400">Messages</div>
+                  <div className="text-xs text-gray-400">{t('Messages')}</div>
                 </div>
               )}
               {transferDetails.reposCloned !== undefined && (
@@ -230,7 +234,7 @@ export default function TransferAnimation({
                   <div className="text-2xl font-bold text-white">
                     {transferDetails.reposCloned}
                   </div>
-                  <div className="text-xs text-gray-400">Repositories</div>
+                  <div className="text-xs text-gray-400">{t('Repositories')}</div>
                 </div>
               )}
               {transferDetails.dbSize && (
@@ -238,7 +242,7 @@ export default function TransferAnimation({
                   <div className="text-2xl font-bold text-white">
                     {transferDetails.dbSize}
                   </div>
-                  <div className="text-xs text-gray-400">Data Size</div>
+                  <div className="text-xs text-gray-400">{t('Data Size')}</div>
                 </div>
               )}
             </motion.div>
@@ -510,6 +514,7 @@ function ReadyAnimation({ agentAvatar }: { agentAvatar?: string }) {
 
 // Error Animation - Agent looking confused
 function ErrorAnimation() {
+  const t = useT()
   return (
     <div className="relative w-full h-full flex flex-col items-center justify-center">
       <motion.div
@@ -541,7 +546,7 @@ function ErrorAnimation() {
         transition={{ delay: 0.4 }}
         className="mt-4 text-gray-400 text-center"
       >
-        Something went wrong during the transfer
+        {t('Something went wrong during the transfer')}
       </motion.div>
     </div>
   )

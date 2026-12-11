@@ -5,14 +5,15 @@ import { Search, Plus, Check, Package, Brain, BookOpen, GitBranch, Code, Loader2
 import RepoScanner from './RepoScanner'
 import type { MarketplaceSkill } from '@/types/marketplace'
 import type { PluginSkillSelection } from '@/types/plugin-builder'
+import { useT, msg } from '@/lib/i18n'
 
 // Core AI Maestro skills (from plugin/src/skills/)
 const CORE_SKILLS = [
-  { name: 'memory-search', description: 'Search conversation history and semantic memory', icon: Brain },
-  { name: 'graph-query', description: 'Query code graph database for relationships', icon: GitBranch },
-  { name: 'docs-search', description: 'Search auto-generated codebase documentation', icon: BookOpen },
-  { name: 'planning', description: 'Persistent markdown files for complex task execution', icon: Code },
-  { name: 'ai-maestro-agents-management', description: 'Create, manage, and orchestrate AI agents', icon: Package },
+  { name: 'memory-search', description: msg('Search conversation history and semantic memory'), icon: Brain },
+  { name: 'graph-query', description: msg('Query code graph database for relationships'), icon: GitBranch },
+  { name: 'docs-search', description: msg('Search auto-generated codebase documentation'), icon: BookOpen },
+  { name: 'planning', description: msg('Persistent markdown files for complex task execution'), icon: Code },
+  { name: 'ai-maestro-agents-management', description: msg('Create, manage, and orchestrate AI agents'), icon: Package },
 ]
 
 interface SkillPickerProps {
@@ -22,6 +23,7 @@ interface SkillPickerProps {
 }
 
 export default function SkillPicker({ selectedSkills, onAddSkill, onRemoveSkill }: SkillPickerProps) {
+  const t = useT()
   const [searchQuery, setSearchQuery] = useState('')
   const [marketplaceSkills, setMarketplaceSkills] = useState<MarketplaceSkill[]>([])
   const [loadingMarketplace, setLoadingMarketplace] = useState(true)
@@ -63,9 +65,9 @@ export default function SkillPicker({ selectedSkills, onAddSkill, onRemoveSkill 
     if (!searchQuery) return CORE_SKILLS
     const q = searchQuery.toLowerCase()
     return CORE_SKILLS.filter(
-      s => s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q)
+      s => s.name.toLowerCase().includes(q) || t(s.description).toLowerCase().includes(q)
     )
-  }, [searchQuery])
+  }, [searchQuery, t])
 
   const filteredMarketplaceSkills = useMemo(() => {
     if (!searchQuery) return marketplaceSkills
@@ -76,22 +78,22 @@ export default function SkillPicker({ selectedSkills, onAddSkill, onRemoveSkill 
   }, [searchQuery, marketplaceSkills])
 
   const tabs = [
-    { id: 'core' as const, label: 'Core', count: CORE_SKILLS.length },
-    { id: 'marketplace' as const, label: 'Marketplace', count: marketplaceSkills.length },
-    { id: 'repo' as const, label: 'GitHub Repo', count: null },
+    { id: 'core' as const, label: t('Core'), count: CORE_SKILLS.length },
+    { id: 'marketplace' as const, label: t('Marketplace'), count: marketplaceSkills.length },
+    { id: 'repo' as const, label: t('GitHub Repo'), count: null },
   ]
 
   return (
     <div className="flex flex-col h-full">
       <div className="p-4 border-b border-gray-800">
-        <h2 className="text-lg font-semibold text-white mb-3">Select Skills</h2>
+        <h2 className="text-lg font-semibold text-white mb-3">{t('Select Skills')}</h2>
 
         {/* Search */}
         <div className="relative mb-3">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
           <input
             type="text"
-            placeholder="Search skills..."
+            placeholder={t('Search skills...')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full bg-gray-800 border border-gray-700 rounded-lg pl-9 pr-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/30"
@@ -152,7 +154,7 @@ export default function SkillPicker({ selectedSkills, onAddSkill, onRemoveSkill 
                     }
                   }}
                   aria-pressed={isSelected}
-                  aria-label={`${skill.name}: ${skill.description}`}
+                  aria-label={`${skill.name}: ${t(skill.description)}`}
                 >
                   <div className={`p-1.5 rounded-md ${
                     isSelected ? 'bg-cyan-500/20' : 'bg-gray-700/50'
@@ -161,7 +163,7 @@ export default function SkillPicker({ selectedSkills, onAddSkill, onRemoveSkill 
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-gray-200">{skill.name}</p>
-                    <p className="text-xs text-gray-500 truncate">{skill.description}</p>
+                    <p className="text-xs text-gray-500 truncate">{t(skill.description)}</p>
                   </div>
                   <div className="flex-shrink-0">
                     {isSelected ? (
@@ -174,7 +176,7 @@ export default function SkillPicker({ selectedSkills, onAddSkill, onRemoveSkill 
               )
             })}
             {filteredCoreSkills.length === 0 && (
-              <p className="text-sm text-gray-500 text-center py-4">No matching core skills</p>
+              <p className="text-sm text-gray-500 text-center py-4">{t('No matching core skills')}</p>
             )}
           </div>
         )}
@@ -244,7 +246,7 @@ export default function SkillPicker({ selectedSkills, onAddSkill, onRemoveSkill 
               })
             ) : (
               <p className="text-sm text-gray-500 text-center py-4">
-                {searchQuery ? 'No matching marketplace skills' : 'No marketplace skills installed. Install a marketplace first.'}
+                {searchQuery ? t('No matching marketplace skills') : t('No marketplace skills installed. Install a marketplace first.')}
               </p>
             )}
           </div>

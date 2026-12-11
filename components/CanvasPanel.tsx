@@ -23,6 +23,7 @@ import {
   FolderDown,
   X,
 } from 'lucide-react'
+import { getT, msg, useT } from '@/lib/i18n'
 
 // A2UI pages (F114): the renderer loads only when one is opened
 const A2uiCanvasView = dynamic(() => import('./canvas/A2uiCanvasView'), { ssr: false })
@@ -46,9 +47,9 @@ interface CanvasPanelProps {
 
 /** Why the agent was not told about a click (CanvasNotNotified), in words. */
 const NOT_NOTIFIED: Record<string, string> = {
-  not_running: 'it is not running',
-  at_shell: 'its terminal is at a shell prompt, with no agent running',
-  question_open: 'it has a question open',
+  not_running: msg('it is not running'),
+  at_shell: msg('its terminal is at a shell prompt, with no agent running'),
+  question_open: msg('it has a question open'),
 }
 
 function formatFileSize(bytes: number): string {
@@ -58,16 +59,18 @@ function formatFileSize(bytes: number): string {
 }
 
 function formatDate(iso: string): string {
+  const t = getT()
   const d = new Date(iso)
   const now = new Date()
   const diff = now.getTime() - d.getTime()
-  if (diff < 60_000) return 'just now'
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`
-  return d.toLocaleDateString()
+  if (diff < 60_000) return t('just now')
+  if (diff < 3_600_000) return t('{n}m ago', { n: Math.floor(diff / 60_000) })
+  if (diff < 86_400_000) return t('{n}h ago', { n: Math.floor(diff / 3_600_000) })
+  return d.toLocaleDateString(t.locale())
 }
 
 export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false, onlyFile }: CanvasPanelProps) {
+  const t = useT()
   const [files, setFiles] = useState<CanvasFile[]>([])
   const [notice, setNotice] = useState<string | null>(null)
   const [asking, setAsking] = useState(false) // asking for a change: a click on the page picks a part
@@ -115,7 +118,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       })
       const data = await response.json().catch(() => null)
       if (!response.ok) {
-        setError(data?.message || `Failed to save tags (${response.status})`)
+        setError(data?.message || getT()('Failed to save tags ({status})', { status: response.status }))
         return
       }
       const saved: string[] = data?.tags || tags
@@ -123,7 +126,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       setSelectedFile(prev => (prev?.path === file.path ? { ...prev, tags: saved } : prev))
       setTagDraft(null)
     } catch {
-      setError('Failed to save tags')
+      setError(getT()('Failed to save tags'))
     } finally {
       setSavingTags(false)
     }
@@ -140,10 +143,10 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       if (data.files) {
         setFiles(data.files)
       } else if (data.error) {
-        setError(data.message || 'Failed to load canvas files')
+        setError(data.message || getT()('Failed to load canvas files'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(getT()('Failed to connect to server'))
     } finally {
       setLoading(false)
     }
@@ -175,7 +178,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       const result: { notified?: boolean; reason?: string } = await response.json()
       if (!response.ok) return null
       if (result.notified === false) {
-        setNotice(`Saved, but the agent was not told: ${NOT_NOTIFIED[result.reason || ''] || 'its terminal could not be reached'}.`)
+        setNotice(getT()('Saved, but the agent was not told: {reason}.', { reason: getT()(NOT_NOTIFIED[result.reason || ''] || msg('its terminal could not be reached')) }))
       }
       return result
     }).catch(() => null)
@@ -223,11 +226,11 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
     })
     setSending(false)
     if (!result) {
-      setError('The request could not be sent. Your text is still here.')
+      setError(t('The request could not be sent. Your text is still here.'))
       return
     }
     setAsking(false)
-    if (result.notified !== false) setNotice('Sent to the agent. Refresh when it has changed the page.')
+    if (result.notified !== false) setNotice(t('Sent to the agent. Refresh when it has changed the page.'))
   }
 
   const openFile = useCallback(async (file: CanvasFile) => {
@@ -248,7 +251,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
 
       if (!response.ok) {
         const data = await response.json().catch(() => null)
-        if (count === openCount.current) setError(data?.message || `Failed to load file (${response.status})`)
+        if (count === openCount.current) setError(data?.message || getT()('Failed to load file ({status})', { status: response.status }))
         return
       }
 
@@ -267,7 +270,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       prevBlobUrl.current = url
       setIframeUrl(url)
     } catch (err) {
-      if (count === openCount.current) setError('Failed to load file')
+      if (count === openCount.current) setError(getT()('Failed to load file'))
     } finally {
       if (count === openCount.current) setLoadingFile(false)
     }
@@ -296,7 +299,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      window.prompt('Copy this link', link) // no clipboard on a plain http address
+      window.prompt(t('Copy this link'), link) // no clipboard on a plain http address
     }
   }
 
@@ -310,12 +313,12 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
         body: JSON.stringify({ file: file.path, overwrite }),
       })
       const result = await response.json().catch(() => null)
-      if (response.ok && result) setNotice(`Saved to ${result.path}. It is not committed.`)
+      if (response.ok && result) setNotice(t('Saved to {path}. It is not committed.', { path: result.path }))
       else if (response.status === 409 && !overwrite) {
-        if (window.confirm(`${result?.message || 'The file already exists'}. Replace it?`)) await publish(file, true)
-      } else setError(result?.message || `Failed to save to the project (${response.status})`)
+        if (window.confirm(t('{reason}. Replace it?', { reason: result?.message || t('The file already exists') }))) await publish(file, true)
+      } else setError(result?.message || t('Failed to save to the project ({status})', { status: response.status }))
     } catch {
-      setError('Failed to save to the project')
+      setError(t('Failed to save to the project'))
     }
   }
 
@@ -364,7 +367,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       <div className="h-full flex items-center justify-center text-gray-500">
         <div className="text-center">
           <AlertCircle className="w-12 h-12 mx-auto mb-4 opacity-50" />
-          <p>No agent selected</p>
+          <p>{t('No agent selected')}</p>
         </div>
       </div>
     )
@@ -372,40 +375,40 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
 
   const actionClass = 'p-1.5 rounded text-gray-400 hover:text-gray-100 hover:bg-gray-800 flex items-center justify-center'
   const pageActions = selectedFile && pageText !== null && (
-    <div className="flex items-center gap-0.5" role="toolbar" aria-label="Page">
+    <div className="flex items-center gap-0.5" role="toolbar" aria-label={t('Page')}>
       <button
         onClick={() => setAsking(!asking)}
         aria-pressed={asking}
         className={`${actionClass} ${asking ? 'bg-gray-800 text-cyan-300' : ''}`}
-        title="Ask for a change"
-        aria-label="Ask for a change"
+        title={t('Ask for a change')}
+        aria-label={t('Ask for a change')}
       >
         <MessageSquarePlus className="w-4 h-4" />
       </button>
-      <button onClick={() => copyLink(selectedFile)} className={actionClass} title="Copy link" aria-label="Copy link">
+      <button onClick={() => copyLink(selectedFile)} className={actionClass} title={t('Copy link')} aria-label={t('Copy link')}>
         {copied ? <Check className="w-4 h-4 text-green-400" /> : <Link2 className="w-4 h-4" />}
       </button>
-      <button onClick={() => download(selectedFile, pageText)} className={actionClass} title="Download" aria-label="Download">
+      <button onClick={() => download(selectedFile, pageText)} className={actionClass} title={t('Download')} aria-label={t('Download')}>
         <Download className="w-4 h-4" />
       </button>
-      <button onClick={() => publish(selectedFile)} className={actionClass} title="Save to project" aria-label="Save to project">
+      <button onClick={() => publish(selectedFile)} className={actionClass} title={t('Save to project')} aria-label={t('Save to project')}>
         <FolderDown className="w-4 h-4" />
       </button>
-      <button onClick={print} className={actionClass} title="Print or save as PDF" aria-label="Print or save as PDF">
+      <button onClick={print} className={actionClass} title={t('Print or save as PDF')} aria-label={t('Print or save as PDF')}>
         <Printer className="w-4 h-4" />
       </button>
       {canFullscreen && (
         <button
           onClick={() => (document.fullscreenElement ? document.exitFullscreen() : rootRef.current?.requestFullscreen())?.catch(() => {})}
           className={actionClass}
-          title="Full screen in the browser"
-          aria-label="Full screen in the browser"
+          title={t('Full screen in the browser')}
+          aria-label={t('Full screen in the browser')}
         >
           <Maximize className="w-4 h-4" />
         </button>
       )}
       {!onlyFile && !fullPage && (
-        <button onClick={() => setFullPage(true)} className={actionClass} title="Show only this page" aria-label="Show only this page">
+        <button onClick={() => setFullPage(true)} className={actionClass} title={t('Show only this page')} aria-label={t('Show only this page')}>
           <Expand className="w-4 h-4" />
         </button>
       )}
@@ -418,17 +421,17 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       {!alone && <div className="flex-shrink-0 border-b border-gray-800 px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <PanelTop className="w-5 h-5 text-cyan-400" />
-          <h2 className="text-lg font-semibold">Canvas</h2>
+          <h2 className="text-lg font-semibold">{t('Canvas')}</h2>
           {files.length > 0 && (
             <span className="text-xs text-gray-500 bg-gray-800 px-2 py-0.5 rounded">
-              {files.length} file{files.length !== 1 ? 's' : ''}
+              {t.n(files.length, '{n} file', '{n} files')}
             </span>
           )}
         </div>
         <button
           onClick={fetchFiles}
           className="p-1.5 hover:bg-gray-800 rounded transition-colors"
-          title="Refresh"
+          title={t('Refresh')}
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
         </button>
@@ -442,7 +445,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
             onClick={() => setTagFilter(null)}
             className={`text-xs px-2 py-0.5 rounded ${!tagFilter ? 'bg-cyan-600 text-white' : 'bg-gray-800 text-gray-400 hover:text-gray-200'}`}
           >
-            All
+            {t('All')}
           </button>
           {allTags.map(tag => {
             const active = tagFilter?.toLowerCase() === tag.toLowerCase()
@@ -463,7 +466,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
         <div role="status" className="flex-shrink-0 mx-4 mt-3 p-3 bg-amber-900/30 border border-amber-800 rounded-lg flex items-center gap-2 text-amber-300 text-sm">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span className="flex-1">{serverText(notice)}</span>
-          <button onClick={() => setNotice(null)} className="px-2 py-0.5 rounded hover:bg-amber-900/50">Dismiss</button>
+          <button onClick={() => setNotice(null)} className="px-2 py-0.5 rounded hover:bg-amber-900/50">{t('Dismiss')}</button>
         </div>
       )}
 
@@ -480,7 +483,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
         <div className="flex-shrink-0 flex justify-end px-2 py-1 border-b border-gray-800">
           {pageActions}
           {fullPage && (
-            <button onClick={() => setFullPage(false)} className={actionClass} title="Back to the list (Esc)" aria-label="Back to the list">
+            <button onClick={() => setFullPage(false)} className={actionClass} title={t('Back to the list (Esc)')} aria-label={t('Back to the list')}>
               <X className="w-4 h-4" />
             </button>
           )}
@@ -493,7 +496,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
           <div className="flex-1 flex items-center justify-center">
             <div className="flex items-center gap-2 text-gray-400">
               <RefreshCw className="w-5 h-5 animate-spin" />
-              <span>Loading canvas files...</span>
+              <span>{t('Loading canvas files...')}</span>
             </div>
           </div>
         ) : files.length === 0 && !onlyFile ? (
@@ -501,15 +504,15 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
           <div className="flex-1 flex items-center justify-center">
             <div className="text-center max-w-md">
               <PanelTop className="w-16 h-16 mx-auto mb-4 text-gray-600" />
-              <h3 className="text-lg font-medium mb-2">No canvas files yet</h3>
+              <h3 className="text-lg font-medium mb-2">{t('No canvas files yet')}</h3>
               <p className="text-gray-400 text-sm">
-                Agents can write self-contained HTML files, or A2UI pages (.a2ui.json), to their canvas directory for viewing here.
+                {t('Agents can write self-contained HTML files, or A2UI pages (.a2ui.json), to their canvas directory for viewing here.')}
               </p>
               <code className="block mt-3 text-xs text-gray-500 bg-gray-800 px-3 py-2 rounded">
                 ~/.aimaestro/agents/$AIM_AGENT_ID/canvas/
               </code>
               <p className="text-gray-500 text-xs mt-3">
-                HTML must be self-contained (inline styles, base64 images). Relative asset paths are not supported.
+                {t('HTML must be self-contained (inline styles, base64 images). Relative asset paths are not supported.')}
               </p>
             </div>
           </div>
@@ -566,15 +569,15 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
                         value={tagDraft}
                         onChange={(e) => setTagDraft(e.target.value)}
                         onKeyDown={(e) => { if (e.key === 'Escape') setTagDraft(null) }}
-                        placeholder="report, weekly"
-                        aria-label="Tags, separated by commas"
+                        placeholder={t('report, weekly')}
+                        aria-label={t('Tags, separated by commas')}
                         className="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-gray-100 focus:outline-none focus:border-cyan-500"
                       />
                       <button type="submit" disabled={savingTags} className="px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white disabled:opacity-50">
-                        {savingTags ? 'Saving...' : 'Save'}
+                        {savingTags ? t('Saving...') : t('Save')}
                       </button>
                       <button type="button" onClick={() => setTagDraft(null)} className="px-2 py-1 rounded text-gray-400 hover:text-gray-200">
-                        Cancel
+                        {t('Cancel')}
                       </button>
                     </form>
                   ) : (
@@ -584,17 +587,17 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
                           ? selectedFile.tags!.map(tag => (
                               <span key={tag} className="px-1.5 rounded bg-gray-800 text-cyan-300">{tag}</span>
                             ))
-                          : <span className="text-gray-500">No tags</span>}
+                          : <span className="text-gray-500">{t('No tags')}</span>}
                       </div>
                       {/\.a2ui\.jsonl$/i.test(selectedFile.path) ? (
-                        <span className="text-gray-500" title="A2UI JSONL pages have no place for tags">Tags not editable</span>
+                        <span className="text-gray-500" title={t('A2UI JSONL pages have no place for tags')}>{t('Tags not editable')}</span>
                       ) : (
                         <button
                           onClick={() => setTagDraft((selectedFile.tags || []).join(', '))}
                           className="flex items-center gap-1 px-2 py-1 rounded text-gray-400 hover:text-gray-200 hover:bg-gray-800"
                         >
                           <Pencil className="w-3 h-3" />
-                          Edit tags
+                          {t('Edit tags')}
                         </button>
                       )}
                     </>
@@ -617,7 +620,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
               {loadingFile ? (
                 <div className="flex items-center gap-2 text-gray-400">
                   <RefreshCw className="w-5 h-5 animate-spin" />
-                  <span>Loading...</span>
+                  <span>{t('Loading...')}</span>
                 </div>
               ) : selectedFile && pageText !== null && isA2uiFile(selectedFile.path) ? (
                 <A2uiCanvasView
@@ -638,7 +641,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
               ) : (
                 <div className="text-center text-gray-500">
                   <FileCode2 className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                  <p>Select a file to preview</p>
+                  <p>{t('Select a file to preview')}</p>
                 </div>
               )}
             </div>
@@ -652,12 +655,12 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
                     <div className="flex items-start gap-2">
                       <div className="flex-1 min-w-0">
                         <div className="text-xs text-gray-500 font-mono break-all">{picked.element}</div>
-                        <div className="max-h-20 overflow-y-auto whitespace-pre-wrap break-words text-cyan-300">{picked.text || 'This part has no text'}</div>
+                        <div className="max-h-20 overflow-y-auto whitespace-pre-wrap break-words text-cyan-300">{picked.text || t('This part has no text')}</div>
                       </div>
-                      <button type="button" onClick={() => setPicked(null)} className="px-2 py-1 rounded text-xs text-gray-400 hover:text-gray-200 hover:bg-gray-800">Whole page</button>
+                      <button type="button" onClick={() => setPicked(null)} className="px-2 py-1 rounded text-xs text-gray-400 hover:text-gray-200 hover:bg-gray-800">{t('Whole page')}</button>
                     </div>
                   ) : (
-                    <p className="text-gray-400">Click the part of the page to change, or ask about the whole page.</p>
+                    <p className="text-gray-400">{t('Click the part of the page to change, or ask about the whole page.')}</p>
                   )}
                   <textarea
                     ref={requestRef}
@@ -666,14 +669,14 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
                     value={request}
                     maxLength={EDIT_REQUEST.maxRequest}
                     onChange={e => setRequest(e.target.value)}
-                    placeholder="What should change?"
-                    aria-label="What should change?"
+                    placeholder={t('What should change?')}
+                    aria-label={t('What should change?')}
                     className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1 text-gray-100 focus:outline-none focus:border-cyan-500"
                   />
                   <div className="flex justify-end gap-2">
-                    <button type="button" onClick={() => setAsking(false)} className="px-3 py-1 rounded text-gray-400 hover:text-gray-200">Cancel</button>
+                    <button type="button" onClick={() => setAsking(false)} className="px-3 py-1 rounded text-gray-400 hover:text-gray-200">{t('Cancel')}</button>
                     <button type="submit" disabled={sending || !request.trim()} className="px-3 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white disabled:opacity-50">
-                      {sending ? 'Sending...' : 'Send to the agent'}
+                      {sending ? t('Sending...') : t('Send to the agent')}
                     </button>
                   </div>
                 </form>

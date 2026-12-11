@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { ArrowLeft, Check, Zap, Terminal, Server, Package, Cloud, Network, Book, RefreshCw } from 'lucide-react'
+import { useT, rich } from '@/lib/i18n'
 
 interface AdvancedGuideProps {
   onBack: () => void
@@ -9,74 +10,74 @@ interface AdvancedGuideProps {
 }
 
 export default function AdvancedGuide({ onBack, onComplete }: AdvancedGuideProps) {
+  const t = useT()
   const [currentStep, setCurrentStep] = useState(0)
 
   const steps = [
     {
-      title: 'Welcome to Advanced Setup',
+      title: t('Welcome to Advanced Setup'),
       icon: Zap,
       content: (
         <div className="space-y-4">
           <p className="text-lg text-gray-300">
-            You&apos;ve chosen the most powerful setup! This combines all AI Maestro features in a peer mesh network for maximum flexibility and scale.
+            {t("You've chosen the most powerful setup! This combines all AI Maestro features in a peer mesh network for maximum flexibility and scale.")}
           </p>
 
           <div className="p-4 bg-gradient-to-br from-red-500/10 to-orange-500/10 border border-red-500/30 rounded-lg">
-            <h3 className="font-medium text-red-400 mb-2">What you&apos;ll build:</h3>
+            <h3 className="font-medium text-red-400 mb-2">{t("What you'll build:")}</h3>
             <ul className="space-y-2 text-sm text-gray-300">
               <li className="flex items-start gap-2">
                 <Terminal className="w-4 h-4 text-blue-400 mt-0.5 flex-shrink-0" />
-                <span><strong>Local Sessions:</strong> Direct tmux sessions on this computer</span>
+                <span>{rich(t('{strong} Direct tmux sessions on this computer'), { strong: <strong>{t('Local Sessions:')}</strong> })}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Server className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                <span><strong>Remote Peers:</strong> AI Maestro instances on other machines</span>
+                <span>{rich(t('{strong} AI Maestro instances on other machines'), { strong: <strong>{t('Remote Peers:')}</strong> })}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Package className="w-4 h-4 text-purple-400 mt-0.5 flex-shrink-0" />
-                <span><strong>Local Docker:</strong> Containerized agents on this machine</span>
+                <span>{rich(t('{strong} Containerized agents on this machine'), { strong: <strong>{t('Local Docker:')}</strong> })}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Cloud className="w-4 h-4 text-orange-400 mt-0.5 flex-shrink-0" />
-                <span><strong>Cloud Docker:</strong> Containers on AWS/GCP/Azure</span>
+                <span>{rich(t('{strong} Containers on AWS/GCP/Azure'), { strong: <strong>{t('Cloud Docker:')}</strong> })}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Network className="w-4 h-4 text-cyan-400 mt-0.5 flex-shrink-0" />
-                <span><strong>Mesh Network:</strong> All nodes connected as equals - no central server</span>
+                <span>{rich(t('{strong} All nodes connected as equals - no central server'), { strong: <strong>{t('Mesh Network:')}</strong> })}</span>
               </li>
             </ul>
           </div>
 
           <div className="p-4 bg-yellow-500/5 border border-yellow-500/20 rounded-lg">
-            <h3 className="font-medium text-yellow-400 mb-2">Complexity Warning:</h3>
+            <h3 className="font-medium text-yellow-400 mb-2">{t('Complexity Warning:')}</h3>
             <p className="text-sm text-gray-300">
-              This setup requires knowledge of: tmux, Docker, networking, cloud infrastructure, and Tailscale VPN.
-              Estimated setup time: <strong>30+ minutes</strong>. Consider starting with a simpler setup if you&apos;re new to these technologies.
+              {rich(t("This setup requires knowledge of: tmux, Docker, networking, cloud infrastructure, and Tailscale VPN. Estimated setup time: {strong}. Consider starting with a simpler setup if you're new to these technologies."), { strong: <strong>{t('30+ minutes')}</strong> })}
             </p>
           </div>
 
           <div className="p-4 bg-gray-800/30 border border-gray-700 rounded-lg">
-            <h3 className="font-medium text-white mb-2">Prerequisites:</h3>
+            <h3 className="font-medium text-white mb-2">{t('Prerequisites:')}</h3>
             <ul className="space-y-2 text-sm text-gray-300">
               <li className="flex items-center gap-2">
                 <Check className="w-4 h-4 text-green-400" />
-                <span>tmux installed and basic knowledge</span>
+                <span>{t('tmux installed and basic knowledge')}</span>
               </li>
               <li className="flex items-center gap-2">
                 <Check className="w-4 h-4 text-green-400" />
-                <span>Docker Desktop installed</span>
+                <span>{t('Docker Desktop installed')}</span>
               </li>
               <li className="flex items-center gap-2">
                 <Check className="w-4 h-4 text-green-400" />
-                <span>Access to remote machines or cloud accounts</span>
+                <span>{t('Access to remote machines or cloud accounts')}</span>
               </li>
               <li className="flex items-center gap-2">
                 <Check className="w-4 h-4 text-green-400" />
-                <span>Tailscale account (free)</span>
+                <span>{t('Tailscale account (free)')}</span>
               </li>
               <li className="flex items-center gap-2">
                 <Check className="w-4 h-4 text-green-400" />
-                <span>Comfortable with command line and networking</span>
+                <span>{t('Comfortable with command line and networking')}</span>
               </li>
             </ul>
           </div>
@@ -84,43 +85,43 @@ export default function AdvancedGuide({ onBack, onComplete }: AdvancedGuideProps
       ),
     },
     {
-      title: 'Setup Foundation',
+      title: t('Setup Foundation'),
       icon: Network,
       content: (
         <div className="space-y-4">
           <p className="text-lg text-gray-300">
-            Start by setting up the core infrastructure that all features will build upon.
+            {t('Start by setting up the core infrastructure that all features will build upon.')}
           </p>
 
           <div className="p-4 bg-gray-800/50 border border-gray-700 rounded-lg">
-            <h3 className="font-medium text-white mb-3">Step 1: Install Tailscale VPN</h3>
+            <h3 className="font-medium text-white mb-3">{t('Step 1: Install Tailscale VPN')}</h3>
             <p className="text-sm text-gray-300 mb-2">
-              Tailscale creates a secure mesh network for all your machines:
+              {t('Tailscale creates a secure mesh network for all your machines:')}
             </p>
             <ol className="space-y-2 text-sm text-gray-300 list-decimal list-inside ml-3">
-              <li>Visit <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">tailscale.com/download</a></li>
-              <li>Install on <strong>all machines</strong> (local, remote, cloud VMs)</li>
-              <li>Sign in with same account everywhere</li>
-              <li>Verify: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">tailscale status</code></li>
+              <li>{rich(t('Visit {a}'), { a: <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">tailscale.com/download</a> })}</li>
+              <li>{rich(t('Install on {strong} (local, remote, cloud VMs)'), { strong: <strong>{t('all machines')}</strong> })}</li>
+              <li>{t('Sign in with same account everywhere')}</li>
+              <li>{rich(t('Verify: {code}'), { code: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">tailscale status</code> })}</li>
             </ol>
           </div>
 
           <div className="p-4 bg-gray-800/50 border border-gray-700 rounded-lg">
-            <h3 className="font-medium text-white mb-3">Step 2: Install Docker Everywhere</h3>
-            <p className="text-sm text-gray-300 mb-2">On this machine:</p>
+            <h3 className="font-medium text-white mb-3">{t('Step 2: Install Docker Everywhere')}</h3>
+            <p className="text-sm text-gray-300 mb-2">{t('On this machine:')}</p>
             <ul className="space-y-1 text-sm text-gray-300 ml-3">
-              <li>• Docker Desktop: <a href="https://docker.com/products/docker-desktop" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">download here</a></li>
+              <li>{rich(t('• Docker Desktop: {a}'), { a: <a href="https://docker.com/products/docker-desktop" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">{t('download here')}</a> })}</li>
             </ul>
-            <p className="text-sm text-gray-300 mb-2 mt-3">On remote Linux machines:</p>
+            <p className="text-sm text-gray-300 mb-2 mt-3">{t('On remote Linux machines:')}</p>
             <code className="block bg-gray-900 px-3 py-2 rounded text-sm text-blue-400">
               curl -fsSL https://get.docker.com | sh
             </code>
           </div>
 
           <div className="p-4 bg-gray-800/50 border border-gray-700 rounded-lg">
-            <h3 className="font-medium text-white mb-3">Step 3: Start AI Maestro (This Machine)</h3>
+            <h3 className="font-medium text-white mb-3">{t('Step 3: Start AI Maestro (This Machine)')}</h3>
             <p className="text-sm text-gray-300 mb-2">
-              Launch AI Maestro - it runs the same way on every machine:
+              {t('Launch AI Maestro - it runs the same way on every machine:')}
             </p>
             <code className="block bg-gray-900 px-3 py-2 rounded text-sm text-blue-400">
               yarn dev  # or yarn start for production
@@ -128,86 +129,83 @@ export default function AdvancedGuide({ onBack, onComplete }: AdvancedGuideProps
           </div>
 
           <div className="p-4 bg-blue-500/5 border border-blue-500/20 rounded-lg">
-            <p className="text-sm text-blue-400 font-medium mb-2">Foundation Complete:</p>
+            <p className="text-sm text-blue-400 font-medium mb-2">{t('Foundation Complete:')}</p>
             <p className="text-sm text-gray-300">
-              With Tailscale, Docker, and AI Maestro running, you have the base infrastructure. Next steps add peers and capabilities.
+              {t('With Tailscale, Docker, and AI Maestro running, you have the base infrastructure. Next steps add peers and capabilities.')}
             </p>
           </div>
         </div>
       ),
     },
     {
-      title: 'Connect Remote Peers',
+      title: t('Connect Remote Peers'),
       icon: Server,
       content: (
         <div className="space-y-4">
           <p className="text-lg text-gray-300">
-            Set up AI Maestro on remote machines and connect them into your mesh network.
+            {t('Set up AI Maestro on remote machines and connect them into your mesh network.')}
           </p>
 
           <div className="p-4 bg-green-500/5 border border-green-500/20 rounded-lg">
-            <h3 className="font-medium text-green-400 mb-2">On each remote machine:</h3>
+            <h3 className="font-medium text-green-400 mb-2">{t('On each remote machine:')}</h3>
             <ol className="space-y-3 text-sm text-gray-300 list-decimal list-inside">
               <li>
-                Clone AI Maestro:
-                <code className="block bg-gray-900 px-3 py-2 rounded text-blue-400 mt-1">
+                {rich(t('Clone AI Maestro:{code}'), { code: <code className="block bg-gray-900 px-3 py-2 rounded text-blue-400 mt-1">
                   git clone [repo-url] && cd ai-maestro
-                </code>
+                </code> })}
               </li>
               <li>
-                Install and build:
-                <code className="block bg-gray-900 px-3 py-2 rounded text-blue-400 mt-1">
+                {rich(t('Install and build:{code}'), { code: <code className="block bg-gray-900 px-3 py-2 rounded text-blue-400 mt-1">
                   yarn install && yarn build
-                </code>
+                </code> })}
               </li>
               <li>
-                Start AI Maestro:
-                <code className="block bg-gray-900 px-3 py-2 rounded text-blue-400 mt-1">
+                {rich(t('Start AI Maestro:{code}'), { code: <code className="block bg-gray-900 px-3 py-2 rounded text-blue-400 mt-1">
                   yarn start  # or use pm2/systemd for persistence
-                </code>
+                </code> })}
               </li>
             </ol>
           </div>
 
           <div className="p-4 bg-gray-800/50 border border-gray-700 rounded-lg">
-            <h3 className="font-medium text-white mb-3">Connect Peers:</h3>
+            <h3 className="font-medium text-white mb-3">{t('Connect Peers:')}</h3>
             <ol className="space-y-2 text-sm text-gray-300 list-decimal list-inside">
-              <li>Get peer&apos;s Tailscale IP: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">tailscale ip -4</code></li>
-              <li>From any AI Maestro: Settings → Hosts</li>
-              <li>Add: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">http://[tailscale-ip]:23000</code></li>
+              <li>{rich(t("Get peer's Tailscale IP: {code}"), { code: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">tailscale ip -4</code> })}</li>
+              <li>{t('From any AI Maestro: Settings → Hosts')}</li>
+              <li>{rich(t('Add: {code}'), { code: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">http://[tailscale-ip]:23000</code> })}</li>
             </ol>
             <div className="mt-3 p-3 bg-green-500/10 border border-green-500/30 rounded-lg">
               <div className="flex items-center gap-2 text-green-400 text-sm font-medium">
                 <RefreshCw className="w-4 h-4" />
-                <span>Automatic bidirectional sync!</span>
+                <span>{t('Automatic bidirectional sync!')}</span>
               </div>
               <p className="text-xs text-gray-400 mt-1">
-                Add from any node - both sides discover each other. New peers propagate to all connected nodes.
+                {t('Add from any node - both sides discover each other. New peers propagate to all connected nodes.')}
               </p>
             </div>
           </div>
 
           <div className="p-4 bg-blue-500/5 border border-blue-500/20 rounded-lg">
-            <p className="text-sm text-blue-400 font-medium mb-2">Peers Connected:</p>
+            <p className="text-sm text-blue-400 font-medium mb-2">{t('Peers Connected:')}</p>
             <p className="text-sm text-gray-300">
-              Remote agents now appear in your sidebar with host badges. You can view and manage agents on any peer from any dashboard.
+              {t('Remote agents now appear in your sidebar with host badges. You can view and manage agents on any peer from any dashboard.')}
             </p>
           </div>
         </div>
       ),
     },
     {
-      title: 'Add Docker Capabilities',
+      title: t('Add Docker Capabilities'),
       icon: Package,
       content: (
         <div className="space-y-4">
           <p className="text-lg text-gray-300">
-            Deploy containerized agents both locally and on remote peers for maximum flexibility.
+            {t('Deploy containerized agents both locally and on remote peers for maximum flexibility.')}
           </p>
 
           <div className="p-4 bg-purple-500/5 border border-purple-500/20 rounded-lg">
-            <h3 className="font-medium text-purple-400 mb-2">Local Docker Agents:</h3>
-            <p className="text-sm text-gray-300 mb-2">Create a Dockerfile for your agent:</p>
+            <h3 className="font-medium text-purple-400 mb-2">{t('Local Docker Agents:')}</h3>
+            <p className="text-sm text-gray-300 mb-2">{t('Create a Dockerfile for your agent:')}</p>
             <pre className="text-xs text-gray-300 bg-gray-900 p-3 rounded overflow-x-auto">
 {`FROM python:3.11-slim
 RUN apt-get update && apt-get install -y tmux git curl
@@ -215,40 +213,40 @@ RUN curl -fsSL https://claude.ai/install.sh | sh
 WORKDIR /workspace
 CMD ["tmux", "new-session", "-s", "docker-agent", "-d", "claude"]`}
             </pre>
-            <p className="text-sm text-gray-300 mt-2">Build and run:</p>
+            <p className="text-sm text-gray-300 mt-2">{t('Build and run:')}</p>
             <code className="block bg-gray-900 px-3 py-2 rounded text-sm text-blue-400">
               docker build -t my-agent . && docker run -d --name agent1 my-agent
             </code>
           </div>
 
           <div className="p-4 bg-orange-500/5 border border-orange-500/20 rounded-lg">
-            <h3 className="font-medium text-orange-400 mb-2">Cloud Docker Agents:</h3>
+            <h3 className="font-medium text-orange-400 mb-2">{t('Cloud Docker Agents:')}</h3>
             <ol className="space-y-2 text-sm text-gray-300 list-decimal list-inside">
-              <li>Install AI Maestro on cloud VM (AWS/GCP/Azure/etc.)</li>
-              <li>Install Docker on that VM</li>
-              <li>Run same Docker containers as local</li>
-              <li>Connect as peer - agents appear across all dashboards</li>
+              <li>{t('Install AI Maestro on cloud VM (AWS/GCP/Azure/etc.)')}</li>
+              <li>{t('Install Docker on that VM')}</li>
+              <li>{t('Run same Docker containers as local')}</li>
+              <li>{t('Connect as peer - agents appear across all dashboards')}</li>
             </ol>
           </div>
 
           <div className="p-4 bg-gray-800/50 border border-gray-700 rounded-lg">
-            <h3 className="font-medium text-white mb-2">Hybrid Strategy:</h3>
+            <h3 className="font-medium text-white mb-2">{t('Hybrid Strategy:')}</h3>
             <div className="space-y-2 text-sm text-gray-300">
               <div className="flex items-start gap-2">
                 <Terminal className="w-4 h-4 text-blue-400 mt-0.5 flex-shrink-0" />
-                <span><strong>Quick tasks:</strong> Local tmux sessions (instant, no overhead)</span>
+                <span>{rich(t('{strong} Local tmux sessions (instant, no overhead)'), { strong: <strong>{t('Quick tasks:')}</strong> })}</span>
               </div>
               <div className="flex items-start gap-2">
                 <Package className="w-4 h-4 text-purple-400 mt-0.5 flex-shrink-0" />
-                <span><strong>Isolated work:</strong> Local Docker (environment separation)</span>
+                <span>{rich(t('{strong} Local Docker (environment separation)'), { strong: <strong>{t('Isolated work:')}</strong> })}</span>
               </div>
               <div className="flex items-start gap-2">
                 <Server className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                <span><strong>Heavy computation:</strong> Remote peers (offload from laptop)</span>
+                <span>{rich(t('{strong} Remote peers (offload from laptop)'), { strong: <strong>{t('Heavy computation:')}</strong> })}</span>
               </div>
               <div className="flex items-start gap-2">
                 <Cloud className="w-4 h-4 text-orange-400 mt-0.5 flex-shrink-0" />
-                <span><strong>Scalable workloads:</strong> Cloud Docker (spin up/down as needed)</span>
+                <span>{rich(t('{strong} Cloud Docker (spin up/down as needed)'), { strong: <strong>{t('Scalable workloads:')}</strong> })}</span>
               </div>
             </div>
           </div>
@@ -256,115 +254,115 @@ CMD ["tmux", "new-session", "-s", "docker-agent", "-d", "claude"]`}
       ),
     },
     {
-      title: 'Best Practices & Next Steps',
+      title: t('Best Practices & Next Steps'),
       icon: Book,
       content: (
         <div className="space-y-4">
           <p className="text-lg text-gray-300">
-            You now have the most powerful AI Maestro setup. Here&apos;s how to make the most of it.
+            {t("You now have the most powerful AI Maestro setup. Here's how to make the most of it.")}
           </p>
 
           <div className="p-4 bg-blue-500/5 border border-blue-500/20 rounded-lg">
-            <h3 className="font-medium text-blue-400 mb-3">Organization Tips:</h3>
+            <h3 className="font-medium text-blue-400 mb-3">{t('Organization Tips:')}</h3>
             <ul className="space-y-2 text-sm text-gray-300">
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                <span>Use consistent naming: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">project-env-agent</code></span>
+                <span>{rich(t('Use consistent naming: {code}'), { code: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">project-env-agent</code> })}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                <span>Group by project/client in first level: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">client-acme-*</code></span>
+                <span>{rich(t('Group by project/client in first level: {code}'), { code: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">client-acme-*</code> })}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                <span>Use session notes to document what each agent is doing</span>
+                <span>{t('Use session notes to document what each agent is doing')}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                <span>Add host labels to identify peers (Settings → Hosts)</span>
+                <span>{t('Add host labels to identify peers (Settings → Hosts)')}</span>
               </li>
             </ul>
           </div>
 
           <div className="p-4 bg-yellow-500/5 border border-yellow-500/20 rounded-lg">
-            <h3 className="font-medium text-yellow-400 mb-3">Cost Optimization:</h3>
+            <h3 className="font-medium text-yellow-400 mb-3">{t('Cost Optimization:')}</h3>
             <ul className="space-y-2 text-sm text-gray-300">
               <li className="flex items-start gap-2">
                 <span className="text-yellow-400 mt-0.5">$</span>
-                <span>Monitor cloud costs - set billing alerts</span>
+                <span>{t('Monitor cloud costs - set billing alerts')}</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-yellow-400 mt-0.5">$</span>
-                <span>Shut down idle cloud containers</span>
+                <span>{t('Shut down idle cloud containers')}</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-yellow-400 mt-0.5">$</span>
-                <span>Use spot/preemptible instances for non-critical work</span>
+                <span>{t('Use spot/preemptible instances for non-critical work')}</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-yellow-400 mt-0.5">$</span>
-                <span>Prefer local/remote peers over cloud when possible</span>
+                <span>{t('Prefer local/remote peers over cloud when possible')}</span>
               </li>
             </ul>
           </div>
 
           <div className="p-4 bg-green-500/5 border border-green-500/20 rounded-lg">
-            <h3 className="font-medium text-green-400 mb-3">Security Best Practices:</h3>
+            <h3 className="font-medium text-green-400 mb-3">{t('Security Best Practices:')}</h3>
             <ul className="space-y-2 text-sm text-gray-300">
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                <span>Never expose AI Maestro ports publicly - use Tailscale</span>
+                <span>{t('Never expose AI Maestro ports publicly - use Tailscale')}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                <span>Keep Tailscale running on all machines</span>
+                <span>{t('Keep Tailscale running on all machines')}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                <span>Use environment variables for sensitive config</span>
+                <span>{t('Use environment variables for sensitive config')}</span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-4 h-4 text-green-400 mt-0.5 flex-shrink-0" />
-                <span>Regularly update AI Maestro and dependencies</span>
+                <span>{t('Regularly update AI Maestro and dependencies')}</span>
               </li>
             </ul>
           </div>
 
           <div className="p-4 bg-gray-800/30 border border-gray-700 rounded-lg">
-            <h3 className="font-medium text-white mb-3">Essential Reading:</h3>
+            <h3 className="font-medium text-white mb-3">{t('Essential Reading:')}</h3>
             <ul className="space-y-2 text-sm text-gray-300">
               <li>
-                <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/SETUP-TUTORIAL.md" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">
-                  Complete Setup Tutorial
-                </a> - Step-by-step multi-computer setup
+                {rich(t('{a} - Step-by-step multi-computer setup'), { a: <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/SETUP-TUTORIAL.md" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">
+                  {t('Complete Setup Tutorial')}
+                </a> })}
               </li>
               <li>
-                <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/CONCEPTS.md" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">
-                  Architecture Concepts
-                </a> - Understanding hosts, peers, and the mesh network
+                {rich(t('{a} - Understanding hosts, peers, and the mesh network'), { a: <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/CONCEPTS.md" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">
+                  {t('Architecture Concepts')}
+                </a> })}
               </li>
               <li>
-                <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/USE-CASES.md" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">
-                  Use Cases & Examples
-                </a> - Real-world scenarios and workflows
+                {rich(t('{a} - Real-world scenarios and workflows'), { a: <a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/USE-CASES.md" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">
+                  {t('Use Cases & Examples')}
+                </a> })}
               </li>
               <li>
-                <a href="https://tailscale.com/kb" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">
-                  Tailscale Knowledge Base
-                </a> - VPN setup and troubleshooting
+                {rich(t('{a} - VPN setup and troubleshooting'), { a: <a href="https://tailscale.com/kb" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">
+                  {t('Tailscale Knowledge Base')}
+                </a> })}
               </li>
               <li>
-                <a href="https://docs.docker.com" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">
-                  Docker Documentation
-                </a> - Container best practices
+                {rich(t('{a} - Container best practices'), { a: <a href="https://docs.docker.com" target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">
+                  {t('Docker Documentation')}
+                </a> })}
               </li>
             </ul>
           </div>
 
           <div className="p-6 bg-gradient-to-br from-green-500/10 to-blue-500/10 border border-green-500/30 rounded-lg">
-            <h3 className="font-medium text-white mb-2 text-lg">You&apos;re Ready!</h3>
+            <h3 className="font-medium text-white mb-2 text-lg">{t("You're Ready!")}</h3>
             <p className="text-sm text-gray-300">
-              You have the most powerful AI development environment possible - a fully connected peer mesh network. Start creating agents and explore all the features AI Maestro offers!
+              {t('You have the most powerful AI development environment possible - a fully connected peer mesh network. Start creating agents and explore all the features AI Maestro offers!')}
             </p>
           </div>
         </div>
@@ -397,7 +395,7 @@ CMD ["tmux", "new-session", "-s", "docker-agent", "-d", "claude"]`}
             className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors mb-4"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back to use cases
+            {t('Back to use cases')}
           </button>
 
           <div className="flex items-center justify-between">
@@ -406,8 +404,8 @@ CMD ["tmux", "new-session", "-s", "docker-agent", "-d", "claude"]`}
                 <Zap className="w-5 h-5 text-red-400" />
               </div>
               <div>
-                <h1 className="text-2xl font-bold text-white">Advanced Setup</h1>
-                <p className="text-sm text-gray-400">Full peer mesh with all features</p>
+                <h1 className="text-2xl font-bold text-white">{t('Advanced Setup')}</h1>
+                <p className="text-sm text-gray-400">{t('Full peer mesh with all features')}</p>
               </div>
             </div>
 
@@ -435,7 +433,7 @@ CMD ["tmux", "new-session", "-s", "docker-agent", "-d", "claude"]`}
               <StepIcon className="w-6 h-6 text-red-400" />
             </div>
             <div>
-              <p className="text-sm text-gray-400">Step {currentStep + 1} of {steps.length}</p>
+              <p className="text-sm text-gray-400">{t('Step {currentStep} of {n}', { currentStep: currentStep + 1, n: steps.length })}</p>
               <h2 className="text-xl font-semibold text-white">{currentStepData.title}</h2>
             </div>
           </div>
@@ -450,7 +448,7 @@ CMD ["tmux", "new-session", "-s", "docker-agent", "-d", "claude"]`}
               disabled={currentStep === 0}
               className="px-4 py-2 text-sm font-medium text-gray-300 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              Previous
+              {t('Previous')}
             </button>
 
             <div className="flex items-center gap-3">
@@ -463,13 +461,13 @@ CMD ["tmux", "new-session", "-s", "docker-agent", "-d", "claude"]`}
                     className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-300 hover:text-white transition-colors"
                   >
                     <Book className="w-4 h-4" />
-                    Read Full Guide
+                    {t('Read Full Guide')}
                   </a>
                   <button
                     onClick={onComplete}
                     className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors text-sm font-medium"
                   >
-                    Complete Onboarding
+                    {t('Complete Onboarding')}
                   </button>
                 </>
               ) : (
@@ -477,7 +475,7 @@ CMD ["tmux", "new-session", "-s", "docker-agent", "-d", "claude"]`}
                   onClick={handleNext}
                   className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors text-sm font-medium"
                 >
-                  Next Step
+                  {t('Next Step')}
                 </button>
               )}
             </div>

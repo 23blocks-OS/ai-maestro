@@ -13,6 +13,7 @@ import { isSelfHost } from '@/lib/host-kind'
 import { startRecording } from '@/lib/wav-encode'
 import type { Host } from '@/types/host'
 import type { MeshPerson } from '@/hooks/usePeople'
+import { getT, rich, useT } from '@/lib/i18n'
 
 export interface Kiosk { agentId: string; agentName: string; key: string; name: string; online: boolean; board: boolean }
 export interface VoiceHost {
@@ -26,7 +27,7 @@ const baseOf = (h: Host) => (isSelfHost(h) ? '' : h.url.replace(/\/$/, ''))
 async function json(url: string, init?: RequestInit) {
   const res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } })
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.message || `Failed (${res.status})`)
+  if (!res.ok) throw new Error(body.message || getT()('Failed ({status})', { status: res.status }))
   return body
 }
 
@@ -57,13 +58,14 @@ export function useVoiceHosts(hosts: Host[]) {
 
 /** `dashboard` or `device:<key>`, as people read it */
 function microphoneName(source: string, h: VoiceHost) {
-  if (source === 'dashboard') return 'a computer'
+  if (source === 'dashboard') return getT()('a computer')
   const key = source.replace(/^device:/, '')
-  return h.kiosks.find(k => k.key === key)?.name ?? 'a device'
+  return h.kiosks.find(k => k.key === key)?.name ?? getT()('a device')
 }
 
 /** Where a person is known by voice: one line per host that keeps a voiceprint, each with its delete */
 export function VoiceStatus({ person, voiceHosts, onEnroll, onChanged }: { person: MeshPerson; voiceHosts: VoiceHost[]; onEnroll: () => void; onChanged: () => void }) {
+  const t = useT()
   const held = voiceHosts.filter(h => h.voiceprints.some(v => v.personId === person.id))
   const remove = async (h: VoiceHost) => {
     try { await json(`${h.base}/api/voiceprints/${person.id}`, { method: 'DELETE' }) } catch { /* the reload shows what is left */ }
@@ -79,7 +81,7 @@ export function VoiceStatus({ person, voiceHosts, onEnroll, onChanged }: { perso
   }, [stale, person.id, person.displayName])
 
   if (!voiceHosts.some(h => h.ready)) {
-    return <p className="text-xs text-gray-500">No host can keep voiceprints yet: run <code className="text-gray-400">scripts/install-voice.sh</code> on the host your agents listen from.</p>
+    return <p className="text-xs text-gray-500">{rich(t('No host can keep voiceprints yet: run {code} on the host your agents listen from.'), { code: <code className="text-gray-400">scripts/install-voice.sh</code> })}</p>
   }
   return (
     <div className="space-y-2">
@@ -89,19 +91,19 @@ export function VoiceStatus({ person, voiceHosts, onEnroll, onChanged }: { perso
         return (
           <div key={h.hostId} className="flex items-center gap-2 text-xs">
             <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0" />
-            <span className="text-gray-200">Known by voice on {h.hostName}</span>
-            <span className="text-gray-500 min-w-0 truncate">{mics.length ? `from ${mics.join(' and ')}` : `since ${new Date(v.enrolledAt).toLocaleDateString()}`}</span>
-            <button onClick={() => remove(h)} className="ml-auto p-1 rounded text-gray-500 hover:text-red-300 hover:bg-gray-800" title="Delete this voiceprint" aria-label={`Delete the voiceprint on ${h.hostName}`}>
+            <span className="text-gray-200">{t('Known by voice on {hostName}', { hostName: h.hostName })}</span>
+            <span className="text-gray-500 min-w-0 truncate">{mics.length ? t('from {mics}', { mics: mics.join(t(' and ')) }) : t('since {date}', { date: new Date(v.enrolledAt).toLocaleDateString(t.locale()) })}</span>
+            <button onClick={() => remove(h)} className="ml-auto p-1 rounded text-gray-500 hover:text-red-300 hover:bg-gray-800" title={t('Delete this voiceprint')} aria-label={t('Delete the voiceprint on {hostName}', { hostName: h.hostName })}>
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           </div>
         )
       })}
-      {held.length === 0 && <p className="text-xs text-gray-400">Agents cannot tell {person.displayName}&apos;s voice from anyone else&apos;s yet.</p>}
-      {held.length > 0 && <p className="text-[11px] text-gray-500">Each microphone sounds different. Add the one an agent hears {person.displayName} through (a toy, a kiosk) so it can tell the voice there too.</p>}
+      {held.length === 0 && <p className="text-xs text-gray-400">{t("Agents cannot tell {name}'s voice from anyone else's yet.", { name: person.displayName })}</p>}
+      {held.length > 0 && <p className="text-[11px] text-gray-500">{t('Each microphone sounds different. Add the one an agent hears {name} through (a toy, a kiosk) so it can tell the voice there too.', { name: person.displayName })}</p>}
       {person.active && (
         <button onClick={onEnroll} className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md bg-violet-600 text-white hover:bg-violet-700">
-          <Mic className="w-3.5 h-3.5" /> {held.length ? 'Add a microphone' : 'Enroll voice'}
+          <Mic className="w-3.5 h-3.5" /> {held.length ? t('Add a microphone') : t('Enroll voice')}
         </button>
       )}
     </div>
@@ -123,6 +125,7 @@ type Phase =
  * person talks to the device (a board needs its wake phrase first).
  */
 export function VoiceEnrollPanel({ person, voiceHosts, onClose }: { person: MeshPerson; voiceHosts: VoiceHost[]; onClose: () => void }) {
+  const t = useT()
   const ready = voiceHosts.filter(h => h.ready)
   const sources: Source[] = [
     ...(ready.length ? [{ kind: 'computer' as const, hosts: ready }] : []),
@@ -151,7 +154,7 @@ export function VoiceEnrollPanel({ person, voiceHosts, onClose }: { person: Mesh
   const status = phase.at === 'sentence' ? phase.status : null
   const targets = !source ? [] : source.kind === 'computer' ? source.hosts : [source.h]
   const sentences = targets[0]?.sentences ?? []
-  const where = targets.map(h => h.hostName).join(' and ')
+  const where = targets.map(h => h.hostName).join(t(' and '))
   const consentTexts = [...new Set(targets.map(h => h.consentText))]
 
   // The meter and the clock while recording; the countdown while a device waits
@@ -214,7 +217,7 @@ export function VoiceEnrollPanel({ person, voiceHosts, onClose }: { person: Mesh
       setPhase({ at: 'sentence', index, status: 'recording' })
     } catch (e) {
       const denied = (e as Error).name === 'NotAllowedError'
-      setPhase({ at: 'sentence', index, status: 'idle', error: denied ? 'The browser was not allowed to use the microphone. Allow it in the address bar, then press Record again.' : (e as Error).message })
+      setPhase({ at: 'sentence', index, status: 'idle', error: denied ? t('The browser was not allowed to use the microphone. Allow it in the address bar, then press Record again.') : (e as Error).message })
     }
   }
 
@@ -235,51 +238,51 @@ export function VoiceEnrollPanel({ person, voiceHosts, onClose }: { person: Mesh
     onClose()
   }
 
-  const label = (s: Source) => s.kind === 'computer' ? "This computer's microphone" : `${s.k.name} (${s.k.agentName}'s device, kept on ${s.h.hostName} only)`
+  const label = (s: Source) => s.kind === 'computer' ? t("This computer's microphone") : t("{device} ({agent}'s device, kept on {host} only)", { device: s.k.name, agent: s.k.agentName, host: s.h.hostName })
 
   return (
-    <section className="rounded-lg border border-violet-500/30 bg-violet-500/5 p-4 space-y-4" data-testid="voice-enroll" aria-label={`Voice enrollment for ${person.displayName}`}>
+    <section className="rounded-lg border border-violet-500/30 bg-violet-500/5 p-4 space-y-4" data-testid="voice-enroll" aria-label={t('Voice enrollment for {name}', { name: person.displayName })}>
       <div className="flex items-center gap-2">
         <Mic className="w-4 h-4 text-violet-300" />
-        <h3 className="text-sm font-medium text-gray-100">Teach your agents {person.displayName}&apos;s voice</h3>
-        <button onClick={cancel} className="ml-auto p-1 rounded text-gray-400 hover:text-gray-100 hover:bg-gray-800" aria-label="Cancel enrollment"><X className="w-4 h-4" /></button>
+        <h3 className="text-sm font-medium text-gray-100">{t("Teach your agents {name}'s voice", { name: person.displayName })}</h3>
+        <button onClick={cancel} className="ml-auto p-1 rounded text-gray-400 hover:text-gray-100 hover:bg-gray-800" aria-label={t('Cancel enrollment')}><X className="w-4 h-4" /></button>
       </div>
 
-      {!source && <p className="text-xs text-gray-400">No host can keep voiceprints yet: run <code>scripts/install-voice.sh</code> on the host your agents listen from.</p>}
+      {!source && <p className="text-xs text-gray-400">{rich(t('No host can keep voiceprints yet: run {code} on the host your agents listen from.'), { code: <code>scripts/install-voice.sh</code> })}</p>}
 
       {source && phase.at === 'consent' && (
         <div className="space-y-3 text-xs">
           <label className="block space-y-1">
-            <span className="text-gray-400">Record with</span>
+            <span className="text-gray-400">{t('Record with')}</span>
             <select value={chosen ? pick : -1} onChange={e => setChoice({ pick: Number(e.target.value), chosen: true })} className="block w-full max-w-sm bg-gray-800 text-gray-100 rounded-md px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500">
-              {!chosen && <option value={-1} disabled>Choose the microphone you will speak into</option>}
+              {!chosen && <option value={-1} disabled>{t('Choose the microphone you will speak into')}</option>}
               {sources.map((s, i) => <option key={i} value={i}>{label(s)}</option>)}
             </select>
           </label>
           {consentTexts.map((text, n) => (
             <blockquote key={n} className="border-l-2 border-gray-700 pl-3 text-gray-300 whitespace-pre-wrap">
-              {consentTexts.length > 1 && <span className="block text-[11px] text-gray-500 mb-1">On {targets.filter(h => h.consentText === text).map(h => h.hostName).join(' and ')}:</span>}
+              {consentTexts.length > 1 && <span className="block text-[11px] text-gray-500 mb-1">{t('On {hosts}:', { hosts: targets.filter(h => h.consentText === text).map(h => h.hostName).join(t(' and ')) })}</span>}
               {text}
             </blockquote>
           ))}
           <label className="flex items-start gap-2 text-gray-200">
             <input type="checkbox" checked={agreed} onChange={e => setAgreed(e.target.checked)} className="mt-0.5" />
-            <span>{person.displayName} agreed to {consentTexts.length > 1 ? 'these' : 'this'}</span>
+            <span>{consentTexts.length > 1 ? t('{name} agreed to these', { name: person.displayName }) : t('{name} agreed to this', { name: person.displayName })}</span>
           </label>
           <div className="flex gap-2">
-            <button onClick={() => { got.current = {}; setPhase({ at: 'sentence', index: 0, status: 'idle' }) }} disabled={!agreed || !chosen} className="px-3 py-1.5 rounded-md bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-40">Continue</button>
-            <button onClick={cancel} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 hover:bg-gray-700">Cancel</button>
+            <button onClick={() => { got.current = {}; setPhase({ at: 'sentence', index: 0, status: 'idle' }) }} disabled={!agreed || !chosen} className="px-3 py-1.5 rounded-md bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-40">{t('Continue')}</button>
+            <button onClick={cancel} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 hover:bg-gray-700">{t('Cancel')}</button>
           </div>
-          <p className="text-[11px] text-gray-500">Only the voiceprint is kept, on {where}; the recordings are not. The consent text is set in Settings, Voice.</p>
+          <p className="text-[11px] text-gray-500">{t('Only the voiceprint is kept, on {where}; the recordings are not. The consent text is set in Settings, Voice.', { where })}</p>
         </div>
       )}
 
       {source && phase.at === 'sentence' && (
         <div className="space-y-3">
-          <div className="flex items-center gap-1.5" aria-label={`Sentence ${index + 1} of ${sentences.length}`}>
+          <div className="flex items-center gap-1.5" aria-label={t('Sentence {n} of {total}', { n: index + 1, total: sentences.length })}>
             {sentences.map((_, i) => <span key={i} className={`h-1 flex-1 rounded-full ${i < index ? 'bg-violet-400' : i === index ? 'bg-violet-400/50' : 'bg-gray-700'}`} />)}
           </div>
-          <p className="text-[11px] text-gray-500">Sentence {index + 1} of {sentences.length}</p>
+          <p className="text-[11px] text-gray-500">{t('Sentence {n} of {total}', { n: index + 1, total: sentences.length })}</p>
           <p className="text-lg leading-snug text-gray-50">&ldquo;{sentences[index]}&rdquo;</p>
 
           {status === 'recording' && (
@@ -291,27 +294,27 @@ export function VoiceEnrollPanel({ person, voiceHosts, onClose }: { person: Mesh
           )}
           {status === 'waiting' && (
             <p className="text-xs text-gray-300">{source.kind === 'device' && source.k.board
-              ? `Say the wake phrase to ${source.k.name}, wait for it, then read the sentence. ${Math.max(0, BOARD_WAIT_S - seconds)}s left.`
-              : 'Read the sentence at the device now.'}</p>
+              ? t('Say the wake phrase to {device}, wait for it, then read the sentence. {n}s left.', { device: source.k.name, n: Math.max(0, BOARD_WAIT_S - seconds) })
+              : t('Read the sentence at the device now.')}</p>
           )}
-          {status === 'checking' && <p className="text-xs text-gray-400">Checking the recording…</p>}
+          {status === 'checking' && <p className="text-xs text-gray-400">{t('Checking the recording…')}</p>}
           {phase.at === 'sentence' && phase.error && <p className="text-xs text-red-300" role="alert">{serverText(phase.error)}</p>}
 
           <div className="flex gap-2">
             {status === 'recording'
-              ? <button onClick={finish} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-gray-100 text-gray-900 hover:bg-white text-xs font-medium"><Square className="w-3 h-3" /> Done</button>
-              : <button onClick={record} disabled={status !== 'idle'} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-40 text-xs"><Mic className="w-3.5 h-3.5" /> {phase.error ? 'Record again' : 'Record'}</button>}
-            <button onClick={cancel} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 hover:bg-gray-700 text-xs">Cancel</button>
+              ? <button onClick={finish} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-gray-100 text-gray-900 hover:bg-white text-xs font-medium"><Square className="w-3 h-3" /> {t('Done')}</button>
+              : <button onClick={record} disabled={status !== 'idle'} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-40 text-xs"><Mic className="w-3.5 h-3.5" /> {phase.error ? t('Record again') : t('Record')}</button>}
+            <button onClick={cancel} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 hover:bg-gray-700 text-xs">{t('Cancel')}</button>
           </div>
-          {status === 'idle' && source.kind === 'computer' && <p className="text-[11px] text-gray-500">Press Record, read the sentence aloud at a normal pace, then press Done.</p>}
+          {status === 'idle' && source.kind === 'computer' && <p className="text-[11px] text-gray-500">{t('Press Record, read the sentence aloud at a normal pace, then press Done.')}</p>}
         </div>
       )}
 
       {phase.at === 'done' && (
         <div className="space-y-3 text-xs">
-          <p className="text-emerald-300">Done. Agents on {where} now know {person.displayName}&apos;s voice.</p>
+          <p className="text-emerald-300">{t("Done. Agents on {where} now know {name}'s voice.", { where, name: person.displayName })}</p>
           {source?.kind === 'device' && <MarkDevice person={person} source={source} />}
-          <button onClick={onClose} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 hover:bg-gray-700">Close</button>
+          <button onClick={onClose} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 hover:bg-gray-700">{t('Close')}</button>
         </div>
       )}
     </section>
@@ -323,6 +326,7 @@ export function VoiceEnrollPanel({ person, voiceHosts, onClose }: { person: Mesh
  * the same setting as Speaks as on the agent's devices), and their voiceprint checks it. Asked, never assumed.
  */
 function MarkDevice({ person, source }: { person: MeshPerson; source: { h: VoiceHost; k: Kiosk } }) {
+  const t = useT()
   const [state, setState] = useState<'ask' | 'working' | 'marked' | 'skipped' | { error: string }>('ask')
   const agentUrl = `${source.h.base}/api/agents/${encodeURIComponent(source.k.agentId)}`
   // Already theirs: nothing to ask
@@ -345,16 +349,16 @@ function MarkDevice({ person, source }: { person: MeshPerson; source: { h: Voice
       setState({ error: (e as Error).message })
     }
   }
-  if (state === 'marked') return <p className="text-gray-300">{source.k.name} is now {person.displayName}&apos;s: {source.k.agentName} takes what is said there as theirs, and tells a different voice apart.</p>
+  if (state === 'marked') return <p className="text-gray-300">{t("{device} is now {name}'s: {agent} takes what is said there as theirs, and tells a different voice apart.", { device: source.k.name, name: person.displayName, agent: source.k.agentName })}</p>
   if (state === 'skipped') return null
   return (
     <div className="rounded-md border border-gray-700 p-3 space-y-2">
-      <p className="text-gray-200">Is {source.k.name} {person.displayName}&apos;s own?</p>
-      <p className="text-gray-500">Say yes only if {person.displayName} is the one who uses it. Then {source.k.agentName} treats what is said there as {person.displayName}, not as a guess. A voice that does not match is still flagged.</p>
+      <p className="text-gray-200">{t("Is {device} {name}'s own?", { device: source.k.name, name: person.displayName })}</p>
+      <p className="text-gray-500">{t('Say yes only if {name} is the one who uses it. Then {agent} treats what is said there as {name}, not as a guess. A voice that does not match is still flagged.', { name: person.displayName, agent: source.k.agentName })}</p>
       {typeof state === 'object' && <p role="alert" className="text-red-300">{serverText(state.error)}</p>}
       <div className="flex gap-2">
-        <button onClick={mark} disabled={state === 'working'} className="px-3 py-1.5 rounded-md bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-40">Yes, it is {person.displayName}&apos;s</button>
-        <button onClick={() => setState('skipped')} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 hover:bg-gray-700">No, others use it too</button>
+        <button onClick={mark} disabled={state === 'working'} className="px-3 py-1.5 rounded-md bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-40">{t("Yes, it is {name}'s", { name: person.displayName })}</button>
+        <button onClick={() => setState('skipped')} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 hover:bg-gray-700">{t('No, others use it too')}</button>
       </div>
     </div>
   )

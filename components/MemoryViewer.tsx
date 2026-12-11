@@ -7,7 +7,8 @@ import {
   ChevronDown, RefreshCw, Lightbulb, Settings, FileText, Heart,
   GitBranch, Zap, ArrowRight, Clock, TrendingUp, AlertCircle, Play
 } from 'lucide-react'
-import MemoryEntityGraph, { type EntityNode, type EntityLink } from '@/components/memory/MemoryEntityGraph'
+import MemoryEntityGraph, { ENTITY_TYPE_LABELS, type EntityNode, type EntityLink } from '@/components/memory/MemoryEntityGraph'
+import { getT, msg, useT } from '@/lib/i18n'
 
 // Types
 interface Memory {
@@ -121,7 +122,28 @@ const RELATIONSHIP_COLORS: Record<string, string> = {
   supersedes: '#f59e0b'   // amber
 }
 
+/** Stored words (category, tier, entity type, relationship), as they show */
+const WORDS: Record<string, string> = {
+  ...ENTITY_TYPE_LABELS,
+  fact: msg('fact'),
+  decision: msg('decision'),
+  preference: msg('preference'),
+  pattern: msg('pattern'),
+  insight: msg('insight'),
+  reasoning: msg('reasoning'),
+  warm: msg('warm'),
+  long: msg('long||memory tier'),
+  recurring: msg('recurring'),
+  faded: msg('faded'),
+  leads_to: msg('leads to'),
+  contradicts: msg('contradicts'),
+  supports: msg('supports'),
+  supersedes: msg('supersedes'),
+}
+const word = (stored: string) => getT()(WORDS[stored] ?? stored)
+
 export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }: MemoryViewerProps) {
+  const t = useT()
   const [view, setView] = useState<'list' | 'graph'>('list')
   const [graphMode, setGraphMode] = useState<'entities' | 'memories'>('entities')
   const [entityFocus, setEntityFocus] = useState<string | null>(null)
@@ -282,7 +304,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
     } catch (error) {
       setConsolidationResult({
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to consolidate'
+        error: error instanceof Error ? error.message : t('Failed to consolidate')
       })
     } finally {
       setConsolidating(false)
@@ -349,7 +371,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
 
   // Handle delete
   const deleteMemory = async (memoryId: string) => {
-    if (!confirm('Are you sure you want to delete this memory?')) return
+    if (!confirm(t('Are you sure you want to delete this memory?'))) return
 
     try {
       const response = await fetch(`${hostUrl}/api/agents/${agentId}/memory/long-term?id=${memoryId}`, {
@@ -376,9 +398,9 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
             <Brain className="w-5 h-5 text-purple-400" />
           </div>
           <div>
-            <div className="text-sm font-medium text-gray-200">Memory Consolidation</div>
+            <div className="text-sm font-medium text-gray-200">{t('Memory Consolidation')}</div>
             <div className="text-xs text-gray-400">
-              Extract long-term memories from your conversations
+              {t('Extract long-term memories from your conversations')}
             </div>
           </div>
         </div>
@@ -393,12 +415,12 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
               <div className="animate-spin">
                 <RefreshCw className="w-4 h-4" />
               </div>
-              Consolidating...
+              {t('Consolidating...')}
             </>
           ) : (
             <>
               <Play className="w-4 h-4" />
-              Consolidate Now
+              {t('Consolidate Now')}
             </>
           )}
         </button>
@@ -418,21 +440,21 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
                 <span>
                   {consolidationResult.notice || (
                     <>
-                      {consolidationResult.memoriesCreated || 0} new memories, {consolidationResult.memoriesReinforced || 0} came up again
-                      {consolidationResult.chunksClassified !== undefined && ` (from ${consolidationResult.chunksClassified} passages)`}
-                      {consolidationResult.promoted ? `; ${consolidationResult.promoted} promoted to long-term` : ''}
-                      {consolidationResult.entitiesCreated ? `; ${consolidationResult.entitiesCreated} new entities` : ''}
-                      {consolidationResult.cardsRejected ? `; ${consolidationResult.cardsRejected} unsupported cards dropped` : ''}
+                      {t('{n} new memories, {again} came up again', { n: consolidationResult.memoriesCreated || 0, again: consolidationResult.memoriesReinforced || 0 })}
+                      {consolidationResult.chunksClassified !== undefined && t(' (from {n} passages)', { n: consolidationResult.chunksClassified })}
+                      {consolidationResult.promoted ? t('; {n} promoted to long-term', { n: consolidationResult.promoted }) : ''}
+                      {consolidationResult.entitiesCreated ? t('; {n} new entities', { n: consolidationResult.entitiesCreated }) : ''}
+                      {consolidationResult.cardsRejected ? t('; {n} unsupported cards dropped', { n: consolidationResult.cardsRejected }) : ''}
                       {consolidationResult.provider && ` (${consolidationResult.provider})`}
                     </>
                   )}
                 </span>
               </div>
               {consolidationResult.cardsDeferred && (
-                <div className="text-gray-400 pl-6">Card writing paused (Claude usage limit or not available); those exchanges are read again on the next run.</div>
+                <div className="text-gray-400 pl-6">{t('Card writing paused (Claude usage limit or not available); those exchanges are read again on the next run.')}</div>
               )}
               {consolidationResult.moreRemaining && (
-                <div className="text-gray-400 pl-6">More history left to process. It continues on the next run, or click Consolidate again.</div>
+                <div className="text-gray-400 pl-6">{t('More history left to process. It continues on the next run, or click Consolidate again.')}</div>
               )}
               {consolidationResult.error && (
                 <div className="flex items-start gap-2 text-amber-400 pl-6">
@@ -444,7 +466,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
           ) : (
             <div className="flex items-center gap-2 text-sm text-red-400">
               <AlertCircle className="w-4 h-4" />
-              <span>{consolidationResult.error || 'Consolidation failed'}</span>
+              <span>{consolidationResult.error || t('Consolidation failed')}</span>
             </div>
           )}
         </div>
@@ -457,22 +479,22 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
             {/* Faded memories (raw passages, one-offs) are hidden from the list, so count them apart */}
             <div className="text-2xl font-bold text-gray-100">{stats.total_memories - (stats.by_tier?.faded || 0)}</div>
             <div className="text-xs text-gray-400">
-              Memories{stats.by_tier?.faded ? ` · ${stats.by_tier.faded} faded` : ''}
+              {t('Memories')}{stats.by_tier?.faded ? t.n(stats.by_tier.faded, ' · {n} faded', ' · {n} faded') : ''}
             </div>
           </div>
           <div className="bg-gray-800/50 rounded-lg p-3 border border-gray-700">
             <div className="text-2xl font-bold text-gray-100">{stats.total_reinforcements}</div>
-            <div className="text-xs text-gray-400">Reinforcements</div>
+            <div className="text-xs text-gray-400">{t('Reinforcements')}</div>
           </div>
           <div className="bg-gray-800/50 rounded-lg p-3 border border-gray-700">
             <div className="text-2xl font-bold text-gray-100">{(stats.average_confidence * 100).toFixed(0)}%</div>
-            <div className="text-xs text-gray-400">Avg Confidence</div>
+            <div className="text-xs text-gray-400">{t('Avg Confidence')}</div>
           </div>
           <div className="bg-gray-800/50 rounded-lg p-3 border border-gray-700">
             <div className="text-2xl font-bold text-gray-100">
-              {stats.last_consolidation ? new Date(stats.last_consolidation.timestamp).toLocaleDateString() : 'Never'}
+              {stats.last_consolidation ? new Date(stats.last_consolidation.timestamp).toLocaleDateString(t.locale()) : t('Never')}
             </div>
-            <div className="text-xs text-gray-400">Last Consolidation</div>
+            <div className="text-xs text-gray-400">{t('Last Consolidation')}</div>
           </div>
         </div>
       )}
@@ -489,7 +511,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
             }`}
           >
             <List className="w-4 h-4" />
-            List
+            {t('List')}
           </button>
           <button
             onClick={() => setView('graph')}
@@ -500,7 +522,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
             }`}
           >
             <Share2 className="w-4 h-4" />
-            Graph
+            {t('Graph')}
           </button>
         </div>
 
@@ -513,7 +535,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && fetchMemories()}
-              placeholder="Search memories..."
+              placeholder={t('Search memories...')}
               className="pl-10 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-gray-100 text-sm placeholder-gray-500 focus:outline-none focus:border-blue-500 w-64"
             />
           </div>
@@ -529,7 +551,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
               }`}
             >
               <Filter className="w-4 h-4" />
-              {categoryFilter || 'All'}
+              {categoryFilter ? word(categoryFilter) : t('All')}
               <ChevronDown className="w-4 h-4" />
             </button>
 
@@ -541,7 +563,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
                     !categoryFilter ? 'text-blue-400' : 'text-gray-300'
                   }`}
                 >
-                  All Categories
+                  {t('All Categories')}
                 </button>
                 {categories.map(cat => (
                   <button
@@ -552,7 +574,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
                     }`}
                   >
                     <span style={{ color: CATEGORY_COLORS[cat] }}>{CATEGORY_ICONS[cat]}</span>
-                    <span className="capitalize">{cat}</span>
+                    <span className="capitalize">{word(cat)}</span>
                     {stats?.by_category[cat] && (
                       <span className="ml-auto text-xs text-gray-500">{stats.by_category[cat]}</span>
                     )}
@@ -577,7 +599,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
         <div className="space-y-2">
         <label className="flex items-center gap-2 text-xs text-gray-500 cursor-pointer select-none w-fit">
           <input type="checkbox" checked={showFaded} onChange={e => setShowFaded(e.target.checked)} className="accent-gray-500" />
-          Show faded memories (seen once and never used, or raw passages from before cards)
+          {t('Show faded memories (seen once and never used, or raw passages from before cards)')}
         </label>
         <MemoryList
           memories={memories}
@@ -598,7 +620,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
                 onClick={() => setGraphMode(mode)}
                 className={`px-3 py-1 rounded-md capitalize ${graphMode === mode ? 'bg-gray-700 text-gray-100' : 'text-gray-400 hover:text-gray-200'}`}
               >
-                {mode}
+                {mode === 'entities' ? t('entities') : t('memories')}
               </button>
             ))}
           </div>
@@ -608,7 +630,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
               <div className="xl:col-span-2 h-[70vh] flex flex-col">
                 {entityFocus && (
                   <div className="flex items-center gap-2 text-xs text-gray-400 mb-1">
-                    <button onClick={() => setEntityFocus(null)} className="hover:text-gray-200">← All entities</button>
+                    <button onClick={() => setEntityFocus(null)} className="hover:text-gray-200">{t('← All entities')}</button>
                     <span>/</span>
                     <span className="text-gray-200">{entityFocus}</span>
                   </div>
@@ -643,14 +665,14 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
                 <Edit2 className="w-5 h-5 text-blue-400" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-gray-100">Edit Memory</h3>
-                <p className="text-sm text-gray-400">Correct or update this memory</p>
+                <h3 className="text-lg font-semibold text-gray-100">{t('Edit Memory')}</h3>
+                <p className="text-sm text-gray-400">{t('Correct or update this memory')}</p>
               </div>
             </div>
 
             {/* Category Selector */}
             <div className="mb-4">
-              <label className="text-xs font-medium text-gray-400 mb-2 block">Category</label>
+              <label className="text-xs font-medium text-gray-400 mb-2 block">{t('Category')}</label>
               <div className="flex flex-wrap gap-2">
                 {categories.map(cat => (
                   <button
@@ -663,7 +685,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
                     }`}
                   >
                     <span style={{ color: CATEGORY_COLORS[cat] }}>{CATEGORY_ICONS[cat]}</span>
-                    <span className="capitalize">{cat}</span>
+                    <span className="capitalize">{word(cat)}</span>
                   </button>
                 ))}
               </div>
@@ -671,7 +693,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
 
             {/* Content */}
             <div className="mb-4">
-              <label className="text-xs font-medium text-gray-400 mb-2 block">Content</label>
+              <label className="text-xs font-medium text-gray-400 mb-2 block">{t('Content')}</label>
               <textarea
                 value={editContent}
                 onChange={(e) => setEditContent(e.target.value)}
@@ -685,7 +707,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
                 onClick={cancelEdit}
                 className="flex-1 px-4 py-2 bg-gray-800 text-gray-300 rounded-lg hover:bg-gray-700 transition-all"
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 onClick={saveEdit}
@@ -698,12 +720,12 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
                     <div className="animate-spin">
                       <RefreshCw className="w-4 h-4" />
                     </div>
-                    Saving...
+                    {t('Saving...')}
                   </>
                 ) : (
                   <>
                     <Save className="w-4 h-4" />
-                    Save Changes
+                    {t('Save Changes')}
                   </>
                 )}
               </button>
@@ -717,10 +739,10 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
 
 // Memory List Component
 const ACTION_LABELS: Record<string, string> = {
-  decided: 'decided', rejected: 'rejected', prefers: 'prefers', fixed: 'fixed',
-  found_bug: 'found bug', discovered: 'discovered', configured: 'configured',
-  deployed: 'deployed', replaced: 'replaced', requires: 'requires',
-  explained: 'explained', planned: 'planned', other: 'noted',
+  decided: msg('decided'), rejected: msg('rejected'), prefers: msg('prefers'), fixed: msg('fixed'),
+  found_bug: msg('found bug'), discovered: msg('discovered'), configured: msg('configured'),
+  deployed: msg('deployed'), replaced: msg('replaced'), requires: msg('requires'),
+  explained: msg('explained'), planned: msg('planned'), other: msg('noted'),
 }
 
 /**
@@ -730,6 +752,7 @@ const ACTION_LABELS: Record<string, string> = {
  * passage itself.
  */
 function MemoryBody({ memory }: { memory: Memory }) {
+  const t = useT()
   const [showSource, setShowSource] = useState(false)
   const card = memory.card?.status === 'done' ? memory.card : null
 
@@ -738,7 +761,7 @@ function MemoryBody({ memory }: { memory: Memory }) {
       <>
         <p className="text-gray-200 text-sm mb-2 whitespace-pre-wrap">{memory.content}</p>
         {memory.context && (
-          <p className="text-gray-500 text-xs italic mb-2">Context: {memory.context}</p>
+          <p className="text-gray-500 text-xs italic mb-2">{t('Context: {context}', { context: memory.context })}</p>
         )}
       </>
     )
@@ -748,7 +771,7 @@ function MemoryBody({ memory }: { memory: Memory }) {
     <>
       <div className="flex items-start gap-2 mb-2">
         <span className="text-[10px] uppercase tracking-wide text-gray-400 border border-gray-600 rounded px-1.5 py-0.5 flex-shrink-0 mt-0.5">
-          {ACTION_LABELS[card.action] || card.action}
+          {t(ACTION_LABELS[card.action] || card.action)}
         </span>
         <p className="text-gray-100 text-sm">{card.statement}</p>
       </div>
@@ -759,7 +782,7 @@ function MemoryBody({ memory }: { memory: Memory }) {
               key={`${e.name}-${e.type}`}
               className="text-xs px-2 py-0.5 rounded-full border"
               style={{ borderColor: `${ENTITY_COLORS[e.type] || '#6b7280'}60`, color: ENTITY_COLORS[e.type] || '#9ca3af' }}
-              title={e.type}
+              title={word(e.type)}
             >
               {e.name}
             </span>
@@ -770,7 +793,7 @@ function MemoryBody({ memory }: { memory: Memory }) {
         onClick={() => setShowSource(v => !v)}
         className="text-xs text-gray-500 hover:text-gray-300 mb-2"
       >
-        {showSource ? 'Hide evidence' : `Show evidence${memory.evidence?.length ? ` (${memory.evidence.length})` : ''}`}
+        {showSource ? t('Hide evidence') : t('Show evidence') + (memory.evidence?.length ? ` (${memory.evidence.length})` : '')}
       </button>
       {showSource && (
         <div className="mb-2 space-y-2">
@@ -780,7 +803,7 @@ function MemoryBody({ memory }: { memory: Memory }) {
           ).map((ev, i) => (
             <div key={i} className="p-2 rounded bg-gray-900/60 border border-gray-700">
               <p className="text-gray-300 text-xs whitespace-pre-wrap">{ev.passage}</p>
-              {ev.ts && <p className="text-gray-500 text-[11px] mt-1">{new Date(ev.ts).toLocaleString()}</p>}
+              {ev.ts && <p className="text-gray-500 text-[11px] mt-1">{new Date(ev.ts).toLocaleString(t.locale())}</p>}
             </div>
           ))}
         </div>
@@ -807,6 +830,7 @@ function MemoryList({
   onEdit: (memory: Memory) => void
   onDelete: (memoryId: string) => void
 }) {
+  const t = useT()
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -822,8 +846,8 @@ function MemoryList({
     return (
       <div className="flex flex-col items-center justify-center py-12 text-gray-400">
         <Brain className="w-12 h-12 mb-3 opacity-50" />
-        <p className="text-lg font-medium">No memories found</p>
-        <p className="text-sm">Trigger a consolidation to extract memories from conversations</p>
+        <p className="text-lg font-medium">{t('No memories found')}</p>
+        <p className="text-sm">{t('Trigger a consolidation to extract memories from conversations')}</p>
       </div>
     )
   }
@@ -856,15 +880,15 @@ function MemoryList({
                     color: CATEGORY_COLORS[memory.category]
                   }}
                 >
-                  {memory.category}
+                  {word(memory.category)}
                 </span>
                 <span className={`text-xs ${memory.tier === 'recurring' ? 'text-emerald-400' : 'text-gray-500'}`}>
-                  {memory.tier}
+                  {word(memory.tier)}
                 </span>
                 {memory.reinforcement_count > 1 && (
-                  <span className="text-xs text-amber-400 flex items-center gap-1" title="Came up in this many distinct sessions">
+                  <span className="text-xs text-amber-400 flex items-center gap-1" title={t('Came up in this many distinct sessions')}>
                     <TrendingUp className="w-3 h-3" />
-                    seen in {memory.reinforcement_count} sessions
+                    {t.n(memory.reinforcement_count, 'seen in {n} sessions', 'seen in {n} sessions')}
                   </span>
                 )}
               </div>
@@ -874,12 +898,12 @@ function MemoryList({
               <div className="flex items-center gap-4 text-xs text-gray-500">
                 <span className="flex items-center gap-1">
                   <Zap className="w-3 h-3" />
-                  {(memory.confidence * 100).toFixed(0)}% confidence
+                  {t('{n}% confidence', { n: (memory.confidence * 100).toFixed(0) })}
                 </span>
                 {memory.created_at && (
                   <span className="flex items-center gap-1">
                     <Clock className="w-3 h-3" />
-                    {new Date(memory.created_at).toLocaleDateString()}
+                    {new Date(memory.created_at).toLocaleDateString(t.locale())}
                   </span>
                 )}
               </div>
@@ -887,7 +911,7 @@ function MemoryList({
               {/* Related memories */}
               {memory.related && memory.related.length > 0 && (
                 <div className="mt-3 pt-3 border-t border-gray-700">
-                  <p className="text-xs text-gray-500 mb-2">Related memories:</p>
+                  <p className="text-xs text-gray-500 mb-2">{t('Related memories:')}</p>
                   <div className="space-y-1">
                     {memory.related.slice(0, 3).map(rel => (
                       <div key={rel.memory_id} className="flex items-center gap-2 text-xs">
@@ -895,7 +919,7 @@ function MemoryList({
                           className="w-3 h-3"
                           style={{ color: RELATIONSHIP_COLORS[rel.relationship] || '#6b7280' }}
                         />
-                        <span className="text-gray-500">{rel.relationship}:</span>
+                        <span className="text-gray-500">{word(rel.relationship)}:</span>
                         <span className="text-gray-400 truncate">{rel.content}</span>
                       </div>
                     ))}
@@ -909,14 +933,14 @@ function MemoryList({
               <button
                 onClick={() => onEdit(memory)}
                 className="p-2 hover:bg-gray-700 rounded-lg transition-all text-gray-400 hover:text-blue-400"
-                title="Edit memory"
+                title={t('Edit memory')}
               >
                 <Edit2 className="w-4 h-4" />
               </button>
               <button
                 onClick={() => onDelete(memory.memory_id)}
                 className="p-2 hover:bg-gray-700 rounded-lg transition-all text-gray-400 hover:text-red-400"
-                title="Delete memory"
+                title={t('Delete memory')}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -926,14 +950,14 @@ function MemoryList({
       ))}
       {total !== null && (
         <div className="flex items-center justify-between pt-1 text-xs text-gray-500">
-          <span>Showing {memories.length} of {total}</span>
+          <span>{t('Showing {n} of {total}', { n: memories.length, total })}</span>
           {memories.length < total && (
             <button
               onClick={onLoadMore}
               disabled={loadingMore}
               className="px-3 py-1.5 rounded-lg border border-gray-700 text-gray-300 hover:border-gray-600 disabled:opacity-50"
             >
-              {loadingMore ? 'Loading…' : 'Load more'}
+              {loadingMore ? t('Loading…') : t('Load more')}
             </button>
           )}
         </div>
@@ -951,12 +975,13 @@ interface EntityDetail {
 
 /** Nothing selected: the entities this agent's memory is most about. */
 function TopEntities({ nodes, onSelect }: { nodes: EntityNode[]; onSelect: (name: string) => void }) {
+  const t = useT()
   const top = [...nodes].sort((a, b) => b.mention_count - a.mention_count).slice(0, 20)
   return (
     <div className="rounded-lg border border-gray-700 bg-gray-800/40 p-4 space-y-3">
       <div>
-        <div className="text-sm font-semibold text-gray-100">What this memory is about</div>
-        <div className="text-xs text-gray-500">{nodes.length} entities. Click one, here or in the graph, to see its relations and memories.</div>
+        <div className="text-sm font-semibold text-gray-100">{t('What this memory is about')}</div>
+        <div className="text-xs text-gray-500">{t.n(nodes.length, '{n} entities. Click one, here or in the graph, to see its relations and memories.', '{n} entities. Click one, here or in the graph, to see its relations and memories.')}</div>
       </div>
       <div className="space-y-1">
         {top.map(n => (
@@ -964,7 +989,7 @@ function TopEntities({ nodes, onSelect }: { nodes: EntityNode[]; onSelect: (name
             <span className="flex items-center gap-2 min-w-0">
               <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: ENTITY_COLORS[n.type] || '#6b7280' }} />
               <span className="truncate text-gray-200">{n.name}</span>
-              {n.hub && <span className="text-[10px] text-gray-500">hub</span>}
+              {n.hub && <span className="text-[10px] text-gray-500">{t('hub')}</span>}
             </span>
             <span className="text-xs text-gray-500 flex-shrink-0">{n.mention_count}</span>
           </button>
@@ -976,40 +1001,41 @@ function TopEntities({ nodes, onSelect }: { nodes: EntityNode[]; onSelect: (name
 
 /** One entity: what it relates to (click to walk the graph) and the memories behind it. */
 function EntityPanel({ detail, onSelect }: { detail: EntityDetail; onSelect: (name: string) => void }) {
+  const t = useT()
   const { entity, relations, memories } = detail
   return (
     <div className="rounded-lg border border-gray-700 bg-gray-800/40 p-4 space-y-3">
       <div>
         <div className="flex items-center gap-2">
           <span className="text-base font-semibold text-gray-100">{entity.name}</span>
-          <span className="text-xs px-2 py-0.5 rounded-full border" style={{ borderColor: `${ENTITY_COLORS[entity.type] || '#6b7280'}60`, color: ENTITY_COLORS[entity.type] || '#9ca3af' }}>{entity.type}</span>
-          <span className="text-xs text-gray-500">in {entity.mention_count} {entity.mention_count === 1 ? 'memory' : 'memories'}</span>
+          <span className="text-xs px-2 py-0.5 rounded-full border" style={{ borderColor: `${ENTITY_COLORS[entity.type] || '#6b7280'}60`, color: ENTITY_COLORS[entity.type] || '#9ca3af' }}>{word(entity.type)}</span>
+          <span className="text-xs text-gray-500">{t.n(entity.mention_count, 'in {n} memory', 'in {n} memories')}</span>
         </div>
-        {entity.aliases.length > 0 && <div className="text-xs text-gray-500 mt-1">also: {entity.aliases.join(', ')}</div>}
+        {entity.aliases.length > 0 && <div className="text-xs text-gray-500 mt-1">{t('also: {names}', { names: entity.aliases.join(', ') })}</div>}
       </div>
       {relations.length > 0 && (
         <div>
-          <div className="text-xs font-medium text-gray-400 mb-1">Relations</div>
+          <div className="text-xs font-medium text-gray-400 mb-1">{t('Relations')}</div>
           <div className="flex flex-col gap-1 text-sm">
             {relations.map((r, i) => (
               <div key={i} className={r.holds === false ? 'text-gray-500 line-through decoration-gray-600' : 'text-gray-300'}>
                 {r.direction === 'out'
                   ? <><span className="text-gray-500">{r.predicate.replace(/_/g, ' ')}</span>{' '}<button onClick={() => onSelect(r.name)} className="text-blue-400 hover:underline">{r.name}</button></>
-                  : <><button onClick={() => onSelect(r.name)} className="text-blue-400 hover:underline">{r.name}</button>{' '}<span className="text-gray-500">{r.predicate.replace(/_/g, ' ')} this</span></>}
-                {r.holds === false && <span className="ml-2 text-xs no-underline text-gray-500">no longer</span>}
-                {(r.weight || 0) > 1 && <span className="ml-2 text-xs text-amber-400">{r.weight} sessions</span>}
+                  : <><button onClick={() => onSelect(r.name)} className="text-blue-400 hover:underline">{r.name}</button>{' '}<span className="text-gray-500">{t('{relation} this', { relation: r.predicate.replace(/_/g, ' ') })}</span></>}
+                {r.holds === false && <span className="ml-2 text-xs no-underline text-gray-500">{t('no longer')}</span>}
+                {(r.weight || 0) > 1 && <span className="ml-2 text-xs text-amber-400">{t.n(r.weight || 0, '{n} sessions', '{n} sessions')}</span>}
               </div>
             ))}
           </div>
         </div>
       )}
       <div>
-        <div className="text-xs font-medium text-gray-400 mb-1">Memories</div>
+        <div className="text-xs font-medium text-gray-400 mb-1">{t('Memories')}</div>
         <div className="space-y-2">
           {memories.map(m => (
             <div key={m.memory_id} className="text-sm text-gray-200 border-l-2 pl-2" style={{ borderColor: CATEGORY_COLORS[m.category] || '#6b7280' }}>
               {m.card?.status === 'done' ? m.card.statement : m.content.slice(0, 300)}
-              {m.reinforcement_count > 1 && <span className="ml-2 text-xs text-amber-400">seen in {m.reinforcement_count} sessions</span>}
+              {m.reinforcement_count > 1 && <span className="ml-2 text-xs text-amber-400">{t.n(m.reinforcement_count, 'seen in {n} sessions', 'seen in {n} sessions')}</span>}
             </div>
           ))}
         </div>
@@ -1033,6 +1059,7 @@ function MemoryGraph({
   focusId?: string | null
   onNodeClick?: (node: GraphNode) => void
 }) {
+  const t = useT()
   const entityMode = mode === 'entities'
   const nodeColors = entityMode ? ENTITY_COLORS : CATEGORY_COLORS
   const linkColor = (rel: string) =>
@@ -1264,11 +1291,11 @@ function MemoryGraph({
     return (
       <div className="flex flex-col items-center justify-center py-12 bg-gray-800/30 rounded-lg border border-gray-700 text-gray-400">
         <Share2 className="w-12 h-12 mb-3 opacity-50" />
-        <p className="text-lg font-medium">No graph data</p>
+        <p className="text-lg font-medium">{t('No graph data')}</p>
         <p className="text-sm">
           {entityMode
-            ? 'Entities appear once memory cards are written (nightly, or Consolidate now)'
-            : 'Memories need relationships to form a graph'}
+            ? t('Entities appear once memory cards are written (nightly, or Consolidate now)')
+            : t('Memories need relationships to form a graph')}
         </p>
       </div>
     )
@@ -1288,26 +1315,26 @@ function MemoryGraph({
 
       {/* Legend */}
       <div className="absolute bottom-4 left-4 bg-gray-900/90 backdrop-blur-sm rounded-lg p-3 border border-gray-700">
-        <div className="text-xs font-medium text-gray-400 mb-2">{entityMode ? 'Entity types' : 'Categories'}</div>
+        <div className="text-xs font-medium text-gray-400 mb-2">{entityMode ? t('Entity types') : t('Categories')}</div>
         <div className="flex flex-wrap gap-3">
           {Object.entries(nodeColors)
             .filter(([cat]) => !entityMode || data.nodes.some(n => n.category === cat))
             .map(([cat, color]) => (
             <div key={cat} className="flex items-center gap-1.5">
               <div className="w-3 h-3 rounded-full" style={{ backgroundColor: color }} />
-              <span className="text-xs text-gray-400 capitalize">{cat}</span>
+              <span className="text-xs text-gray-400 capitalize">{word(cat)}</span>
             </div>
           ))}
         </div>
         {entityMode ? (
-          <p className="text-xs text-gray-500 mt-3">Solid: stated relation · faint: mentioned together · dashed ring: hub · click a node to explore it</p>
+          <p className="text-xs text-gray-500 mt-3">{t('Solid: stated relation · faint: mentioned together · dashed ring: hub · click a node to explore it')}</p>
         ) : (<>
-        <div className="text-xs font-medium text-gray-400 mt-3 mb-2">Relationships</div>
+        <div className="text-xs font-medium text-gray-400 mt-3 mb-2">{t('Relationships')}</div>
         <div className="flex flex-wrap gap-3">
           {Object.entries(RELATIONSHIP_COLORS).map(([rel, color]) => (
             <div key={rel} className="flex items-center gap-1.5">
               <div className="w-4 h-0.5" style={{ backgroundColor: color }} />
-              <span className="text-xs text-gray-400">{rel.replace('_', ' ')}</span>
+              <span className="text-xs text-gray-400">{word(rel)}</span>
             </div>
           ))}
         </div>
@@ -1325,14 +1352,14 @@ function MemoryGraph({
                 color: nodeColors[hoveredNode.category] || '#9ca3af'
               }}
             >
-              {hoveredNode.category}
+              {word(hoveredNode.category)}
             </span>
-            <span className="text-xs text-gray-500">{hoveredNode.tier}</span>
+            <span className="text-xs text-gray-500">{word(hoveredNode.tier)}</span>
           </div>
           <p className="text-sm text-gray-200">{hoveredNode.content}</p>
           {entityMode ? (
             <div className="mt-2 space-y-1 text-xs text-gray-400">
-              <div>Mentioned in {hoveredNode.reinforcement_count} {hoveredNode.reinforcement_count === 1 ? 'memory' : 'memories'}</div>
+              <div>{t.n(hoveredNode.reinforcement_count, 'Mentioned in {n} memory', 'Mentioned in {n} memories')}</div>
               {data.links
                 .filter(l => l.relationship !== 'co_mentioned' && (l.source === hoveredNode.id || l.target === hoveredNode.id))
                 .slice(0, 8)
@@ -1342,16 +1369,16 @@ function MemoryGraph({
                   return (
                     <div key={i}>
                       {out ? <>{l.relationship.replace('_', ' ')} <span className="text-gray-200">{other?.content}</span></>
-                           : <><span className="text-gray-200">{other?.content}</span> {l.relationship.replace('_', ' ')} this</>}
+                           : <><span className="text-gray-200">{other?.content}</span> {t('{relation} this', { relation: l.relationship.replace('_', ' ') })}</>}
                     </div>
                   )
                 })}
             </div>
           ) : (
           <div className="flex items-center gap-3 mt-2 text-xs text-gray-500">
-            <span>{(hoveredNode.confidence * 100).toFixed(0)}% confidence</span>
+            <span>{t('{n}% confidence', { n: (hoveredNode.confidence * 100).toFixed(0) })}</span>
             {hoveredNode.reinforcement_count > 1 && (
-              <span>{hoveredNode.reinforcement_count}x reinforced</span>
+              <span>{t('{n}x reinforced', { n: hoveredNode.reinforcement_count })}</span>
             )}
           </div>
           )}

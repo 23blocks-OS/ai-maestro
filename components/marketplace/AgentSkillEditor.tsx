@@ -27,6 +27,7 @@ import {
 import type { MarketplaceSkill, AgentSkillsConfig } from '@/types/marketplace'
 import SkillBrowser from './SkillBrowser'
 import SkillDetailModal from './SkillDetailModal'
+import { useT, msg } from '@/lib/i18n'
 
 interface AgentSkillEditorProps {
   agentId: string
@@ -36,11 +37,11 @@ interface AgentSkillEditorProps {
 
 // Default AI Maestro skills
 const AI_MAESTRO_SKILLS = [
-  { id: 'memory-search', name: 'Memory Search', description: 'Search conversation history for context' },
-  { id: 'graph-query', name: 'Graph Query', description: 'Query code relationships and dependencies' },
-  { id: 'planning', name: 'Planning', description: 'Create and manage task plans' },
-  { id: 'agent-messaging', name: 'Agent Messaging', description: 'Send messages between agents' },
-  { id: 'docs-search', name: 'Docs Search', description: 'Search auto-generated documentation' }
+  { id: 'memory-search', name: msg('Memory Search'), description: msg('Search conversation history for context') },
+  { id: 'graph-query', name: msg('Graph Query'), description: msg('Query code relationships and dependencies') },
+  { id: 'planning', name: msg('Planning'), description: msg('Create and manage task plans') },
+  { id: 'agent-messaging', name: msg('Agent Messaging'), description: msg('Send messages between agents') },
+  { id: 'docs-search', name: msg('Docs Search'), description: msg('Search auto-generated documentation') }
 ]
 
 export default function AgentSkillEditor({
@@ -48,6 +49,7 @@ export default function AgentSkillEditor({
   hostUrl = '',
   onSkillsChange
 }: AgentSkillEditorProps) {
+  const t = useT()
   // State
   const [skills, setSkills] = useState<AgentSkillsConfig | null>(null)
   const [loading, setLoading] = useState(true)
@@ -80,13 +82,13 @@ export default function AgentSkillEditor({
           })
           return
         }
-        throw new Error('Failed to load skills')
+        throw new Error(t('Failed to load skills'))
       }
       const data = await res.json()
       // API returns skills config directly, or wrapped in { skills: ... }
       setSkills(data.skills || data)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load skills')
+      setError(err instanceof Error ? err.message : t('Failed to load skills'))
     } finally {
       setLoading(false)
     }
@@ -108,7 +110,7 @@ export default function AgentSkillEditor({
           add: [skill.id]
         })
       })
-      if (!res.ok) throw new Error('Failed to add skill')
+      if (!res.ok) throw new Error(t('Failed to add skill'))
 
       await loadSkills()
       onSkillsChange?.()
@@ -116,7 +118,7 @@ export default function AgentSkillEditor({
       setShowBrowser(false) // Close the modal after successful add
       setTimeout(() => setSaveSuccess(false), 2000)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add skill')
+      setError(err instanceof Error ? err.message : t('Failed to add skill'))
     } finally {
       setSaving(false)
     }
@@ -130,14 +132,14 @@ export default function AgentSkillEditor({
       const res = await fetch(`${hostUrl}/api/agents/${agentId}/skills?skill=${encodeURIComponent(skillId)}`, {
         method: 'DELETE'
       })
-      if (!res.ok) throw new Error('Failed to remove skill')
+      if (!res.ok) throw new Error(t('Failed to remove skill'))
 
       await loadSkills()
       onSkillsChange?.()
       setSaveSuccess(true)
       setTimeout(() => setSaveSuccess(false), 2000)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to remove skill')
+      setError(err instanceof Error ? err.message : t('Failed to remove skill'))
     } finally {
       setSaving(false)
     }
@@ -165,12 +167,12 @@ export default function AgentSkillEditor({
           }
         })
       })
-      if (!res.ok) throw new Error('Failed to update AI Maestro skills')
+      if (!res.ok) throw new Error(t('Failed to update AI Maestro skills'))
 
       await loadSkills()
       onSkillsChange?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update skill')
+      setError(err instanceof Error ? err.message : t('Failed to update skill'))
     } finally {
       setSaving(false)
     }
@@ -193,12 +195,12 @@ export default function AgentSkillEditor({
           }
         })
       })
-      if (!res.ok) throw new Error('Failed to update AI Maestro skills')
+      if (!res.ok) throw new Error(t('Failed to update AI Maestro skills'))
 
       await loadSkills()
       onSkillsChange?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update skills')
+      setError(err instanceof Error ? err.message : t('Failed to update skills'))
     } finally {
       setSaving(false)
     }
@@ -214,7 +216,7 @@ export default function AgentSkillEditor({
       <div className="bg-gray-900/50 rounded-lg border border-gray-800 p-6">
         <div className="flex items-center justify-center gap-2 text-gray-400">
           <RefreshCw className="w-4 h-4 animate-spin" />
-          Loading skills...
+          {t('Loading skills...')}
         </div>
       </div>
     )
@@ -227,10 +229,10 @@ export default function AgentSkillEditor({
         <div className="px-4 py-3 border-b border-gray-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-blue-400" />
-            <span className="text-sm font-medium text-gray-200">Agent Skills</span>
+            <span className="text-sm font-medium text-gray-200">{t('Agent Skills')}</span>
             {skills && (
               <span className="text-xs text-gray-500">
-                {skills.marketplace.length + (skills.aiMaestro.enabled ? skills.aiMaestro.skills.length : 0) + skills.custom.length} skills
+                {t.n(skills.marketplace.length + (skills.aiMaestro.enabled ? skills.aiMaestro.skills.length : 0) + skills.custom.length, '{n} skills', '{n} skills')}
               </span>
             )}
           </div>
@@ -238,7 +240,7 @@ export default function AgentSkillEditor({
             {saveSuccess && (
               <span className="text-xs text-emerald-400 flex items-center gap-1">
                 <Check className="w-3 h-3" />
-                Saved
+                {t('Saved')}
               </span>
             )}
             {saving && (
@@ -249,7 +251,7 @@ export default function AgentSkillEditor({
               className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-md flex items-center gap-1.5 transition-colors"
             >
               <Plus className="w-3 h-3" />
-              Add Skill
+              {t('Add Skill')}
             </button>
           </div>
         </div>
@@ -279,7 +281,7 @@ export default function AgentSkillEditor({
                   <ChevronRight className="w-4 h-4 text-gray-500" />
                 )}
                 <Package className="w-4 h-4 text-gray-400" />
-                <span className="text-sm font-medium text-gray-300">Marketplace Skills</span>
+                <span className="text-sm font-medium text-gray-300">{t('Marketplace Skills')}</span>
                 <span className="text-xs text-gray-500">
                   ({skills?.marketplace.length || 0})
                 </span>
@@ -290,12 +292,12 @@ export default function AgentSkillEditor({
               <div className="px-4 pb-4">
                 {skills?.marketplace.length === 0 ? (
                   <div className="text-xs text-gray-500 pl-6">
-                    No marketplace skills installed.{' '}
+                    {t('No marketplace skills installed.')}{' '}
                     <button
                       onClick={() => setShowBrowser(true)}
                       className="text-blue-400 hover:text-blue-300"
                     >
-                      Browse skills
+                      {t('Browse skills')}
                     </button>
                   </div>
                 ) : (
@@ -320,7 +322,7 @@ export default function AgentSkillEditor({
                           onClick={() => handleRemoveSkill(skill.id)}
                           disabled={saving}
                           className="p-1 text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all disabled:opacity-50"
-                          title="Remove skill"
+                          title={t('Remove skill')}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -345,9 +347,9 @@ export default function AgentSkillEditor({
                   <ChevronRight className="w-4 h-4 text-gray-500" />
                 )}
                 <Brain className="w-4 h-4 text-purple-400" />
-                <span className="text-sm font-medium text-gray-300">AI Maestro Skills</span>
+                <span className="text-sm font-medium text-gray-300">{t('AI Maestro Skills')}</span>
                 <span className="text-xs text-gray-500">
-                  ({skills?.aiMaestro.enabled ? skills.aiMaestro.skills.length : 0} of {AI_MAESTRO_SKILLS.length})
+                  {t('({n} of {total})', { n: skills?.aiMaestro.enabled ? skills.aiMaestro.skills.length : 0, total: AI_MAESTRO_SKILLS.length })}
                 </span>
               </div>
               <div
@@ -381,10 +383,10 @@ export default function AgentSkillEditor({
                           <Zap className="w-3.5 h-3.5 text-purple-400 flex-shrink-0" />
                           <div className="min-w-0">
                             <span className="text-sm text-gray-200 truncate block">
-                              {skill.name}
+                              {t(skill.name)}
                             </span>
                             <span className="text-xs text-gray-500 truncate block">
-                              {skill.description}
+                              {t(skill.description)}
                             </span>
                           </div>
                         </div>
@@ -419,7 +421,7 @@ export default function AgentSkillEditor({
                   <ChevronRight className="w-4 h-4 text-gray-500" />
                 )}
                 <Code className="w-4 h-4 text-amber-400" />
-                <span className="text-sm font-medium text-gray-300">Custom Skills</span>
+                <span className="text-sm font-medium text-gray-300">{t('Custom Skills')}</span>
                 <span className="text-xs text-gray-500">
                   ({skills?.custom.length || 0})
                 </span>
@@ -430,7 +432,7 @@ export default function AgentSkillEditor({
               <div className="px-4 pb-4">
                 {skills?.custom.length === 0 ? (
                   <div className="text-xs text-gray-500 pl-6">
-                    No custom skills defined. Custom skills can be created by adding SKILL.md files to the agent&apos;s skills directory.
+                    {t("No custom skills defined. Custom skills can be created by adding SKILL.md files to the agent's skills directory.")}
                   </div>
                 ) : (
                   <div className="space-y-2 pl-6">
@@ -454,7 +456,7 @@ export default function AgentSkillEditor({
                           onClick={() => handleRemoveSkill(`custom:${skill.name}`)}
                           disabled={saving}
                           className="p-1 text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all disabled:opacity-50"
-                          title="Remove skill"
+                          title={t('Remove skill')}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -480,7 +482,7 @@ export default function AgentSkillEditor({
             <div className="px-6 py-4 border-b border-gray-800 flex items-center justify-between flex-shrink-0">
               <div className="flex items-center gap-2">
                 <Plus className="w-5 h-5 text-blue-400" />
-                <h2 className="text-lg font-semibold text-gray-100">Add Skills</h2>
+                <h2 className="text-lg font-semibold text-gray-100">{t('Add Skills')}</h2>
               </div>
               <button
                 onClick={() => setShowBrowser(false)}
@@ -513,7 +515,7 @@ export default function AgentSkillEditor({
                 onClick={() => setShowBrowser(false)}
                 className="px-4 py-2 text-sm text-gray-400 hover:text-gray-300 transition-colors"
               >
-                Done
+                {t('Done')}
               </button>
             </div>
           </div>

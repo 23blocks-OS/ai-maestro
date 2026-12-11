@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { X, Users, Trash2, Loader2 } from 'lucide-react'
 import type { Team } from '@/types/team'
+import { useT } from '@/lib/i18n'
 
 interface TeamLoadDialogProps {
   isOpen: boolean
@@ -15,6 +16,7 @@ export default function TeamLoadDialog({
   onClose,
   onLoad,
 }: TeamLoadDialogProps) {
+  const t = useT()
   const [teams, setTeams] = useState<Team[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -53,7 +55,7 @@ export default function TeamLoadDialog({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
       <div className="bg-gray-900 border border-gray-700 rounded-xl w-full max-w-md mx-4 shadow-2xl">
         <div className="flex items-center justify-between px-5 py-3 border-b border-gray-800">
-          <h3 className="text-sm font-medium text-white">Load Team</h3>
+          <h3 className="text-sm font-medium text-white">{t('Load Team')}</h3>
           <button onClick={onClose} className="p-1 rounded hover:bg-gray-800 text-gray-400">
             <X className="w-4 h-4" />
           </button>
@@ -67,8 +69,8 @@ export default function TeamLoadDialog({
           ) : teams.length === 0 ? (
             <div className="text-center py-8 text-gray-500">
               <Users className="w-8 h-8 mx-auto mb-2 text-gray-600" />
-              <p className="text-sm">No saved teams</p>
-              <p className="text-xs mt-1">Save a team to reuse it later</p>
+              <p className="text-sm">{t('No saved teams')}</p>
+              <p className="text-xs mt-1">{t('Save a team to reuse it later')}</p>
             </div>
           ) : (
             <div className="space-y-2">
@@ -84,14 +86,14 @@ export default function TeamLoadDialog({
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-gray-200 truncate">{team.name}</p>
                     <p className="text-xs text-gray-500">
-                      {team.agentIds.length} agent{team.agentIds.length !== 1 ? 's' : ''}
+                      {t.n(team.agentIds.length, '{n} agent', '{n} agents')}
                       {team.description ? ` \u2022 ${team.description}` : ''}
                     </p>
                   </div>
                   <button
                     onClick={(e) => handleDelete(team.id, e)}
                     className="p-1.5 rounded hover:bg-red-500/20 text-gray-600 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"
-                    title="Delete team"
+                    title={t('Delete team')}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -106,7 +108,7 @@ export default function TeamLoadDialog({
             onClick={onClose}
             className="px-3 py-1.5 text-sm text-gray-400 hover:text-gray-300 transition-colors"
           >
-            Cancel
+            {t('Cancel')}
           </button>
         </div>
       </div>

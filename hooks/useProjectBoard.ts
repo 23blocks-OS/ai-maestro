@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import type { TaskWithDeps, TaskStatus } from '@/types/task'
 import type { TaskUpdates, CommentResult } from '@/hooks/useTasks'
 import { commentOnCard, deleteCard, patchCard, retryCardComment } from '@/lib/task-client'
+import { getT } from '@/lib/i18n'
 
 /**
  * One project's board. `hostBase` is the host that STORES the project ('' for this host): every call goes
@@ -18,14 +19,14 @@ export function useProjectBoard(projectId: string | null, hostBase: string) {
     if (!projectId) return
     try {
       const res = await fetch(`${hostBase}/api/projects/${projectId}/tasks`, { signal: AbortSignal.timeout(10000) })
-      if (res.status === 404) throw new Error('This project no longer exists on its host')
-      if (!res.ok) throw new Error('Could not load the project')
+      if (res.status === 404) throw new Error(getT()('This project no longer exists on its host'))
+      if (!res.ok) throw new Error(getT()('Could not load the project'))
       const data = await res.json()
       // On a project's own board the scope label is noise: drop the fields that only label a card on someone else's board
       setTasks(((data.tasks || []) as TaskWithDeps[]).map(t => ({ ...t, scope: undefined, projectName: undefined, hostId: undefined })))
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The host is offline or out of reach')
+      setError(err instanceof Error ? err.message : getT()('The host is offline or out of reach'))
     }
   }, [projectId, hostBase])
 
@@ -46,7 +47,7 @@ export function useProjectBoard(projectId: string | null, hostBase: string) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     })
-    if (!res.ok) throw new Error('Failed to create the card')
+    if (!res.ok) throw new Error(getT()('Failed to create the card'))
     await fetchBoard()
   }, [projectId, hostBase, fetchBoard])
 

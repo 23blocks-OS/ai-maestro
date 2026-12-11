@@ -8,6 +8,7 @@ import { managerName, type PersonLite } from '@/lib/manager-links'
 import type { ManagerView } from '@/components/ReportsTo'
 import type { Agent } from '@/types/agent'
 import type { Host } from '@/types/host'
+import { getT } from '@/lib/i18n'
 
 type AgentRow = Pick<Agent, 'id' | 'name' | 'alias' | 'label' | 'owner' | 'humanManager' | 'managerAgentId' | 'hostId'> & { hostName?: string }
 
@@ -44,7 +45,7 @@ export function useReportsTo(agent: Agent | null, baseUrl: string, onSaved: (pat
 
   const nameOf = useCallback((id: string) => {
     const a = agents.find(x => x.id.toLowerCase() === id.toLowerCase())
-    return a ? (a.label || a.name || id.slice(0, 8)) : 'an agent on another host'
+    return a ? (a.label || a.name || id.slice(0, 8)) : getT()('an agent on another host')
   }, [agents])
 
   const view: ManagerView | null = useMemo(() => {
@@ -56,20 +57,20 @@ export function useReportsTo(agent: Agent | null, baseUrl: string, onSaved: (pat
       people: people.map(p => ({ id: p.id, name: p.email ? `${p.displayName} · ${p.email}` : p.displayName })).sort((x, y) => x.name.localeCompare(y.name)),
       manager: agent.managerAgentId ? { id: agent.managerAgentId, name: nameOf(agent.managerAgentId) } : null,
       reports: agents.filter(a => a.managerAgentId?.toLowerCase() === agent.id.toLowerCase()).map(a => ({ id: a.id, name: nameOf(a.id) })),
-      suggestion: sg ? { ...sg, label: sg.managerAgentId ? `${nameOf(sg.managerAgentId)} (agent)` : `${managerName(sg.humanManager, people)} (person)` } : null,
+      suggestion: sg ? { ...sg, label: sg.managerAgentId ? getT()('{name} (agent)', { name: nameOf(sg.managerAgentId) }) : getT()('{name} (person)', { name: managerName(sg.humanManager, people) }) } : null,
       choices: agents.filter(a => a.id !== agent.id).map(a => ({ id: a.id, name: `${nameOf(a.id)} · ${a.hostName || a.hostId}` })).sort((x, y) => x.name.localeCompare(y.name)),
     }
   }, [agent, agents, people, nameOf])
 
   const save = useCallback(async (patch: { humanManager?: string | null; managerAgentId?: string | null }): Promise<string | null> => {
-    if (!agent) return 'No agent'
+    if (!agent) return getT()('No agent')
     const managerOf = (id: string) => agents.find(a => a.id.toLowerCase() === id)?.managerAgentId?.toLowerCase()
-    if (patch.managerAgentId && wouldLoop(agent.id.toLowerCase(), patch.managerAgentId.toLowerCase(), managerOf)) return 'That would make a loop of managers'
+    if (patch.managerAgentId && wouldLoop(agent.id.toLowerCase(), patch.managerAgentId.toLowerCase(), managerOf)) return getT()('That would make a loop of managers')
     try {
       const res = await fetch(`${baseUrl}/api/agents/${agent.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        return data?.message || data?.error || `Could not save (${res.status})`
+        return data?.message || data?.error || getT()('Could not save ({status})', { status: res.status })
       }
       onSaved({
         ...(patch.humanManager !== undefined ? { humanManager: patch.humanManager || undefined } : {}),
@@ -77,7 +78,7 @@ export function useReportsTo(agent: Agent | null, baseUrl: string, onSaved: (pat
       })
       return null
     } catch {
-      return 'Could not reach this agent\'s host'
+      return getT()("Could not reach this agent's host")
     }
   }, [agent, agents, baseUrl, onSaved])
 

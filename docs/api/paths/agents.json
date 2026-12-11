@@ -386,7 +386,7 @@
     "Agents"
    ],
    "summary": "Create an agent",
-   "description": "Registers the agent; it does not start it (use wake). The name is stored in lower case. With createFolder it writes the folder and its starter files.",
+   "description": "Registers the agent; it does not start it (use wake). The name is stored in lower case. With createFolder it writes the folder and its starter files. metadata.amp is set by the server and ignored here.",
    "requestBody": {
     "required": true,
     "content": {
@@ -1151,7 +1151,7 @@
     "Agents"
    ],
    "summary": "Change an agent's settings",
-   "description": "Send only the fields to change. metadata, preferences and documentation are merged. A new name also renames its tmux session. More freedom or a new credential may need approval.",
+   "description": "Send only the fields to change. metadata, preferences and documentation are merged. metadata.amp is set by the server and ignored here. A new name also renames its tmux session. More freedom or a new credential may need approval.",
    "requestBody": {
     "required": true,
     "content": {
@@ -7556,7 +7556,7 @@
     "Agents"
    ],
    "summary": "Add to the agent's free key-value data",
-   "description": "Merges the top-level keys; keys you leave out stay.",
+   "description": "Merges the top-level keys; keys you leave out stay. amp is set by the server and ignored here.",
    "requestBody": {
     "required": true,
     "content": {

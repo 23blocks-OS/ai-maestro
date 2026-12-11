@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getAgent, updateAgent } from '@/lib/agent-registry'
+import { withoutAmp } from '@/lib/request-metadata'
 
 /**
  * GET /api/agents/[id]/metadata
@@ -37,7 +38,7 @@ export async function PATCH(
 ) {
   try {
     const { id: agentId } = await params
-    const metadata = await request.json()
+    const metadata = withoutAmp(await request.json())
 
     const agent = updateAgent(agentId, { metadata })
 

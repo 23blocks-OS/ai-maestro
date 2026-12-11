@@ -50,6 +50,7 @@ import { authenticateRequest, createApiKey, hashApiKey, extractApiKeyFromHeader,
 import { saveKeyPair, loadKeyPair, loadAllRegistrations, calculateFingerprint, verifySignature, generateKeyPair } from '@/lib/amp-keys'
 import { checkKnownKey, recordKnownKey, rotateKnownKey } from '@/lib/amp-known-keys'
 import { deriveDidKey } from '@/lib/amp-did'
+import { withoutAmp } from '@/lib/request-metadata'
 import { agentHasAddress, findAgentByAddress } from '@/lib/agent-addresses'
 import { revokeFingerprint, isRevoked } from '@/lib/amp-revocation'
 import { checkReplay } from '@/lib/amp-replay'
@@ -922,7 +923,7 @@ export async function registerAgent(
               registeredVia: 'amp-v1-api',
               registeredAt: new Date().toISOString()
             },
-            ...body.metadata
+            ...withoutAmp(body.metadata)
           }
         })
       } catch (err) {
@@ -2102,7 +2103,7 @@ export async function updateAgentSelf(
     updates.metadata = {
       ...agent.metadata,
       amp: existingAmpMeta,
-      ...(body.metadata || {})
+      ...withoutAmp(body.metadata)
     }
   }
 

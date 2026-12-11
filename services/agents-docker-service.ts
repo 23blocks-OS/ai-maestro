@@ -18,6 +18,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { createAgent, deleteAgent, getAgent, loadAgents, saveAgents, updateAgent } from '@/lib/agent-registry'
 import { getHosts, isSelfHost, getOrganization } from '@/lib/hosts-config'
 import { generateKeyPair, loadKeyPair, saveKeyPair } from '@/lib/amp-keys'
+import { rotateKnownKey } from '@/lib/amp-known-keys'
 import { registerAgent } from '@/services/amp-service'
 import { type ServiceResult, missingField, operationFailed, invalidRequest, invalidField, invalidState, notFound, gone, serviceError } from '@/services/service-errors'
 import type { Agent, RequestedAgentType, SandboxMount } from '@/types/agent'
@@ -1063,6 +1064,24 @@ export function mergeEnv(common: Record<string, string>, operator: Record<string
 // Failures are logged loudly but non-fatal — the container is already
 // running by the time we get here, the agent can use its program normally,
 // only AMP signing is unavailable until an operator amp-init runs manually.
+/**
+ * Copy an agent's messaging key pair (~/.agent-messaging/agents/<id>/keys) to the server's store
+ * (~/.aimaestro/agents/<id>/keys), where a recreate reads it (B061 rule 5). After a key rotation by the agent
+ * itself the server holds only the public key, so without this the recreate would make a new key.
+ */
+export function keepMessagingKeyPair(agentId: string, hostHome: string = os.homedir()): void {
+  try {
+    const from = path.join(hostHome, '.agent-messaging', 'agents', agentId, 'keys')
+    const privatePem = fs.readFileSync(path.join(from, 'private.pem'), 'utf8')
+    const publicPem = fs.readFileSync(path.join(from, 'public.pem'), 'utf8')
+    if (!privatePem.includes('PRIVATE KEY') || !publicPem.includes('PUBLIC KEY')) return
+    const to = path.join(hostHome, '.aimaestro', 'agents', agentId, 'keys')
+    fs.mkdirSync(to, { recursive: true })
+    fs.writeFileSync(path.join(to, 'private.pem'), privatePem, { mode: 0o600 })
+    fs.writeFileSync(path.join(to, 'public.pem'), publicPem, { mode: 0o644 })
+  } catch { /* no messaging copy: the server's copy is used */ }
+}
+
 export async function bootstrapAmpIdentity(
   agentId: string,
   agentName: string,
@@ -1113,6 +1132,10 @@ export async function bootstrapAmpIdentity(
     api_key: string
     provider: { name: string; endpoint: string; route_url: string }
     tenant: string
+  }
+  // A recreate whose old key is gone: this host made the new key, so its own record of the address moves to it
+  if (keyFrom && !kept?.privatePem) {
+    try { rotateKnownKey(regResp.address, keyPair.fingerprint, new Date().toISOString()) } catch { /* best effort */ }
   }
 
   // Messaging-side per-UUID dir is the path amp-helper inside the container
@@ -1628,6 +1651,8 @@ export async function recreateDockerAgent(
   // ~/.agent-messaging/agents/<old-UUID> to free the AMP index for the new
   // agent's registration; ~/.aimaestro/agents/<old-UUID> stays per the
   // audit-trail convention (centralized cleanup tracked separately).
+  // The soft delete removes the messaging copy of the keys, the only real one after the agent rotated its own key
+  keepMessagingKeyPair(agentId)
   if (!deleteAgent(agentId, false)) {
     return operationFailed('soft-delete prior agent', `agent ${agentId} could not be marked as deleted`)
   }

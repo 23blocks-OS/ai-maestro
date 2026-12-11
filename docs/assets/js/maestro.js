@@ -3,7 +3,12 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* Reveal: each section rises and draws once, as it enters the view. */
-  const targets = document.querySelectorAll('.rv, .hero-art, .score-fig, .hosts-art, .trio');
+  /* Every drawing with animated parts is a target, so a new drawing cannot stay blank. */
+  const targets = new Set(document.querySelectorAll('.rv, .hero-art, .score-fig, .hosts-art, .trio'));
+  document.querySelectorAll('.draw, .pop, .travel').forEach((el) => {
+    const fig = el.closest('figure') || el.closest('svg');
+    if (fig) targets.add(fig);
+  });
   if ('IntersectionObserver' in window && !reduce) {
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }

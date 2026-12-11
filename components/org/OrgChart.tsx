@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { Bot, UserRound } from 'lucide-react'
 import { PRESENCE_STYLE, type AgentPresence } from '@/lib/agent-presence'
 import type { Organization, OrgAgent, OrgPerson } from '@/lib/organization'
+import { useT } from '@/lib/i18n'
 
 type Node = { key: string; kind: 'person'; person: OrgPerson } | { key: string; kind: 'agent'; agent: OrgAgent }
 
@@ -55,6 +56,7 @@ export function buildChart(org: Organization): { children: Map<string, Node[]>; 
 }
 
 function NodeCard({ node, presenceOf }: { node: Node; presenceOf: (id: string) => AgentPresence }) {
+  const t = useT()
   if (node.kind === 'person') {
     const p = node.person
     return (
@@ -72,7 +74,7 @@ function NodeCard({ node, presenceOf }: { node: Node; presenceOf: (id: string) =
       <Bot className="h-3.5 w-3.5 flex-shrink-0 text-gray-400" />
       <span className={`h-2 w-2 flex-shrink-0 rounded-full ${s.dot}`} title={s.title} />
       <span className="text-sm text-gray-100">{a.display}</span>
-      <span className="text-[11px] text-gray-500">{a.role || 'no role'} · {a.hostName}</span>
+      <span className="text-[11px] text-gray-500">{a.role || t('no role')} · {a.hostName}</span>
     </div>
   )
 }
@@ -101,6 +103,7 @@ function Branch({ nodeKey, tree, presenceOf, seen }: {
 }
 
 export default function OrgChart({ org, presenceOf }: { org: Organization; presenceOf: (id: string) => AgentPresence }) {
+  const t = useT()
   const { children, unplaced, looped } = useMemo(() => buildChart(org), [org])
   const tops = children.get(ROOT) || []
   return (
@@ -115,17 +118,17 @@ export default function OrgChart({ org, presenceOf }: { org: Organization; prese
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-gray-500">No people in this organization yet. Add people on the People page, or set who the agents report to.</p>
+        <p className="text-sm text-gray-500">{t('No people in this organization yet. Add people on the People page, or set who the agents report to.')}</p>
       )}
       {looped.length > 0 && (
         <section>
-          <h3 className="mb-1.5 text-[11px] uppercase tracking-wide text-amber-400">In a loop of managers</h3>
+          <h3 className="mb-1.5 text-[11px] uppercase tracking-wide text-amber-400">{t('In a loop of managers')}</h3>
           <ul className="space-y-1">{looped.map(l => <li key={l.key}><NodeCard node={l} presenceOf={presenceOf} /></li>)}</ul>
         </section>
       )}
       {unplaced.length > 0 && (
         <section>
-          <h3 className="mb-1.5 text-[11px] uppercase tracking-wide text-gray-500">No manager in this organization</h3>
+          <h3 className="mb-1.5 text-[11px] uppercase tracking-wide text-gray-500">{t('No manager in this organization')}</h3>
           <ul className="space-y-1">
             {unplaced.map(u => (
               <li key={u.key}>

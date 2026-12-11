@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import type { Agent } from '@/types/agent'
 import type { Session } from '@/types/session'
+import { useT } from '@/lib/i18n'
 
 interface AgentCardProps {
   agent: Agent
@@ -42,11 +43,12 @@ export default function AgentCard({
   onFlip,
   onShutdown,
 }: AgentCardProps) {
+  const t = useT()
   const [isWaking, setIsWaking] = useState(false)
   const [isShuttingDown, setIsShuttingDown] = useState(false)
   const [showEmailPopup, setShowEmailPopup] = useState(false)
 
-  const displayName = agent.label || agent.name || 'Unnamed Agent'
+  const displayName = agent.label || agent.name || t('Unnamed Agent')
   const initials = displayName
     .split(/[\s-_]+/)
     .map(word => word[0])
@@ -77,7 +79,7 @@ export default function AgentCard({
       })
 
       if (!response.ok) {
-        throw new Error('Failed to wake agent')
+        throw new Error(t('Failed to wake agent'))
       }
     } catch (error) {
       console.error('Failed to wake agent:', error)
@@ -100,7 +102,7 @@ export default function AgentCard({
       })
 
       if (!response.ok) {
-        throw new Error('Failed to hibernate agent')
+        throw new Error(t('Failed to hibernate agent'))
       }
       onShutdown?.()
     } catch (error) {
@@ -157,7 +159,7 @@ export default function AgentCard({
                 onClick={handleWake}
                 disabled={isWaking}
                 className="text-green-400 hover:text-green-300 disabled:text-green-600 transition-colors"
-                title="Wake Agent"
+                title={t('Wake Agent')}
               >
                 {isWaking ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -170,7 +172,7 @@ export default function AgentCard({
                 onClick={handleShutdown}
                 disabled={isShuttingDown}
                 className="text-red-400 hover:text-red-300 disabled:text-red-600 transition-colors"
-                title="Hibernate Agent"
+                title={t('Hibernate Agent')}
               >
                 {isShuttingDown ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -187,7 +189,7 @@ export default function AgentCard({
                 : 'bg-green-500/30 text-green-300'
             }`}>
               <Circle className={`w-2 h-2 fill-current ${!isHibernated ? 'status-online' : ''}`} />
-              {isHibernated ? 'Hibernating' : 'Online'}
+              {isHibernated ? t('Hibernating') : t('Online')}
             </div>
 
             {/* Terminal Session Status */}
@@ -199,12 +201,12 @@ export default function AgentCard({
               {hasValidSession ? (
                 <>
                   <Terminal className="w-3 h-3" />
-                  <span>Terminal</span>
+                  <span>{t('Terminal')}</span>
                 </>
               ) : (
                 <>
                   <WifiOff className="w-3 h-3" />
-                  <span>No Session</span>
+                  <span>{t('No Session')}</span>
                 </>
               )}
             </div>
@@ -215,7 +217,7 @@ export default function AgentCard({
             {/* Inbox - always show, with count if unread */}
             <div
               className={`relative ${unreadCount > 0 ? 'text-orange-400' : 'text-white/50'}`}
-              title={unreadCount > 0 ? `${unreadCount} unread message${unreadCount > 1 ? 's' : ''}` : 'Inbox'}
+              title={unreadCount > 0 ? t.n(unreadCount, '{n} unread message', '{n} unread messages') : t('Inbox')}
             >
               <Inbox className="w-4 h-4" />
               {unreadCount > 0 && (
@@ -241,7 +243,7 @@ export default function AgentCard({
                 <button
                   onClick={handleEmailClick}
                   className="p-0 flex items-center text-blue-400 hover:text-blue-300 transition-colors"
-                  title="Show email addresses"
+                  title={t('Show email addresses')}
                 >
                   <Mail className="w-5 h-5" />
                 </button>
@@ -252,7 +254,7 @@ export default function AgentCard({
                     className="absolute bottom-8 left-0 bg-gray-900 border border-gray-700 rounded-lg p-3 shadow-xl min-w-[200px] z-20"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <p className="text-xs text-gray-400 mb-2">Email Addresses:</p>
+                    <p className="text-xs text-gray-400 mb-2">{t('Email Addresses:')}</p>
                     {emailAddresses.map((email, i) => (
                       <p key={i} className="text-sm text-white font-mono truncate">
                         {email.address}
@@ -299,7 +301,7 @@ export default function AgentCard({
         <div className="w-20 h-20 mb-4 rounded-full bg-violet-600/30 flex items-center justify-center">
           <Loader2 className="w-10 h-10 text-violet-400 animate-spin" />
         </div>
-        <p className="text-lg font-medium text-white">Getting Ready...</p>
+        <p className="text-lg font-medium text-white">{t('Getting Ready...')}</p>
         <p className="text-sm text-violet-300 mt-1">{displayName}</p>
       </div>
     </div>

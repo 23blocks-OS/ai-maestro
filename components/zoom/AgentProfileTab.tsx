@@ -20,6 +20,7 @@ import SkillsSection from '@/components/SkillsSection'
 import { AgentSkillEditor } from '@/components/marketplace'
 import AvatarPicker from '@/components/AvatarPicker'
 import EmailAddressesSection from '@/components/EmailAddressesSection'
+import { useT } from '@/lib/i18n'
 
 interface AgentProfileTabProps {
   agent: Agent
@@ -28,6 +29,7 @@ interface AgentProfileTabProps {
 }
 
 export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose }: AgentProfileTabProps) {
+  const t = useT()
   const baseUrl = hostUrl || ''
   const [agent, setAgent] = useState<Agent>(initialAgent)
   const [saving, setSaving] = useState(false)
@@ -199,20 +201,20 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
     updateField('tags', agent.tags?.filter(t => t !== tag) || [])
   }
 
-  const displayName = agent.label || agent.name || 'Unnamed Agent'
+  const displayName = agent.label || agent.name || t('Unnamed Agent')
   const isAvatarUrl = agent.avatar && (agent.avatar.startsWith('http://') || agent.avatar.startsWith('https://') || agent.avatar.startsWith('/'))
 
   return (
     <div className="h-full flex flex-col">
       {/* Header with Save Button */}
       <div className="flex-shrink-0 px-6 py-4 border-b border-gray-700 bg-gray-800/50 flex items-center justify-between">
-        <h3 className="text-lg font-semibold text-white">Agent Profile</h3>
+        <h3 className="text-lg font-semibold text-white">{t('Agent Profile')}</h3>
         <div className="flex items-center gap-2">
           {/* Export Button */}
           <button
             onClick={() => setShowExportDialog(true)}
             className="p-2 rounded-lg hover:bg-gray-700 transition-all text-gray-400 hover:text-gray-200"
-            title="Export Agent"
+            title={t('Export Agent')}
           >
             <Download className="w-5 h-5" />
           </button>
@@ -220,7 +222,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
           <button
             onClick={() => setShowTransferDialog(true)}
             className="p-2 rounded-lg hover:bg-gray-700 transition-all text-gray-400 hover:text-blue-400"
-            title="Transfer to Another Host"
+            title={t('Transfer to Another Host')}
           >
             <Send className="w-5 h-5" />
           </button>
@@ -239,17 +241,17 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
             {saving ? (
               <span className="flex items-center gap-2">
                 <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Saving
+                {t('Saving')}
               </span>
             ) : hasChanges ? (
               <span className="flex items-center gap-2">
                 <Save className="w-4 h-4" />
-                Save
+                {t('Save')}
               </span>
             ) : (
               <span className="flex items-center gap-2">
                 <CheckCircle className="w-4 h-4" />
-                Saved
+                {t('Saved')}
               </span>
             )}
           </button>
@@ -272,9 +274,9 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                     <Wifi className="w-5 h-5 text-green-400" />
                   </div>
                   <div>
-                    <div className="text-sm font-semibold text-green-300">Online</div>
+                    <div className="text-sm font-semibold text-green-300">{t('Online')}</div>
                     <div className="text-xs text-gray-400">
-                      Session: {agent.session.tmuxSessionName}
+                      {t('Session: {tmuxSessionName}', { tmuxSessionName: agent.session.tmuxSessionName })}
                     </div>
                   </div>
                 </>
@@ -284,8 +286,8 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                     <WifiOff className="w-5 h-5 text-gray-400" />
                   </div>
                   <div>
-                    <div className="text-sm font-semibold text-gray-300">Offline</div>
-                    <div className="text-xs text-gray-500">No active session</div>
+                    <div className="text-sm font-semibold text-gray-300">{t('Offline')}</div>
+                    <div className="text-xs text-gray-500">{t('No active session')}</div>
                   </div>
                 </>
               )}
@@ -308,7 +310,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
             className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gray-500 mb-4 hover:text-gray-400 transition-all"
           >
             {expandedSections.identity ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            Identity
+            {t('Identity')}
           </button>
 
           {expandedSections.identity && (
@@ -318,7 +320,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                 <button
                   onClick={() => setShowAvatarPicker(true)}
                   className="w-24 h-24 rounded-xl border-2 border-gray-700 overflow-hidden hover:border-blue-500 hover:scale-105 transition-all flex-shrink-0 bg-gray-800 flex items-center justify-center text-4xl cursor-pointer group relative"
-                  title="Click to change avatar"
+                  title={t('Click to change avatar')}
                 >
                   {isAvatarUrl ? (
                     <LiveAvatar agentId={agent.id} avatar={agent.avatar} hostUrl={getAgentBaseUrl(agent)} of={agent} fill rounded={false} ring={false} alt={displayName} />
@@ -333,35 +335,35 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                 </button>
                 <div className="flex-1 space-y-3">
                   <EditableField
-                    label="Agent Name"
+                    label={t('Agent Name')}
                     value={agent.name || ''}
                     onChange={(value) => updateField('name', value)}
                     icon={<User className="w-4 h-4" />}
                   />
                   <EditableField
-                    label="Display Label"
+                    label={t('Display Label')}
                     value={agent.label || ''}
                     onChange={(value) => updateField('label', value)}
                     icon={<Tag className="w-4 h-4" />}
-                    placeholder={agent.name || 'Same as agent name'}
+                    placeholder={agent.name || t('Same as agent name')}
                   />
                 </div>
               </div>
               {/* Owner and Team */}
               <div className="grid grid-cols-2 gap-4">
                 <EditableField
-                  label="Owner"
+                  label={t('Owner')}
                   value={agent.owner || ''}
                   onChange={(value) => updateField('owner', value)}
                   icon={<User className="w-4 h-4" />}
-                  placeholder="Owner name"
+                  placeholder={t('Owner name')}
                 />
                 <EditableField
-                  label="Team"
+                  label={t('Team')}
                   value={agent.team || ''}
                   onChange={(value) => updateField('team', value)}
                   icon={<Building2 className="w-4 h-4" />}
-                  placeholder="Team name"
+                  placeholder={t('Team name')}
                 />
               </div>
             </div>
@@ -375,29 +377,29 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
             className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gray-500 mb-4 hover:text-gray-400 transition-all"
           >
             {expandedSections.work ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            Work Configuration
+            {t('Work Configuration')}
           </button>
 
           {expandedSections.work && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <EditableField
-                  label="Program"
+                  label={t('Program')}
                   value={agent.program || ''}
                   onChange={(value) => updateField('program', value)}
                   icon={<Briefcase className="w-4 h-4" />}
                 />
                 <EditableField
-                  label="Model"
+                  label={t('Model')}
                   value={agent.model || ''}
                   onChange={(value) => updateField('model', value)}
                   icon={<Cpu className="w-4 h-4" />}
-                  placeholder="Model version"
+                  placeholder={t('Model version')}
                 />
               </div>
 
               <EditableField
-                label="Task Description"
+                label={t('Task Description')}
                 value={agent.taskDescription || ''}
                 onChange={(value) => updateField('taskDescription', value)}
                 icon={<Code2 className="w-4 h-4" />}
@@ -405,7 +407,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
               />
 
               <EditableField
-                label="Program Arguments (e.g. --continue)"
+                label={t('Program Arguments (e.g. --continue)')}
                 value={agent.programArgs || ''}
                 onChange={(value) => updateField('programArgs', value)}
                 icon={<Terminal className="w-4 h-4" />}
@@ -415,7 +417,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
               <div className="space-y-3">
                 <label className="text-xs font-medium text-gray-400 flex items-center gap-2">
                   <Tag className="w-4 h-4" />
-                  Sidebar Organization (Tags)
+                  {t('Sidebar Organization (Tags)')}
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {agent.tags?.map((tag, index) => (
@@ -429,7 +431,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                           : 'bg-gray-500/20 text-gray-300 border-gray-500/30'
                       }`}
                     >
-                      <span className="text-[10px] opacity-60">{index === 0 ? 'folder' : index === 1 ? 'subfolder' : 'tag'}</span>
+                      <span className="text-[10px] opacity-60">{index === 0 ? t('folder') : index === 1 ? t('subfolder') : t('tag')}</span>
                       {tag}
                       <X
                         className="w-3 h-3 cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity"
@@ -441,7 +443,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                     onClick={() => setShowTagDialog(true)}
                     className="px-3 py-1 border border-dashed border-gray-600 rounded-full text-sm text-gray-400 hover:border-blue-500 hover:text-blue-400 transition-all"
                   >
-                    + Add Tag
+                    {t('+ Add Tag')}
                   </button>
                 </div>
 
@@ -449,16 +451,16 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                 <div className="p-3 bg-gray-800/30 rounded-lg border border-gray-700/50">
                   <div className="flex items-center gap-2 text-xs font-medium text-gray-400 mb-2">
                     <FolderTree className="w-4 h-4" />
-                    Sidebar Location Preview
+                    {t('Sidebar Location Preview')}
                   </div>
                   <div className="font-mono text-sm text-gray-300 space-y-1">
                     <div className="flex items-center gap-2">
                       <Folder className="w-4 h-4 text-purple-400" />
-                      <span className="text-purple-300">{agent.tags?.[0] || 'ungrouped'}</span>
+                      <span className="text-purple-300">{agent.tags?.[0] || t('ungrouped')}</span>
                     </div>
                     <div className="flex items-center gap-2 pl-4">
                       <Folder className="w-4 h-4 text-blue-400" />
-                      <span className="text-blue-300">{agent.tags?.[1] || 'default'}</span>
+                      <span className="text-blue-300">{agent.tags?.[1] || t('default')}</span>
                     </div>
                     <div className="flex items-center gap-2 pl-8">
                       <span className="text-green-400">{'>'}</span>
@@ -478,7 +480,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
             className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gray-500 mb-4 hover:text-gray-400 transition-all"
           >
             {expandedSections.deployment ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            Deployment
+            {t('Deployment')}
           </button>
 
           {expandedSections.deployment && agent.deployment && (
@@ -491,9 +493,9 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                         <Cloud className="w-6 h-6 text-blue-400" />
                       </div>
                       <div>
-                        <div className="text-sm font-semibold text-gray-100">Cloud Deployment</div>
+                        <div className="text-sm font-semibold text-gray-100">{t('Cloud Deployment')}</div>
                         <div className="text-xs text-gray-400 mt-0.5">
-                          {agent.deployment.cloud?.provider ? `${agent.deployment.cloud.provider.toUpperCase()} • ${agent.deployment.cloud.region || 'N/A'}` : 'AWS deployment'}
+                          {agent.deployment.cloud?.provider ? `${agent.deployment.cloud.provider.toUpperCase()} • ${agent.deployment.cloud.region || 'N/A'}` : t('AWS deployment')}
                         </div>
                       </div>
                     </>
@@ -503,9 +505,9 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                         <Monitor className="w-6 h-6 text-gray-400" />
                       </div>
                       <div>
-                        <div className="text-sm font-semibold text-gray-100">Local Deployment</div>
+                        <div className="text-sm font-semibold text-gray-100">{t('Local Deployment')}</div>
                         <div className="text-xs text-gray-400 mt-0.5">
-                          {agent.deployment.local?.hostname || 'localhost'} • {agent.deployment.local?.platform || 'unknown'}
+                          {agent.deployment.local?.hostname || t('localhost')} • {agent.deployment.local?.platform || t('unknown')}
                         </div>
                       </div>
                     </>
@@ -532,7 +534,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
           >
             {expandedSections.repositories ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
             <FolderGit2 className="w-4 h-4" />
-            Git Repositories
+            {t('Git Repositories')}
             {repositories.length > 0 && (
               <span className="ml-1 px-1.5 py-0.5 text-xs bg-blue-500/20 text-blue-400 rounded">
                 {repositories.length}
@@ -545,12 +547,12 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
               {loadingRepos ? (
                 <div className="flex items-center gap-2 text-gray-400 text-sm p-4 bg-gray-800/50 rounded-lg">
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  Loading repositories...
+                  {t('Loading repositories...')}
                 </div>
               ) : repositories.length === 0 ? (
                 <div className="p-4 bg-gray-800/50 rounded-lg border border-gray-700">
                   <p className="text-sm text-gray-400 mb-3">
-                    No repositories detected. Click below to scan the working directory.
+                    {t('No repositories detected. Click below to scan the working directory.')}
                   </p>
                   <button
                     onClick={handleDetectRepos}
@@ -560,12 +562,12 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                     {detectingRepos ? (
                       <>
                         <RefreshCw className="w-4 h-4 animate-spin" />
-                        Detecting...
+                        {t('Detecting...')}
                       </>
                     ) : (
                       <>
                         <FolderGit2 className="w-4 h-4" />
-                        Detect Repositories
+                        {t('Detect Repositories')}
                       </>
                     )}
                   </button>
@@ -586,7 +588,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                             <span className="font-semibold text-gray-100">{repo.name}</span>
                             {repo.isPrimary && (
                               <span className="px-1.5 py-0.5 text-xs bg-blue-500/20 text-blue-400 rounded">
-                                primary
+                                {t('primary')}
                               </span>
                             )}
                           </div>
@@ -609,7 +611,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                     className="flex items-center gap-2 text-sm text-gray-400 hover:text-gray-200 transition-all disabled:opacity-50"
                   >
                     <RefreshCw className={`w-4 h-4 ${detectingRepos ? 'animate-spin' : ''}`} />
-                    Refresh
+                    {t('Refresh')}
                   </button>
                 </>
               )}
@@ -625,7 +627,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
           >
             {expandedSections.installedSkills ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
             <Zap className="w-4 h-4" />
-            Skills
+            {t('Skills')}
           </button>
 
           {expandedSections.installedSkills && (
@@ -641,7 +643,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
           >
             {expandedSections.skillSettings ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
             <Cpu className="w-4 h-4" />
-            Skill Settings
+            {t('Skill Settings')}
           </button>
 
           {expandedSections.skillSettings && (
@@ -656,7 +658,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
             className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gray-500 mb-4 hover:text-gray-400 transition-all"
           >
             {expandedSections.metrics ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            Metrics Overview
+            {t('Metrics Overview')}
           </button>
 
           {expandedSections.metrics && agent.metrics && (
@@ -664,32 +666,32 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
               <MetricCard
                 icon={<Activity className="w-5 h-5 text-orange-400" />}
                 value={agent.metrics.totalSessions || agent.launchCount || 0}
-                label="Sessions"
+                label={t('Sessions')}
               />
               <MetricCard
                 icon={<Clock className="w-5 h-5 text-purple-400" />}
                 value={`${(agent.metrics.uptimeHours || 0).toFixed(1)}h`}
-                label="Active Time"
+                label={t('Active Time')}
               />
               <MetricCard
                 icon={<Zap className="w-5 h-5 text-yellow-400" />}
                 value={agent.metrics.averageResponseTime ? `${agent.metrics.averageResponseTime}ms` : 'N/A'}
-                label="Avg Response"
+                label={t('Avg Response')}
               />
               <MetricCard
                 icon={<DollarSign className="w-5 h-5 text-green-400" />}
                 value={agent.metrics.estimatedCost ? `$${agent.metrics.estimatedCost.toFixed(2)}` : '$0.00'}
-                label="API Cost"
+                label={t('API Cost')}
               />
               <MetricCard
                 icon={<Database className="w-5 h-5 text-cyan-400" />}
                 value={formatNumber(agent.metrics.totalTokensUsed || 0)}
-                label="Tokens Used"
+                label={t('Tokens Used')}
               />
               <MetricCard
                 icon={<Activity className="w-5 h-5 text-pink-400" />}
                 value={formatNumber(agent.metrics.totalApiCalls || 0)}
-                label="API Calls"
+                label={t('API Calls')}
               />
             </div>
           )}
@@ -702,40 +704,40 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
             className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gray-500 mb-4 hover:text-gray-400 transition-all"
           >
             {expandedSections.documentation ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            Documentation
+            {t('Documentation')}
           </button>
 
           {expandedSections.documentation && (
             <div className="space-y-4">
               <EditableField
-                label="Description"
+                label={t('Description')}
                 value={agent.documentation?.description || ''}
                 onChange={(value) => updateDocField('description', value)}
                 icon={<BookOpen className="w-4 h-4" />}
                 multiline
-                placeholder="Detailed description of the agent's purpose"
+                placeholder={t("Detailed description of the agent's purpose")}
               />
               <EditableField
-                label="Runbook URL"
+                label={t('Runbook URL')}
                 value={agent.documentation?.runbook || ''}
                 onChange={(value) => updateDocField('runbook', value)}
                 icon={<Link2 className="w-4 h-4" />}
                 placeholder="https://..."
               />
               <EditableField
-                label="Wiki URL"
+                label={t('Wiki URL')}
                 value={agent.documentation?.wiki || ''}
                 onChange={(value) => updateDocField('wiki', value)}
                 icon={<Link2 className="w-4 h-4" />}
                 placeholder="https://..."
               />
               <EditableField
-                label="Notes"
+                label={t('Notes')}
                 value={agent.documentation?.notes || ''}
                 onChange={(value) => updateDocField('notes', value)}
                 icon={<Edit2 className="w-4 h-4" />}
                 multiline
-                placeholder="Free-form notes about the agent"
+                placeholder={t('Free-form notes about the agent')}
               />
             </div>
           )}
@@ -749,7 +751,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
           >
             {expandedSections.dangerZone ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
             <AlertTriangle className="w-4 h-4" />
-            Danger Zone
+            {t('Danger Zone')}
           </button>
 
           {expandedSections.dangerZone && (
@@ -759,16 +761,16 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                   <Trash2 className="w-5 h-5 text-red-400" />
                 </div>
                 <div className="flex-1">
-                  <h4 className="font-semibold text-red-300 mb-1">Delete this agent</h4>
+                  <h4 className="font-semibold text-red-300 mb-1">{t('Delete this agent')}</h4>
                   <p className="text-sm text-gray-400 mb-3">
-                    Permanently delete this agent and all associated data. This action cannot be undone.
+                    {t('Permanently delete this agent and all associated data. This action cannot be undone.')}
                   </p>
                   <button
                     onClick={() => setShowDeleteDialog(true)}
                     className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium transition-all flex items-center gap-2"
                   >
                     <Trash2 className="w-4 h-4" />
-                    Delete Agent
+                    {t('Delete Agent')}
                   </button>
                 </div>
               </div>
@@ -786,8 +788,8 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                 <Tag className="w-5 h-5 text-blue-400" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-gray-100">Add Tag</h3>
-                <p className="text-sm text-gray-400">Tags help organize and group agents</p>
+                <h3 className="text-lg font-semibold text-gray-100">{t('Add Tag')}</h3>
+                <p className="text-sm text-gray-400">{t('Tags help organize and group agents')}</p>
               </div>
             </div>
 
@@ -802,7 +804,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                   setNewTagValue('')
                 }
               }}
-              placeholder="Enter tag name..."
+              placeholder={t('Enter tag name...')}
               className="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
               autoFocus
             />
@@ -815,14 +817,14 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                 }}
                 className="flex-1 px-4 py-2 bg-gray-800 text-gray-300 rounded-lg hover:bg-gray-700 transition-all"
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 onClick={handleAddTagSubmit}
                 disabled={!newTagValue.trim()}
                 className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
               >
-                Add Tag
+                {t('Add Tag')}
               </button>
             </div>
           </div>
@@ -868,7 +870,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
           })
           if (!response.ok) {
             const data = await response.json()
-            throw new Error(data.message || data.error || 'Failed to delete agent')
+            throw new Error(data.message || data.error || t('Failed to delete agent'))
           }
           onClose?.()
         }}
@@ -903,6 +905,7 @@ interface EditableFieldProps {
 }
 
 function EditableField({ label, value, onChange, icon, placeholder, multiline }: EditableFieldProps) {
+  const t = useT()
   const [isEditing, setIsEditing] = useState(false)
   const [localValue, setLocalValue] = useState(value)
   const fieldId = `editable-${label.toLowerCase().replace(/\s+/g, '-')}`
@@ -955,7 +958,7 @@ function EditableField({ label, value, onChange, icon, placeholder, multiline }:
           onClick={() => setIsEditing(true)}
           className="px-3 py-2 rounded-lg hover:bg-gray-700/50 cursor-text transition-all group hover:ring-2 hover:ring-gray-600 min-h-[40px]"
         >
-          <span className={value ? 'text-gray-200' : 'text-gray-500'}>{value || placeholder || 'Click to edit'}</span>
+          <span className={value ? 'text-gray-200' : 'text-gray-500'}>{value || placeholder || t('Click to edit')}</span>
           <Edit2 className="w-3 h-3 ml-2 inline opacity-0 group-hover:opacity-100 transition-opacity text-gray-400" />
         </div>
       )}

@@ -1,6 +1,7 @@
 'use client'
 
 import { Users, ListTodo, LayoutGrid, FileText, BookOpen } from 'lucide-react'
+import { useT, msg } from '@/lib/i18n'
 
 export type TeamDashboardTab = 'overview' | 'tasks' | 'kanban' | 'documents' | 'instructions'
 
@@ -12,18 +13,19 @@ interface TeamDashboardSidebarProps {
 }
 
 const tabs = [
-  { id: 'overview' as const, label: 'Overview', icon: Users, description: 'Team info & agents' },
-  { id: 'tasks' as const, label: 'Tasks', icon: ListTodo, description: 'Task list view' },
-  { id: 'kanban' as const, label: 'Kanban', icon: LayoutGrid, description: 'Drag-and-drop board' },
-  { id: 'documents' as const, label: 'Documents', icon: FileText, description: 'Team documents' },
-  { id: 'instructions' as const, label: 'Instructions', icon: BookOpen, description: 'Team guidelines' },
+  { id: 'overview' as const, label: msg('Overview'), icon: Users, description: msg('Team info & agents') },
+  { id: 'tasks' as const, label: msg('Tasks'), icon: ListTodo, description: msg('Task list view') },
+  { id: 'kanban' as const, label: msg('Kanban'), icon: LayoutGrid, description: msg('Drag-and-drop board') },
+  { id: 'documents' as const, label: msg('Documents'), icon: FileText, description: msg('Team documents') },
+  { id: 'instructions' as const, label: msg('Instructions'), icon: BookOpen, description: msg('Team guidelines') },
 ]
 
 export default function TeamDashboardSidebar({ activeTab, onTabChange, taskCount, docCount }: TeamDashboardSidebarProps) {
+  const t = useT()
   return (
     <div className="w-64 border-r border-gray-800 bg-gray-900/50 p-4 flex flex-col">
-      <h2 className="text-lg font-semibold text-white mb-1 px-2">Team Dashboard</h2>
-      <p className="text-xs text-gray-400 mb-6 px-2">Manage your team</p>
+      <h2 className="text-lg font-semibold text-white mb-1 px-2">{t('Team Dashboard')}</h2>
+      <p className="text-xs text-gray-400 mb-6 px-2">{t('Manage your team')}</p>
 
       <nav className="space-y-1">
         {tabs.map((tab) => {
@@ -44,7 +46,7 @@ export default function TeamDashboardSidebar({ activeTab, onTabChange, taskCount
               <Icon className={`w-5 h-5 mt-0.5 flex-shrink-0 ${isActive ? 'text-white' : 'text-gray-400'}`} />
               <div className="flex-1 text-left">
                 <div className={`font-medium flex items-center gap-2 ${isActive ? 'text-white' : 'text-gray-200'}`}>
-                  {tab.label}
+                  {t(tab.label)}
                   {count !== undefined && count > 0 && (
                     <span className={`text-[10px] rounded-full px-1.5 py-0.5 ${
                       isActive ? 'bg-emerald-500 text-white' : 'bg-gray-700 text-gray-400'
@@ -54,7 +56,7 @@ export default function TeamDashboardSidebar({ activeTab, onTabChange, taskCount
                   )}
                 </div>
                 <div className={`text-xs ${isActive ? 'text-emerald-100' : 'text-gray-500'}`}>
-                  {tab.description}
+                  {t(tab.description)}
                 </div>
               </div>
             </button>

@@ -15,6 +15,7 @@ import {
 import type { AgentView as Agent } from '@/types/agent'
 import type { Session } from '@/types/session'
 import { readViewChoice } from '@/components/ChatTerminalSwitch'
+import { useT } from '@/lib/i18n'
 
 // Dynamic imports for heavy components
 const ChatView = dynamic(() => import('@/components/ChatView'), { ssr: false })
@@ -90,6 +91,7 @@ export default function AgentCardView({
   unreadCount = 0,
   onClose
 }: AgentCardViewProps) {
+  const t = useT()
   // Chat first, as on the dashboard (F111); the last choice of chat or terminal is kept for this view
   const [activeTab, setActiveTabState] = useState<TabType>('chat')
   useEffect(() => { setActiveTabState(readViewChoice('zoom', 'chat')) }, [])
@@ -155,14 +157,14 @@ export default function AgentCardView({
   }, [])
 
   const tabs: { id: TabType; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'chat', label: 'Chat', icon: <MessageSquare className="w-4 h-4" /> },
-    { id: 'terminal', label: 'Terminal', icon: <Terminal className="w-4 h-4" /> },
-    { id: 'messages', label: 'Messages', icon: <Mail className="w-4 h-4" />, badge: unreadCount },
-    { id: 'profile', label: 'Profile', icon: <User className="w-4 h-4" /> },
-    { id: 'memory', label: 'Memory', icon: <Brain className="w-4 h-4" /> },
+    { id: 'chat', label: t('Chat'), icon: <MessageSquare className="w-4 h-4" /> },
+    { id: 'terminal', label: t('Terminal'), icon: <Terminal className="w-4 h-4" /> },
+    { id: 'messages', label: t('Messages'), icon: <Mail className="w-4 h-4" />, badge: unreadCount },
+    { id: 'profile', label: t('Profile'), icon: <User className="w-4 h-4" /> },
+    { id: 'memory', label: t('Memory'), icon: <Brain className="w-4 h-4" /> },
   ]
 
-  const displayName = agent.label || agent.name || 'Unnamed Agent'
+  const displayName = agent.label || agent.name || t('Unnamed Agent')
 
   // Hibernated state view
   if (isHibernated) {
@@ -173,7 +175,7 @@ export default function AgentCardView({
             <Moon className="w-8 h-8 text-yellow-500" />
           </div>
           <p className="text-lg mb-2 text-gray-300">{displayName}</p>
-          <p className="text-sm mb-4 text-gray-500">This agent is hibernating</p>
+          <p className="text-sm mb-4 text-gray-500">{t('This agent is hibernating')}</p>
           <button
             onClick={onWake}
             disabled={isWaking}
@@ -182,12 +184,12 @@ export default function AgentCardView({
             {isWaking ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Waking...
+                {t('Waking...')}
               </>
             ) : (
               <>
                 <Power className="w-4 h-4" />
-                Wake Agent
+                {t('Wake Agent')}
               </>
             )}
           </button>
@@ -256,7 +258,7 @@ export default function AgentCardView({
             <div className="absolute inset-0 flex items-center justify-center bg-gray-900">
               <div className="text-center">
                 <Loader2 className="w-8 h-8 text-violet-500 animate-spin mx-auto mb-2" />
-                <p className="text-sm text-gray-400">Preparing terminal...</p>
+                <p className="text-sm text-gray-400">{t('Preparing terminal...')}</p>
               </div>
             </div>
           )}

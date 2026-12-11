@@ -5,19 +5,20 @@ import { Hourglass, Link2, List, Lock, Network, Pencil, UserRound } from 'lucide
 import { PRESENCE_STYLE, type AgentPresence } from '@/lib/agent-presence'
 import { type Organization, type OrgAgent, type OrgCardInput, type OrgRelation, type RelationKind } from '@/lib/organization'
 import OrgChart from './OrgChart'
+import { useT, msg } from '@/lib/i18n'
 
 type Tab = 'members' | 'work' | 'projects' | 'relations'
 
-const MEMBERSHIP_TEXT = { member: 'member', manages: 'manages agents here', both: 'member · manages agents here' } as const
+const MEMBERSHIP_TEXT = { member: msg('member'), manages: msg('manages agents here'), both: msg('member · manages agents here') } as const
 
 const RELATION_TEXT: Record<RelationKind, string> = {
-  'hands-work-to': 'hands work to',
-  'waits-on': 'waits on',
-  'blocked-by': 'is blocked by',
+  'hands-work-to': msg('hands work to'),
+  'waits-on': msg('waits on'),
+  'blocked-by': msg('is blocked by'),
 }
 
 const STATUS_LABEL: Record<string, string> = {
-  backlog: 'Backlog', pending: 'To do', in_progress: 'In progress', review: 'Review', waiting: 'Waiting', completed: 'Done',
+  backlog: msg('Backlog'), pending: msg('To do'), in_progress: msg('In progress'), review: msg('Review'), waiting: msg('Waiting'), completed: msg('Done'),
 }
 
 function Stat({ label, value, tone }: { label: string; value: number; tone?: string }) {
@@ -41,6 +42,7 @@ interface Props {
 
 /** One organization: its agents, the work they hold, the projects it takes part in, and how the agents relate. */
 export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMakeDefault }: Props) {
+  const t = useT()
   const [tab, setTab] = useState<Tab>('members')
   const [layout, setLayout] = useState<'list' | 'chart'>('list')
   const s = org.stats
@@ -67,30 +69,30 @@ export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMa
         <div className="min-w-0">
           <h2 className="text-base font-medium text-gray-100 truncate">{org.name}</h2>
           <p className="text-xs text-gray-400">
-            {org.description || (org.hasRecord ? 'No description.' : org.isDefault ? 'The default: agents and cards with no organization of their own are shown here.' : 'Named only by tags and cards: no record yet.')}
-            <span className="text-gray-600"> · org:{org.id}</span>
-            {org.isDefault && <span className="ml-1.5 text-[10px] text-sky-300 bg-sky-500/10 rounded px-1.5">default</span>}
+            {org.description || (org.hasRecord ? t('No description.') : org.isDefault ? t('The default: agents and cards with no organization of their own are shown here.') : t('Named only by tags and cards: no record yet.'))}
+            <span className="text-gray-600">{' '}{t('· org:{id}', { id: org.id })}</span>
+            {org.isDefault && <span className="ml-1.5 text-[10px] text-sky-300 bg-sky-500/10 rounded px-1.5">{t('default')}</span>}
           </p>
         </div>
         <div className="ml-auto flex gap-1.5 flex-shrink-0">
           {onMakeDefault && !org.isDefault && (
-            <button onClick={onMakeDefault} className="text-[11px] px-2 py-1 rounded bg-gray-800 text-gray-300 hover:bg-gray-700" title="Show agents and cards that have no organization of their own under this one">Make default</button>
+            <button onClick={onMakeDefault} className="text-[11px] px-2 py-1 rounded bg-gray-800 text-gray-300 hover:bg-gray-700" title={t('Show agents and cards that have no organization of their own under this one')}>{t('Make default')}</button>
           )}
           {onEdit && (
             <button onClick={onEdit} className="flex items-center gap-1 text-[11px] px-2 py-1 rounded bg-gray-800 text-gray-300 hover:bg-gray-700">
-              <Pencil className="w-3 h-3" /> {org.hasRecord ? 'Edit' : 'Name it'}
+              <Pencil className="w-3 h-3" /> {org.hasRecord ? t('Edit') : t('Name it')}
             </button>
           )}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Stat label="People" value={s.people} />
-        <Stat label="Agents" value={s.agents} />
-        <Stat label="Open cards" value={s.open} />
-        <Stat label="Waiting" value={s.waiting} tone={s.waiting ? 'text-amber-300' : undefined} />
-        <Stat label="Waiting on you" value={s.waitingOnOperator} tone={s.waitingOnOperator ? 'text-orange-300' : undefined} />
-        <Stat label="Blocked" value={s.blocked} tone={s.blocked ? 'text-red-300' : undefined} />
-        <Stat label="Projects" value={s.projects} />
+        <Stat label={t('People')} value={s.people} />
+        <Stat label={t('Agents')} value={s.agents} />
+        <Stat label={t('Open cards')} value={s.open} />
+        <Stat label={t('Waiting')} value={s.waiting} tone={s.waiting ? 'text-amber-300' : undefined} />
+        <Stat label={t('Waiting on you')} value={s.waitingOnOperator} tone={s.waitingOnOperator ? 'text-orange-300' : undefined} />
+        <Stat label={t('Blocked')} value={s.blocked} tone={s.blocked ? 'text-red-300' : undefined} />
+        <Stat label={t('Projects')} value={s.projects} />
       </div>
 
       <div className="flex gap-1 border-b border-gray-800">
@@ -101,8 +103,8 @@ export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMa
       </div>
 
       {tab === 'members' && (
-        <div className="flex gap-1" role="group" aria-label="How to show the members">
-          {([['list', 'List', List], ['chart', 'Org chart', Network]] as const).map(([k, label, Icon]) => (
+        <div className="flex gap-1" role="group" aria-label={t('How to show the members')}>
+          {([['list', t('List'), List], ['chart', t('Org chart'), Network]] as const).map(([k, label, Icon]) => (
             <button key={k} onClick={() => setLayout(k)} aria-pressed={layout === k}
               className={`flex items-center gap-1 text-[11px] px-2 py-1 rounded ${layout === k ? 'bg-gray-700 text-gray-100' : 'bg-gray-900 text-gray-400 hover:text-gray-200'}`}>
               <Icon className="w-3 h-3" /> {label}
@@ -116,7 +118,7 @@ export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMa
       {tab === 'members' && layout === 'list' && (
         <div className="space-y-4">
           <section>
-            <h3 className="text-[11px] uppercase tracking-wide text-gray-500 mb-1.5">People</h3>
+            <h3 className="text-[11px] uppercase tracking-wide text-gray-500 mb-1.5">{t('People')}</h3>
             {org.people.length > 0 ? (
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {org.people.map(p => (
@@ -126,16 +128,16 @@ export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMa
                       <span className="text-sm text-gray-100 truncate">{p.display}</span>
                     </div>
                     <div className="text-[11px] text-gray-400 mt-0.5 truncate">
-                      {[p.title, p.role].filter(Boolean).join(' · ') || 'no title'} · {p.hostName}
+                      {[p.title, p.role].filter(Boolean).join(' · ') || t('no title')} · {p.hostName}
                     </div>
                     <div className="text-[11px] text-gray-500 mt-1">
-                      {MEMBERSHIP_TEXT[p.membership]}{p.reports.length ? ` · ${p.reports.length === 1 ? '1 agent reports' : `${p.reports.length} agents report`} to them` : ''}
+                      {t(MEMBERSHIP_TEXT[p.membership])}{p.reports.length ? ` · ${t.n(p.reports.length, '{n} agent reports to them', '{n} agents report to them')}` : ''}
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-gray-500">No people yet. Add people to this organization on the People page, or set who its agents report to.</p>
+              <p className="text-sm text-gray-500">{t('No people yet. Add people to this organization on the People page, or set who its agents report to.')}</p>
             )}
           </section>
           {byKind.map(([kind, list]) => (
@@ -147,15 +149,15 @@ export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMa
                   return (
                     <div key={a.id} className="rounded-lg border border-gray-800 bg-gray-900/60 px-3 py-2">
                       <div className="flex items-center gap-2">
-                        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${p.dot}`} title={p.title} />
+                        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${p.dot}`} title={t(p.title)} />
                         <span className="text-sm text-gray-100 truncate">{a.display}</span>
-                        <span className={`ml-auto text-[10px] ${p.text}`}>{p.label}</span>
+                        <span className={`ml-auto text-[10px] ${p.text}`}>{t(p.label)}</span>
                       </div>
                       <div className="text-[11px] text-gray-400 mt-0.5 truncate">
-                        {a.role || 'no role'}{a.orgs.length > 1 ? ` · also ${a.orgs.filter(o => o !== org.id).join(', ')}` : ''} · {a.hostName}
+                        {a.role || t('no role')}{a.orgs.length > 1 ? ` · ${t('also {orgs}', { orgs: a.orgs.filter(o => o !== org.id).join(', ') })}` : ''} · {a.hostName}
                       </div>
                       <div className="text-[11px] text-gray-500 mt-1">
-                        {a.open} open{a.waiting ? ` · ${a.waiting} waiting` : ''}{a.blocked ? ` · ${a.blocked} blocked` : ''}
+                        {t('{n} open', { n: a.open })}{a.waiting ? ` · ${t('{n} waiting', { n: a.waiting })}` : ''}{a.blocked ? ` · ${t('{n} blocked', { n: a.blocked })}` : ''}
                       </div>
                     </div>
                   )
@@ -163,7 +165,7 @@ export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMa
               </div>
             </section>
           ))}
-          {org.agents.length === 0 && <p className="text-sm text-gray-500">No agents carry this organization.</p>}
+          {org.agents.length === 0 && <p className="text-sm text-gray-500">{t('No agents carry this organization.')}</p>}
         </div>
       )}
 
@@ -176,16 +178,16 @@ export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMa
                 {cards.map(c => (
                   <li key={c.id} className="flex items-center gap-2 text-xs rounded border border-gray-800 bg-gray-900/40 px-2.5 py-1.5">
                     <span className="text-gray-200 truncate">{c.subject}</span>
-                    {c.org && <span className="text-[10px] text-sky-300 bg-sky-500/10 rounded px-1.5" title="This card is labelled for this organization">org:{c.org}</span>}
+                    {c.org && <span className="text-[10px] text-sky-300 bg-sky-500/10 rounded px-1.5" title={t('This card is labelled for this organization')}>{t('org:{org}', { org: c.org })}</span>}
                     {c.projectName && <span className="text-[10px] text-indigo-300 bg-indigo-500/10 rounded px-1.5">{c.projectName}</span>}
                     {c.status === 'waiting' && <Hourglass className="w-3 h-3 text-amber-400" />}
-                    <span className="ml-auto text-[10px] text-gray-500">{STATUS_LABEL[c.status] || c.status}</span>
+                    <span className="ml-auto text-[10px] text-gray-500">{t(STATUS_LABEL[c.status] || c.status)}</span>
                   </li>
                 ))}
               </ul>
             </section>
           ))}
-          {cardsByAgent.length === 0 && <p className="text-sm text-gray-500">No open cards.</p>}
+          {cardsByAgent.length === 0 && <p className="text-sm text-gray-500">{t('No open cards.')}</p>}
         </div>
       )}
 
@@ -195,12 +197,12 @@ export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMa
             <div key={`${p.hostId}:${p.id}`} className="rounded-lg border border-gray-800 bg-gray-900/60 px-3 py-2">
               <div className="text-sm text-gray-100 truncate">{p.name}</div>
               <div className="text-[11px] text-gray-400">
-                {p.ownerAgentId ? `owner ${nameOf(p.ownerAgentId)}` : 'no owner'} · {p.status}
+                {p.ownerAgentId ? t('owner {nameOf}', { nameOf: nameOf(p.ownerAgentId) }) : t('no owner')} · {p.status}
               </div>
-              <div className="text-[11px] text-gray-500 mt-1">{p.counts.open} open · {p.counts.waiting} waiting · {p.counts.total} in all</div>
+              <div className="text-[11px] text-gray-500 mt-1">{t('{open} open · {waiting} waiting · {total} in all', { open: p.counts.open, waiting: p.counts.waiting, total: p.counts.total })}</div>
             </div>
           ))}
-          {org.projects.length === 0 && <p className="text-sm text-gray-500">No projects.</p>}
+          {org.projects.length === 0 && <p className="text-sm text-gray-500">{t('No projects.')}</p>}
         </div>
       )}
 
@@ -210,19 +212,19 @@ export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMa
             <li key={`${r.kind}|${r.from}|${r.to}`} className="flex items-center gap-2 text-xs rounded border border-gray-800 bg-gray-900/40 px-2.5 py-1.5">
               <Link2 className="w-3 h-3 text-gray-500" />
               <span className="text-gray-200">{nameOf(r.from)}</span>
-              <span className="text-gray-500">{RELATION_TEXT[r.kind]}</span>
+              <span className="text-gray-500">{t(RELATION_TEXT[r.kind])}</span>
               <span className="text-gray-200">{nameOf(r.to)}</span>
               <span className="text-[10px] text-gray-500">× {r.count}</span>
-              {r.crossOrg && <span className="ml-auto text-[10px] text-sky-300 bg-sky-500/10 rounded px-1.5">crosses organizations</span>}
+              {r.crossOrg && <span className="ml-auto text-[10px] text-sky-300 bg-sky-500/10 rounded px-1.5">{t('crosses organizations')}</span>}
             </li>
           ))}
-          {org.relations.length === 0 && <p className="text-sm text-gray-500">No hand-offs, waits or blocks between agents.</p>}
+          {org.relations.length === 0 && <p className="text-sm text-gray-500">{t('No hand-offs, waits or blocks between agents.')}</p>}
         </ul>
       )}
 
       <p className="flex items-center gap-1.5 text-[11px] text-gray-600 pt-2">
         <Lock className="w-3 h-3" />
-        Built from each agent’s org:, kind: and role: tags (an agent with no org: tag is shown under the default) and from the People directory: a person is here when added to this organization or when one of its agents reports to them. An organization is shown, not enforced: it does not limit who can read what.
+        {t('Built from each agent’s org:, kind: and role: tags (an agent with no org: tag is shown under the default) and from the People directory: a person is here when added to this organization or when one of its agents reports to them. An organization is shown, not enforced: it does not limit who can read what.')}
       </p>
     </div>
   )

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import type { AgentPresence } from '@/lib/agent-presence'
+import { useT } from '@/lib/i18n'
 
 export interface SignalsAgent { id: string; name: string; hostId?: string; presence: AgentPresence }
 
@@ -12,6 +13,7 @@ export interface SignalsAgent { id: string; name: string; hostId?: string; prese
  * opens the full board.
  */
 export default function SignalsPanel({ agents }: { agents: SignalsAgent[] }) {
+  const t = useT()
   const frame = useRef<HTMLIFrameElement>(null)
   const working = agents.filter(a => a.presence === 'working').length
   const needsYou = agents.filter(a => a.presence === 'needs-you').length
@@ -25,11 +27,11 @@ export default function SignalsPanel({ agents }: { agents: SignalsAgent[] }) {
 
   return (
     <div className="relative h-24 flex-shrink-0 border-b border-sidebar-border bg-[#05070b]">
-      <iframe ref={frame} onLoad={send} src="/signals?embed=1&feed=parent" title="Agent signals" className="w-full h-full border-0 pointer-events-none" tabIndex={-1} />
+      <iframe ref={frame} onLoad={send} src="/signals?embed=1&feed=parent" title={t('Agent signals')} className="w-full h-full border-0 pointer-events-none" tabIndex={-1} />
       <div className="absolute inset-x-0 bottom-1 text-center text-[11px] text-[#8fa3b8] pointer-events-none">
-        {working || needsYou ? `${working} working${needsYou ? ` · ${needsYou} need${needsYou === 1 ? 's' : ''} you` : ''}` : 'nothing working'}
+        {working || needsYou ? t('{working} working{state}', { working, state: needsYou ? t.n(needsYou, ' · {n} needs you', ' · {n} need you') : '' }) : t('nothing working')}
       </div>
-      <a href="/signals" target="_blank" rel="noopener" className="absolute inset-0" title="Agent signals: open full screen" aria-label="Agent signals: open full screen" />
+      <a href="/signals" target="_blank" rel="noopener" className="absolute inset-0" title={t('Agent signals: open full screen')} aria-label={t('Agent signals: open full screen')} />
     </div>
   )
 }

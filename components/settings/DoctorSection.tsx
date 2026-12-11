@@ -11,9 +11,10 @@ import { isSelfHost } from '@/lib/host-kind'
 import { fleetChecks, groupChecks, peerChecksToShow } from '@/lib/doctor-fleet'
 import type { Host } from '@/types/host'
 import type { DiagnosticCheck, DiagnosticItem, DiagnosticReport, DiagnosticStatus } from '@/services/diagnostics-service'
+import { useT, msg, getT } from '@/lib/i18n'
 
 const TIMEOUT_MS = 25000 // worst case for one host is about 20 s (a slow peer or du)
-const CATEGORY_LABEL = { agents: 'Agents', install: 'Install', host: 'Host', peers: 'Peers' }
+const CATEGORY_LABEL = { agents: msg('Agents'), install: msg('Install'), host: msg('Host'), peers: msg('Peers') }
 
 interface HostState { loading: boolean; report?: DiagnosticReport | null; error?: string | null; note?: { ok: boolean; text: string } | null }
 
@@ -26,6 +27,7 @@ function StatusIcon({ status, className = 'w-4 h-4' }: { status: DiagnosticStatu
 }
 
 export default function DoctorSection() {
+  const t = useT()
   const { hosts } = useHosts()
   const enabled = useMemo(() => {
     const list = hosts.filter(h => h.enabled !== false)
@@ -43,7 +45,7 @@ export default function DoctorSection() {
       const report = await res.json() as DiagnosticReport
       setState(s => ({ ...s, [host.id]: { ...s[host.id], loading: false, report, error: null } }))
     } catch (err) {
-      const msg = err instanceof Error && err.name === 'TimeoutError' ? `no answer in ${TIMEOUT_MS / 1000} s` : (err as Error).message
+      const msg = err instanceof Error && err.name === 'TimeoutError' ? t('no answer in {n} s', { n: TIMEOUT_MS / 1000 }) : (err as Error).message
       setState(s => ({ ...s, [host.id]: { ...s[host.id], loading: false, report: null, error: msg } }))
     }
   }, [])
@@ -80,18 +82,18 @@ export default function DoctorSection() {
     <div className="p-6 max-w-5xl">
       <div className="flex items-start justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2"><Stethoscope className="w-6 h-6" /> Doctor</h1>
-          <p className="text-sm text-gray-400 mt-1">Checks agents, installs and hosts. Each host checks itself; a fix asks first and checks again before it acts.</p>
+          <h1 className="text-2xl font-bold text-white flex items-center gap-2"><Stethoscope className="w-6 h-6" />{' '}{t('Doctor')}</h1>
+          <p className="text-sm text-gray-400 mt-1">{t('Checks agents, installs and hosts. Each host checks itself; a fix asks first and checks again before it acts.')}</p>
         </div>
         <button
           onClick={() => enabled.forEach(h => load(h, true))}
           className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-sm text-gray-200"
         >
-          <RefreshCw className="w-4 h-4" /> Refresh all
+          <RefreshCw className="w-4 h-4" />{' '}{t('Refresh all')}
         </button>
       </div>
 
-      {enabled.length === 0 && <p className="text-gray-400 text-sm">Loading hosts…</p>}
+      {enabled.length === 0 && <p className="text-gray-400 text-sm">{t('Loading hosts…')}</p>}
 
       <div className="space-y-6">
         {enabled.map(host => {
@@ -111,7 +113,7 @@ export default function DoctorSection() {
                   <div className="min-w-0">
                     <div className="font-semibold text-white truncate">{host.name}</div>
                     <div className="text-xs text-gray-500">
-                      {r ? <>v{r.version || '?'} · {count('pass')} passed, {count('warn')} warnings, {count('fail')} failed · {new Date(r.timestamp).toLocaleTimeString()}</> : host.url}
+                      {r ? <>{t('v{version} · {count} passed, {count2} warnings, {count3} failed · {x}', { version: r.version || '?', count: count('pass'), count2: count('warn'), count3: count('fail'), x: new Date(r.timestamp).toLocaleTimeString(getT().locale()) })}</> : host.url}
                     </div>
                   </div>
                 </div>
@@ -120,7 +122,7 @@ export default function DoctorSection() {
                   disabled={st.loading}
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs text-gray-300 hover:bg-gray-800 disabled:opacity-50"
                 >
-                  {st.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Refresh
+                  {st.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}{' '}{t('Refresh')}
                 </button>
               </header>
 
@@ -129,10 +131,10 @@ export default function DoctorSection() {
               )}
 
               <div className="p-4 space-y-4">
-                {!r && !st.error && extra.length === 0 && <p className="text-sm text-gray-500">Checking…</p>}
+                {!r && !st.error && extra.length === 0 && <p className="text-sm text-gray-500">{t('Checking…')}</p>}
                 {groups.map(g => (
                   <div key={g.category}>
-                    <h3 className="text-xs uppercase tracking-wide text-gray-500 mb-2">{CATEGORY_LABEL[g.category]}</h3>
+                    <h3 className="text-xs uppercase tracking-wide text-gray-500 mb-2">{t(CATEGORY_LABEL[g.category])}</h3>
                     <ul className="space-y-1.5">
                       {g.checks.map(check => (
                         <li key={check.name} className="text-sm">
@@ -177,7 +179,7 @@ export default function DoctorSection() {
                                           >
                                             {item.fix.label}
                                           </button>
-                                          <button onClick={() => setConfirming(null)} className="px-2.5 py-1 rounded text-xs text-gray-300 hover:bg-gray-700">Cancel</button>
+                                          <button onClick={() => setConfirming(null)} className="px-2.5 py-1 rounded text-xs text-gray-300 hover:bg-gray-700">{t('Cancel')}</button>
                                         </div>
                                       </div>
                                     )}

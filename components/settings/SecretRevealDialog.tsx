@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Eye, EyeOff, Copy, Check, AlertTriangle } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 interface SecretRevealDialogProps {
   isOpen: boolean
@@ -12,6 +13,7 @@ interface SecretRevealDialogProps {
 }
 
 export default function SecretRevealDialog({ isOpen, secret, onClose }: SecretRevealDialogProps) {
+  const t = useT()
   const [mounted, setMounted] = useState(false)
   const [showSecret, setShowSecret] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -67,7 +69,7 @@ export default function SecretRevealDialog({ isOpen, secret, onClose }: SecretRe
           >
             {/* Header */}
             <div className="flex items-center justify-between p-4 border-b border-zinc-700">
-              <h3 className="text-lg font-semibold text-gray-100">Webhook Created</h3>
+              <h3 className="text-lg font-semibold text-gray-100">{t('Webhook Created')}</h3>
               <button
                 onClick={onClose}
                 className="text-gray-400 hover:text-gray-200 transition-colors"
@@ -81,12 +83,12 @@ export default function SecretRevealDialog({ isOpen, secret, onClose }: SecretRe
               <div className="flex items-start gap-2 p-3 bg-amber-500/10 border border-amber-500/20 rounded-md">
                 <AlertTriangle className="w-4 h-4 text-amber-400 mt-0.5 flex-shrink-0" />
                 <p className="text-xs text-amber-300">
-                  Copy your secret now. It won&apos;t be shown again.
+                  {t("Copy your secret now. It won't be shown again.")}
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-gray-400 mb-2">Secret</label>
+                <label className="block text-xs font-medium text-gray-400 mb-2">{t('Secret')}</label>
                 <div className="flex items-center gap-2">
                   <div className="flex-1 relative">
                     <code
@@ -99,14 +101,14 @@ export default function SecretRevealDialog({ isOpen, secret, onClose }: SecretRe
                   <button
                     onClick={() => setShowSecret(prev => !prev)}
                     className="p-2 text-gray-400 hover:text-gray-200 transition-colors"
-                    title={showSecret ? 'Hide secret' : 'Show secret'}
+                    title={showSecret ? t('Hide secret') : t('Show secret')}
                   >
                     {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                   <button
                     onClick={handleCopy}
                     className="p-2 text-gray-400 hover:text-gray-200 transition-colors"
-                    title="Copy to clipboard"
+                    title={t('Copy to clipboard')}
                   >
                     {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                   </button>
@@ -120,7 +122,7 @@ export default function SecretRevealDialog({ isOpen, secret, onClose }: SecretRe
                 onClick={onClose}
                 className="px-4 py-2 text-sm bg-zinc-700 text-gray-200 rounded-md hover:bg-zinc-600 transition-colors"
               >
-                Done
+                {t('Done')}
               </button>
             </div>
           </motion.div>

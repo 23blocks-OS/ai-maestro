@@ -8,6 +8,7 @@ import localVersion from '@/version.json'
 import ConnectPhoneDialog from '@/components/ConnectPhoneDialog'
 import HostCapabilitiesRow from '@/components/settings/HostCapabilitiesRow'
 import type { HostCapabilities } from '@/lib/host-capabilities'
+import { useT, getT, msg, rich } from '@/lib/i18n'
 
 interface OrganizationInfo {
   organization: string | null
@@ -43,49 +44,50 @@ function compareVersions(a: string, b: string): number {
 
 
 const TRANSPORT_LABEL: Record<string, string> = {
-  https: 'HTTPS (encrypted)',
-  tailscale: 'Tailscale (encrypted)',
-  loopback: 'this machine only',
-  http: 'plain HTTP (not encrypted)',
+  https: msg('HTTPS (encrypted)'),
+  tailscale: msg('Tailscale (encrypted)'),
+  loopback: msg('this machine only'),
+  http: msg('plain HTTP (not encrypted)'),
 }
 
 /** The access model of one host, in words (docs/ACCESS-MODES.md). `asks` is what its health check found. */
 function accessModel(host: Host, online: boolean, asks?: { needsToken?: boolean; needsHttps?: boolean }) {
-  const over = TRANSPORT_LABEL[host.transport || 'http']
+  const t = getT()
+  const over = t(TRANSPORT_LABEL[host.transport || 'http'])
   if (host.isSelf) {
     const a = host.access
-    if (!a) return { kind: 'unknown' as const, title: 'Access model not known', lines: ['This AI Maestro did not report its access gate.'] }
-    if (!a.token) return { kind: 'open' as const, title: 'Open: no access token', lines: [
-      'No access token is set on this host. Anyone who can reach it on the network can use it.',
-      'The network is the trust boundary: keep it on your own network or Tailscale.',
-      'To protect it, set an access token (docs/ACCESS-MODES.md).',
+    if (!a) return { kind: 'unknown' as const, title: t('Access model not known'), lines: [t('This AI Maestro did not report its access gate.')] }
+    if (!a.token) return { kind: 'open' as const, title: t('Open: no access token'), lines: [
+      t('No access token is set on this host. Anyone who can reach it on the network can use it.'),
+      t('The network is the trust boundary: keep it on your own network or Tailscale.'),
+      t('To protect it, set an access token (docs/ACCESS-MODES.md).'),
     ] }
-    return { kind: 'protected' as const, title: 'Protected by an access token', lines: [
-      'Browsers, the phone app and other hosts must give the token.',
-      'The token travels only over HTTPS or Tailscale. A sign-in over plain HTTP from the LAN or the internet is refused.',
-      a.loopback === 'require' ? 'Programs on this machine (hook, scripts) must give the token too.' : 'Programs on this machine (hook, scripts) pass without the token.',
-      a.amp === 'require' ? 'Messages (AMP) from other hosts must give the token.' : 'Messages (AMP) from other hosts arrive without the token; they are signed.',
+    return { kind: 'protected' as const, title: t('Protected by an access token'), lines: [
+      t('Browsers, the phone app and other hosts must give the token.'),
+      t('The token travels only over HTTPS or Tailscale. A sign-in over plain HTTP from the LAN or the internet is refused.'),
+      a.loopback === 'require' ? t('Programs on this machine (hook, scripts) must give the token too.') : t('Programs on this machine (hook, scripts) pass without the token.'),
+      a.amp === 'require' ? t('Messages (AMP) from other hosts must give the token.') : t('Messages (AMP) from other hosts arrive without the token; they are signed.'),
     ] }
   }
-  if (asks?.needsHttps) return { kind: 'problem' as const, title: 'Asks for a token this address cannot carry', lines: [
-    'This host is protected by an access token, but this address is plain HTTP on a LAN or the internet, where the token would travel in the clear.',
-    'Edit the host and use its HTTPS address or its Tailscale address (100.x or .ts.net).',
+  if (asks?.needsHttps) return { kind: 'problem' as const, title: t('Asks for a token this address cannot carry'), lines: [
+    t('This host is protected by an access token, but this address is plain HTTP on a LAN or the internet, where the token would travel in the clear.'),
+    t('Edit the host and use its HTTPS address or its Tailscale address (100.x or .ts.net).'),
   ] }
-  if (asks?.needsToken) return { kind: 'problem' as const, title: 'Protected, and no valid token saved', lines: [
-    'This host asks for an access token. The one saved here is missing or wrong, so its agents cannot be reached.',
-    'Edit the host and add its token (ask its operator).',
+  if (asks?.needsToken) return { kind: 'problem' as const, title: t('Protected, and no valid token saved'), lines: [
+    t('This host asks for an access token. The one saved here is missing or wrong, so its agents cannot be reached.'),
+    t('Edit the host and add its token (ask its operator).'),
   ] }
-  if (host.hasToken && host.transport === 'http') return { kind: 'problem' as const, title: 'Token saved, but not sent', lines: [
-    'A token is saved for this host, but it is never sent over plain HTTP on a LAN or the internet.',
-    'Edit the host and use its HTTPS or Tailscale address.',
+  if (host.hasToken && host.transport === 'http') return { kind: 'problem' as const, title: t('Token saved, but not sent'), lines: [
+    t('A token is saved for this host, but it is never sent over plain HTTP on a LAN or the internet.'),
+    t('Edit the host and use its HTTPS or Tailscale address.'),
   ] }
-  if (host.hasToken) return { kind: 'protected' as const, title: 'Protected by an access token', lines: [
-    `This host sends its saved token on every call, over ${over}.`,
+  if (host.hasToken) return { kind: 'protected' as const, title: t('Protected by an access token'), lines: [
+    t('This host sends its saved token on every call, over {over}.', { over }),
   ] }
-  if (online) return { kind: 'open' as const, title: 'Open: no token needed', lines: [
-    `It answers without a token, over ${over}. The network is the trust boundary.`,
+  if (online) return { kind: 'open' as const, title: t('Open: no token needed'), lines: [
+    t('It answers without a token, over {over}. The network is the trust boundary.', { over }),
   ] }
-  return { kind: 'unknown' as const, title: 'Access model not known yet', lines: ['It shows once the host answers.'] }
+  return { kind: 'unknown' as const, title: t('Access model not known yet'), lines: [t('It shows once the host answers.')] }
 }
 
 const ACCESS_ICON = {
@@ -96,6 +98,7 @@ const ACCESS_ICON = {
 }
 
 export default function HostsSection() {
+  const t = useT()
   const [connectHost, setConnectHost] = useState<Host | null>(null)
   const [hosts, setHosts] = useState<Host[]>([])
   const [loading, setLoading] = useState(true)
@@ -218,12 +221,12 @@ export default function HostsSection() {
     try {
       setLoading(true)
       const response = await fetch('/api/hosts')
-      if (!response.ok) throw new Error('Failed to fetch hosts')
+      if (!response.ok) throw new Error(t('Failed to fetch hosts'))
       const data = await response.json()
       setHosts(data.hosts || [])
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch hosts')
+      setError(err instanceof Error ? err.message : t('Failed to fetch hosts'))
     } finally {
       setLoading(false)
     }
@@ -270,7 +273,7 @@ export default function HostsSection() {
       const data = await response.json()
 
       if (!response.ok) {
-        throw new Error(data.message || data.error || 'Failed to add host')
+        throw new Error(data.message || data.error || t('Failed to add host'))
       }
 
       await fetchHosts()
@@ -294,19 +297,19 @@ export default function HostsSection() {
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.message || data.error || 'Failed to update host')
+        throw new Error(data.message || data.error || t('Failed to update host'))
       }
 
       await fetchHosts()
       setEditingId(null)
       resetForm()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update host')
+      setError(err instanceof Error ? err.message : t('Failed to update host'))
     }
   }
 
   const handleDelete = async (hostId: string) => {
-    if (!confirm('Are you sure you want to delete this host?')) return
+    if (!confirm(t('Are you sure you want to delete this host?'))) return
 
     try {
       const response = await fetch(`/api/hosts/${hostId}`, {
@@ -315,12 +318,12 @@ export default function HostsSection() {
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.message || data.error || 'Failed to delete host')
+        throw new Error(data.message || data.error || t('Failed to delete host'))
       }
 
       await fetchHosts()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete host')
+      setError(err instanceof Error ? err.message : t('Failed to delete host'))
     }
   }
 
@@ -366,22 +369,22 @@ export default function HostsSection() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="text-gray-400">Loading hosts...</div>
+        <div className="text-gray-400">{t('Loading hosts...')}</div>
       </div>
     )
   }
 
   // Format date for display
   const formatDate = (isoString: string | null) => {
-    if (!isoString) return 'Unknown'
+    if (!isoString) return t('Unknown')
     try {
-      return new Date(isoString).toLocaleDateString('en-US', {
+      return new Date(isoString).toLocaleDateString(getT().locale('en-US'), {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
       })
     } catch {
-      return 'Unknown'
+      return t('Unknown')
     }
   }
 
@@ -396,18 +399,18 @@ export default function HostsSection() {
             </div>
             <div className="flex-1">
               <div className="flex items-center gap-2 mb-1">
-                <h2 className="text-lg font-semibold text-white">Organization</h2>
+                <h2 className="text-lg font-semibold text-white">{t('Organization')}</h2>
                 <span className="px-2 py-0.5 text-xs bg-blue-500/20 border border-blue-500/30 text-blue-300 rounded">
-                  Permanent
+                  {t('Permanent')}
                 </span>
               </div>
               <p className="text-xl font-mono text-blue-300 mb-2">{organizationInfo.organization}</p>
               <p className="text-xs text-gray-500">
-                Set by <span className="text-gray-400">{organizationInfo.setBy}</span> on{' '}
+                {rich(t('Set by {span} on '), { span: <span className="text-gray-400">{organizationInfo.setBy}</span> })}
                 <span className="text-gray-400">{formatDate(organizationInfo.setAt)}</span>
               </p>
               <p className="text-xs text-gray-600 mt-2">
-                Agents are addressed as: <code className="text-blue-400">name@{organizationInfo.organization}.aimaestro.local</code>
+                {rich(t('Agents are addressed as: {code}'), { code: <code className="text-blue-400">name@{organizationInfo.organization}.aimaestro.local</code> })}
               </p>
             </div>
           </div>
@@ -417,9 +420,9 @@ export default function HostsSection() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-white mb-2">Host Management</h1>
+          <h1 className="text-2xl font-semibold text-white mb-2">{t('Host Management')}</h1>
           <p className="text-sm text-gray-400">
-            Configure remote AI Maestro peers for distributed session management
+            {t('Configure remote AI Maestro peers for distributed session management')}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -427,10 +430,10 @@ export default function HostsSection() {
             onClick={refreshAllHosts}
             disabled={Object.values(healthStatus).some(s => s === 'checking')}
             className="flex items-center gap-2 px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors disabled:opacity-50"
-            title="Refresh all host versions and status"
+            title={t('Refresh all host versions and status')}
           >
             <RefreshCw className={`w-4 h-4 ${Object.values(healthStatus).some(s => s === 'checking') ? 'animate-spin' : ''}`} />
-            Refresh
+            {t('Refresh')}
           </button>
           <button
             onClick={() => {
@@ -441,7 +444,7 @@ export default function HostsSection() {
             className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
           >
             <Plus className="w-4 h-4" />
-            Add Host
+            {t('Add Host')}
           </button>
         </div>
       </div>
@@ -493,7 +496,7 @@ export default function HostsSection() {
                       const m = accessModel(host, healthStatus[host.id] === 'online', hostAsks[host.id])
                       const { Icon, cls } = ACCESS_ICON[m.kind]
                       return (
-                        <button type="button" onClick={() => setAccessOpen(accessOpen === host.id ? null : host.id)} aria-expanded={accessOpen === host.id} aria-label={`Access: ${m.title}`} title={m.title} className="p-0.5 rounded hover:bg-gray-700/50">
+                        <button type="button" onClick={() => setAccessOpen(accessOpen === host.id ? null : host.id)} aria-expanded={accessOpen === host.id} aria-label={t('Access: {title}', { title: m.title })} title={m.title} className="p-0.5 rounded hover:bg-gray-700/50">
                           <Icon className={`w-4 h-4 ${cls}`} />
                         </button>
                       )
@@ -505,7 +508,7 @@ export default function HostsSection() {
                     )}
                     {!host.enabled && (
                       <span className="px-2 py-0.5 text-xs bg-gray-500/10 border border-gray-500/30 text-gray-400 rounded">
-                        Disabled
+                        {t('Disabled')}
                       </span>
                     )}
                   </div>
@@ -516,7 +519,7 @@ export default function HostsSection() {
                     return (
                       <div className="mb-3 p-3 text-xs rounded border border-gray-700 bg-gray-900/60 space-y-1">
                         <p className={`flex items-center gap-1.5 font-medium ${cls}`}><Icon className="w-3.5 h-3.5" /> {m.title}</p>
-                        <p className="text-gray-400">Address: {TRANSPORT_LABEL[host.transport || 'http']}</p>
+                        <p className="text-gray-400">{t('Address: {transport}', { transport: t(TRANSPORT_LABEL[host.transport || 'http']) })}</p>
                         {m.lines.map((l) => <p key={l} className="text-gray-300">{l}</p>)}
                       </div>
                     )
@@ -548,7 +551,7 @@ export default function HostsSection() {
                         <span className="font-mono">
                           v{hostVersions[host.id]}
                           {compareVersions(hostVersions[host.id], localVersion.version) < 0 && (
-                            <span className="text-gray-500 ml-1">(update available)</span>
+                            <span className="text-gray-500 ml-1">{t('(update available)')}</span>
                           )}
                         </span>
                       </div>
@@ -563,7 +566,7 @@ export default function HostsSection() {
                     {typeof hostSessionCounts[host.id] === 'number' && (
                       <div className="flex items-center gap-1.5">
                         <Users className="w-3.5 h-3.5" />
-                        <span>{hostSessionCounts[host.id]} {hostSessionCounts[host.id] === 1 ? 'session' : 'sessions'}</span>
+                        <span>{hostSessionCounts[host.id]} {hostSessionCounts[host.id] === 1 ? t('session') : t('sessions')}</span>
                       </div>
                     )}
 
@@ -576,19 +579,19 @@ export default function HostsSection() {
                     {healthStatus[host.id] === 'online' && (
                       <div className="flex items-center gap-1.5 text-green-400">
                         <Wifi className="w-3.5 h-3.5" />
-                        <span>Online</span>
+                        <span>{t('Online')}</span>
                       </div>
                     )}
                     {healthStatus[host.id] === 'offline' && (
                       <div className="flex items-center gap-1.5 text-red-400">
                         <AlertCircle className="w-3.5 h-3.5" />
-                        <span>Offline</span>
+                        <span>{t('Offline')}</span>
                       </div>
                     )}
                     {healthStatus[host.id] === 'checking' && (
                       <div className="flex items-center gap-1.5 text-yellow-400">
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Checking...</span>
+                        <span>{t('Checking...')}</span>
                       </div>
                     )}
 
@@ -599,10 +602,7 @@ export default function HostsSection() {
                         <div className="flex items-center gap-1.5 text-purple-400">
                           <Link2 className="w-3.5 h-3.5" />
                           <span>
-                            {host.syncSource === 'manual' ? 'Manual' :
-                             host.syncSource === 'peer-registration' ? 'Auto-registered' :
-                             host.syncSource?.startsWith('peer-exchange') ? 'Peer discovery' :
-                             'Synced'}
+                            {host.syncSource === 'manual' ? t('Manual') : host.syncSource === 'peer-registration' ? t('Auto-registered') : host.syncSource?.startsWith('peer-exchange') ? t('Peer discovery') : t('Synced')}
                           </span>
                         </div>
                       </>
@@ -614,7 +614,7 @@ export default function HostsSection() {
                         <span className="text-gray-600">•</span>
                         <div className="flex items-center gap-1.5 text-orange-400" title={host.lastSyncError}>
                           <AlertCircle className="w-3.5 h-3.5" />
-                          <span>Sync warning</span>
+                          <span>{t('Sync warning')}</span>
                         </div>
                       </>
                     )}
@@ -630,8 +630,8 @@ export default function HostsSection() {
                 <button
                   onClick={() => setConnectHost(host)}
                   className="p-2 hover:bg-gray-700 rounded transition-colors"
-                  title="Connect your phone to this host"
-                  aria-label={`Connect your phone to ${host.name}`}
+                  title={t('Connect your phone to this host')}
+                  aria-label={t('Connect your phone to {name}', { name: host.name })}
                 >
                   <QrCode className="w-4 h-4 text-gray-400" />
                 </button>
@@ -640,7 +640,7 @@ export default function HostsSection() {
                     onClick={() => checkHealth(host)}
                     disabled={healthStatus[host.id] === 'checking'}
                     className="p-2 hover:bg-gray-700 rounded transition-colors disabled:opacity-50"
-                    title="Test connection"
+                    title={t('Test connection')}
                   >
                     <CheckCircle className="w-4 h-4 text-gray-400" />
                   </button>
@@ -649,7 +649,7 @@ export default function HostsSection() {
                 <button
                   onClick={() => startEditing(host)}
                   className="p-2 hover:bg-gray-700 rounded transition-colors"
-                  title="Edit host"
+                  title={t('Edit host')}
                 >
                   <Edit2 className="w-4 h-4 text-gray-400" />
                 </button>
@@ -658,7 +658,7 @@ export default function HostsSection() {
                   <button
                     onClick={() => handleDelete(host.id)}
                     className="p-2 hover:bg-gray-700 rounded transition-colors"
-                    title="Delete host"
+                    title={t('Delete host')}
                   >
                     <Trash2 className="w-4 h-4 text-red-400" />
                   </button>
@@ -672,8 +672,8 @@ export default function HostsSection() {
       {hosts.length === 0 && (
         <div className="flex flex-col items-center justify-center h-64 text-gray-400">
           <Server className="w-12 h-12 mb-4 opacity-50" />
-          <p>No hosts configured</p>
-          <p className="text-sm text-gray-500 mt-2">Add a remote host to get started</p>
+          <p>{t('No hosts configured')}</p>
+          <p className="text-sm text-gray-500 mt-2">{t('Add a remote host to get started')}</p>
         </div>
       )}
 
@@ -701,6 +701,7 @@ function AddHostWizard({
   onAdd: (host: Partial<Host>) => Promise<SyncResult | void>
   onClose: () => void
 }) {
+  const t = useT()
   const [step, setStep] = useState<'url' | 'details' | 'success'>('url')
   const [url, setUrl] = useState('')
   const [discovering, setDiscovering] = useState(false)
@@ -738,11 +739,11 @@ function AddHostWizard({
       })
 
       if (!response.ok) {
-        throw new Error('Host is not reachable or is not an AI Maestro instance')
+        throw new Error(t('Host is not reachable or is not an AI Maestro instance'))
       }
       const health = await response.json().catch(() => ({}))
       if (health.needsHttps) {
-        throw new Error('That host asks for an access token, and this address is plain HTTP on a local network or the internet, where the token would travel in the clear. Use its https address or its Tailscale address (100.x or .ts.net).')
+        throw new Error(t('That host asks for an access token, and this address is plain HTTP on a local network or the internet, where the token would travel in the clear. Use its https address or its Tailscale address (100.x or .ts.net).'))
       }
       setNeedsToken(!!health.needsToken)
 
@@ -765,9 +766,9 @@ function AddHostWizard({
       setStep('details')
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
-        setDiscoveryError('Connection timeout - host is not reachable')
+        setDiscoveryError(t('Connection timeout - host is not reachable'))
       } else {
-        setDiscoveryError(err instanceof Error ? err.message : 'Invalid URL or host not reachable')
+        setDiscoveryError(err instanceof Error ? err.message : t('Invalid URL or host not reachable'))
       }
     } finally {
       setDiscovering(false)
@@ -783,7 +784,7 @@ function AddHostWizard({
       setStep('success')
       setTimeout(() => onClose(), 3000) // Give more time to read sync results
     } catch (err) {
-      setDiscoveryError(err instanceof Error ? err.message : 'Failed to add host')
+      setDiscoveryError(err instanceof Error ? err.message : t('Failed to add host'))
     }
   }
 
@@ -792,21 +793,21 @@ function AddHostWizard({
       <div className="bg-gray-800 rounded-xl p-6 w-full max-w-md shadow-2xl border border-gray-700" onClick={(e) => e.stopPropagation()}>
         {step === 'url' && (
           <>
-            <h3 className="text-lg font-semibold text-white mb-4">Add Remote Host</h3>
+            <h3 className="text-lg font-semibold text-white mb-4">{t('Add Remote Host')}</h3>
             <p className="text-sm text-gray-400 mb-4">
-              Enter the URL of your remote AI Maestro instance. We&apos;ll automatically discover the connection details.
+              {t("Enter the URL of your remote AI Maestro instance. We'll automatically discover the connection details.")}
             </p>
 
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Host URL <span className="text-red-400">*</span>
+                  {t('Host URL')}{' '}<span className="text-red-400">*</span>
                 </label>
                 <input
                   type="text"
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
-                  placeholder="http://100.80.12.6:23000 or 192.168.1.10:23000"
+                  placeholder={t('http://100.80.12.6:23000 or 192.168.1.10:23000')}
                   className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                   autoFocus
                   onKeyDown={(e) => {
@@ -816,7 +817,7 @@ function AddHostWizard({
                   }}
                 />
                 <p className="mt-1 text-xs text-gray-500">
-                  Examples: http://100.80.12.6:23000 (Tailscale), http://192.168.1.10:23000 (Local network)
+                  {t('Examples: http://100.80.12.6:23000 (Tailscale), http://192.168.1.10:23000 (Local network)')}
                 </p>
               </div>
 
@@ -834,7 +835,7 @@ function AddHostWizard({
                 disabled={discovering}
                 className="px-4 py-2 text-sm font-medium text-gray-300 hover:text-white transition-colors rounded-lg hover:bg-gray-700"
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 onClick={handleDiscover}
@@ -844,12 +845,12 @@ function AddHostWizard({
                 {discovering ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Discovering...
+                    {t('Discovering...')}
                   </>
                 ) : (
                   <>
                     <CheckCircle className="w-4 h-4" />
-                    Discover Host
+                    {t('Discover Host')}
                   </>
                 )}
               </button>
@@ -859,42 +860,42 @@ function AddHostWizard({
 
         {step === 'details' && (
           <>
-            <h3 className="text-lg font-semibold text-white mb-4">Configure Host Details</h3>
+            <h3 className="text-lg font-semibold text-white mb-4">{t('Configure Host Details')}</h3>
             <p className="text-sm text-gray-400 mb-4">
-              Customize the host configuration before saving.
+              {t('Customize the host configuration before saving.')}
             </p>
 
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Host ID <span className="text-red-400">*</span>
+                  {t('Host ID')}{' '}<span className="text-red-400">*</span>
                 </label>
                 <input
                   type="text"
                   value={hostData.id}
                   onChange={(e) => setHostData({ ...hostData, id: e.target.value })}
-                  placeholder="e.g., mac-mini"
+                  placeholder={t('e.g., mac-mini')}
                   className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                 />
-                <p className="mt-1 text-xs text-gray-500">Alphanumeric, dashes, and underscores only</p>
+                <p className="mt-1 text-xs text-gray-500">{t('Alphanumeric, dashes, and underscores only')}</p>
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Name <span className="text-red-400">*</span>
+                  {t('Name')}{' '}<span className="text-red-400">*</span>
                 </label>
                 <input
                   type="text"
                   value={hostData.name}
                   onChange={(e) => setHostData({ ...hostData, name: e.target.value })}
-                  placeholder="e.g., Mac Mini"
+                  placeholder={t('e.g., Mac Mini')}
                   className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  URL <span className="text-red-400">*</span>
+                  {t('URL')}{' '}<span className="text-red-400">*</span>
                 </label>
                 <input
                   type="text"
@@ -906,12 +907,12 @@ function AddHostWizard({
 
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Description (Optional)
+                  {t('Description (Optional)')}
                 </label>
                 <textarea
                   value={hostData.description || ''}
                   onChange={(e) => setHostData({ ...hostData, description: e.target.value })}
-                  placeholder="Optional description..."
+                  placeholder={t('Optional description...')}
                   rows={2}
                   className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
                 />
@@ -919,7 +920,7 @@ function AddHostWizard({
 
               <div>
                 <label htmlFor="token-wizard" className="block text-sm font-medium text-gray-300 mb-2">
-                  Access token {needsToken ? <span className="text-red-400">*</span> : <span className="text-gray-500">(Optional)</span>}
+                  {t('Access token')}{' '}{needsToken ? <span className="text-red-400">*</span> : <span className="text-gray-500">{t('(Optional)')}</span>}
                 </label>
                 <input
                   id="token-wizard"
@@ -927,10 +928,10 @@ function AddHostWizard({
                   autoComplete="off"
                   value={hostData.token || ''}
                   onChange={(e) => setHostData({ ...hostData, token: e.target.value || undefined })}
-                  placeholder={needsToken ? 'This host asks for its access token' : 'Only if that host asks for one'}
+                  placeholder={needsToken ? t('This host asks for its access token') : t('Only if that host asks for one')}
                   className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                 />
-                {needsToken && <p className="mt-1 text-xs text-amber-300">This host is protected by an access token. Ask its operator for it (docs/ACCESS-MODES.md).</p>}
+                {needsToken && <p className="mt-1 text-xs text-amber-300">{t('This host is protected by an access token. Ask its operator for it (docs/ACCESS-MODES.md).')}</p>}
               </div>
 
               <div className="flex items-center gap-3">
@@ -942,7 +943,7 @@ function AddHostWizard({
                   className="w-4 h-4 rounded border-gray-700 bg-gray-900 text-blue-600 focus:ring-blue-500"
                 />
                 <label htmlFor="tailscale-wizard" className="text-sm text-gray-300">
-                  Connected via Tailscale VPN
+                  {t('Connected via Tailscale VPN')}
                 </label>
               </div>
 
@@ -959,7 +960,7 @@ function AddHostWizard({
                 onClick={() => setStep('url')}
                 className="px-4 py-2 text-sm font-medium text-gray-300 hover:text-white transition-colors rounded-lg hover:bg-gray-700"
               >
-                Back
+                {t('Back')}
               </button>
               <button
                 onClick={handleSave}
@@ -967,7 +968,7 @@ function AddHostWizard({
                 className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50"
               >
                 <CheckCircle className="w-4 h-4" />
-                Add Host
+                {t('Add Host')}
               </button>
             </div>
           </>
@@ -978,12 +979,12 @@ function AddHostWizard({
             <div className="w-16 h-16 bg-green-500/10 border border-green-500/30 rounded-full flex items-center justify-center mx-auto mb-4">
               <CheckCircle className="w-8 h-8 text-green-400" />
             </div>
-            <h3 className="text-lg font-semibold text-white mb-2">Host Added Successfully!</h3>
+            <h3 className="text-lg font-semibold text-white mb-2">{t('Host Added Successfully!')}</h3>
 
             {/* Sync Status Details */}
             {syncResult && (
               <div className="mt-4 space-y-2 text-left bg-gray-900/50 rounded-lg p-4">
-                <h4 className="text-sm font-medium text-gray-300 mb-3">Sync Status</h4>
+                <h4 className="text-sm font-medium text-gray-300 mb-3">{t('Sync Status')}</h4>
 
                 <div className="flex items-center gap-2 text-sm">
                   {syncResult.localAdd ? (
@@ -992,7 +993,7 @@ function AddHostWizard({
                     <AlertCircle className="w-4 h-4 text-yellow-400" />
                   )}
                   <span className="text-gray-400">
-                    {syncResult.localAdd ? 'Added to local registry' : 'Already in local registry'}
+                    {syncResult.localAdd ? t('Added to local registry') : t('Already in local registry')}
                   </span>
                 </div>
 
@@ -1003,9 +1004,7 @@ function AddHostWizard({
                     <AlertCircle className="w-4 h-4 text-orange-400" />
                   )}
                   <span className="text-gray-400">
-                    {syncResult.backRegistered
-                      ? 'Registered with remote host'
-                      : 'Could not register with remote host'}
+                    {syncResult.backRegistered ? t('Registered with remote host') : t('Could not register with remote host')}
                   </span>
                 </div>
 
@@ -1013,7 +1012,7 @@ function AddHostWizard({
                   <div className="flex items-center gap-2 text-sm">
                     <Users className="w-4 h-4 text-blue-400" />
                     <span className="text-gray-400">
-                      Discovered {syncResult.peersExchanged} new peer{syncResult.peersExchanged !== 1 ? 's' : ''}
+                      {t.n(syncResult.peersExchanged, 'Discovered {n} new peer', 'Discovered {n} new peers')}
                     </span>
                   </div>
                 )}
@@ -1022,14 +1021,14 @@ function AddHostWizard({
                   <div className="flex items-center gap-2 text-sm">
                     <RefreshCw className="w-4 h-4 text-purple-400" />
                     <span className="text-gray-400">
-                      Shared with {syncResult.peersShared} existing peer{syncResult.peersShared !== 1 ? 's' : ''}
+                      {t.n(syncResult.peersShared, 'Shared with {n} existing peer', 'Shared with {n} existing peers')}
                     </span>
                   </div>
                 )}
 
                 {syncResult.errors.length > 0 && (
                   <div className="mt-2 pt-2 border-t border-gray-700">
-                    <p className="text-xs text-orange-400 mb-1">Warnings:</p>
+                    <p className="text-xs text-orange-400 mb-1">{t('Warnings:')}</p>
                     {syncResult.errors.map((err, i) => (
                       <p key={i} className="text-xs text-gray-500">{err}</p>
                     ))}
@@ -1040,7 +1039,7 @@ function AddHostWizard({
 
             {!syncResult && (
               <p className="text-sm text-gray-400">
-                You can now create sessions on this remote host.
+                {t('You can now create sessions on this remote host.')}
               </p>
             )}
           </div>
@@ -1062,16 +1061,17 @@ function EditHostForm({
   onSave: () => void
   onCancel: () => void
 }) {
+  const t = useT()
   const isLocal = formData.type === 'local'
 
   return (
     <div className="p-6 bg-gray-800/50 border border-gray-700 rounded-lg space-y-4">
-      <h2 className="text-lg font-medium text-white">Edit Host</h2>
+      <h2 className="text-lg font-medium text-white">{t('Edit Host')}</h2>
 
       {isLocal && (
         <div className="p-3 bg-blue-900/20 border border-blue-700/30 rounded-lg">
           <p className="text-sm text-blue-300">
-            This is your local host. You can customize the display name to make it easier to identify when accessing from other devices.
+            {t('This is your local host. You can customize the display name to make it easier to identify when accessing from other devices.')}
           </p>
         </div>
       )}
@@ -1079,7 +1079,7 @@ function EditHostForm({
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-gray-300 mb-2">
-            Host ID <span className="text-red-400">*</span>
+            {t('Host ID')}{' '}<span className="text-red-400">*</span>
           </label>
           <input
             type="text"
@@ -1091,13 +1091,13 @@ function EditHostForm({
 
         <div>
           <label className="block text-sm font-medium text-gray-300 mb-2">
-            Display Name <span className="text-red-400">*</span>
+            {t('Display Name')}{' '}<span className="text-red-400">*</span>
           </label>
           <input
             type="text"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            placeholder={isLocal ? "e.g., Juan's MacBook Pro" : ""}
+            placeholder={isLocal ? t("e.g., Juan's MacBook Pro") : ""}
             className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-white focus:outline-none focus:border-blue-500"
           />
         </div>
@@ -1105,7 +1105,7 @@ function EditHostForm({
         {!isLocal && (
           <div className="col-span-2">
             <label className="block text-sm font-medium text-gray-300 mb-2">
-              URL <span className="text-red-400">*</span>
+              {t('URL')}{' '}<span className="text-red-400">*</span>
             </label>
             <input
               type="text"
@@ -1118,12 +1118,12 @@ function EditHostForm({
 
         <div className="col-span-2">
           <label className="block text-sm font-medium text-gray-300 mb-2">
-            Description
+            {t('Description')}
           </label>
           <textarea
             value={formData.description || ''}
             onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-            placeholder={isLocal ? "e.g., Main development machine" : ""}
+            placeholder={isLocal ? t('e.g., Main development machine') : ""}
             rows={2}
             className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-white focus:outline-none focus:border-blue-500 resize-none"
           />
@@ -1134,7 +1134,7 @@ function EditHostForm({
             {/* F058: the token this host asks for (docs/ACCESS-MODES.md). Never shown back: only whether one is set. */}
             <div className="col-span-2">
               <label htmlFor="token-edit" className="block text-sm font-medium text-gray-300 mb-2">
-                Access token
+                {t('Access token')}
               </label>
               <input
                 id="token-edit"
@@ -1142,7 +1142,7 @@ function EditHostForm({
                 autoComplete="off"
                 value={formData.token || ''}
                 onChange={(e) => setFormData({ ...formData, token: e.target.value || undefined })}
-                placeholder={formData.hasToken ? 'Set. Type a new one to replace it' : 'Only if that host asks for one'}
+                placeholder={formData.hasToken ? t('Set. Type a new one to replace it') : t('Only if that host asks for one')}
                 className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
               />
               {formData.hasToken && (
@@ -1153,7 +1153,7 @@ function EditHostForm({
                     onChange={(e) => setFormData({ ...formData, token: e.target.checked ? '' : undefined })}
                     className="w-4 h-4 rounded border-gray-700 bg-gray-900 text-blue-600"
                   />
-                  Remove the saved token
+                  {t('Remove the saved token')}
                 </label>
               )}
             </div>
@@ -1167,7 +1167,7 @@ function EditHostForm({
                 className="w-4 h-4 rounded border-gray-700 bg-gray-900 text-blue-600"
               />
               <label htmlFor="tailscale-edit" className="text-sm text-gray-300">
-                Tailscale VPN
+                {t('Tailscale VPN')}
               </label>
             </div>
 
@@ -1180,7 +1180,7 @@ function EditHostForm({
                 className="w-4 h-4 rounded border-gray-700 bg-gray-900 text-blue-600"
               />
               <label htmlFor="enabled-edit" className="text-sm text-gray-300">
-                Enabled
+                {t('Enabled')}
               </label>
             </div>
           </>
@@ -1193,14 +1193,14 @@ function EditHostForm({
           className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
         >
           <CheckCircle className="w-4 h-4" />
-          Update Host
+          {t('Update Host')}
         </button>
         <button
           onClick={onCancel}
           className="flex items-center gap-2 px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors"
         >
           <X className="w-4 h-4" />
-          Cancel
+          {t('Cancel')}
         </button>
       </div>
     </div>

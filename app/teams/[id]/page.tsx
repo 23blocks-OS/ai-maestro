@@ -16,8 +16,10 @@ import TeamDocumentsSection from '@/components/teams/TeamDocumentsSection'
 import TeamInstructionsSection from '@/components/teams/TeamInstructionsSection'
 import { VersionChecker } from '@/components/VersionChecker'
 import type { TeamDashboardTab } from '@/components/teams/TeamDashboardSidebar'
+import { useT, rich } from '@/lib/i18n'
 
 export default function TeamDashboardPage() {
+  const t = useT()
   const params = useParams()
   const router = useRouter()
   const teamId = params.id as string
@@ -34,7 +36,7 @@ export default function TeamDashboardPage() {
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center">
             <div className="w-10 h-10 mx-auto mb-3 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-            <p className="text-sm text-gray-400">{loading ? 'Loading team...' : 'Team not found'}</p>
+            <p className="text-sm text-gray-400">{loading ? t('Loading team...') : t('Team not found')}</p>
           </div>
         </div>
       </div>
@@ -56,13 +58,13 @@ export default function TeamDashboardPage() {
               className="inline-flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
-              Teams
+              {t('Teams')}
             </Link>
             <div className="w-px h-5 bg-gray-700" />
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-emerald-400" />
               <span className="text-sm font-medium text-white">{team.name}</span>
-              <span className="text-xs text-gray-500">{team.agentIds.length} agent{team.agentIds.length !== 1 ? 's' : ''}</span>
+              <span className="text-xs text-gray-500">{t.n(team.agentIds.length, '{n} agent', '{n} agents')}</span>
             </div>
           </div>
           <button
@@ -70,7 +72,7 @@ export default function TeamDashboardPage() {
             className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition-colors"
           >
             <Play className="w-3.5 h-3.5" />
-            Start Meeting
+            {t('Start Meeting')}
           </button>
         </div>
       </div>
@@ -127,18 +129,14 @@ export default function TeamDashboardPage() {
       <footer className="border-t border-gray-800 bg-gray-950 px-4 py-2 flex-shrink-0">
         <div className="flex flex-col md:flex-row justify-between items-center gap-1 md:gap-0 md:h-5">
           <p className="text-xs md:text-sm text-white leading-none">
-            <VersionChecker /> • Made with <span className="text-red-500 text-lg inline-block scale-x-125">♥</span> in Boulder Colorado
+            <VersionChecker />{' '}{rich(t('• Made with {span} in Boulder Colorado'), { span: <span className="text-red-500 text-lg inline-block scale-x-125">♥</span> })}
           </p>
           <p className="text-xs md:text-sm text-white leading-none">
-            Concept by{' '}
-            <a href="https://x.com/jkpelaez" target="_blank" rel="noopener noreferrer" className="hover:text-gray-300 transition-colors">
-              Juan Pelaez
-            </a>{' '}
-            @{' '}
-            <a href="https://23blocks.com" target="_blank" rel="noopener noreferrer" className="font-semibold text-red-500 hover:text-red-400 transition-colors">
+            {rich(t('Concept by {a} @ {a2}. Coded by Claude'), { a: <a href="https://x.com/jkpelaez" target="_blank" rel="noopener noreferrer" className="hover:text-gray-300 transition-colors">
+              {t('Juan Pelaez')}
+            </a>, a2: <a href="https://23blocks.com" target="_blank" rel="noopener noreferrer" className="font-semibold text-red-500 hover:text-red-400 transition-colors">
               23blocks
-            </a>
-            . Coded by Claude
+            </a> })}
           </p>
         </div>
       </footer>

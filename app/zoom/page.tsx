@@ -12,6 +12,7 @@ import { agentToSession, getAgentBaseUrl } from '@/lib/agent-utils'
 import type { AgentView as Agent } from '@/types/agent'
 import { isRunning, isHibernated as isHibernatedAgent } from '@/lib/agent-presence'
 import './zoom.css'
+import { useT, rich } from '@/lib/i18n'
 
 // Dynamic import for AgentCard to reduce initial bundle
 const AgentCard = dynamic(
@@ -43,6 +44,7 @@ function hasValidTerminalSession(agent: Agent): boolean {
 }
 
 export default function ZoomPage() {
+  const t = useT()
   const { agents, loading, error, refreshAgents, onlineAgents } = useAgents()
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null)
   const [flippingCardId, setFlippingCardId] = useState<string | null>(null)
@@ -150,7 +152,7 @@ export default function ZoomPage() {
   }
 
   const displayName = selectedAgent
-    ? selectedAgent.label || selectedAgent.name || 'Agent'
+    ? selectedAgent.label || selectedAgent.name || t('Agent')
     : ''
 
   const isAvatarUrl = selectedAgent?.avatar &&
@@ -175,19 +177,19 @@ export default function ZoomPage() {
                 className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span className="text-sm">Back to Dashboard</span>
+                <span className="text-sm">{t('Back to Dashboard')}</span>
               </Link>
               <div className="h-4 w-px bg-gray-700" />
-              <h1 className="text-lg font-semibold text-white">Zoom View</h1>
+              <h1 className="text-lg font-semibold text-white">{t('Zoom View')}</h1>
             </div>
             <div className="flex items-center gap-3">
               <span className="text-sm text-gray-400">
-                {selectableAgents.length} agent{selectableAgents.length !== 1 ? 's' : ''}
+                {t.n(selectableAgents.length, '{n} agent', '{n} agents')}
               </span>
               <button
                 onClick={refreshAgents}
                 className="p-2 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-white transition-colors"
-                title="Refresh agents"
+                title={t('Refresh agents')}
               >
                 <RefreshCw className="w-4 h-4" />
               </button>
@@ -215,7 +217,7 @@ export default function ZoomPage() {
                     onClick={refreshAgents}
                     className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-lg transition-colors"
                   >
-                    Try Again
+                    {t('Try Again')}
                   </button>
                 </div>
               </div>
@@ -228,9 +230,9 @@ export default function ZoomPage() {
                   <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gray-800 flex items-center justify-center">
                     <AlertCircle className="w-8 h-8 text-gray-500" />
                   </div>
-                  <p className="text-gray-400 mb-2">No active agents</p>
+                  <p className="text-gray-400 mb-2">{t('No active agents')}</p>
                   <p className="text-sm text-gray-500">
-                    Start an agent from the dashboard to see it here
+                    {t('Start an agent from the dashboard to see it here')}
                   </p>
                 </div>
               </div>
@@ -243,7 +245,7 @@ export default function ZoomPage() {
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-500" />
                   <input
                     type="text"
-                    placeholder="Search agents by name, tags, or host..."
+                    placeholder={t('Search agents by name, tags, or host...')}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full pl-10 pr-4 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500 transition-colors"
@@ -259,7 +261,7 @@ export default function ZoomPage() {
                 </div>
                 {searchQuery && (
                   <p className="text-sm text-gray-500 mt-2">
-                    Showing {filteredAgents.length} of {selectableAgents.length} agents
+                    {t('Showing {n} of {n2} agents', { n: filteredAgents.length, n2: selectableAgents.length })}
                   </p>
                 )}
               </div>
@@ -270,9 +272,9 @@ export default function ZoomPage() {
               <div className="flex items-center justify-center h-48">
                 <div className="text-center">
                   <Search className="w-12 h-12 text-gray-600 mx-auto mb-4" />
-                  <p className="text-gray-400 mb-2">No agents found</p>
+                  <p className="text-gray-400 mb-2">{t('No agents found')}</p>
                   <p className="text-sm text-gray-500">
-                    Try a different search term
+                    {t('Try a different search term')}
                   </p>
                 </div>
               </div>
@@ -311,28 +313,24 @@ export default function ZoomPage() {
         <footer className="border-t border-gray-800 bg-gray-950 px-4 py-2 flex-shrink-0">
           <div className="flex flex-col md:flex-row justify-between items-center gap-1 md:gap-0 md:h-5">
             <p className="text-xs md:text-sm text-white leading-none">
-              <VersionChecker /> • Made with <span className="text-red-500 text-lg inline-block scale-x-125">♥</span> in Boulder Colorado
+              <VersionChecker />{' '}{rich(t('• Made with {span} in Boulder Colorado'), { span: <span className="text-red-500 text-lg inline-block scale-x-125">♥</span> })}
             </p>
             <p className="text-xs md:text-sm text-white leading-none">
-              Concept by{' '}
-              <a
+              {rich(t('Concept by {a} @ {a2}. Coded by Claude'), { a: <a
                 href="https://x.com/jkpelaez"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="hover:text-gray-300 transition-colors"
               >
                 Juan Peláez
-              </a>{' '}
-              @{' '}
-              <a
+              </a>, a2: <a
                 href="https://23blocks.com"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="font-semibold text-red-500 hover:text-red-400 transition-colors"
               >
                 23blocks
-              </a>
-              . Coded by Claude
+              </a> })}
             </p>
           </div>
         </footer>
@@ -419,7 +417,7 @@ export default function ZoomPage() {
                       ) : (
                         <>
                           <Mail className="w-3.5 h-3.5 text-red-400/50 flex-shrink-0" />
-                          <span className="text-xs text-gray-600">No email configured</span>
+                          <span className="text-xs text-gray-600">{t('No email configured')}</span>
                         </>
                       )}
                     </div>
@@ -433,12 +431,12 @@ export default function ZoomPage() {
                     className="flex items-center gap-2 px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-lg transition-colors text-sm"
                   >
                     <ExternalLink className="w-4 h-4" />
-                    Pop Out
+                    {t('Pop Out')}
                   </button>
                   <button
                     onClick={handleCloseModal}
                     className="p-2 rounded-lg hover:bg-gray-700 text-gray-400 hover:text-white transition-colors"
-                    title="Close"
+                    title={t('Close')}
                   >
                     <X className="w-5 h-5" />
                   </button>

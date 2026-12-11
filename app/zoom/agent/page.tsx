@@ -12,6 +12,7 @@ import { agentToSession, getAgentBaseUrl } from '@/lib/agent-utils'
 import { canWakeInOneClick, oneClickWakeOptions } from '@/lib/wake-flow'
 import { buildWakeBody } from '@/lib/wake-request'
 import type { AgentView as Agent } from '@/types/agent'
+import { useT } from '@/lib/i18n'
 
 // Dynamic import for AgentCardView
 const AgentCardView = dynamic(
@@ -27,6 +28,7 @@ const AgentCardView = dynamic(
 )
 
 function ZoomAgentContent() {
+  const t = useT()
   const searchParams = useSearchParams()
   const agentId = searchParams.get('id')
   const { agents, loading, error, onlineAgents } = useAgents()
@@ -44,8 +46,8 @@ function ZoomAgentContent() {
     : false
 
   const displayName = agent
-    ? agent.label || agent.name || 'Agent'
-    : 'Agent'
+    ? agent.label || agent.name || t('Agent')
+    : t('Agent')
 
   const isAvatarUrl = agent?.avatar &&
     (agent.avatar.startsWith('http://') || agent.avatar.startsWith('https://') || agent.avatar.startsWith('/'))
@@ -95,7 +97,7 @@ function ZoomAgentContent() {
                 className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span className="text-sm">Back to Zoom</span>
+                <span className="text-sm">{t('Back to Zoom')}</span>
               </Link>
 
               {agent && (
@@ -132,7 +134,7 @@ function ZoomAgentContent() {
                       : 'bg-green-500/20 text-green-400'
                   }`}>
                     <span className={`w-2 h-2 rounded-full ${isHibernated ? 'bg-yellow-400' : 'bg-green-400'}`} />
-                    {isHibernated ? 'Hibernating' : 'Online'}
+                    {isHibernated ? t('Hibernating') : t('Online')}
                   </div>
                 </>
               )}
@@ -142,7 +144,7 @@ function ZoomAgentContent() {
             <button
               onClick={() => window.close()}
               className="p-2 rounded-lg hover:bg-gray-700 text-gray-400 hover:text-white transition-colors"
-              title="Close window"
+              title={t('Close window')}
             >
               <X className="w-5 h-5" />
             </button>
@@ -173,15 +175,15 @@ function ZoomAgentContent() {
             <div className="absolute inset-0 flex items-center justify-center">
               <div className="text-center">
                 <AlertCircle className="w-12 h-12 text-gray-500 mx-auto mb-4" />
-                <p className="text-gray-400 mb-2">Agent not found</p>
+                <p className="text-gray-400 mb-2">{t('Agent not found')}</p>
                 <p className="text-sm text-gray-500">
-                  The agent may have been removed or is no longer available.
+                  {t('The agent may have been removed or is no longer available.')}
                 </p>
                 <Link
                   href="/zoom"
                   className="mt-4 inline-block px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-lg transition-colors"
                 >
-                  Back to Zoom View
+                  {t('Back to Zoom View')}
                 </Link>
               </div>
             </div>

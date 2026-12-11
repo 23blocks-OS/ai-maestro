@@ -18,6 +18,7 @@ import { useHosts } from '@/hooks/useHosts'
 import versionInfo from '@/version.json'
 import { loadLastAgent, saveLastAgent } from '@/lib/last-agent'
 import { useT } from '@/lib/i18n'
+import LanguageSelect from '@/components/LanguageSelect'
 
 interface MobileDashboardProps {
   agents: Agent[]
@@ -442,6 +443,8 @@ export default function MobileDashboard({
             >
               23blocks
             </a>
+            {' '}•{' '}
+            <LanguageSelect className="bg-transparent text-xs text-gray-400" />
           </p>
         </div>
       </footer>

@@ -20,6 +20,7 @@ import {
   AlertCircle,
   Check
 } from 'lucide-react'
+import { useT, getT } from '@/lib/i18n'
 
 /**
  * The long-term memory skill (lib/memory/skill.ts). Only these switches are
@@ -61,6 +62,7 @@ const DEFAULT_MEMORY_SETTINGS: MemorySkillSettings = { enabled: true, recall: tr
 type TabId = 'memory'
 
 export default function SkillsSection({ agentId, hostUrl = '' }: SkillsSectionProps) {
+  const t = useT()
   const [activeTab, setActiveTab] = useState<TabId>('memory')
   const [settings, setSettings] = useState<SkillSettings>({
     memory: DEFAULT_MEMORY_SETTINGS
@@ -96,7 +98,7 @@ export default function SkillsSection({ agentId, hostUrl = '' }: SkillsSectionPr
           setBacklog(data.memory_backlog || null)
         }
       } else if (res.status !== 404) {
-        throw new Error('Failed to load settings')
+        throw new Error(t('Failed to load settings'))
       }
       // The agent's host decides when consolidation runs; an older host has no such settings
       fetch(`${hostUrl}/api/settings/memory`)
@@ -104,7 +106,7 @@ export default function SkillsSection({ agentId, hostUrl = '' }: SkillsSectionPr
         .then(d => setHost(d?.consolidation || null))
         .catch(() => setHost(null))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load settings')
+      setError(err instanceof Error ? err.message : t('Failed to load settings'))
     } finally {
       setLoading(false)
     }
@@ -133,14 +135,14 @@ export default function SkillsSection({ agentId, hostUrl = '' }: SkillsSectionPr
         body: JSON.stringify({ settings })
       })
       if (!res.ok) {
-        throw new Error('Failed to save settings')
+        throw new Error(t('Failed to save settings'))
       }
       setOriginalSettings(settings)
       setHasChanges(false)
       setSaveSuccess(true)
       setTimeout(() => setSaveSuccess(false), 3000)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save settings')
+      setError(err instanceof Error ? err.message : t('Failed to save settings'))
     } finally {
       setSaving(false)
     }
@@ -155,7 +157,7 @@ export default function SkillsSection({ agentId, hostUrl = '' }: SkillsSectionPr
   }
 
   const tabs: { id: TabId; label: string; icon: React.ReactNode }[] = [
-    { id: 'memory', label: 'Long-Term Memory', icon: <Brain className="w-4 h-4" /> }
+    { id: 'memory', label: t('Long-Term Memory'), icon: <Brain className="w-4 h-4" /> }
   ]
 
   if (loading) {
@@ -163,7 +165,7 @@ export default function SkillsSection({ agentId, hostUrl = '' }: SkillsSectionPr
       <div className="bg-gray-900/50 rounded-lg border border-gray-800 p-6">
         <div className="flex items-center justify-center gap-2 text-gray-400">
           <RefreshCw className="w-4 h-4 animate-spin" />
-          Loading settings...
+          {t('Loading settings...')}
         </div>
       </div>
     )
@@ -175,13 +177,13 @@ export default function SkillsSection({ agentId, hostUrl = '' }: SkillsSectionPr
       <div className="px-4 py-3 border-b border-gray-800 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Settings className="w-4 h-4 text-gray-400" />
-          <span className="text-sm font-medium text-gray-200">Skill Settings</span>
+          <span className="text-sm font-medium text-gray-200">{t('Skill Settings')}</span>
         </div>
         <div className="flex items-center gap-2">
           {saveSuccess && (
             <span className="text-xs text-emerald-400 flex items-center gap-1">
               <Check className="w-3 h-3" />
-              Saved
+              {t('Saved')}
             </span>
           )}
           {hasChanges && (
@@ -195,7 +197,7 @@ export default function SkillsSection({ agentId, hostUrl = '' }: SkillsSectionPr
               ) : (
                 <Save className="w-3 h-3" />
               )}
-              Save Changes
+              {t('Save Changes')}
             </button>
           )}
         </div>
@@ -251,7 +253,7 @@ interface MemorySkillTabProps {
   host: HostConsolidation | null
 }
 
-const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(getT().locale(), { hour: 'numeric', minute: '2-digit' })
 
 function Toggle({ on, onClick }: { on: boolean; onClick: () => void }) {
   return (
@@ -262,16 +264,15 @@ function Toggle({ on, onClick }: { on: boolean; onClick: () => void }) {
 }
 
 function MemorySkillTab({ settings, updateSettings, backlog, host }: MemorySkillTabProps) {
+  const t = useT()
   const nightly = host ? `${hourLabel(host.startHour)} to ${hourLabel(host.endHour)}` : '2 to 8 AM'
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <div className="text-sm font-medium text-gray-200">Long-term memory</div>
+          <div className="text-sm font-medium text-gray-200">{t('Long-term memory')}</div>
           <div className="text-xs text-gray-500 mt-0.5 max-w-md">
-            Every night ({nightly}) this agent&apos;s conversations become memory: short statements with their evidence,
-            and a graph of the entities it works with and how they relate. History Claude Code deleted after 30 days is
-            rebuilt from the agent&apos;s own message index.
+            {t("Every night ({nightly}) this agent's conversations become memory: short statements with their evidence, and a graph of the entities it works with and how they relate. History Claude Code deleted after 30 days is rebuilt from the agent's own message index.", { nightly })}
           </div>
         </div>
         <Toggle on={settings.enabled} onClick={() => updateSettings({ enabled: !settings.enabled })} />
@@ -280,10 +281,9 @@ function MemorySkillTab({ settings, updateSettings, backlog, host }: MemorySkill
       {settings.enabled && (
         <div className="flex items-center justify-between pl-4 border-l border-gray-800">
           <div>
-            <div className="text-sm font-medium text-gray-200">Build new memories</div>
+            <div className="text-sm font-medium text-gray-200">{t('Build new memories')}</div>
             <div className="text-xs text-gray-500 mt-0.5 max-w-md">
-              Consolidation: the nightly run and the history catch-up, which call the classifier and the summarizer
-              (they cost money). Off: the agent keeps recalling what it already knows, and nothing new is built.
+              {t('Consolidation: the nightly run and the history catch-up, which call the classifier and the summarizer (they cost money). Off: the agent keeps recalling what it already knows, and nothing new is built.')}
             </div>
           </div>
           <Toggle on={settings.consolidate} onClick={() => updateSettings({ consolidate: !settings.consolidate })} />
@@ -294,7 +294,7 @@ function MemorySkillTab({ settings, updateSettings, backlog, host }: MemorySkill
         <div className="bg-orange-500/10 rounded-lg p-3 flex items-start gap-3">
           <AlertCircle className="w-4 h-4 text-orange-400 mt-0.5 flex-shrink-0" />
           <div className="text-xs text-orange-300">
-            Consolidation is paused on this agent&apos;s host (Settings → Memory). Nothing new is built until it resumes.
+            {t("Consolidation is paused on this agent's host (Settings → Memory). Nothing new is built until it resumes.")}
           </div>
         </div>
       )}
@@ -302,10 +302,9 @@ function MemorySkillTab({ settings, updateSettings, backlog, host }: MemorySkill
       {settings.enabled && (
         <div className="flex items-center justify-between pl-4 border-l border-gray-800">
           <div>
-            <div className="text-sm font-medium text-gray-200">Recall into prompts</div>
+            <div className="text-sm font-medium text-gray-200">{t('Recall into prompts')}</div>
             <div className="text-xs text-gray-500 mt-0.5 max-w-md">
-              At session start the agent gets its standing decisions; on each prompt, the memories nearest to it and
-              the relations of any entity it names. Off: memory is still built, and the agent can search it with memory-search.
+              {t('At session start the agent gets its standing decisions; on each prompt, the memories nearest to it and the relations of any entity it names. Off: memory is still built, and the agent can search it with memory-search.')}
             </div>
           </div>
           <Toggle on={settings.recall} onClick={() => updateSettings({ recall: !settings.recall })} />
@@ -316,10 +315,7 @@ function MemorySkillTab({ settings, updateSettings, backlog, host }: MemorySkill
         <div className="bg-gray-800/50 rounded-lg p-3 flex items-start gap-3">
           <Clock className="w-4 h-4 text-blue-400 mt-0.5 flex-shrink-0" />
           <div className="text-xs text-gray-400">
-            Last run {new Date(backlog.at).toLocaleString()}: {backlog.conversationsProcessed} conversations, {backlog.memoriesCreated} new memories.{' '}
-            {backlog.moreRemaining
-              ? 'Older history is still waiting; it is consolidated a few conversations at a time, newest first, each night.'
-              : 'All history is consolidated.'}
+            {t('Last run {x}: {conversationsProcessed} conversations, {memoriesCreated} new memories. {state}', { x: new Date(backlog.at).toLocaleString(getT().locale()), conversationsProcessed: backlog.conversationsProcessed, memoriesCreated: backlog.memoriesCreated, state: backlog.moreRemaining ? t('Older history is still waiting; it is consolidated a few conversations at a time, newest first, each night.') : t('All history is consolidated.') })}
           </div>
         </div>
       )}
@@ -328,14 +324,13 @@ function MemorySkillTab({ settings, updateSettings, backlog, host }: MemorySkill
         <div className="bg-gray-800/50 rounded-lg p-3 flex items-start gap-3">
           <ChevronRight className="w-4 h-4 text-gray-500 mt-0.5 flex-shrink-0" />
           <div className="text-xs text-gray-400">
-            Off: no memory is built and nothing is injected. What was already built is kept. Agents that work well
-            within one session do not need this skill.
+            {t('Off: no memory is built and nothing is injected. What was already built is kept. Agents that work well within one session do not need this skill.')}
           </div>
         </div>
       )}
 
       <div className="text-xs text-gray-500">
-        The classifier, its key, and when consolidation runs are set per host in Settings → Memory.
+        {t('The classifier, its key, and when consolidation runs are set per host in Settings → Memory.')}
       </div>
     </div>
   )

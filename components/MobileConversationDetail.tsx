@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight
 } from 'lucide-react'
+import { useT, getT } from '@/lib/i18n'
 
 interface MobileConversationDetailProps {
   conversationFile: string
@@ -71,6 +72,7 @@ export default function MobileConversationDetail({
   projectPath,
   onClose
 }: MobileConversationDetailProps) {
+  const t = useT()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -115,7 +117,7 @@ export default function MobileConversationDetail({
       })
 
       if (!response.ok) {
-        throw new Error('Failed to load conversation')
+        throw new Error(t('Failed to load conversation'))
       }
 
       const data = await response.json()
@@ -123,7 +125,7 @@ export default function MobileConversationDetail({
       setMetadata(data.metadata || null)
     } catch (err) {
       console.error('[MobileConversationDetail] Error:', err)
-      setError(err instanceof Error ? err.message : 'Unknown error')
+      setError(err instanceof Error ? err.message : t('Unknown error'))
     } finally {
       setLoading(false)
     }
@@ -142,7 +144,7 @@ export default function MobileConversationDetail({
   const formatTimestamp = (timestamp?: string) => {
     if (!timestamp) return ''
     const date = new Date(timestamp)
-    return date.toLocaleTimeString('en-US', {
+    return date.toLocaleTimeString(getT().locale('en-US'), {
       hour: '2-digit',
       minute: '2-digit'
     })
@@ -204,7 +206,7 @@ export default function MobileConversationDetail({
       <div className="fixed inset-0 bg-gray-900 z-50 flex items-center justify-center">
         <div className="text-center">
           <MessageSquare className="w-12 h-12 text-blue-400 animate-pulse mb-3 mx-auto" />
-          <p className="text-sm text-gray-400">Loading conversation...</p>
+          <p className="text-sm text-gray-400">{t('Loading conversation...')}</p>
         </div>
       </div>
     )
@@ -218,7 +220,7 @@ export default function MobileConversationDetail({
             <button onClick={onClose} className="p-2 hover:bg-gray-800 rounded-lg transition-colors">
               <X className="w-5 h-5 text-gray-400" />
             </button>
-            <h1 className="text-sm font-semibold text-white">Error</h1>
+            <h1 className="text-sm font-semibold text-white">{t('Error')}</h1>
             <div className="w-9" />
           </div>
         </header>
@@ -229,7 +231,7 @@ export default function MobileConversationDetail({
               onClick={loadConversation}
               className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
             >
-              Retry
+              {t('Retry')}
             </button>
           </div>
         </div>
@@ -247,7 +249,7 @@ export default function MobileConversationDetail({
               <X className="w-5 h-5 text-gray-400" />
             </button>
             <h1 className="text-sm font-semibold text-white truncate flex-1 mx-3">
-              Conversation
+              {t('Conversation')}
             </h1>
             <button
               onClick={() => setShowSearch(!showSearch)}
@@ -269,7 +271,7 @@ export default function MobileConversationDetail({
                 </div>
               )}
               <span>•</span>
-              <span>{metadata.totalMessages} messages</span>
+              <span>{t('{totalMessages} messages', { totalMessages: metadata.totalMessages })}</span>
             </div>
           )}
         </div>
@@ -280,7 +282,7 @@ export default function MobileConversationDetail({
             <div className="flex items-center gap-2 mt-3">
               <input
                 type="text"
-                placeholder="Search messages..."
+                placeholder={t('Search messages...')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="flex-1 px-3 py-2 bg-gray-800 text-white rounded-lg text-sm border border-gray-700 focus:outline-none focus:border-blue-500"
@@ -339,7 +341,7 @@ export default function MobileConversationDetail({
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="text-xs font-medium text-blue-400">User</span>
+                      <span className="text-xs font-medium text-blue-400">{t('User')}</span>
                       {message.timestamp && (
                         <span className="text-xs text-gray-500">{formatTimestamp(message.timestamp)}</span>
                       )}
@@ -416,7 +418,7 @@ export default function MobileConversationDetail({
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="text-xs font-medium text-yellow-400">Thinking</span>
+                      <span className="text-xs font-medium text-yellow-400">{t('Thinking')}</span>
                     </div>
                     <div className="bg-yellow-900/10 border border-yellow-900/30 rounded-lg px-3 py-2">
                       <p className="text-xs text-yellow-400/80 whitespace-pre-wrap break-words">{content}</p>

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Save, X, Pin } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 interface DocumentEditorProps {
   initialTitle?: string
@@ -12,6 +13,7 @@ interface DocumentEditorProps {
 }
 
 export default function DocumentEditor({ initialTitle = '', initialContent = '', initialPinned = false, onSave, onCancel }: DocumentEditorProps) {
+  const t = useT()
   const [title, setTitle] = useState(initialTitle)
   const [content, setContent] = useState(initialContent)
   const [pinned, setPinned] = useState(initialPinned)
@@ -35,14 +37,14 @@ export default function DocumentEditor({ initialTitle = '', initialContent = '',
           type="text"
           value={title}
           onChange={e => setTitle(e.target.value)}
-          placeholder="Document title..."
+          placeholder={t('Document title...')}
           className="flex-1 bg-transparent text-white text-lg font-medium focus:outline-none placeholder:text-gray-600"
           autoFocus
         />
         <button
           onClick={() => setPinned(!pinned)}
           className={`p-1.5 rounded transition-colors ${pinned ? 'text-amber-400 bg-amber-400/10' : 'text-gray-500 hover:text-gray-300'}`}
-          title={pinned ? 'Unpin document' : 'Pin document'}
+          title={pinned ? t('Unpin document') : t('Pin document')}
         >
           <Pin className="w-4 h-4" />
         </button>
@@ -52,14 +54,14 @@ export default function DocumentEditor({ initialTitle = '', initialContent = '',
           className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Save className="w-3.5 h-3.5" />
-          {saving ? 'Saving...' : 'Save'}
+          {saving ? t('Saving...') : t('Save')}
         </button>
         <button
           onClick={onCancel}
           className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded transition-colors"
         >
           <X className="w-3.5 h-3.5" />
-          Cancel
+          {t('Cancel')}
         </button>
       </div>
 
@@ -67,7 +69,7 @@ export default function DocumentEditor({ initialTitle = '', initialContent = '',
       <textarea
         value={content}
         onChange={e => setContent(e.target.value)}
-        placeholder="Write your document content in markdown..."
+        placeholder={t('Write your document content in markdown...')}
         className="flex-1 bg-transparent text-gray-200 text-sm p-4 focus:outline-none resize-none font-mono leading-relaxed placeholder:text-gray-600"
       />
     </div>

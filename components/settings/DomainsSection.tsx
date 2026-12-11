@@ -6,8 +6,10 @@ import {
   Check, Star, StarOff
 } from 'lucide-react'
 import type { EmailDomain, CreateDomainRequest } from '@/types/agent'
+import { useT, rich, getT } from '@/lib/i18n'
 
 export default function DomainsSection() {
+  const t = useT()
   const [domains, setDomains] = useState<EmailDomain[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -30,10 +32,10 @@ export default function DomainsSection() {
         setDomains(data.domains || [])
       } else {
         const err = await response.json()
-        setError(err.error || 'Failed to load domains')
+        setError(err.error || t('Failed to load domains'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     } finally {
       setLoading(false)
     }
@@ -70,10 +72,10 @@ export default function DomainsSection() {
         fetchDomains()
       } else {
         const err = await response.json()
-        setError(err.error || 'Failed to create domain')
+        setError(err.error || t('Failed to create domain'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     } finally {
       setSaving(false)
     }
@@ -81,7 +83,7 @@ export default function DomainsSection() {
 
   // Delete domain
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this domain? Existing email addresses using this domain will NOT be affected.')) return
+    if (!confirm(t('Are you sure you want to delete this domain? Existing email addresses using this domain will NOT be affected.'))) return
 
     try {
       const response = await fetch(`/api/domains/${id}`, {
@@ -92,10 +94,10 @@ export default function DomainsSection() {
         fetchDomains()
       } else {
         const err = await response.json()
-        setError(err.error || 'Failed to delete domain')
+        setError(err.error || t('Failed to delete domain'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     }
   }
 
@@ -112,16 +114,16 @@ export default function DomainsSection() {
         fetchDomains()
       } else {
         const err = await response.json()
-        setError(err.error || 'Failed to set default domain')
+        setError(err.error || t('Failed to set default domain'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     }
   }
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
-    return date.toLocaleDateString('en-US', {
+    return date.toLocaleDateString(getT().locale('en-US'), {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -132,9 +134,9 @@ export default function DomainsSection() {
     <div className="p-8 max-w-4xl">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-white mb-1">Email Domains</h1>
+          <h1 className="text-2xl font-bold text-white mb-1">{t('Email Domains')}</h1>
           <p className="text-gray-400">
-            Manage domains for agent email addresses
+            {t('Manage domains for agent email addresses')}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -144,14 +146,14 @@ export default function DomainsSection() {
             className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg transition-all disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            {t('Refresh')}
           </button>
           <button
             onClick={() => setShowCreateDialog(true)}
             className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium transition-all"
           >
             <Plus className="w-4 h-4" />
-            Add Domain
+            {t('Add Domain')}
           </button>
         </div>
       </div>
@@ -160,13 +162,10 @@ export default function DomainsSection() {
       <div className="mb-6 p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl">
         <h4 className="text-sm font-semibold text-amber-300 mb-2 flex items-center gap-2">
           <AlertCircle className="w-4 h-4" />
-          Important: Gateway or Mail Processor Required
+          {t('Important: Gateway or Mail Processor Required')}
         </h4>
         <p className="text-sm text-gray-400">
-          AI Maestro manages email <strong className="text-gray-200">identity</strong> only.
-          To actually send and receive emails, you need to configure an{' '}
-          <strong className="text-gray-200">email gateway or mail processor</strong> that
-          routes inbound/outbound mail for these domains to your agents.
+          {rich(t('AI Maestro manages email {strong} only. To actually send and receive emails, you need to configure an {strong2} that routes inbound/outbound mail for these domains to your agents.'), { strong: <strong className="text-gray-200">{t('identity')}</strong>, strong2: <strong className="text-gray-200">{t('email gateway or mail processor')}</strong> })}
         </p>
       </div>
 
@@ -185,7 +184,7 @@ export default function DomainsSection() {
       {loading ? (
         <div className="flex items-center justify-center p-12 bg-gray-800/50 rounded-xl border border-gray-700">
           <RefreshCw className="w-6 h-6 text-gray-400 animate-spin" />
-          <span className="ml-3 text-gray-400">Loading domains...</span>
+          <span className="ml-3 text-gray-400">{t('Loading domains...')}</span>
         </div>
       ) : domains.length === 0 ? (
         /* Empty state */
@@ -193,17 +192,16 @@ export default function DomainsSection() {
           <div className="w-16 h-16 rounded-full bg-blue-500/10 flex items-center justify-center mx-auto mb-4">
             <Globe className="w-8 h-8 text-blue-400" />
           </div>
-          <h3 className="text-lg font-semibold text-gray-200 mb-2">No domains configured</h3>
+          <h3 className="text-lg font-semibold text-gray-200 mb-2">{t('No domains configured')}</h3>
           <p className="text-gray-400 mb-6 max-w-md mx-auto">
-            Add domains that you control to create agent email addresses.
-            For example: <code className="text-blue-300">23smartagents.com</code>
+            {rich(t('Add domains that you control to create agent email addresses. For example: {code}'), { code: <code className="text-blue-300">23smartagents.com</code> })}
           </p>
           <button
             onClick={() => setShowCreateDialog(true)}
             className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium transition-all"
           >
             <Plus className="w-4 h-4" />
-            Add Your First Domain
+            {t('Add Your First Domain')}
           </button>
         </div>
       ) : (
@@ -233,7 +231,7 @@ export default function DomainsSection() {
                       <span className="font-mono text-lg text-gray-100">{domain.domain}</span>
                       {domain.isDefault && (
                         <span className="px-2 py-0.5 text-xs bg-yellow-500/20 text-yellow-400 rounded">
-                          default
+                          {t('default')}
                         </span>
                       )}
                     </div>
@@ -243,7 +241,7 @@ export default function DomainsSection() {
                     )}
 
                     <div className="text-xs text-gray-500">
-                      Added {formatDate(domain.createdAt)}
+                      {t('Added {date}', { date: formatDate(domain.createdAt) })}
                     </div>
                   </div>
 
@@ -253,7 +251,7 @@ export default function DomainsSection() {
                       <button
                         onClick={() => handleSetDefault(domain.id)}
                         className="p-2 rounded-lg hover:bg-gray-700 text-gray-400 hover:text-yellow-400 transition-all"
-                        title="Set as default"
+                        title={t('Set as default')}
                       >
                         <StarOff className="w-4 h-4" />
                       </button>
@@ -261,7 +259,7 @@ export default function DomainsSection() {
                     <button
                       onClick={() => handleDelete(domain.id)}
                       className="p-2 rounded-lg hover:bg-gray-700 text-gray-400 hover:text-red-400 transition-all"
-                      title="Delete domain"
+                      title={t('Delete domain')}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -282,8 +280,8 @@ export default function DomainsSection() {
                 <Globe className="w-5 h-5 text-blue-400" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-gray-100">Add Email Domain</h3>
-                <p className="text-sm text-gray-400">Add a domain you control for agent emails</p>
+                <h3 className="text-lg font-semibold text-gray-100">{t('Add Email Domain')}</h3>
+                <p className="text-sm text-gray-400">{t('Add a domain you control for agent emails')}</p>
               </div>
             </div>
 
@@ -299,7 +297,7 @@ export default function DomainsSection() {
               {/* Domain */}
               <div>
                 <label className="text-xs font-medium text-gray-400 mb-2 block">
-                  Domain *
+                  {t('Domain *')}
                 </label>
                 <input
                   type="text"
@@ -312,25 +310,25 @@ export default function DomainsSection() {
                       setError(null)
                     }
                   }}
-                  placeholder="example.com"
+                  placeholder={t('example.com')}
                   className="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all font-mono"
                   autoFocus
                 />
                 <p className="text-xs text-gray-500 mt-1">
-                  Enter a domain you own and can configure email routing for
+                  {t('Enter a domain you own and can configure email routing for')}
                 </p>
               </div>
 
               {/* Description */}
               <div>
                 <label className="text-xs font-medium text-gray-400 mb-2 block">
-                  Description (optional)
+                  {t('Description (optional)')}
                 </label>
                 <input
                   type="text"
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
-                  placeholder="e.g., Primary domain for customer-facing agents"
+                  placeholder={t('e.g., Primary domain for customer-facing agents')}
                   className="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
                 />
               </div>
@@ -347,7 +345,7 @@ export default function DomainsSection() {
                 >
                   {newIsDefault && <Check className="w-3 h-3 text-white" />}
                 </div>
-                <span className="text-sm text-gray-300">Set as default domain</span>
+                <span className="text-sm text-gray-300">{t('Set as default domain')}</span>
               </label>
             </div>
 
@@ -362,7 +360,7 @@ export default function DomainsSection() {
                 }}
                 className="flex-1 px-4 py-2 bg-gray-800 text-gray-300 rounded-lg hover:bg-gray-700 transition-all"
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 onClick={handleCreate}
@@ -372,12 +370,12 @@ export default function DomainsSection() {
                 {saving ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    Adding...
+                    {t('Adding...')}
                   </>
                 ) : (
                   <>
                     <Plus className="w-4 h-4" />
-                    Add Domain
+                    {t('Add Domain')}
                   </>
                 )}
               </button>

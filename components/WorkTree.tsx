@@ -5,6 +5,7 @@ import { GitBranch, Folder, FileCode, Clock, Activity, RefreshCw, AlertCircle, D
 import ConversationDetailPanel from './ConversationDetailPanel'
 import { useHosts } from '@/hooks/useHosts'
 import { isRemoteHost } from '@/lib/host-kind'
+import { useT, getT } from '@/lib/i18n'
 
 interface WorkTreeProps {
   sessionName: string
@@ -57,6 +58,7 @@ interface ClaudeSessionWork {
 }
 
 export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isActive = false }: WorkTreeProps) {
+  const t = useT()
   const { hosts } = useHosts()
   const [workData, setWorkData] = useState<AgentWork | null>(null)
   const [loading, setLoading] = useState(true) // Start loading immediately
@@ -121,10 +123,10 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
             currentAgentId = registerData.agent.id
             console.log(`[WorkTree] ✓ Agent registered on ${hostUrl}:`, currentAgentId)
           } else {
-            throw new Error('Failed to register agent: ' + (registerData.error || 'Unknown error'))
+            throw new Error(t('Failed to register agent: ') + (registerData.error || t('Unknown error')))
           }
         } catch (err) {
-          throw new Error(`Cannot create agent for session ${sessionName} on ${hostUrl}: ${err instanceof Error ? err.message : 'Unknown error'}`)
+          throw new Error(t('Cannot create agent for session {sessionName} on {hostUrl}: {state}', { sessionName, hostUrl, state: err instanceof Error ? err.message : t('Unknown error') }))
         }
       }
 
@@ -146,7 +148,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
         const initData = await initResponse.json()
 
         if (!initResponse.ok || !initData.success) {
-          throw new Error(initData.error || `Database initialization failed (${initResponse.status})`)
+          throw new Error(initData.error || t('Database initialization failed ({status})', { status: initResponse.status }))
         }
 
         console.log(`[WorkTree] ✓ Database initialized on ${hostUrl}`)
@@ -156,7 +158,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
         data = await response.json()
 
         if (!data.success) {
-          throw new Error(data.message || data.error || 'Failed to fetch memory after initialization')
+          throw new Error(data.message || data.error || t('Failed to fetch memory after initialization'))
         }
       }
 
@@ -206,7 +208,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
       })
     } catch (err) {
       console.error('[WorkTree] Error:', err)
-      const errorMessage = err instanceof Error ? err.message : 'Unknown error'
+      const errorMessage = err instanceof Error ? err.message : t('Unknown error')
       setError(errorMessage)
     } finally {
       setLoading(false)
@@ -221,12 +223,12 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
 
   const rebuildMemory = async () => {
     if (!agentId) {
-      setRebuildStatus('No agent ID available')
+      setRebuildStatus(t('No agent ID available'))
       return
     }
 
     setRebuilding(true)
-    setRebuildStatus('Rebuilding memory from conversation files...')
+    setRebuildStatus(t('Rebuilding memory from conversation files...'))
 
     try {
       const hostUrl = getHostUrl()
@@ -244,16 +246,16 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
       })
 
       if (!memoryResponse.ok) {
-        throw new Error(`Failed to rebuild memory: ${memoryResponse.status}`)
+        throw new Error(t('Failed to rebuild memory: {status}', { status: memoryResponse.status }))
       }
 
       const memoryResult = await memoryResponse.json()
 
       if (!memoryResult.success) {
-        throw new Error(memoryResult.error || 'Failed to rebuild memory')
+        throw new Error(memoryResult.error || t('Failed to rebuild memory'))
       }
 
-      setRebuildStatus('Memory rebuilt! Indexing messages...')
+      setRebuildStatus(t('Memory rebuilt! Indexing messages...'))
 
       // Trigger delta indexing to index all messages
       const indexResponse = await fetch(`${hostUrl}/api/agents/${agentId}/index-delta`, {
@@ -270,9 +272,9 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
       const indexResult = await indexResponse.json()
 
       if (indexResult.success && indexResult.total_messages_processed > 0) {
-        setRebuildStatus(`✓ Rebuilt and indexed ${indexResult.total_messages_processed} messages!`)
+        setRebuildStatus(t('✓ Rebuilt and indexed {total_messages_processed} messages!', { total_messages_processed: indexResult.total_messages_processed }))
       } else {
-        setRebuildStatus('✓ Memory rebuilt successfully!')
+        setRebuildStatus(t('✓ Memory rebuilt successfully!'))
       }
 
       // Refresh the work tree after a short delay
@@ -283,7 +285,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
 
     } catch (err) {
       console.error('[WorkTree] Rebuild error:', err)
-      const errorMessage = err instanceof Error ? err.message : 'Unknown error'
+      const errorMessage = err instanceof Error ? err.message : t('Unknown error')
       setRebuildStatus(`Error: ${errorMessage}`)
       setTimeout(() => setRebuildStatus(null), 5000)
     } finally {
@@ -303,7 +305,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
 
   const formatDate = (timestamp: number) => {
     const date = new Date(timestamp)
-    return date.toLocaleDateString() + ' ' + date.toLocaleTimeString()
+    return date.toLocaleDateString(getT().locale()) + ' ' + date.toLocaleTimeString(getT().locale())
   }
 
   const formatRelativeTime = (timestamp: number) => {
@@ -313,10 +315,10 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
     const hours = Math.floor(minutes / 60)
     const days = Math.floor(hours / 24)
 
-    if (days > 0) return `${days}d ago`
-    if (hours > 0) return `${hours}h ago`
-    if (minutes > 0) return `${minutes}m ago`
-    return 'just now'
+    if (days > 0) return t('{days}d ago', { days })
+    if (hours > 0) return t('{hours}h ago', { hours })
+    if (minutes > 0) return t('{minutes}m ago', { minutes })
+    return t('just now')
   }
 
   if (loading) {
@@ -324,8 +326,8 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
       <div className="flex-1 flex items-center justify-center bg-gray-900">
         <div className="text-center">
           <RefreshCw className="w-8 h-8 text-blue-400 animate-spin mx-auto mb-3" />
-          <p className="text-gray-400 text-lg mb-2">Loading work history...</p>
-          <p className="text-gray-500 text-sm">Initializing tracking if needed</p>
+          <p className="text-gray-400 text-lg mb-2">{t('Loading work history...')}</p>
+          <p className="text-gray-500 text-sm">{t('Initializing tracking if needed')}</p>
         </div>
       </div>
     )
@@ -336,15 +338,15 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
       <div className="flex-1 flex items-center justify-center bg-gray-900">
         <div className="text-center max-w-md">
           <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-3" />
-          <p className="text-gray-300 font-medium mb-2">Failed to load work tree</p>
+          <p className="text-gray-300 font-medium mb-2">{t('Failed to load work tree')}</p>
           <p className="text-gray-500 text-sm mb-4">{error}</p>
           <button
             onClick={() => fetchWorkTree(true)}
             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
           >
-            Initialize & Retry
+            {t('Initialize & Retry')}
           </button>
-          <p className="text-gray-600 text-xs mt-2">This will create the agent database and scan for conversations</p>
+          <p className="text-gray-600 text-xs mt-2">{t('This will create the agent database and scan for conversations')}</p>
         </div>
       </div>
     )
@@ -355,7 +357,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
       <div className="flex-1 flex items-center justify-center bg-gray-900">
         <div className="text-center">
           <GitBranch className="w-12 h-12 text-gray-600 mx-auto mb-3" />
-          <p className="text-gray-400">No work data available</p>
+          <p className="text-gray-400">{t('No work data available')}</p>
         </div>
       </div>
     )
@@ -367,8 +369,8 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
       <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800">
         <div className="flex items-center gap-3">
           <GitBranch className="w-5 h-5 text-blue-400" />
-          <h2 className="text-lg font-semibold text-white">Work Tree</h2>
-          <span className="text-sm text-gray-500">Agent: {agentAlias || sessionName}</span>
+          <h2 className="text-lg font-semibold text-white">{t('Work Tree')}</h2>
+          <span className="text-sm text-gray-500">{t('Agent: {agentAlias}', { agentAlias: agentAlias || sessionName })}</span>
         </div>
         <div className="flex items-center gap-3">
           {rebuildStatus && (
@@ -386,17 +388,17 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
             onClick={rebuildMemory}
             disabled={rebuilding}
             className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-300 hover:text-white hover:bg-gray-800 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            title="Rebuild memory from conversation files"
+            title={t('Rebuild memory from conversation files')}
           >
             <Database className={`w-4 h-4 ${rebuilding ? 'animate-spin' : ''}`} />
-            {rebuilding ? 'Rebuilding...' : 'Rebuild Memory'}
+            {rebuilding ? t('Rebuilding...') : t('Rebuild Memory')}
           </button>
           <button
             onClick={() => fetchWorkTree()}
             className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-300 hover:text-white hover:bg-gray-800 rounded transition-colors"
           >
             <RefreshCw className="w-4 h-4" />
-            Refresh
+            {t('Refresh')}
           </button>
         </div>
       </div>
@@ -408,7 +410,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
           <div className="mb-8">
             <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3 flex items-center gap-2">
               <Activity className="w-4 h-4" />
-              Work Sessions ({workData.sessions.length})
+              {t('Work Sessions ({n})', { n: workData.sessions.length })}
             </h3>
             <div className="space-y-2">
               {workData.sessions.map((session) => (
@@ -419,7 +421,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
                   <div className="flex items-start justify-between mb-2">
                     <div>
                       <h4 className="text-white font-medium">{session.session_name}</h4>
-                      <p className="text-sm text-gray-400 mt-1">ID: {session.session_id}</p>
+                      <p className="text-sm text-gray-400 mt-1">{t('ID: {session_id}', { session_id: session.session_id })}</p>
                     </div>
                     <span className={`px-2 py-1 text-xs font-medium rounded-full ${
                       session.status === 'active'
@@ -434,8 +436,8 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
                       <Clock className="w-3.5 h-3.5" />
                       {formatRelativeTime(session.started_at)}
                     </span>
-                    <span>{session.total_messages} messages</span>
-                    <span>{session.total_claude_sessions} conversations</span>
+                    <span>{t('{total_messages} messages', { total_messages: session.total_messages })}</span>
+                    <span>{t('{total_claude_sessions} conversations', { total_claude_sessions: session.total_claude_sessions })}</span>
                   </div>
                 </div>
               ))}
@@ -448,7 +450,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
           <div>
             <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3 flex items-center gap-2">
               <Folder className="w-4 h-4" />
-              Projects ({workData.projects.length})
+              {t('Projects ({n})', { n: workData.projects.length })}
             </h3>
             <div className="space-y-2">
               {workData.projects.map((project) => (
@@ -476,7 +478,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
                         <Clock className="w-3.5 h-3.5" />
                         {formatRelativeTime(project.last_seen)}
                       </span>
-                      <span>{project.total_claude_sessions} conversations</span>
+                      <span>{t('{total_claude_sessions} conversations', { total_claude_sessions: project.total_claude_sessions })}</span>
                     </div>
                   </div>
 
@@ -484,7 +486,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
                   {expandedProjects.has(project.project_id) && project.claude_sessions && (
                     <div className="border-t border-gray-700 bg-gray-900/50 p-4">
                       <h5 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
-                        Claude Sessions ({project.claude_sessions.length})
+                        {t('Claude Sessions ({n})', { n: project.claude_sessions.length })}
                       </h5>
                       <div className="space-y-2">
                         {project.claude_sessions.map((claudeSession) => {
@@ -513,7 +515,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
                                   <Clock className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
                                   {claudeSession.first_message_at && (
                                     <span className="text-sm text-gray-300">
-                                      {new Date(claudeSession.first_message_at).toLocaleDateString('en-US', {
+                                      {new Date(claudeSession.first_message_at).toLocaleDateString(getT().locale('en-US'), {
                                         month: 'short',
                                         day: 'numeric',
                                         year: '2-digit'
@@ -539,7 +541,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
                               <div className="flex items-center gap-3 text-xs text-gray-500">
                                 <span className="flex items-center gap-1">
                                   <FileCode className="w-3 h-3" />
-                                  {claudeSession.message_count.toLocaleString()} msgs
+                                  {t('{message_count} msgs', { message_count: claudeSession.message_count.toLocaleString() })}
                                 </span>
                                 {duration > 0 && (
                                   <span>⏱️ {durationStr}</span>
@@ -552,7 +554,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
                               {/* File path - collapsed by default */}
                               <details className="mt-2">
                                 <summary className="text-xs text-gray-600 cursor-pointer hover:text-gray-500">
-                                  Show file path
+                                  {t('Show file path')}
                                 </summary>
                                 <p className="text-xs text-gray-600 mt-1 font-mono break-all">
                                   {claudeSession.jsonl_file}
@@ -574,9 +576,9 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
         {workData.sessions.length === 0 && workData.projects.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-center py-12">
             <GitBranch className="w-16 h-16 text-gray-700 mb-4" />
-            <h3 className="text-lg font-medium text-gray-300 mb-2">No work history yet</h3>
+            <h3 className="text-lg font-medium text-gray-300 mb-2">{t('No work history yet')}</h3>
             <p className="text-sm text-gray-500 max-w-md">
-              This agent hasn&apos;t tracked any sessions or projects yet. Start working with Claude Code to build your work tree.
+              {t("This agent hasn't tracked any sessions or projects yet. Start working with Claude Code to build your work tree.")}
             </p>
           </div>
         )}

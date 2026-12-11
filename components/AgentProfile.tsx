@@ -29,6 +29,7 @@ import EmailAddressesSection from './EmailAddressesSection'
 import { ManagerSection } from './ReportsTo'
 import { useReportsTo } from '@/hooks/useReportsTo'
 import { useExperiment } from '@/hooks/useExperiment'
+import { useT } from '@/lib/i18n'
 
 interface AgentProfileProps {
   isOpen: boolean
@@ -42,6 +43,7 @@ interface AgentProfileProps {
 }
 
 export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, onStartSession, onDeleteAgent, scrollToDangerZone, hostUrl }: AgentProfileProps) {
+  const t = useT()
   // Base URL for API calls - empty for local, full URL for remote hosts
   const baseUrl = hostUrl || ''
   const [agent, setAgent] = useState<Agent | null>(null)
@@ -297,23 +299,23 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
         {loading ? (
           <div className="flex flex-col items-center justify-center h-full gap-4">
             <div className="w-10 h-10 border-4 border-blue-500/30 border-t-blue-500 rounded-full animate-spin" />
-            <div className="text-gray-400">Loading agent profile...</div>
+            <div className="text-gray-400">{t('Loading agent profile...')}</div>
           </div>
         ) : !agent ? (
           <div className="flex items-center justify-center h-full">
-            <div className="text-gray-400">Agent not found</div>
+            <div className="text-gray-400">{t('Agent not found')}</div>
           </div>
         ) : (
           <>
             {/* Header */}
             <div className="sticky top-0 z-10 bg-gray-900 border-b border-gray-800 px-6 py-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-gray-100">Agent Profile</h2>
+              <h2 className="text-lg font-bold text-gray-100">{t('Agent Profile')}</h2>
               <div className="flex items-center gap-2">
                 {/* Export Button */}
                 <button
                   onClick={() => setShowExportDialog(true)}
                   className="p-2 rounded-lg hover:bg-gray-800 transition-all text-gray-400 hover:text-gray-200"
-                  title="Export Agent"
+                  title={t('Export Agent')}
                 >
                   <Download className="w-5 h-5" />
                 </button>
@@ -321,7 +323,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                 <button
                   onClick={() => setShowTransferDialog(true)}
                   className="p-2 rounded-lg hover:bg-gray-800 transition-all text-gray-400 hover:text-blue-400"
-                  title="Transfer to Another Host"
+                  title={t('Transfer to Another Host')}
                 >
                   <Send className="w-5 h-5" />
                 </button>
@@ -340,17 +342,17 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                   {saving ? (
                     <span className="flex items-center gap-2">
                       <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      Saving
+                      {t('Saving')}
                     </span>
                   ) : hasChanges ? (
                     <span className="flex items-center gap-2">
                       <Save className="w-4 h-4" />
-                      Save
+                      {t('Save')}
                     </span>
                   ) : (
                     <span className="flex items-center gap-2">
                       <CheckCircle className="w-4 h-4" />
-                      Saved
+                      {t('Saved')}
                     </span>
                   )}
                 </button>
@@ -380,9 +382,9 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                             <Wifi className="w-5 h-5 text-green-400" />
                           </div>
                           <div>
-                            <div className="text-sm font-semibold text-green-300">Online</div>
+                            <div className="text-sm font-semibold text-green-300">{t('Online')}</div>
                             <div className="text-xs text-gray-400">
-                              Session: {sessionStatus.tmuxSessionName}
+                              {t('Session: {tmuxSessionName}', { tmuxSessionName: sessionStatus.tmuxSessionName })}
                             </div>
                           </div>
                         </>
@@ -392,9 +394,9 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                             <WifiOff className="w-5 h-5 text-gray-400" />
                           </div>
                           <div>
-                            <div className="text-sm font-semibold text-gray-300">Offline</div>
+                            <div className="text-sm font-semibold text-gray-300">{t('Offline')}</div>
                             <div className="text-xs text-gray-500">
-                              No active session
+                              {t('No active session')}
                             </div>
                           </div>
                         </>
@@ -408,7 +410,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium text-sm transition-all shadow-lg hover:shadow-green-500/25"
                       >
                         <Play className="w-4 h-4" />
-                        Start Session
+                        {t('Start Session')}
                       </button>
                     )}
                   </div>
@@ -436,7 +438,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                   ) : (
                     <ChevronRight className="w-4 h-4" />
                   )}
-                  Identity
+                  {t('Identity')}
                 </button>
 
                 {expandedSections.identity && (
@@ -446,10 +448,10 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                       <button
                         onClick={() => setShowAvatarPicker(true)}
                         className="w-24 h-24 rounded-xl border-2 border-gray-700 overflow-hidden hover:border-blue-500 hover:scale-105 transition-all flex-shrink-0 bg-gray-800 flex items-center justify-center text-4xl cursor-pointer group relative"
-                        title="Click to change avatar"
+                        title={t('Click to change avatar')}
                       >
                         {agent.avatar ? (
-                          <LiveAvatar agentId={agent.id} avatar={agent.avatar} hostUrl={getAgentBaseUrl(agent)} of={agent} fill rounded={false} ring={false} alt={agent.label || agent.name || 'Agent'} />
+                          <LiveAvatar agentId={agent.id} avatar={agent.avatar} hostUrl={getAgentBaseUrl(agent)} of={agent} fill rounded={false} ring={false} alt={agent.label || agent.name || t('Agent')} />
                         ) : (
                           '🤖'
                         )}
@@ -461,26 +463,26 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         {/* Agent Name - Primary identifier */}
                         <div>
                           <EditableField
-                            label="Agent Name"
+                            label={t('Agent Name')}
                             value={agent.name || ''}
                             onChange={(value) => updateField('name', value)}
                             icon={<User className="w-4 h-4" />}
                           />
                           <p className="text-xs text-gray-500 mt-1">
-                            Used for tmux session. Changing this will require restarting the agent.
+                            {t('Used for tmux session. Changing this will require restarting the agent.')}
                           </p>
                         </div>
                         {/* Display Label - Optional override */}
                         <div>
                           <EditableField
-                            label="Display Label"
+                            label={t('Display Label')}
                             value={agent.label || ''}
                             onChange={(value) => updateField('label', value)}
                             icon={<Tag className="w-4 h-4" />}
-                            placeholder={agent.name || 'Same as agent name'}
+                            placeholder={agent.name || t('Same as agent name')}
                           />
                           <p className="text-xs text-gray-500 mt-1">
-                            Optional friendly name shown in the sidebar instead of agent name.
+                            {t('Optional friendly name shown in the sidebar instead of agent name.')}
                           </p>
                         </div>
                       </div>
@@ -488,38 +490,38 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     {/* Title: shown after the name, also in notifications on the phone */}
                     <div>
                       <EditableField
-                        label="Title"
+                        label={t('Title')}
                         value={agent.title || ''}
                         onChange={(value) => updateField('title', value)}
                         icon={<Briefcase className="w-4 h-4" />}
-                        placeholder="What this agent is, e.g. AI Maestro product owner"
+                        placeholder={t('What this agent is, e.g. AI Maestro product owner')}
                       />
                       <p className="text-xs text-gray-500 mt-1">
-                        Shown after the name: notifications on the phone read &quot;{agent.label || agent.name} ({agent.title || 'title'}) needs you&quot;.
+                        {t('Shown after the name: notifications on the phone read "{label} ({title}) needs you".', { label: agent.label || agent.name, title: agent.title || t('title') })}
                       </p>
                     </div>
                     {/* Owner and Team */}
                     <div className="grid grid-cols-2 gap-4">
                       <EditableField
-                        label="Owner"
+                        label={t('Owner')}
                         value={agent.owner || ''}
                         onChange={(value) => updateField('owner', value)}
                         icon={<User className="w-4 h-4" />}
-                        placeholder="Owner name"
+                        placeholder={t('Owner name')}
                       />
                       <EditableField
-                        label="Team"
+                        label={t('Team')}
                         value={agent.team || ''}
                         onChange={(value) => updateField('team', value)}
                         icon={<Building2 className="w-4 h-4" />}
-                        placeholder="Team name"
+                        placeholder={t('Team name')}
                       />
                     </div>
                     {/* The agent's type: what it is made of. simple or Lola, one session; Jarvis, the session plus brain parts (lib/agent-brain.mjs) */}
                     {(jarvisSupport || (agent.type && agent.type !== 'simple')) && (<>
                     <div className="grid grid-cols-2 gap-4" data-testid="agent-type">
                       <label className="block text-xs text-gray-400">
-                        Type
+                        {t('Type')}
                         <select
                           value={agent.customType || agent.type || 'simple'}
                           onChange={(e) => {
@@ -532,31 +534,31 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                           className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
                         >
                           {agentTypes.map(t => <option key={t.name} value={t.name}>{t.label}: {t.description}</option>)}
-                          {agent.customType && !agentTypes.some(t => t.name === agent.customType) && <option value={agent.customType}>{agent.customType} (not installed on this host: runs as {agent.type})</option>}
+                          {agent.customType && !agentTypes.some(t => t.name === agent.customType) && <option value={agent.customType}>{t('{customType} (not installed on this host: runs as {type})', { customType: agent.customType, type: agent.type })}</option>}
                         </select>
                       </label>
                       {agent.type === 'jarvis' && (
                         <label className="block text-xs text-gray-400">
-                          Cerebellum (fast voice at its devices)
+                          {t('Cerebellum (fast voice at its devices)')}
                           <select
                             value={agent.brain?.cerebellum ?? ''}
                             onChange={(e) => updateField('brain', e.target.value ? { ...agent.brain, cerebellum: e.target.value as 'when-used' | 'always' } : null)}
                             className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
                           >
-                            <option value="">Off</option>
-                            <option value="when-used">On, starts when a device is used</option>
-                            <option value="always">On, always warm</option>
+                            <option value="">{t('Off')}</option>
+                            <option value="when-used">{t('On, starts when a device is used')}</option>
+                            <option value="always">{t('On, always warm')}</option>
                           </select>
                         </label>
                       )}
                     </div>
-                    <p className="-mt-2 text-xs text-gray-500">A Jarvis agent is still one agent: its parts load its card, speak as it and have no identity of their own. The cerebellum talks, looks and listens at the agent&apos;s devices and hands real work to the main session. Needs Claude Code 2.1.224 or later.</p>
+                    <p className="-mt-2 text-xs text-gray-500">{t("A Jarvis agent is still one agent: its parts load its card, speak as it and have no identity of their own. The cerebellum talks, looks and listens at the agent's devices and hands real work to the main session. Needs Claude Code 2.1.224 or later.")}</p>
                     </>)}
                     {reportsTo.view && (
                       <div className="rounded-lg border border-gray-800 bg-gray-900/40 p-3">
                         {/* The profile cannot open another agent, so names are labels here */}
                         <ManagerSection view={reportsTo.view} onGo={() => {}} onSave={reportsTo.save} />
-                        {!reportsTo.loaded && <p className="mt-1 text-[11px] text-gray-600">Loading people and agents…</p>}
+                        {!reportsTo.loaded && <p className="mt-1 text-[11px] text-gray-600">{t('Loading people and agents…')}</p>}
                       </div>
                     )}
                   </div>
@@ -575,32 +577,32 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     <ChevronRight className="w-4 h-4" />
                   )}
                   <AudioLines className="w-4 h-4" />
-                  Voice
+                  {t('Voice')}
                 </button>
 
                 {expandedSections.voice && (
                   <div className="space-y-3" data-testid="agent-voice">
                     <label className="block text-xs text-gray-400">
-                      Speech
+                      {t('Speech')}
                       <select
                         value={agent.voice?.engine ?? ''}
                         onChange={(e) => updateField('voice', e.target.value ? { engine: e.target.value } : undefined)}
                         className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
                       >
-                        <option value="">No voice chosen</option>
-                        <option value="local">Local models on the host (free, stays on your network)</option>
-                        <option value="elevenlabs">ElevenLabs (paid: what the agent says, and what people say to it at its devices, is sent to ElevenLabs)</option>
+                        <option value="">{t('No voice chosen')}</option>
+                        <option value="local">{t('Local models on the host (free, stays on your network)')}</option>
+                        <option value="elevenlabs">{t('ElevenLabs (paid: what the agent says, and what people say to it at its devices, is sent to ElevenLabs)')}</option>
                       </select>
                     </label>
                     {agent.voice?.engine === 'elevenlabs' && (
                       <>
                         <ElevenLabsVoicePicker baseUrl={baseUrl} voiceId={agent.voice.voiceId} onPick={(voiceId) => updateField('voice', { ...agent.voice!, engine: 'elevenlabs', voiceId })} />
                         <label className="block text-xs text-gray-400" data-testid="backup-local-voice">
-                          Backup voice when ElevenLabs cannot be reached (local, Kokoro)
+                          {t('Backup voice when ElevenLabs cannot be reached (local, Kokoro)')}
                           <input
                             value={agent.voice.localVoiceId ?? ''}
                             maxLength={80}
-                            placeholder="af_heart (a woman's voice); for example am_michael, am_fenrir, bm_george"
+                            placeholder={t("af_heart (a woman's voice); for example am_michael, am_fenrir, bm_george")}
                             onChange={(e) => {
                               const { localVoiceId: _old, ...rest } = agent.voice!
                               updateField('voice', e.target.value ? { ...rest, localVoiceId: e.target.value } : rest)
@@ -612,28 +614,28 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     )}
                     {agent.voice?.engine && (
                       <label className="block text-xs text-gray-400" data-testid="hearing-language">
-                        Language it hears (on calls, in meetings, at its devices)
+                        {t('Language it hears (on calls, in meetings, at its devices)')}
                         <select
                           value={agent.voice.hearingLanguage ?? 'en'}
                           onChange={(e) => updateField('voice', { ...agent.voice!, hearingLanguage: e.target.value })}
                           className="block w-full mt-1 bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-100"
                         >
-                          <option value="en">English</option>
-                          <option value="es">Spanish</option>
-                          <option value="pt">Portuguese</option>
-                          <option value="fr">French</option>
-                          <option value="de">German</option>
-                          <option value="it">Italian</option>
+                          <option value="en">{t('English')}</option>
+                          <option value="es">{t('Spanish')}</option>
+                          <option value="pt">{t('Portuguese')}</option>
+                          <option value="fr">{t('French')}</option>
+                          <option value="de">{t('German')}</option>
+                          <option value="it">{t('Italian')}</option>
                         </select>
                       </label>
                     )}
                     {agent.voice?.engine === 'local' && (
                       <label className="block text-xs text-gray-400">
-                        Voice name
+                        {t('Voice name')}
                         <input
                           value={agent.voice.voiceId ?? ''}
                           maxLength={80}
-                          placeholder="The engine's default"
+                          placeholder={t("The engine's default")}
                           onChange={(e) => {
                             const { voiceId: _old, ...rest } = agent.voice!
                             updateField('voice', e.target.value ? { ...rest, voiceId: e.target.value } : rest)
@@ -642,7 +644,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         />
                       </label>
                     )}
-                    <p className="text-xs text-gray-500">Saved with the agent and moves with it. Devices use the local voice when the host has it (run scripts/install-voice.sh there) and the device allows agent audio; otherwise the device speaks in its own voice. ElevenLabs and calls are not built yet.</p>
+                    <p className="text-xs text-gray-500">{t('Saved with the agent and moves with it. Devices use the local voice when the host has it (run scripts/install-voice.sh there) and the device allows agent audio; otherwise the device speaks in its own voice. ElevenLabs and calls are not built yet.')}</p>
                   </div>
                 )}
               </section>
@@ -658,29 +660,29 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                   ) : (
                     <ChevronRight className="w-4 h-4" />
                   )}
-                  Work Configuration
+                  {t('Work Configuration')}
                 </button>
 
                 {expandedSections.work && (
                   <div className="space-y-4">
                     <div className="grid grid-cols-2 gap-4">
                       <EditableField
-                        label="Program"
+                        label={t('Program')}
                         value={agent.program}
                         onChange={(value) => updateField('program', value)}
                         icon={<Briefcase className="w-4 h-4" />}
                       />
                       <EditableField
-                        label="Model"
+                        label={t('Model')}
                         value={agent.model || ''}
                         onChange={(value) => updateField('model', value)}
                         icon={<Cpu className="w-4 h-4" />}
-                        placeholder="Model version"
+                        placeholder={t('Model version')}
                       />
                     </div>
 
                     <EditableField
-                      label="Task Description"
+                      label={t('Task Description')}
                       value={agent.taskDescription}
                       onChange={(value) => updateField('taskDescription', value)}
                       icon={<Code2 className="w-4 h-4" />}
@@ -688,7 +690,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     />
 
                     <EditableField
-                      label="Program Arguments (e.g. --continue)"
+                      label={t('Program Arguments (e.g. --continue)')}
                       value={agent.programArgs || ''}
                       onChange={(value) => updateField('programArgs', value)}
                       icon={<Terminal className="w-4 h-4" />}
@@ -702,22 +704,22 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         onChange={(e) => updateField('preferences', { ...agent.preferences, wakeOnMessage: e.target.checked })}
                       />
                       <span>
-                        Wake for messages and board instructions
-                        <span className="block text-gray-500">When a message or a board instruction arrives while the agent is hibernated, AI Maestro starts it and hands it over. It starts a new conversation and uses memory until you hibernate it again.</span>
+                        {t('Wake for messages and board instructions')}
+                        <span className="block text-gray-500">{t('When a message or a board instruction arrives while the agent is hibernated, AI Maestro starts it and hands it over. It starts a new conversation and uses memory until you hibernate it again.')}</span>
                       </span>
                     </label>
 
                     <label className="flex items-start gap-2 text-xs text-gray-300" data-testid="hibernate-when-idle">
                       <span className="flex-1">
-                        Hibernate when idle
-                        <span className="block text-gray-500">Ends the agent&apos;s session after it has waited this long with nothing to do (Claude Code agents). Never while it works or has a question open. Turn on Wake for messages so mail still reaches it.</span>
+                        {t('Hibernate when idle')}
+                        <span className="block text-gray-500">{t("Ends the agent's session after it has waited this long with nothing to do (Claude Code agents). Never while it works or has a question open. Turn on Wake for messages so mail still reaches it.")}</span>
                       </span>
                       <select
                         className="bg-gray-800 border border-gray-700 rounded px-1 py-0.5 text-gray-200"
                         value={agent.preferences?.hibernateAfterIdleHours || 0}
                         onChange={(e) => updateField('preferences', { ...agent.preferences, hibernateAfterIdleHours: Number(e.target.value) || null })}
                       >
-                        {[0, 1, 4, 12, 24, 72].map(h => <option key={h} value={h}>{h ? `after ${h} h` : 'Never'}</option>)}
+                        {[0, 1, 4, 12, 24, 72].map(h => <option key={h} value={h}>{h ? t('after {h} h', { h }) : t('Never')}</option>)}
                       </select>
                     </label>
 
@@ -730,10 +732,10 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                       <div>
                         <label className="text-xs font-medium text-gray-400 mb-2 flex items-center gap-2">
                           <Tag className="w-4 h-4" />
-                          Sidebar Organization (Tags)
+                          {t('Sidebar Organization (Tags)')}
                         </label>
                         <p className="text-xs text-gray-500 mb-3">
-                          Tags determine where the agent appears in the sidebar tree. First tag = folder, second tag = subfolder.
+                          {t('Tags determine where the agent appears in the sidebar tree. First tag = folder, second tag = subfolder.')}
                         </p>
                         <div className="flex flex-wrap gap-2">
                           {agent.tags?.map((tag, index) => (
@@ -747,7 +749,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                                   : 'bg-gray-500/20 text-gray-300 border-gray-500/30 hover:bg-gray-500/30'
                               }`}
                             >
-                              <span className="text-[10px] opacity-60">{index === 0 ? 'folder' : index === 1 ? 'subfolder' : 'tag'}</span>
+                              <span className="text-[10px] opacity-60">{index === 0 ? t('folder') : index === 1 ? t('subfolder') : t('tag')}</span>
                               {tag}
                               <X
                                 className="w-3 h-3 cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity"
@@ -759,7 +761,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                             onClick={() => setShowTagDialog(true)}
                             className="px-3 py-1 border border-dashed border-gray-600 rounded-full text-sm text-gray-400 hover:border-blue-500 hover:text-blue-400 transition-all"
                           >
-                            + Add Tag
+                            {t('+ Add Tag')}
                           </button>
                         </div>
                       </div>
@@ -768,16 +770,16 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                       <div className="p-3 bg-gray-800/30 rounded-lg border border-gray-700/50">
                         <div className="flex items-center gap-2 text-xs font-medium text-gray-400 mb-2">
                           <FolderTree className="w-4 h-4" />
-                          Sidebar Location Preview
+                          {t('Sidebar Location Preview')}
                         </div>
                         <div className="font-mono text-sm text-gray-300 space-y-1">
                           <div className="flex items-center gap-2">
                             <Folder className="w-4 h-4 text-purple-400" />
-                            <span className="text-purple-300">{agent.tags?.[0] || 'ungrouped'}</span>
+                            <span className="text-purple-300">{agent.tags?.[0] || t('ungrouped')}</span>
                           </div>
                           <div className="flex items-center gap-2 pl-4">
                             <Folder className="w-4 h-4 text-blue-400" />
-                            <span className="text-blue-300">{agent.tags?.[1] || 'default'}</span>
+                            <span className="text-blue-300">{agent.tags?.[1] || t('default')}</span>
                           </div>
                           <div className="flex items-center gap-2 pl-8">
                             <span className="text-green-400">{'>'}</span>
@@ -801,7 +803,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                   ) : (
                     <ChevronRight className="w-4 h-4" />
                   )}
-                  Deployment
+                  {t('Deployment')}
                 </button>
 
                 {expandedSections.deployment && agent.deployment && (
@@ -815,9 +817,9 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                               <Cloud className="w-6 h-6 text-blue-400" />
                             </div>
                             <div>
-                              <div className="text-sm font-semibold text-gray-100">Cloud Deployment</div>
+                              <div className="text-sm font-semibold text-gray-100">{t('Cloud Deployment')}</div>
                               <div className="text-xs text-gray-400 mt-0.5">
-                                {agent.deployment.cloud?.provider ? `${agent.deployment.cloud.provider.toUpperCase()} • ${agent.deployment.cloud.region || 'N/A'}` : 'AWS deployment'}
+                                {agent.deployment.cloud?.provider ? `${agent.deployment.cloud.provider.toUpperCase()} • ${agent.deployment.cloud.region || 'N/A'}` : t('AWS deployment')}
                               </div>
                             </div>
                           </>
@@ -827,9 +829,9 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                               <Monitor className="w-6 h-6 text-gray-400" />
                             </div>
                             <div>
-                              <div className="text-sm font-semibold text-gray-100">Local Deployment</div>
+                              <div className="text-sm font-semibold text-gray-100">{t('Local Deployment')}</div>
                               <div className="text-xs text-gray-400 mt-0.5">
-                                {agent.deployment.local?.hostname || 'localhost'} • {agent.deployment.local?.platform || 'unknown'}
+                                {agent.deployment.local?.hostname || t('localhost')} • {agent.deployment.local?.platform || t('unknown')}
                               </div>
                             </div>
                           </>
@@ -842,23 +844,23 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                       <div className="space-y-3">
                         <div className="grid grid-cols-2 gap-3">
                           <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/50">
-                            <div className="text-xs text-gray-400 mb-1">Instance Type</div>
+                            <div className="text-xs text-gray-400 mb-1">{t('Instance Type')}</div>
                             <div className="text-sm font-mono text-gray-200">{agent.deployment.cloud.instanceType || 'N/A'}</div>
                           </div>
                           <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/50">
-                            <div className="text-xs text-gray-400 mb-1">Status</div>
-                            <div className="text-sm font-mono text-gray-200 capitalize">{agent.deployment.cloud.status || 'running'}</div>
+                            <div className="text-xs text-gray-400 mb-1">{t('Status')}</div>
+                            <div className="text-sm font-mono text-gray-200 capitalize">{agent.deployment.cloud.status || t('running')}</div>
                           </div>
                         </div>
                         {agent.deployment.cloud.publicIp && (
                           <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/50">
-                            <div className="text-xs text-gray-400 mb-1">Public IP</div>
+                            <div className="text-xs text-gray-400 mb-1">{t('Public IP')}</div>
                             <div className="text-sm font-mono text-gray-200">{agent.deployment.cloud.publicIp}</div>
                           </div>
                         )}
                         {agent.deployment.cloud.apiEndpoint && (
                           <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/50">
-                            <div className="text-xs text-gray-400 mb-1">API Endpoint</div>
+                            <div className="text-xs text-gray-400 mb-1">{t('API Endpoint')}</div>
                             <div className="text-sm font-mono text-gray-200">{agent.deployment.cloud.apiEndpoint}</div>
                           </div>
                         )}
@@ -869,11 +871,11 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     {agent.deployment.type === 'local' && agent.deployment.local && (
                       <div className="grid grid-cols-2 gap-3">
                         <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/50">
-                          <div className="text-xs text-gray-400 mb-1">Hostname</div>
+                          <div className="text-xs text-gray-400 mb-1">{t('Hostname')}</div>
                           <div className="text-sm font-mono text-gray-200">{agent.deployment.local.hostname}</div>
                         </div>
                         <div className="bg-gray-800/30 rounded-lg p-3 border border-gray-700/50">
-                          <div className="text-xs text-gray-400 mb-1">Platform</div>
+                          <div className="text-xs text-gray-400 mb-1">{t('Platform')}</div>
                           <div className="text-sm font-mono text-gray-200">{agent.deployment.local.platform}</div>
                         </div>
                       </div>
@@ -902,7 +904,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     <ChevronRight className="w-4 h-4" />
                   )}
                   <FolderGit2 className="w-4 h-4" />
-                  Git Repositories
+                  {t('Git Repositories')}
                   {repositories.length > 0 && (
                     <span className="ml-1 px-1.5 py-0.5 text-xs bg-blue-500/20 text-blue-400 rounded">
                       {repositories.length}
@@ -915,12 +917,12 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     {loadingRepos ? (
                       <div className="flex items-center gap-2 text-gray-400 text-sm p-4 bg-gray-800/50 rounded-lg">
                         <RefreshCw className="w-4 h-4 animate-spin" />
-                        Loading repositories...
+                        {t('Loading repositories...')}
                       </div>
                     ) : repositories.length === 0 ? (
                       <div className="p-4 bg-gray-800/50 rounded-lg border border-gray-700">
                         <p className="text-sm text-gray-400 mb-3">
-                          No repositories detected. Click below to scan the working directory.
+                          {t('No repositories detected. Click below to scan the working directory.')}
                         </p>
                         <button
                           onClick={handleDetectRepos}
@@ -930,12 +932,12 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                           {detectingRepos ? (
                             <>
                               <RefreshCw className="w-4 h-4 animate-spin" />
-                              Detecting...
+                              {t('Detecting...')}
                             </>
                           ) : (
                             <>
                               <FolderGit2 className="w-4 h-4" />
-                              Detect Repositories
+                              {t('Detect Repositories')}
                             </>
                           )}
                         </button>
@@ -957,7 +959,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                                   <span className="font-semibold text-gray-100">{repo.name}</span>
                                   {repo.isPrimary && (
                                     <span className="px-1.5 py-0.5 text-xs bg-blue-500/20 text-blue-400 rounded">
-                                      primary
+                                      {t('primary')}
                                     </span>
                                   )}
                                 </div>
@@ -997,7 +999,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                           ) : (
                             <RefreshCw className="w-4 h-4" />
                           )}
-                          Refresh
+                          {t('Refresh')}
                         </button>
                       </>
                     )}
@@ -1017,7 +1019,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     <ChevronRight className="w-4 h-4" />
                   )}
                   <Brain className="w-4 h-4" />
-                  Long-Term Memory
+                  {t('Long-Term Memory')}
                 </button>
 
                 {expandedSections.memory && (
@@ -1037,7 +1039,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     <ChevronRight className="w-4 h-4" />
                   )}
                   <MonitorSmartphone className="w-4 h-4" />
-                  Devices
+                  {t('Devices')}
                 </button>
 
                 {expandedSections.homes && (
@@ -1057,7 +1059,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     <ChevronRight className="w-4 h-4" />
                   )}
                   <GitBranch className="w-4 h-4" />
-                  Commits
+                  {t('Commits')}
                 </button>
 
                 {expandedSections.commits && (
@@ -1077,7 +1079,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     <ChevronRight className="w-4 h-4" />
                   )}
                   <Zap className="w-4 h-4" />
-                  Skills
+                  {t('Skills')}
                 </button>
 
                 {expandedSections.installedSkills && (
@@ -1097,7 +1099,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     <ChevronRight className="w-4 h-4" />
                   )}
                   <Cpu className="w-4 h-4" />
-                  Skill Settings
+                  {t('Skill Settings')}
                 </button>
 
                 {expandedSections.skillSettings && (
@@ -1116,7 +1118,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                   ) : (
                     <ChevronRight className="w-4 h-4" />
                   )}
-                  Metrics Overview
+                  {t('Metrics Overview')}
                 </button>
 
                 {expandedSections.metrics && agent.metrics && (
@@ -1124,32 +1126,32 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     <MetricCard
                       icon={<Activity className="w-5 h-5 text-orange-400" />}
                       value={agent.metrics.totalSessions || agent.launchCount || 0}
-                      label="Sessions"
+                      label={t('Sessions')}
                     />
                     <MetricCard
                       icon={<Clock className="w-5 h-5 text-purple-400" />}
                       value={`${(agent.metrics.uptimeHours || 0).toFixed(1)}h`}
-                      label="Active Time"
+                      label={t('Active Time')}
                     />
                     <MetricCard
                       icon={<Zap className="w-5 h-5 text-yellow-400" />}
                       value={agent.metrics.averageResponseTime ? `${agent.metrics.averageResponseTime}ms` : 'N/A'}
-                      label="Avg Response"
+                      label={t('Avg Response')}
                     />
                     <MetricCard
                       icon={<DollarSign className="w-5 h-5 text-green-400" />}
                       value={agent.metrics.estimatedCost ? `$${agent.metrics.estimatedCost.toFixed(2)}` : '$0.00'}
-                      label="API Cost"
+                      label={t('API Cost')}
                     />
                     <MetricCard
                       icon={<Database className="w-5 h-5 text-cyan-400" />}
                       value={formatNumber(agent.metrics.totalTokensUsed || 0)}
-                      label="Tokens Used"
+                      label={t('Tokens Used')}
                     />
                     <MetricCard
                       icon={<Activity className="w-5 h-5 text-pink-400" />}
                       value={formatNumber(agent.metrics.totalApiCalls || 0)}
-                      label="API Calls"
+                      label={t('API Calls')}
                     />
                   </div>
                 )}
@@ -1166,40 +1168,40 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                   ) : (
                     <ChevronRight className="w-4 h-4" />
                   )}
-                  Documentation
+                  {t('Documentation')}
                 </button>
 
                 {expandedSections.documentation && (
                   <div className="space-y-4">
                     <EditableField
-                      label="Description"
+                      label={t('Description')}
                       value={agent.documentation?.description || ''}
                       onChange={(value) => updateDocField('description', value)}
                       icon={<BookOpen className="w-4 h-4" />}
                       multiline
-                      placeholder="Detailed description of the agent's purpose"
+                      placeholder={t("Detailed description of the agent's purpose")}
                     />
                     <EditableField
-                      label="Runbook URL"
+                      label={t('Runbook URL')}
                       value={agent.documentation?.runbook || ''}
                       onChange={(value) => updateDocField('runbook', value)}
                       icon={<Link2 className="w-4 h-4" />}
                       placeholder="https://..."
                     />
                     <EditableField
-                      label="Wiki URL"
+                      label={t('Wiki URL')}
                       value={agent.documentation?.wiki || ''}
                       onChange={(value) => updateDocField('wiki', value)}
                       icon={<Link2 className="w-4 h-4" />}
                       placeholder="https://..."
                     />
                     <EditableField
-                      label="Notes"
+                      label={t('Notes')}
                       value={agent.documentation?.notes || ''}
                       onChange={(value) => updateDocField('notes', value)}
                       icon={<Edit2 className="w-4 h-4" />}
                       multiline
-                      placeholder="Free-form notes about the agent"
+                      placeholder={t('Free-form notes about the agent')}
                     />
                   </div>
                 )}
@@ -1217,7 +1219,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                     <ChevronRight className="w-4 h-4" />
                   )}
                   <AlertTriangle className="w-4 h-4" />
-                  Danger Zone
+                  {t('Danger Zone')}
                 </button>
 
                 {expandedSections.dangerZone && (
@@ -1227,16 +1229,16 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         <Trash2 className="w-5 h-5 text-red-400" />
                       </div>
                       <div className="flex-1">
-                        <h4 className="font-semibold text-red-300 mb-1">Delete this agent</h4>
+                        <h4 className="font-semibold text-red-300 mb-1">{t('Delete this agent')}</h4>
                         <p className="text-sm text-gray-400 mb-3">
-                          Permanently delete this agent and all associated data. This action cannot be undone.
+                          {t('Permanently delete this agent and all associated data. This action cannot be undone.')}
                         </p>
                         <button
                           onClick={() => setShowDeleteDialog(true)}
                           className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium transition-all flex items-center gap-2"
                         >
                           <Trash2 className="w-4 h-4" />
-                          Delete Agent
+                          {t('Delete Agent')}
                         </button>
                       </div>
                     </div>
@@ -1257,8 +1259,8 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                 <Tag className="w-5 h-5 text-blue-400" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-gray-100">Add Tag</h3>
-                <p className="text-sm text-gray-400">Tags help organize and group agents</p>
+                <h3 className="text-lg font-semibold text-gray-100">{t('Add Tag')}</h3>
+                <p className="text-sm text-gray-400">{t('Tags help organize and group agents')}</p>
               </div>
             </div>
 
@@ -1273,13 +1275,13 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                   setNewTagValue('')
                 }
               }}
-              placeholder="Enter tag name..."
+              placeholder={t('Enter tag name...')}
               className="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
               autoFocus
             />
 
             <p className="text-xs text-gray-500 mt-2">
-              Tags are automatically converted to lowercase
+              {t('Tags are automatically converted to lowercase')}
             </p>
 
             <div className="flex gap-3 mt-6">
@@ -1290,14 +1292,14 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                 }}
                 className="flex-1 px-4 py-2 bg-gray-800 text-gray-300 rounded-lg hover:bg-gray-700 transition-all"
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 onClick={handleAddTagSubmit}
                 disabled={!newTagValue.trim()}
                 className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
               >
-                Add Tag
+                {t('Add Tag')}
               </button>
             </div>
           </div>
@@ -1377,6 +1379,7 @@ interface EditableFieldProps {
 }
 
 function EditableField({ label, value, onChange, icon, placeholder, multiline }: EditableFieldProps) {
+  const t = useT()
   const [isEditing, setIsEditing] = useState(false)
   const [localValue, setLocalValue] = useState(value)
   const fieldId = `editable-${label.toLowerCase().replace(/\s+/g, '-')}`
@@ -1429,7 +1432,7 @@ function EditableField({ label, value, onChange, icon, placeholder, multiline }:
           onClick={() => setIsEditing(true)}
           className="px-3 py-2 rounded-lg hover:bg-gray-700/50 cursor-text transition-all group hover:ring-2 hover:ring-gray-600 min-h-[40px]"
         >
-          <span className={value ? 'text-gray-200' : 'text-gray-500'}>{value || placeholder || 'Click to edit'}</span>
+          <span className={value ? 'text-gray-200' : 'text-gray-500'}>{value || placeholder || t('Click to edit')}</span>
           <Edit2 className="w-3 h-3 ml-2 inline opacity-0 group-hover:opacity-100 transition-opacity text-gray-400" />
         </div>
       )}

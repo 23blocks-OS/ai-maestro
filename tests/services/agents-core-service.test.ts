@@ -57,6 +57,7 @@ const {
       unlinkSession: vi.fn(),
       trustProjectDirectory: vi.fn().mockReturnValue(true),
       folderOwner: vi.fn().mockReturnValue(null),
+      nameTakenElsewhere: vi.fn().mockReturnValue(null),
     },
     mockHostsConfig: {
       getHosts: vi.fn().mockReturnValue([{ id: 'test-host', name: 'Test Host', url: 'http://localhost:23000' }]),
@@ -516,6 +517,15 @@ describe('searchAgentsByQuery', () => {
 // ============================================================================
 
 describe('createNewAgent', () => {
+  it('refuses a name an agent on another computer has, with 409 name_taken (B061 rule 4)', () => {
+    mockAgentRegistry.nameTakenElsewhere.mockReturnValueOnce('mac-mini')
+    mockAgentRegistry.createAgent.mockClear()
+    const result = createNewAgent({ name: 'crm', program: 'claude-code', taskDescription: 'x' })
+    expect(result.status).toBe(409)
+    expect((result.data as any).error).toBe('name_taken')
+    expect(mockAgentRegistry.createAgent).not.toHaveBeenCalled()
+  })
+
   it('creates agent successfully', () => {
     const agent = makeAgent({ name: 'new-agent' })
     mockAgentRegistry.createAgent.mockReturnValue(agent)

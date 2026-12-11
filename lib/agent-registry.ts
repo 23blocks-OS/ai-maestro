@@ -9,6 +9,7 @@ import { v4 as uuidv4 } from 'uuid'
 import type { Agent, AgentView, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential, AgentType } from '@/types/agent'
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
 import { getSelfHost, getSelfHostId, isSelf } from '@/lib/hosts-config'
+import { agentsNamed } from '@/lib/mesh-directory'
 import { renameInIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
 import { invalidateAgentCache } from '@/lib/messageQueue'
 import { sessionExistsSync, killSessionSync, renameSessionSync } from '@/lib/agent-runtime'
@@ -668,6 +669,19 @@ const RUN_STATE_FIELDS = new Set(['status', 'sessions', 'lastActive', 'lastRunti
 /**
  * Create a new agent
  */
+/**
+ * The other computer that has an agent with this name, from the directory, or null (B061 rule 4, AMP spec 03).
+ * Entries whose home is this computer are left out, so a recreate or an overwrite here still works. Best effort:
+ * two computers that never meet can still both make a name; the Doctor shows those.
+ */
+export function nameTakenElsewhere(name: string | undefined): string | null {
+  if (!name) return null
+  try {
+    const home = agentsNamed(name).map(a => a.home).find((h): h is string => typeof h === 'string' && !isSelf(h))
+    return home || null
+  } catch { return null }
+}
+
 export function createAgent(request: CreateAgentRequest): Agent {
   const agents = loadAgents()
 

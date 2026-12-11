@@ -114,6 +114,7 @@ import {
   getAgentByName,
   createAgent,
   updateAgent,
+  nameTakenElsewhere,
   deleteAgent,
   linkSession,
   unlinkSession,
@@ -1167,5 +1168,19 @@ describe('checkMeshAgentExists', () => {
     const r = await checkMeshAgentExists('dahlia')
     expect(r.exists).toBe(false)
     expect(f).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('nameTakenElsewhere (B061 rule 4)', () => {
+  const entry = (id: string, name: string, home: string, deleted = false) => ({ type: 'agent', id, fields: { name: { value: name }, home: { value: home }, deleted: { value: deleted } } })
+  afterEach(() => { ;(globalThis as any).__aimDirectory = {} })
+
+  it('names the other computer that has the name; this computer and deleted agents do not count', () => {
+    ;(globalThis as any).__aimDirectory = { a: entry('1', 'lola', 'test-host'), b: entry('2', 'crm', 'mac-mini'), c: entry('3', 'old', 'mac-mini', true), d: null }
+    expect(nameTakenElsewhere('CRM')).toBe('mac-mini')
+    expect(nameTakenElsewhere('lola')).toBeNull()
+    expect(nameTakenElsewhere('old')).toBeNull()
+    expect(nameTakenElsewhere('nobody')).toBeNull()
+    expect(nameTakenElsewhere(undefined)).toBeNull()
   })
 })

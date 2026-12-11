@@ -47,7 +47,7 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 
-import { loadAgents, createAgent, getAgent, getAgentByName, getAgentByNameAnyHost, updateAgent, deleteAgent, markAgentAsAMPRegistered, checkMeshAgentExists, getAMPRegisteredAgents, folderOwner } from '@/lib/agent-registry'
+import { loadAgents, createAgent, getAgent, getAgentByName, getAgentByNameAnyHost, updateAgent, deleteAgent, markAgentAsAMPRegistered, checkMeshAgentExists, getAMPRegisteredAgents, folderOwner, nameTakenElsewhere } from '@/lib/agent-registry'
 import { authenticateRequest, createApiKey, hashApiKey, extractApiKeyFromHeader, revokeApiKey, rotateApiKey, revokeAllKeysForAgent } from '@/lib/amp-auth'
 import { saveKeyPair, loadKeyPair, loadAllRegistrations, calculateFingerprint, verifySignature, generateKeyPair } from '@/lib/amp-keys'
 import { checkKnownKey, recordKnownKey, rotateKnownKey } from '@/lib/amp-known-keys'
@@ -914,6 +914,14 @@ export async function registerAgent(
         console.log(`[AMP Register] Adopting existing agent '${normalizedName}' (${agent.id.substring(0, 8)}..., by ${claim.by})`)
       }
     } else {
+      // A name is unique across the computers (B061 rule 4, spec 03)
+      const takenOn = nameTakenElsewhere(normalizedName)
+      if (takenOn) {
+        return {
+          data: { error: 'name_taken', message: `Agent name '${normalizedName}' is already registered on ${takenOn}`, details: { suggestions: generateNameSuggestions(normalizedName) } } as any,
+          status: 409,
+        }
+      }
       // An AMP identity needs no folder; one another agent owns is left out rather than refusing the registration.
       // An assistant lives elsewhere: no folder here is its own.
       let ampFolder = kind === 'assistant' ? undefined : body.metadata?.working_directory as string || undefined

@@ -1899,7 +1899,7 @@ export async function sendReadReceipt(
 
   return {
     data: {
-      receipt_sent: true,
+      receipt_sent: delivered,
       message_id: messageId,
       delivered_via: delivered ? 'websocket' : 'none',
       read_at: new Date().toISOString(),

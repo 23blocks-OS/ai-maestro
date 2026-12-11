@@ -488,7 +488,7 @@ export async function getPtyDebugInfo(): Promise<ServiceResult<PtyDebugInfo>> {
     // Get session data from server.mjs internal endpoint
     let aiMaestroData = { activeSessions: 0, sessions: [] as any[] }
     try {
-      const internalResponse = await fetch('http://127.0.0.1:23000/api/internal/pty-sessions', {
+      const internalResponse = await fetch(`http://127.0.0.1:${process.env.PORT || '23000'}/api/internal/pty-sessions`, {
         cache: 'no-store',
       })
       if (internalResponse.ok) {

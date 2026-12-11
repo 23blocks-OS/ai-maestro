@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import type { MessageSummary } from '@/lib/messageQueue'
+import { getT } from '@/lib/i18n'
 
 interface MeetingMessage extends MessageSummary {
   isMine: boolean       // Sent by Maestro
@@ -191,13 +192,13 @@ export function useMeetingMessages({
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        const reason = data?.message || `the server answered ${res.status}`
+        const reason = data?.message || getT()('the server answered {status}', { status: res.status })
         const ids = recipients || stableParticipantIds.current
         return { message, sentAt, results: ids.map(agentId => ({ agentId, name: agentId.slice(0, 8), status: 'failed' as const, notified: false, verified: false, deferred: false, error: reason })) }
       }
       return { message, sentAt, results: data.results || [] }
     } catch (err) {
-      const reason = err instanceof Error ? err.message : 'the request failed'
+      const reason = err instanceof Error ? err.message : getT()('the request failed')
       const ids = recipients || stableParticipantIds.current
       return { message, sentAt, results: ids.map(agentId => ({ agentId, name: agentId.slice(0, 8), status: 'failed' as const, notified: false, verified: false, deferred: false, error: reason })) }
     }

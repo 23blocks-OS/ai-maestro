@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import { Play, Pause, SkipBack, SkipForward, RotateCcw, FastForward, MessageSquare, Clock, AlertCircle } from 'lucide-react'
 import { useAgentPlayback, PLAYBACK_SPEEDS } from '@/hooks/useAgentPlayback'
 import type { PlaybackState } from '@/types/playback'
+import { msg, rich, useT } from '@/lib/i18n'
 
 interface AgentPlaybackProps {
   agentId: string
@@ -13,6 +14,8 @@ interface AgentPlaybackProps {
   showTimeline?: boolean
 }
 
+const ROLES: Record<string, string> = { user: msg('user'), assistant: msg('assistant'), system: msg('system') }
+
 export default function AgentPlayback({ 
   agentId, 
   sessionId,
@@ -20,6 +23,7 @@ export default function AgentPlayback({
   className = '',
   showTimeline = true
 }: AgentPlaybackProps) {
+  const t = useT()
   const [isPlayingState, setIsPlayingState] = useState(false)
   const autoPlayRef = useRef(false)
   
@@ -137,7 +141,7 @@ export default function AgentPlayback({
       <div className={`flex items-center justify-center py-8 ${className}`}>
         <div className="text-center text-gray-400">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-400 mx-auto mb-2" />
-          <p>Loading playback...</p>
+          <p>{t('Loading playback...')}</p>
         </div>
       </div>
     )
@@ -160,8 +164,8 @@ export default function AgentPlayback({
     return (
       <div className={`text-center py-8 text-gray-500 ${className}`}>
         <MessageSquare className="w-12 h-12 mx-auto mb-2 text-gray-600" />
-        <p>No messages to play back</p>
-        <p className="text-sm mt-1">Load a conversation to start playback</p>
+        <p>{t('No messages to play back')}</p>
+        <p className="text-sm mt-1">{t('Load a conversation to start playback')}</p>
       </div>
     )
   }
@@ -171,7 +175,7 @@ export default function AgentPlayback({
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h3 className="text-lg font-semibold text-gray-100">Playback</h3>
+          <h3 className="text-lg font-semibold text-gray-100">{t('Playback')}</h3>
           {agentName && <p className="text-sm text-gray-400">{agentName}</p>}
         </div>
         <div className="flex items-center gap-2 text-sm text-gray-400">
@@ -187,7 +191,7 @@ export default function AgentPlayback({
           <div className="flex items-start justify-between mb-2">
             <div className="flex items-center gap-2">
               <span className={`px-2 py-1 rounded text-xs font-medium ${getRoleBadgeColor(currentMessage.role)}`}>
-                {currentMessage.role}
+                {t(ROLES[currentMessage.role] ?? currentMessage.role)}
               </span>
               {currentMessage.timestamp && (
                 <div className="flex items-center gap-1 text-xs text-gray-500">
@@ -220,8 +224,8 @@ export default function AgentPlayback({
               }}
             />
             <div className="flex justify-between mt-2 text-xs text-gray-400">
-              <span>Start</span>
-              <span>End</span>
+              <span>{t('Start||timeline')}</span>
+              <span>{t('End||timeline')}</span>
             </div>
           </div>
         )}
@@ -233,7 +237,7 @@ export default function AgentPlayback({
             onClick={jumpToStart}
             disabled={currentPosition === 0}
             className="p-2 rounded-lg bg-gray-700 text-gray-300 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            title="Jump to start"
+            title={t('Jump to start')}
           >
             <SkipBack className="w-5 h-5" />
           </button>
@@ -243,7 +247,7 @@ export default function AgentPlayback({
             onClick={previous}
             disabled={currentPosition === 0}
             className="p-2 rounded-lg bg-gray-700 text-gray-300 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            title="Previous message (←)"
+            title={t('Previous message (←)')}
           >
             <SkipBack className="w-5 h-5" />
           </button>
@@ -256,7 +260,7 @@ export default function AgentPlayback({
                 ? 'bg-red-600 hover:bg-red-500 text-white'
                 : 'bg-green-600 hover:bg-green-500 text-white'
             }`}
-            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+            title={isPlaying ? t('Pause (Space)') : t('Play (Space)')}
           >
             {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6" />}
           </button>
@@ -266,7 +270,7 @@ export default function AgentPlayback({
             onClick={next}
             disabled={currentPosition >= totalMessages - 1}
             className="p-2 rounded-lg bg-gray-700 text-gray-300 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            title="Next message (→)"
+            title={t('Next message (→)')}
           >
             <SkipForward className="w-5 h-5" />
           </button>
@@ -276,7 +280,7 @@ export default function AgentPlayback({
             onClick={jumpToEnd}
             disabled={currentPosition >= totalMessages - 1}
             className="p-2 rounded-lg bg-gray-700 text-gray-300 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            title="Jump to end"
+            title={t('Jump to end')}
           >
             <SkipForward className="w-5 h-5" />
           </button>
@@ -288,15 +292,15 @@ export default function AgentPlayback({
           <button
             onClick={reset}
             className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-700 text-gray-300 hover:bg-gray-600 transition-colors text-sm"
-            title="Reset playback"
+            title={t('Reset playback')}
           >
             <RotateCcw className="w-4 h-4" />
-            Reset
+            {t('Reset')}
           </button>
           
           {/* Speed Control */}
           <div className="flex items-center gap-2">
-            <span className="text-sm text-gray-400">Speed:</span>
+            <span className="text-sm text-gray-400">{t('Speed:')}</span>
             <div className="flex bg-gray-700 rounded-lg p-1">
               {PLAYBACK_SPEEDS.map((speed) => (
                 <button
@@ -319,14 +323,13 @@ export default function AgentPlayback({
       {/* Keyboard Shortcuts */}
       <div className="mt-3 text-center text-xs text-gray-500">
         <span className="hidden md:inline">
-          Keyboard: <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700 mx-1">Space</kbd>
-          Play/Pause • 
-          <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700 mx-1">←</kbd>
-          <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700 mx-1">→</kbd>
-          Nav • 
-          <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700 mx-1">Home</kbd>
-          <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700 mx-1">End</kbd>
-          Jump
+          {rich(t('Keyboard: {space}Play/Pause •{prev}{next}Nav •{home}{end}Jump'), {
+            space: <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700 mx-1">{t('Space||key')}</kbd>,
+            prev: <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700 mx-1">←</kbd>,
+            next: <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700 mx-1">→</kbd>,
+            home: <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700 mx-1">{t('Home||key')}</kbd>,
+            end: <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700 mx-1">{t('End||key')}</kbd>,
+          })}
         </span>
       </div>
     </div>

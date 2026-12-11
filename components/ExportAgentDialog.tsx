@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useDeviceCount } from '@/hooks/useDeviceCount'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Download, Package, FileArchive, Check, AlertCircle, Sparkles, Database, Mail, GitBranch, FileText, FolderArchive, Zap } from 'lucide-react'
+import { msg, useT } from '@/lib/i18n'
 
 interface ExportAgentDialogProps {
   isOpen: boolean
@@ -17,26 +18,26 @@ interface ExportAgentDialogProps {
 type ExportPhase = 'idle' | 'packing' | 'zipping' | 'ready' | 'error'
 
 const PACKING_MESSAGES = [
-  "Gathering memories... 🧠",
-  "Packing the personality modules...",
-  "Rolling up the conversation history...",
-  "Don't forget the config files!",
-  "Collecting all the bits and bytes...",
+  msg("Gathering memories... 🧠"),
+  msg("Packing the personality modules..."),
+  msg("Rolling up the conversation history..."),
+  msg("Don't forget the config files!"),
+  msg("Collecting all the bits and bytes..."),
 ]
 
 const ZIPPING_MESSAGES = [
-  "Compressing with care... 📦",
-  "Making everything nice and tidy...",
-  "Adding a bow on top...",
-  "Almost there...",
-  "Sealing the package...",
+  msg("Compressing with care... 📦"),
+  msg("Making everything nice and tidy..."),
+  msg("Adding a bow on top..."),
+  msg("Almost there..."),
+  msg("Sealing the package..."),
 ]
 
 const READY_MESSAGES = [
-  "All packed and ready! 🎁",
-  "Your agent is ready to travel!",
-  "Download me, I'm adorable!",
-  "Ready for new adventures!",
+  msg("All packed and ready! 🎁"),
+  msg("Your agent is ready to travel!"),
+  msg("Download me, I'm adorable!"),
+  msg("Ready for new adventures!"),
 ]
 
 const ITEMS_TO_PACK = [
@@ -55,6 +56,7 @@ export default function ExportAgentDialog({
   agentDisplayName,
   hostUrl,
 }: ExportAgentDialogProps) {
+  const t = useT()
   // Base URL for API calls - empty for local, full URL for remote hosts
   const baseUrl = hostUrl || ''
   const deviceCount = useDeviceCount(isOpen, baseUrl, agentId)
@@ -85,7 +87,7 @@ export default function ExportAgentDialog({
       const response = await fetch(`${baseUrl}/api/agents/${agentId}/export${deviceCount > 0 && withDevices ? '?devices=true' : ''}`)
 
       if (!response.ok) {
-        throw new Error('Export failed')
+        throw new Error(t('Export failed'))
       }
 
       const blob = await response.blob()
@@ -102,7 +104,7 @@ export default function ExportAgentDialog({
     } catch (err) {
       clearInterval(packingInterval)
       setPhase('error')
-      setError(err instanceof Error ? err.message : 'Export failed')
+      setError(err instanceof Error ? err.message : t('Export failed'))
     }
   }
 
@@ -144,7 +146,7 @@ export default function ExportAgentDialog({
 
     if (messages.length === 0) return ''
     const index = Math.floor((progress / 100) * messages.length)
-    return messages[Math.min(index, messages.length - 1)]
+    return t(messages[Math.min(index, messages.length - 1)])
   }
 
   if (!isOpen) return null
@@ -200,7 +202,7 @@ export default function ExportAgentDialog({
                   )}
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-gray-100">Export Agent</h2>
+                  <h2 className="text-lg font-semibold text-gray-100">{t('Export Agent')}</h2>
                   <p className="text-sm text-gray-400">{agentDisplayName || agentAlias}</p>
                 </div>
               </div>
@@ -237,8 +239,8 @@ export default function ExportAgentDialog({
               <label className="flex items-start gap-2 mb-6 text-sm text-gray-300">
                 <input type="checkbox" checked={withDevices} onChange={e => setWithDevices(e.target.checked)} className="mt-1" />
                 <span>
-                  Include its {deviceCount === 1 ? 'device' : `${deviceCount} devices`}
-                  <span className="block text-xs text-gray-400">The file then holds the key that controls them. Keep it private.</span>
+                  {t.n(deviceCount, 'Include its device', 'Include its {n} devices')}
+                  <span className="block text-xs text-gray-400">{t('The file then holds the key that controls them. Keep it private.')}</span>
                 </span>
               </label>
             )}
@@ -283,14 +285,14 @@ export default function ExportAgentDialog({
                     onClick={handleClose}
                     className="px-4 py-2 text-gray-400 hover:text-gray-200 transition-colors"
                   >
-                    Cancel
+                    {t('Cancel')}
                   </button>
                   <button
                     onClick={handleExport}
                     className="px-5 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-500 transition-all font-medium flex items-center gap-2"
                   >
                     <Package className="w-4 h-4" />
-                    Start Export
+                    {t('Start Export')}
                   </button>
                 </>
               )}
@@ -303,7 +305,7 @@ export default function ExportAgentDialog({
                   className="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-500 transition-all font-medium flex items-center gap-2 shadow-lg shadow-green-500/25"
                 >
                   <Download className="w-5 h-5" />
-                  Download Package
+                  {t('Download Package')}
                 </motion.button>
               )}
               {phase === 'error' && (
@@ -312,13 +314,13 @@ export default function ExportAgentDialog({
                     onClick={handleClose}
                     className="px-4 py-2 text-gray-400 hover:text-gray-200 transition-colors"
                   >
-                    Close
+                    {t('Close')}
                   </button>
                   <button
                     onClick={handleExport}
                     className="px-5 py-2.5 bg-orange-600 text-white rounded-lg hover:bg-orange-500 transition-all font-medium flex items-center gap-2"
                   >
-                    Try Again
+                    {t('Try Again')}
                   </button>
                 </>
               )}
@@ -332,6 +334,7 @@ export default function ExportAgentDialog({
 
 // Idle state - waiting to start
 function IdleAnimation() {
+  const t = useT()
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -341,7 +344,7 @@ function IdleAnimation() {
     >
       <div className="text-6xl">🤖</div>
       <p className="text-gray-400 text-center max-w-xs">
-        Ready to pack up this agent for transport or backup
+        {t('Ready to pack up this agent for transport or backup')}
       </p>
     </motion.div>
   )
@@ -495,6 +498,7 @@ function ReadyAnimation() {
 
 // Error animation
 function ErrorAnimation() {
+  const t = useT()
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -509,7 +513,7 @@ function ErrorAnimation() {
         <AlertCircle className="w-16 h-16 text-red-400" />
       </motion.div>
       <p className="text-gray-400 text-center">
-        Oops! Something went wrong
+        {t('Oops! Something went wrong')}
       </p>
     </motion.div>
   )

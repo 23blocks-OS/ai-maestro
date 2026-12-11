@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react'
 import { useToast } from '@/contexts/ToastContext'
+import { getT } from '@/lib/i18n'
 
 /** Hand files to an agent from any view: terminal drop or paste, the chat's paperclip (#270). */
 /** `baseUrl`: the agent's host ('' for this one), as getAgentBaseUrl gives it. */
@@ -20,7 +21,7 @@ export function useAttachFiles(agentId: string | undefined, baseUrl: string = ''
   const uploadFiles = useCallback(async (files: File[]) => {
     if (files.length === 0) return
     if (!agentId) {
-      addToast({ type: 'error', title: 'Cannot attach files', message: 'This session has no registered agent.' })
+      addToast({ type: 'error', title: getT()('Cannot attach files'), message: getT()('This session has no registered agent.') })
       return
     }
 
@@ -38,8 +39,8 @@ export function useAttachFiles(agentId: string | undefined, baseUrl: string = ''
       if (!res.ok) {
         addToast({
           type: 'error',
-          title: 'Could not attach the file',
-          message: data?.message || `Upload failed (${res.status})`,
+          title: getT()('Could not attach the file'),
+          message: data?.message || getT()('Upload failed ({status})', { status: res.status }),
         })
         return
       }
@@ -51,8 +52,8 @@ export function useAttachFiles(agentId: string | undefined, baseUrl: string = ''
       if (data?.announced === false) {
         addToast({
           type: 'warning',
-          title: 'File saved, but the agent was not told',
-          message: `${data.announceError || 'The agent could not be reached.'} The file is at ${data.files?.[0]?.path ?? 'the upload directory'}.`,
+          title: getT()('File saved, but the agent was not told'),
+          message: getT()('{reason} The file is at {path}.', { reason: data.announceError || getT()('The agent could not be reached.'), path: data.files?.[0]?.path ?? getT()('the upload directory') }),
           duration: 15000,
         })
         return
@@ -61,14 +62,14 @@ export function useAttachFiles(agentId: string | undefined, baseUrl: string = ''
       const n = data?.files?.length ?? files.length
       addToast({
         type: 'success',
-        title: n === 1 ? 'File sent to the agent' : `${n} files sent to the agent`,
+        title: getT().n(n, 'File sent to the agent', '{n} files sent to the agent'),
         message: data?.files?.[0]?.path || '',
       })
     } catch (err) {
       addToast({
         type: 'error',
-        title: 'Could not attach the file',
-        message: err instanceof Error ? err.message : 'Unknown error',
+        title: getT()('Could not attach the file'),
+        message: err instanceof Error ? err.message : getT()('Unknown error'),
       })
     } finally {
       setIsUploading(false)

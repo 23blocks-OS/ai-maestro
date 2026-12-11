@@ -6,6 +6,7 @@ import { Send, Users, User, X, Loader2, AlertTriangle, Check } from 'lucide-reac
 import type { Agent } from '@/types/agent'
 import { useSessionActivity } from '@/hooks/useSessionActivity'
 import type { MeetingDelivery } from '@/hooks/useMeetingMessages'
+import { useT } from '@/lib/i18n'
 
 interface ChatMessage {
   id: string
@@ -44,6 +45,7 @@ interface MeetingChatPanelProps {
 }
 
 export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBroadcastToAll, delivery, mode = 'sidebar', onClose }: MeetingChatPanelProps) {
+  const t = useT()
   const [recipient, setRecipient] = useState<string>('all')
   const [inputText, setInputText] = useState('')
   const [sending, setSending] = useState(false)
@@ -94,12 +96,12 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
       {/* Overlay header with close button */}
       {isOverlay && (
         <div className="flex items-center justify-between px-3 py-2 border-b border-gray-800 flex-shrink-0">
-          <h3 className="text-sm font-medium text-gray-200">Meeting chat</h3>
+          <h3 className="text-sm font-medium text-gray-200">{t('Meeting chat')}</h3>
           {onClose && (
             <button
               onClick={onClose}
               className="p-1 hover:bg-gray-800 rounded text-gray-400 hover:text-gray-200 transition-colors"
-              title="Close (back to terminal)"
+              title={t('Close (back to terminal)')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -118,7 +120,7 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
           }`}
         >
           <Users className="w-3 h-3" />
-          All
+          {t('All||everyone')}
         </button>
         {agents.map(agent => {
           const name = agent.label || agent.name || agent.id.slice(0, 8)
@@ -143,7 +145,7 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
       <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-2">
         {filteredMessages.length === 0 && (
           <p className="text-[11px] text-gray-600 text-center py-8">
-            No messages yet. Send a message to get started.
+            {t('No messages yet. Send a message to get started.')}
           </p>
         )}
         {filteredMessages.map(msg => (
@@ -164,7 +166,7 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
               {msg.preview}
             </div>
             <span className="text-[9px] text-gray-700 mt-0.5">
-              {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {new Date(msg.timestamp).toLocaleTimeString(t.locale(), { hour: '2-digit', minute: '2-digit' })}
             </span>
           </div>
         ))}
@@ -183,7 +185,7 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
                   <div className="flex items-center gap-2 rounded-lg px-3 py-2 bg-gray-800/50 text-gray-400">
                     <Loader2 className={`w-3 h-3 animate-spin ${PRESENCE_STYLE.working.text}`} />
                     <span className={isOverlay ? 'text-sm' : 'text-[11px]'}>
-                      {a.label || a.name} is working…
+                      {t('{name} is working…', { name: a.label || a.name })}
                     </span>
                   </div>
                 </div>
@@ -193,7 +195,7 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
                   <div className="flex items-center gap-2 rounded-lg px-3 py-2 bg-gray-800/50 text-gray-400">
                     <span className={`w-2 h-2 rounded-full ${PRESENCE_STYLE['needs-you'].dot}`} />
                     <span className={isOverlay ? 'text-sm' : 'text-[11px]'}>
-                      {a.label || a.name} needs you
+                      {t('{name} needs you', { name: a.label || a.name })}
                     </span>
                   </div>
                 </div>
@@ -206,7 +208,7 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
 
       {delivery?.notUpdating && (
         <div className="mx-3 mb-2 px-3 py-1.5 rounded-md bg-yellow-900/30 text-yellow-200 text-xs">
-          Not updating: new messages could not be loaded. Retrying…
+          {t('Not updating: new messages could not be loaded. Retrying…')}
         </div>
       )}
 
@@ -225,18 +227,18 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
             <div className="flex items-center gap-1.5">
               {ok ? <Check className="w-3 h-3 text-emerald-400 flex-shrink-0" /> : <AlertTriangle className="w-3 h-3 text-amber-400 flex-shrink-0" />}
               <span className="flex-1">
-                Reached {d.results.length - failed.length} of {d.results.length}
-                {waiting.length > 0 && <> · waiting in the inbox: {waiting.map(nameOf).join(', ')}</>}
+                {t('Reached {n} of {total}', { n: d.results.length - failed.length, total: d.results.length })}
+                {waiting.length > 0 && <>{t(' · waiting in the inbox: {names}', { names: waiting.map(nameOf).join(', ') })}</>}
               </span>
               {!ok && (
                 <button onClick={() => { void delivery.retryFailed() }} className="px-2 py-0.5 rounded bg-amber-700/50 hover:bg-amber-700 text-amber-100">
-                  Retry {failed.length}
+                  {t('Retry {n}', { n: failed.length })}
                 </button>
               )}
-              <button onClick={delivery.dismissDelivery} className="p-0.5 text-gray-500 hover:text-gray-300" title="Dismiss"><X className="w-3 h-3" /></button>
+              <button onClick={delivery.dismissDelivery} className="p-0.5 text-gray-500 hover:text-gray-300" title={t('Dismiss')}><X className="w-3 h-3" /></button>
             </div>
             {failed.map(r => (
-              <div key={r.agentId} className="pl-5 text-amber-300/90">{nameOf(r)}: {r.error || 'not delivered'}</div>
+              <div key={r.agentId} className="pl-5 text-amber-300/90">{nameOf(r)}: {r.error || t('not delivered')}</div>
             ))}
           </div>
         )
@@ -249,7 +251,7 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
             value={inputText}
             onChange={e => setInputText(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={recipient === 'all' ? 'Message all agents...' : `Message ${agents.find(a => a.id === recipient)?.label || 'agent'}...`}
+            placeholder={recipient === 'all' ? t('Message all agents...') : t('Message {agentName}...', { agentName: agents.find(a => a.id === recipient)?.label || t('agent') })}
             rows={1}
             className="flex-1 text-xs bg-gray-800/50 text-gray-200 placeholder-gray-600 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-gray-600 max-h-20"
             style={{ minHeight: '36px' }}

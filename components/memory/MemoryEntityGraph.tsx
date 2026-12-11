@@ -10,6 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Maximize2, Search } from 'lucide-react'
+import { msg, useT } from '@/lib/i18n'
 
 export interface EntityNode {
   id: string
@@ -28,6 +29,23 @@ export interface EntityLink {
   ended?: boolean
 }
 
+/** Entity types in words, for the graph and the memory list */
+export const ENTITY_TYPE_LABELS: Record<string, string> = {
+  agent: msg('agent'),
+  person: msg('person'),
+  host: msg('host'),
+  service: msg('service'),
+  repo: msg('repo'),
+  file: msg('file'),
+  function: msg('function'),
+  tool: msg('tool'),
+  product: msg('product'),
+  library: msg('library'),
+  organization: msg('organization'),
+  concept: msg('concept'),
+  other: msg('other'),
+}
+
 interface Props {
   nodes: EntityNode[]
   links: EntityLink[]
@@ -38,6 +56,7 @@ interface Props {
 }
 
 export default function MemoryEntityGraph({ nodes, links, colors, focusId, onSelect, loading }: Props) {
+  const t = useT()
   const containerRef = useRef<HTMLDivElement>(null)
   const cyRef = useRef<any>(null)
   const [showCoMentions, setShowCoMentions] = useState(true)
@@ -175,26 +194,26 @@ export default function MemoryEntityGraph({ nodes, links, colors, focusId, onSel
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && search()}
-            placeholder="Find an entity…"
+            placeholder={t('Find an entity…')}
             className="pl-7 pr-2 py-1 w-44 bg-gray-900 border border-gray-700 rounded text-gray-200 focus:outline-none focus:border-blue-500"
           />
         </div>
-        {types.map(t => (
+        {types.map(type => (
           <button
-            key={t}
-            onClick={() => setHiddenTypes(prev => { const next = new Set(prev); next.has(t) ? next.delete(t) : next.add(t); return next })}
-            className={`px-2 py-0.5 rounded-full border ${hiddenTypes.has(t) ? 'opacity-40' : ''}`}
-            style={{ borderColor: `${colors[t] || '#6b7280'}80`, color: colors[t] || '#9ca3af' }}
-            title={hiddenTypes.has(t) ? 'Show' : 'Hide'}
+            key={type}
+            onClick={() => setHiddenTypes(prev => { const next = new Set(prev); next.has(type) ? next.delete(type) : next.add(type); return next })}
+            className={`px-2 py-0.5 rounded-full border ${hiddenTypes.has(type) ? 'opacity-40' : ''}`}
+            style={{ borderColor: `${colors[type] || '#6b7280'}80`, color: colors[type] || '#9ca3af' }}
+            title={hiddenTypes.has(type) ? t('Show') : t('Hide')}
           >
-            {t}
+            {t(ENTITY_TYPE_LABELS[type] ?? type)}
           </button>
         ))}
         <label className="flex items-center gap-1 text-gray-400 cursor-pointer select-none ml-auto">
           <input type="checkbox" checked={showCoMentions} onChange={e => setShowCoMentions(e.target.checked)} className="accent-gray-500" />
-          mentioned together
+          {t('mentioned together')}
         </label>
-        <button onClick={() => cyRef.current?.fit(undefined, 30)} className="p-1 text-gray-400 hover:text-gray-200" title="Fit to view">
+        <button onClick={() => cyRef.current?.fit(undefined, 30)} className="p-1 text-gray-400 hover:text-gray-200" title={t('Fit to view')}>
           <Maximize2 className="w-4 h-4" />
         </button>
       </div>
@@ -202,12 +221,12 @@ export default function MemoryEntityGraph({ nodes, links, colors, focusId, onSel
         <div ref={containerRef} className="absolute inset-0 bg-gray-900 text-gray-300" />
         {!loading && nodes.length === 0 && (
           <div className="absolute inset-0 flex items-center justify-center text-sm text-gray-500">
-            Entities appear once memory cards are written (nightly, or Consolidate now)
+            {t('Entities appear once memory cards are written (nightly, or Consolidate now)')}
           </div>
         )}
       </div>
       <p className="mt-1 text-[11px] text-gray-500">
-        Arrows are stated relations (the verb is on the edge) · dashed arrow: no longer true · dotted: mentioned together · dashed ring: hub · hover to highlight, click to explore, scroll to zoom
+        {t('Arrows are stated relations (the verb is on the edge) · dashed arrow: no longer true · dotted: mentioned together · dashed ring: hub · hover to highlight, click to explore, scroll to zoom')}
       </p>
     </div>
   )

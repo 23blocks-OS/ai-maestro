@@ -273,7 +273,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
     const avatarUrl = getPreviewAvatarUrl(agentName)
     // The tool chosen in the summary. A container runs it by its command (claude, codex, gemini); a local agent is stored under its program name.
     const program = runtime === 'tmux' ? programForCreate(launch.selected) : launch.selected.command
-    const chosenType = jarvisSupport && typesFor(runtime, agentTypes).some(t => getT().name === agentType) && agentType !== 'simple' ? agentType : undefined
+    const chosenType = jarvisSupport && typesFor(runtime, agentTypes).some(type => type.name === agentType) && agentType !== 'simple' ? agentType : undefined
 
     try {
       if (runtime === 'ec2' || runtime === 'ecs') {

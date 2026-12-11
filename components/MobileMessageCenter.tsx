@@ -1,5 +1,6 @@
 'use client'
 
+import { MESSAGE_WORDS } from '@/lib/message-words'
 import { labelLookup } from '@/lib/agent-label'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Send, Inbox, Archive, Trash2, AlertCircle, Clock, CheckCircle, Forward, Copy, Edit, MoreVertical, Server, ShieldCheck, Globe, HelpCircle } from 'lucide-react'
@@ -591,7 +592,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                       </div>
                     </div>
                     <span className={`text-xs px-2 py-0.5 rounded flex-shrink-0 ${getPriorityColor(msg.priority)}`}>
-                      {msg.priority}
+                      {t(MESSAGE_WORDS[msg.priority] ?? msg.priority)}
                     </span>
                   </div>
                   <h3 className={`text-sm mb-1 truncate ${msg.status === 'unread' ? 'font-semibold text-gray-200' : 'font-medium text-gray-300'}`}>
@@ -645,7 +646,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                       </div>
                     </div>
                     <span className={`text-xs px-2 py-0.5 rounded flex-shrink-0 ${getPriorityColor(msg.priority)}`}>
-                      {msg.priority}
+                      {t(MESSAGE_WORDS[msg.priority] ?? msg.priority)}
                     </span>
                   </div>
                   <h3 className="text-sm mb-1 font-medium text-gray-300 truncate">
@@ -800,10 +801,10 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
 
             <div className="flex gap-2 mb-4">
               <span className={`text-xs px-2 py-1 rounded ${getPriorityColor(selectedMessage.priority)}`}>
-                {selectedMessage.priority}
+                {t(MESSAGE_WORDS[selectedMessage.priority] ?? selectedMessage.priority)}
               </span>
               <span className="text-xs px-2 py-1 rounded bg-purple-900/30 text-purple-400">
-                {selectedMessage.content.type}
+                {t(MESSAGE_WORDS[selectedMessage.content.type] ?? selectedMessage.content.type)}
               </span>
             </div>
 

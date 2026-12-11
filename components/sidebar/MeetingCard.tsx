@@ -25,9 +25,9 @@ export default function MeetingCard({ meeting, agents, onJoin, onEnd, onDelete }
     .filter(Boolean) as UnifiedAgent[]
 
   const timeAgo = isActive
-    ? `Started ${formatDistanceToNow(meeting.startedAt)}`
+    ? t('Started {when}', { when: formatDistanceToNow(meeting.startedAt) })
     : meeting.endedAt
-      ? `Ended ${formatDistanceToNow(meeting.endedAt)}`
+      ? t('Ended {when}', { when: formatDistanceToNow(meeting.endedAt) })
       : ''
 
   return (

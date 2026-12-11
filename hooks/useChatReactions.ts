@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchReactions, sendReaction, REACTIONS_PAGE, type Reaction, type ReactionEmoji, type ReactionMap } from '@/lib/chat-reactions'
+import { getT } from '@/lib/i18n'
 
 /**
  * The reactions of the messages a chat view holds. Loaded per new message id from the agent's host
@@ -54,7 +55,7 @@ export function useChatReactions(
       apply({ messageId, reactions: result.reactions })
       if (result.reason) onError(result.reason)
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Reaction failed')
+      onError(err instanceof Error ? err.message : getT()('Reaction failed'))
     }
   }, [agentId, baseUrl, apply, onError])
 

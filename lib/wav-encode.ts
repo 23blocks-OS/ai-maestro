@@ -1,3 +1,5 @@
+import { getT } from '@/lib/i18n/languages'
+
 /**
  * Microphone samples (Float32, the browser's rate) to the WAV the speaker model takes: 16 kHz, mono, 16-bit
  * (scripts/voice/serve.py). Used by voice enrollment in the dashboard.
@@ -46,7 +48,7 @@ export function toBase64(bytes: Uint8Array): string {
  */
 export async function startRecording(): Promise<{ level: () => number; stop: () => Promise<string>; cancel: () => void }> {
   if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error('This browser gives no microphone here. Open AI Maestro at http://localhost:23000 on this computer, or over HTTPS')
+    throw new Error(getT()('This browser gives no microphone here. Open AI Maestro at http://localhost:23000 on this computer, or over HTTPS'))
   }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } })
   const ctx = new AudioContext()

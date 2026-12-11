@@ -8,6 +8,7 @@
  */
 
 import type { Agent } from '@/types/agent'
+import { getT } from '@/lib/i18n/languages'
 
 export type RuntimeMode = 'terminal' | 'streaming'
 
@@ -24,8 +25,8 @@ export async function requestRuntimeMode(agentId: string, mode: RuntimeMode): Pr
       body: JSON.stringify({ mode }),
     })
     const data = await res.json().catch(() => ({}))
-    return { ok: res.ok, message: data?.message || data?.error || (res.ok ? 'Switched' : `Could not switch (${res.status})`) }
+    return { ok: res.ok, message: data?.message || data?.error || (res.ok ? getT()('Switched') : getT()('Could not switch ({status})', { status: res.status })) }
   } catch {
-    return { ok: false, message: 'Could not reach the server' }
+    return { ok: false, message: getT()('Could not reach the server') }
   }
 }

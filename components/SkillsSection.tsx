@@ -265,7 +265,7 @@ function Toggle({ on, onClick }: { on: boolean; onClick: () => void }) {
 
 function MemorySkillTab({ settings, updateSettings, backlog, host }: MemorySkillTabProps) {
   const t = useT()
-  const nightly = host ? `${hourLabel(host.startHour)} to ${hourLabel(host.endHour)}` : '2 to 8 AM'
+  const nightly = host ? t('{from} to {to}', { from: hourLabel(host.startHour), to: hourLabel(host.endHour) }) : t('2 to 8 AM')
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">

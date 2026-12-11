@@ -10,6 +10,7 @@ import type { AgentPermissionMode } from '@/types/agent'
 import { PROGRAM_CHOICES, initialWakeSelection, permissionModesFor, noPermissionChoiceNote, type ProgramChoice } from '@/lib/program-choices'
 import { stopsFor, stopForMode, modeForStop, type FreedomStop } from '@/lib/freedom'
 import { launchOptionsFor, sanitizeLaunchOptions, previewCommand, type LaunchOptions } from '@/lib/launch-options'
+import { getT } from '@/lib/i18n'
 
 export function useLaunchChoice(input: {
   defaultProgram?: string
@@ -47,7 +48,7 @@ export function useLaunchChoice(input: {
 
   const currentOption: ProgramChoice | null =
     selectedId === 'current' && defaultProgram
-      ? { id: 'current', name: 'Keep its own program', description: `Keeps running ${defaultProgram}`, command: defaultProgram, kind: null, group: 'main' }
+      ? { id: 'current', name: getT()('Keep its own program'), description: getT()('Keeps running {program}', { program: defaultProgram }), command: defaultProgram, kind: null, group: 'main' }
       : null
   const selected = currentOption || PROGRAM_CHOICES.find((c) => c.id === selectedId) || PROGRAM_CHOICES[0]
   const modes = permissionModesFor(selected.kind)

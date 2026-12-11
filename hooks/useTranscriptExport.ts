@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { ExportType, ExportJob, ExportJobStatus, ExportOptions } from '@/types/export'
+import { getT } from '@/lib/i18n'
 
 /**
  * Polling interval for export job progress (in milliseconds)
@@ -45,7 +46,7 @@ export function useTranscriptExport(agentId: string) {
       if (!isMountedRef.current) return
 
       console.error('[useTranscriptExport] Failed to load jobs:', err)
-      setError(err instanceof Error ? err : new Error('Failed to load export jobs'))
+      setError(err instanceof Error ? err : new Error(getT()('Failed to load export jobs')))
     }
   }, [agentId])
 
@@ -84,7 +85,7 @@ export function useTranscriptExport(agentId: string) {
       const data = await response.json()
 
       if (!data.success || !data.job) {
-        throw new Error('Failed to create export job')
+        throw new Error(getT()('Failed to create export job'))
       }
 
       const newJob: ExportJob = data.job
@@ -102,7 +103,7 @@ export function useTranscriptExport(agentId: string) {
       if (!isMountedRef.current) return
 
       console.error('[useTranscriptExport] Failed to create export job:', err)
-      setError(err instanceof Error ? err : new Error('Failed to create export job'))
+      setError(err instanceof Error ? err : new Error(getT()('Failed to create export job')))
     } finally {
       if (isMountedRef.current) {
         setLoading(false)
@@ -204,7 +205,7 @@ export function useTranscriptExport(agentId: string) {
       if (!isMountedRef.current) return
 
       console.error('[useTranscriptExport] Failed to cancel job:', err)
-      setError(err instanceof Error ? err : new Error('Failed to cancel export job'))
+      setError(err instanceof Error ? err : new Error(getT()('Failed to cancel export job')))
     }
   }, [activeJobId])
 

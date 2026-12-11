@@ -13,6 +13,7 @@ import { renderCanvasMarkdown } from '@/lib/a2ui-markdown'
 import 'material-icons/iconfont/filled.css'
 import { checkA2uiMessages, parseA2uiMessages, type A2uiAction } from '@/lib/a2ui-canvas'
 import { canvasCatalog } from '@/lib/a2ui-catalog'
+import { useT } from '@/lib/i18n'
 
 // The dashboard's dark theme, through the basic catalog's CSS variables
 const THEME: React.CSSProperties = {
@@ -36,6 +37,7 @@ export default function A2uiCanvasView({ text, fileName, onAction }: {
   fileName: string
   onAction: (action: A2uiAction) => void
 }) {
+  const t = useT()
   useEffect(() => { injectBasicCatalogStyles() }, [])
 
   const { processor, error } = useMemo(() => {
@@ -68,13 +70,13 @@ export default function A2uiCanvasView({ text, fileName, onAction }: {
   if (error) {
     return (
       <div role="alert" className="m-4 p-3 rounded-lg border border-red-800 bg-red-900/30 text-sm text-red-300 whitespace-pre-wrap" data-testid="a2ui-error">
-        This page could not be shown:{'\n'}{error}
+        {t('This page could not be shown:')}{'\n'}{error}
       </div>
     )
   }
   return (
     <div className="w-full h-full overflow-auto p-4 space-y-4" style={THEME} data-testid="a2ui-canvas">
-      {surfaces.length === 0 && <p className="text-sm text-gray-500">The page has no surface yet (a createSurface message is missing).</p>}
+      {surfaces.length === 0 && <p className="text-sm text-gray-500">{t('The page has no surface yet (a createSurface message is missing).')}</p>}
       <MarkdownContext.Provider value={renderCanvasMarkdown}>
         {surfaces.map(s => <A2uiSurface key={s.id} surface={s as never} />)}
       </MarkdownContext.Provider>

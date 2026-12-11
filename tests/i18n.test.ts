@@ -135,3 +135,10 @@ describe('which language', () => {
     expect(run('en', ['es'])).toEqual(['en', ''])
   })
 })
+
+// The pass that translated the wizard turned `t.name` (a type) into `getT().name`, so a chosen agent type was never sent
+it('no list lookup reads a field of the translator', () => {
+  const wizard = fs.readFileSync(path.join(ROOT, 'components/AgentCreationWizard.tsx'), 'utf8')
+  expect(wizard).not.toMatch(/getT\(\)\.name/)
+  expect(wizard).toMatch(/typesFor\(runtime, agentTypes\)\.some\(type => type\.name === agentType\)/)
+})

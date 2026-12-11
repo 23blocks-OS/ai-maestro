@@ -3,6 +3,9 @@
  * tested: one POST to the AI Maestro server, no storage, no logging, and a result that never
  * contains the value.
  */
+
+import { getT } from '@/lib/i18n/languages'
+
 export interface AnswerBody {
   value?: string
   name?: string
@@ -31,10 +34,10 @@ export async function answerSecretRequestApi(
     })
     const data: any = await res.json().catch(() => ({}))
     if (!res.ok) {
-      return { ok: false, message: String(data?.message || data?.error || `Could not save it (${res.status})`).slice(0, 200) }
+      return { ok: false, message: String(data?.message || data?.error || getT()('Could not save it ({status})', { status: res.status })).slice(0, 200) }
     }
     return { ok: true, name: data?.name, declined: data?.declined === true }
   } catch {
-    return { ok: false, message: 'Could not reach AI Maestro.' }
+    return { ok: false, message: getT()('Could not reach AI Maestro.') }
   }
 }

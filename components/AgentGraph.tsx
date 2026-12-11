@@ -21,6 +21,7 @@ import {
   Focus,
   X
 } from 'lucide-react'
+import { getT, msg, useT } from '@/lib/i18n'
 
 interface GraphNode {
   id: string
@@ -85,6 +86,9 @@ const NODE_COLORS: Record<string, { bg: string; border: string; text: string }> 
   component: { bg: '#a855f7', border: '#7c3aed', text: '#ffffff' },
 }
 
+const NODE_NAMES: Record<string, string> = { file: msg('file'), function: msg('function'), component: msg('component') }
+const NODE_PLURALS: Record<string, string> = { file: msg('files'), function: msg('functions'), component: msg('components') }
+
 // Colors for different class types (more specific than just 'component')
 const CLASS_TYPE_COLORS: Record<string, { bg: string; border: string; text: string }> = {
   model: { bg: '#ef4444', border: '#dc2626', text: '#ffffff' },       // red - data models
@@ -112,6 +116,7 @@ const EDGE_COLORS: Record<string, string> = {
 }
 
 export default function AgentGraph({ sessionName, agentId, workingDirectory, hostUrl, isActive = false }: AgentGraphProps) {
+  const t = useT()
   const containerRef = useRef<HTMLDivElement>(null)
   const cyRef = useRef<any>(null)
   const [loading, setLoading] = useState(true)
@@ -169,10 +174,10 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
       if (data.success) {
         setGraphData(data.result)
       } else {
-        setError(data.message || data.error || 'Failed to fetch graph')
+        setError(data.message || data.error || getT()('Failed to fetch graph'))
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error')
+      setError(err instanceof Error ? err.message : getT()('Unknown error'))
     } finally {
       setLoading(false)
     }
@@ -192,10 +197,10 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
       if (data.success) {
         setFocusMode({ nodeId, data: data.result })
       } else {
-        setError(data.message || data.error || 'Failed to focus on node')
+        setError(data.message || data.error || getT()('Failed to focus on node'))
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error')
+      setError(err instanceof Error ? err.message : getT()('Unknown error'))
     } finally {
       setFocusLoading(false)
     }
@@ -252,10 +257,11 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
       if (data.success) {
         const { filesIndexed, functionsIndexed, componentsIndexed, classesIndexed, projectType, framework } = data.stats
         const classOrComponentCount = classesIndexed || componentsIndexed || 0
-        const classOrComponentLabel = classesIndexed ? 'classes' : 'components'
         const projectLabel = framework ? `${projectType} (${framework})` : projectType
 
-        setSuccess(`Indexed ${filesIndexed} files, ${functionsIndexed} functions, ${classOrComponentCount} ${classOrComponentLabel} [${projectLabel}]`)
+        setSuccess(classesIndexed
+          ? t('Indexed {files} files, {functions} functions, {n} classes [{project}]', { files: filesIndexed, functions: functionsIndexed, n: classOrComponentCount, project: projectLabel })
+          : t('Indexed {files} files, {functions} functions, {n} components [{project}]', { files: filesIndexed, functions: functionsIndexed, n: classOrComponentCount, project: projectLabel }))
         setStats({
           files: filesIndexed,
           functions: functionsIndexed,
@@ -267,10 +273,10 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
         // Refresh graph
         await fetchGraphData()
       } else {
-        setError(data.message || data.error || 'Failed to index project')
+        setError(data.message || data.error || t('Failed to index project'))
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error')
+      setError(err instanceof Error ? err.message : t('Unknown error'))
     } finally {
       setIndexing(false)
     }
@@ -562,7 +568,7 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
       <div className="flex items-center justify-center h-full bg-gray-900">
         <div className="text-center text-gray-500">
           <AlertCircle className="h-12 w-12 mx-auto mb-4 opacity-50" />
-          <p>No agent associated with this session</p>
+          <p>{t('No agent associated with this session')}</p>
         </div>
       </div>
     )
@@ -576,13 +582,13 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
       <div className="flex items-center justify-between px-4 py-2 bg-gray-800/50 border-b border-gray-700 flex-shrink-0">
         <div className="flex items-center gap-3">
           <GitBranch className="h-4 w-4 text-blue-400" />
-          <span className="text-sm font-medium text-gray-200">Code Graph</span>
+          <span className="text-sm font-medium text-gray-200">{t('Code Graph')}</span>
 
           {/* Focus mode indicator */}
           {focusMode && (
             <div className="flex items-center gap-2 px-2 py-0.5 bg-yellow-500/20 border border-yellow-500/50 rounded text-yellow-400 text-xs">
               <Focus className="h-3 w-3" />
-              <span>Focus Mode</span>
+              <span>{t('Focus Mode')}</span>
               <button onClick={handleExitFocus} className="hover:text-yellow-200">
                 <X className="h-3 w-3" />
               </button>
@@ -593,11 +599,11 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
             <div className="flex items-center gap-3 ml-4 text-xs text-gray-400">
               <span className="flex items-center gap-1">
                 <FileCode className="h-3 w-3 text-blue-400" />
-                {stats.files} files
+                {t.n(stats.files, '{n} files', '{n} files')}
               </span>
               <span className="flex items-center gap-1">
                 <Box className="h-3 w-3 text-green-400" />
-                {stats.functions} functions
+                {t.n(stats.functions, '{n} functions', '{n} functions')}
               </span>
               {/* Show class type breakdown if available */}
               {stats.classTypes && Object.keys(stats.classTypes).length > 0 ? (
@@ -612,13 +618,13 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
                     </span>
                   ))}
                   {Object.keys(stats.classTypes).length > 4 && (
-                    <span className="text-gray-500">+{Object.keys(stats.classTypes).length - 4} more</span>
+                    <span className="text-gray-500">{t('+{n} more', { n: Object.keys(stats.classTypes).length - 4 })}</span>
                   )}
                 </div>
               ) : (
                 <span className="flex items-center gap-1">
                   <Component className="h-3 w-3 text-purple-400" />
-                  {stats.components} classes
+                  {t.n(stats.components, '{n} classes', '{n} classes')}
                 </span>
               )}
             </div>
@@ -627,8 +633,8 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
           {/* Focus mode node count */}
           {focusMode && (
             <div className="flex items-center gap-3 ml-4 text-xs text-gray-400">
-              <span>{focusMode.data.nodes?.length || 0} connected nodes</span>
-              <span>{focusMode.data.edges?.length || 0} relationships</span>
+              <span>{t.n(focusMode.data.nodes?.length || 0, '{n} connected nodes', '{n} connected nodes')}</span>
+              <span>{t.n(focusMode.data.edges?.length || 0, '{n} relationships', '{n} relationships')}</span>
             </div>
           )}
         </div>
@@ -641,10 +647,10 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
               onChange={(e) => setLayout(e.target.value as any)}
               className="bg-gray-700 text-gray-200 text-xs rounded px-2 py-1 border border-gray-600"
             >
-              <option value="dagre">Hierarchical</option>
-              <option value="concentric">Concentric</option>
-              <option value="circle">Circle</option>
-              <option value="grid">Grid</option>
+              <option value="dagre">{t('Hierarchical')}</option>
+              <option value="concentric">{t('Concentric')}</option>
+              <option value="circle">{t('Circle')}</option>
+              <option value="grid">{t('Grid')}</option>
             </select>
           )}
 
@@ -666,17 +672,17 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
             {indexing ? (
               <>
                 <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                Indexing...
+                {t('Indexing...')}
               </>
             ) : hasData ? (
               <>
                 <RefreshCw className="h-3.5 w-3.5" />
-                Refresh
+                {t('Refresh')}
               </>
             ) : (
               <>
                 <Play className="h-3.5 w-3.5" />
-                Generate Graph
+                {t('Generate Graph')}
               </>
             )}
           </button>
@@ -684,16 +690,16 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
           {/* Zoom controls */}
           {hasData && (
             <div className="flex items-center gap-1 ml-2">
-              <button onClick={handleZoomIn} className="p-1.5 hover:bg-gray-700 rounded transition-colors" title="Zoom In">
+              <button onClick={handleZoomIn} className="p-1.5 hover:bg-gray-700 rounded transition-colors" title={t('Zoom In')}>
                 <ZoomIn className="h-4 w-4 text-gray-400" />
               </button>
-              <button onClick={handleZoomOut} className="p-1.5 hover:bg-gray-700 rounded transition-colors" title="Zoom Out">
+              <button onClick={handleZoomOut} className="p-1.5 hover:bg-gray-700 rounded transition-colors" title={t('Zoom Out')}>
                 <ZoomOut className="h-4 w-4 text-gray-400" />
               </button>
-              <button onClick={handleFit} className="p-1.5 hover:bg-gray-700 rounded transition-colors" title="Fit to View">
+              <button onClick={handleFit} className="p-1.5 hover:bg-gray-700 rounded transition-colors" title={t('Fit to View')}>
                 <Maximize2 className="h-4 w-4 text-gray-400" />
               </button>
-              <button onClick={handleReset} className="p-1.5 hover:bg-gray-700 rounded transition-colors" title="Reset View">
+              <button onClick={handleReset} className="p-1.5 hover:bg-gray-700 rounded transition-colors" title={t('Reset View')}>
                 <RotateCcw className="h-4 w-4 text-gray-400" />
               </button>
             </div>
@@ -705,7 +711,7 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
       {hasData && (
         <div className="flex items-center gap-2 px-4 py-2 bg-gray-800/30 border-b border-gray-700/50 flex-shrink-0">
           <Layers className="h-3.5 w-3.5 text-gray-500" />
-          <span className="text-xs text-gray-500 mr-2">Show:</span>
+          <span className="text-xs text-gray-500 mr-2">{t('Show:')}</span>
           {['file', 'function', 'component'].map(type => (
             <button
               key={type}
@@ -719,7 +725,7 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
               {type === 'file' && <FileCode className="h-3 w-3" />}
               {type === 'function' && <Box className="h-3 w-3" />}
               {type === 'component' && <Component className="h-3 w-3" />}
-              <span className="capitalize">{type}s</span>
+              <span className="capitalize">{t(NODE_PLURALS[type])}</span>
             </button>
           ))}
         </div>
@@ -738,9 +744,9 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
       {showIndexForm && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50">
           <div className="bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4 shadow-xl">
-            <h3 className="text-lg font-medium text-gray-100 mb-4">Generate Code Graph</h3>
+            <h3 className="text-lg font-medium text-gray-100 mb-4">{t('Generate Code Graph')}</h3>
             <p className="text-sm text-gray-400 mb-4">
-              Enter the project path to index. This will auto-detect the project type (TypeScript, Ruby, Python) and build a graph of files, functions, classes, and their relationships.
+              {t('Enter the project path to index. This will auto-detect the project type (TypeScript, Ruby, Python) and build a graph of files, functions, classes, and their relationships.')}
             </p>
             <input
               type="text"
@@ -754,7 +760,7 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
                 onClick={() => setShowIndexForm(false)}
                 className="px-4 py-2 text-sm text-gray-400 hover:text-gray-300 transition-colors"
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 onClick={handleIndexProject}
@@ -764,12 +770,12 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
                 {indexing ? (
                   <>
                     <RefreshCw className="h-4 w-4 animate-spin" />
-                    Indexing...
+                    {t('Indexing...')}
                   </>
                 ) : (
                   <>
                     <Play className="h-4 w-4" />
-                    Index Project
+                    {t('Index Project')}
                   </>
                 )}
               </button>
@@ -784,16 +790,16 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
           <div className="flex items-center justify-center h-full">
             <div className="flex flex-col items-center gap-3">
               <RefreshCw className="h-8 w-8 text-blue-400 animate-spin" />
-              <span className="text-gray-400 text-sm">Loading graph data...</span>
+              <span className="text-gray-400 text-sm">{t('Loading graph data...')}</span>
             </div>
           </div>
         ) : !hasData ? (
           <div className="flex items-center justify-center h-full">
             <div className="text-center max-w-md">
               <GitBranch className="h-16 w-16 mx-auto mb-4 text-gray-600" />
-              <h3 className="text-lg font-medium text-gray-300 mb-2">No Code Graph Data</h3>
+              <h3 className="text-lg font-medium text-gray-300 mb-2">{t('No Code Graph Data')}</h3>
               <p className="text-sm text-gray-500 mb-4">
-                Generate a code graph to visualize your project structure, including files, functions, components, and their relationships.
+                {t('Generate a code graph to visualize your project structure, including files, functions, components, and their relationships.')}
               </p>
               <button
                 onClick={() => {
@@ -809,30 +815,30 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
                 {indexing ? (
                   <>
                     <RefreshCw className="h-4 w-4 animate-spin" />
-                    Generating...
+                    {t('Generating...')}
                   </>
                 ) : (
                   <>
                     <Play className="h-4 w-4" />
-                    Generate Code Graph
+                    {t('Generate Code Graph')}
                   </>
                 )}
               </button>
               {projectPath && (
                 <p className="text-xs text-gray-500 mt-2">
-                  Project: {projectPath}
+                  {t('Project: {path}', { path: projectPath })}
                 </p>
               )}
               <div className="mt-6 p-4 bg-gray-800/50 rounded-lg text-left">
                 <div className="flex items-start gap-2">
                   <Info className="h-4 w-4 text-blue-400 mt-0.5 flex-shrink-0" />
                   <div className="text-xs text-gray-400">
-                    <p className="font-medium text-gray-300 mb-1">How it works:</p>
+                    <p className="font-medium text-gray-300 mb-1">{t('How it works:')}</p>
                     <ul className="list-disc list-inside space-y-1">
-                      <li>Auto-detects project type (TypeScript, Ruby, Python)</li>
-                      <li>Extracts functions, classes/components, and imports</li>
-                      <li>Maps function calls and dependencies</li>
-                      <li>Click Refresh to update after code changes</li>
+                      <li>{t('Auto-detects project type (TypeScript, Ruby, Python)')}</li>
+                      <li>{t('Extracts functions, classes/components, and imports')}</li>
+                      <li>{t('Maps function calls and dependencies')}</li>
+                      <li>{t('Click Refresh to update after code changes')}</li>
                     </ul>
                   </div>
                 </div>
@@ -858,7 +864,7 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
                 }}
               />
               <span className="text-sm font-medium text-gray-200 capitalize">
-                {selectedNode.class_type || selectedNode.type}
+                {selectedNode.class_type || t(NODE_NAMES[selectedNode.type] ?? selectedNode.type)}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -868,7 +874,7 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
                   className="flex items-center gap-1 px-2 py-1 text-xs bg-gray-700 hover:bg-gray-600 text-gray-200 rounded transition-colors"
                 >
                   <X className="h-3 w-3" />
-                  Exit Focus
+                  {t('Exit Focus')}
                 </button>
               ) : (
                 <button
@@ -881,32 +887,32 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
                   ) : (
                     <Focus className="h-3 w-3" />
                   )}
-                  Focus
+                  {t('Focus')}
                 </button>
               )}
             </div>
           </div>
           <div className="space-y-1 text-xs">
             <div className="flex gap-2">
-              <span className="text-gray-500">Name:</span>
+              <span className="text-gray-500">{t('Name:')}</span>
               <span className="text-gray-300">{selectedNode.name || selectedNode.path?.split('/').pop()}</span>
             </div>
             {selectedNode.path && (
               <div className="flex gap-2">
-                <span className="text-gray-500">Path:</span>
+                <span className="text-gray-500">{t('Path:')}</span>
                 <span className="text-gray-300 truncate" title={selectedNode.path}>{selectedNode.path}</span>
               </div>
             )}
             {selectedNode.class_type && (
               <div className="flex gap-2">
-                <span className="text-gray-500">Type:</span>
+                <span className="text-gray-500">{t('Type:')}</span>
                 <span className="text-gray-300 capitalize">{selectedNode.class_type}</span>
               </div>
             )}
             {selectedNode.is_export !== undefined && (
               <div className="flex gap-2">
-                <span className="text-gray-500">Exported:</span>
-                <span className="text-gray-300">{selectedNode.is_export ? 'Yes' : 'No'}</span>
+                <span className="text-gray-500">{t('Exported:')}</span>
+                <span className="text-gray-300">{selectedNode.is_export ? t('Yes') : t('No')}</span>
               </div>
             )}
           </div>
@@ -916,40 +922,40 @@ export default function AgentGraph({ sessionName, agentId, workingDirectory, hos
       {/* Legend */}
       {hasData && (
         <div className="flex items-center gap-4 px-4 py-2 bg-gray-900/50 border-t border-gray-700/50 text-xs flex-shrink-0">
-          <span className="text-gray-500">Legend:</span>
+          <span className="text-gray-500">{t('Legend:')}</span>
           {['file', 'function', 'component'].map(type => (
             <div key={type} className="flex items-center gap-1">
               <div
                 className="w-2.5 h-2.5 rounded-sm"
                 style={{ backgroundColor: NODE_COLORS[type]?.bg || '#64748b' }}
               />
-              <span className="text-gray-400 capitalize">{type}</span>
+              <span className="text-gray-400 capitalize">{t(NODE_NAMES[type])}</span>
             </div>
           ))}
-          <span className="text-gray-500 ml-2">Edges:</span>
+          <span className="text-gray-500 ml-2">{t('Edges:')}</span>
           <div className="flex items-center gap-1">
             <div className="w-4 h-0.5" style={{ backgroundColor: EDGE_COLORS.imports }} />
-            <span className="text-gray-400">imports</span>
+            <span className="text-gray-400">{t('imports')}</span>
           </div>
           <div className="flex items-center gap-1">
             <div className="w-4 h-0.5 border-t border-dashed" style={{ borderColor: EDGE_COLORS.calls }} />
-            <span className="text-gray-400">calls</span>
+            <span className="text-gray-400">{t('calls')}</span>
           </div>
           <div className="flex items-center gap-1">
             <div className="w-4 h-0.5" style={{ backgroundColor: EDGE_COLORS.extends }} />
-            <span className="text-gray-400">extends</span>
+            <span className="text-gray-400">{t('extends')}</span>
           </div>
           <div className="flex items-center gap-1">
             <div className="w-4 h-0.5 border-t border-dotted" style={{ borderColor: EDGE_COLORS.includes }} />
-            <span className="text-gray-400">includes</span>
+            <span className="text-gray-400">{t('includes')}</span>
           </div>
           <div className="flex items-center gap-1">
             <div className="w-4 h-0.5" style={{ backgroundColor: EDGE_COLORS.association }} />
-            <span className="text-gray-400">assoc</span>
+            <span className="text-gray-400">{t('assoc')}</span>
           </div>
           <div className="flex items-center gap-1">
             <div className="w-4 h-0.5" style={{ backgroundColor: EDGE_COLORS.serializes }} />
-            <span className="text-gray-400">serializes</span>
+            <span className="text-gray-400">{t('serializes')}</span>
           </div>
         </div>
       )}

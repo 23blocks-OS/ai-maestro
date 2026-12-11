@@ -3,14 +3,16 @@
  * No Node imports here: the chat views use this file. Storage is lib/chat-reactions-store.ts.
  */
 
+import { getT, msg } from '@/lib/i18n/languages'
+
 /** Fixed, so agents can rely on the meaning */
 export const REACTIONS = {
-  '👍': 'yes, go ahead',
-  '👎': 'no, not this',
-  '❓': 'explain this',
-  '✅': 'done, seen',
-  '👀': 'looking at it',
-  '❤️': 'great',
+  '👍': msg('yes, go ahead'),
+  '👎': msg('no, not this'),
+  '❓': msg('explain this'),
+  '✅': msg('done, seen'),
+  '👀': msg('looking at it'),
+  '❤️': msg('great'),
 } as const
 export type ReactionEmoji = keyof typeof REACTIONS
 export const REACTION_EMOJIS = Object.keys(REACTIONS) as ReactionEmoji[]
@@ -65,7 +67,7 @@ export const REACTIONS_PAGE = 100
 
 export async function fetchReactions(baseUrl: string, agentId: string, ids: string[]): Promise<ReactionMap> {
   const res = await fetch(`${baseUrl}/api/agents/${encodeURIComponent(agentId)}/chat/reactions?ids=${ids.map(encodeURIComponent).join(',')}`)
-  if (!res.ok) throw new Error(`Could not load reactions (HTTP ${res.status})`)
+  if (!res.ok) throw new Error(getT()('Could not load reactions (HTTP {status})', { status: res.status }))
   return (await res.json()).reactions || {}
 }
 
@@ -83,6 +85,6 @@ export async function sendReaction(baseUrl: string, agentId: string, method: 'PO
     body: JSON.stringify({ messageId, emoji }),
   })
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(data?.message || data?.error || `Reaction failed (HTTP ${res.status})`)
+  if (!res.ok) throw new Error(data?.message || data?.error || getT()('Reaction failed (HTTP {status})', { status: res.status }))
   return data
 }

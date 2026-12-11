@@ -60,7 +60,7 @@ export default function OrganizationView({ org, nameOf, presenceOf, onEdit, onMa
   }, [org.cards, nameOf])
 
   const tabs: Array<[Tab, string]> = [
-    ['members', `Members (${s.people + s.agents})`], ['work', `Work (${s.open})`], ['projects', `Projects (${s.projects})`], ['relations', `Relations (${org.relations.length})`],
+    ['members', t('Members ({n})', { n: s.people + s.agents })], ['work', t('Work ({n})', { n: s.open })], ['projects', t('Projects ({n})', { n: s.projects })], ['relations', t('Relations ({n})', { n: org.relations.length })],
   ]
 
   return (

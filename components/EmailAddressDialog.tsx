@@ -7,6 +7,7 @@ import {
   Globe, ChevronDown, AlertTriangle
 } from 'lucide-react'
 import type { EmailDomain } from '@/types/agent'
+import { rich, useT } from '@/lib/i18n'
 
 interface EmailAddressDialogProps {
   isOpen: boolean
@@ -21,6 +22,7 @@ export default function EmailAddressDialog({
   onSubmit,
   hostUrl
 }: EmailAddressDialogProps) {
+  const t = useT()
   const baseUrl = hostUrl || ''
 
   // Form state
@@ -100,10 +102,10 @@ export default function EmailAddressDialog({
         setNewDomainName('')
       } else {
         const err = await response.json()
-        setError(err.error || 'Failed to add domain')
+        setError(err.error || t('Failed to add domain'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     } finally {
       setAddingDomain(false)
     }
@@ -112,14 +114,14 @@ export default function EmailAddressDialog({
   // Handle form submission
   const handleSubmit = async () => {
     if (!localPart.trim() || !selectedDomain) {
-      setError('Please enter an email name and select a domain')
+      setError(t('Please enter an email name and select a domain'))
       return
     }
 
     // Validate local part (basic check)
     const localPartRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+$/
     if (!localPartRegex.test(localPart.trim())) {
-      setError('Invalid email name. Use letters, numbers, and common symbols.')
+      setError(t('Invalid email name. Use letters, numbers, and common symbols.'))
       return
     }
 
@@ -131,7 +133,7 @@ export default function EmailAddressDialog({
       await onSubmit(fullAddress, displayName.trim() || undefined)
       onClose()
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to add email address'
+      const message = err instanceof Error ? err.message : t('Failed to add email address')
       setError(message)
     } finally {
       setSaving(false)
@@ -153,8 +155,8 @@ export default function EmailAddressDialog({
               <Mail className="w-6 h-6 text-purple-400" />
             </div>
             <div>
-              <h2 className="text-xl font-semibold text-gray-100">Add Email Address</h2>
-              <p className="text-sm text-gray-400">Register an email identity for this agent</p>
+              <h2 className="text-xl font-semibold text-gray-100">{t('Add Email Address')}</h2>
+              <p className="text-sm text-gray-400">{t('Register an email identity for this agent')}</p>
             </div>
           </div>
           <button
@@ -172,11 +174,9 @@ export default function EmailAddressDialog({
             <div className="flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
               <div>
-                <h4 className="text-sm font-semibold text-amber-300 mb-1">Identity Only</h4>
+                <h4 className="text-sm font-semibold text-amber-300 mb-1">{t('Identity Only')}</h4>
                 <p className="text-sm text-gray-400">
-                  This registers the email address as an identity. To actually send and receive emails,
-                  you need to configure an <strong className="text-gray-200">email gateway or mail processor</strong> that
-                  routes inbound/outbound mail for this domain to your agents.
+                  {rich(t('This registers the email address as an identity. To actually send and receive emails, you need to configure an {strong} that routes inbound/outbound mail for this domain to your agents.'), { strong: <strong className="text-gray-200">{t('email gateway or mail processor')}</strong> })}
                 </p>
               </div>
             </div>
@@ -196,7 +196,7 @@ export default function EmailAddressDialog({
           {/* Email Address Input */}
           <div>
             <label className="text-sm font-medium text-gray-300 mb-3 block">
-              Email Address
+              {t('Email Address')}
             </label>
             <div className="flex gap-2">
               {/* Local part */}
@@ -205,7 +205,7 @@ export default function EmailAddressDialog({
                   type="text"
                   value={localPart}
                   onChange={(e) => setLocalPart(e.target.value.toLowerCase())}
-                  placeholder="agent-name"
+                  placeholder={t('agent-name')}
                   className="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-all font-mono"
                   autoFocus
                 />
@@ -221,7 +221,7 @@ export default function EmailAddressDialog({
                 {loadingDomains ? (
                   <div className="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 text-gray-500 flex items-center gap-2">
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    Loading...
+                    {t('Loading...')}
                   </div>
                 ) : domains.length === 0 ? (
                   <button
@@ -230,7 +230,7 @@ export default function EmailAddressDialog({
                     className="w-full bg-gray-800 border border-dashed border-gray-600 rounded-lg px-4 py-3 text-gray-400 hover:border-purple-500 hover:text-purple-400 transition-all flex items-center gap-2"
                   >
                     <Plus className="w-4 h-4" />
-                    Add Domain
+                    {t('Add Domain')}
                   </button>
                 ) : (
                   <div className="relative">
@@ -239,7 +239,7 @@ export default function EmailAddressDialog({
                       onClick={() => setShowDomainDropdown(!showDomainDropdown)}
                       className="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 text-left text-gray-100 font-mono flex items-center justify-between hover:border-gray-500 transition-all"
                     >
-                      <span>{selectedDomain?.domain || 'Select domain'}</span>
+                      <span>{selectedDomain?.domain || t('Select domain')}</span>
                       <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${showDomainDropdown ? 'rotate-180' : ''}`} />
                     </button>
 
@@ -260,7 +260,7 @@ export default function EmailAddressDialog({
                           >
                             <span>{domain.domain}</span>
                             {domain.isDefault && (
-                              <span className="text-xs text-yellow-400">default</span>
+                              <span className="text-xs text-yellow-400">{t('default')}</span>
                             )}
                           </button>
                         ))}
@@ -273,7 +273,7 @@ export default function EmailAddressDialog({
                           className="w-full px-4 py-2.5 text-left text-sm flex items-center gap-2 text-purple-400 hover:bg-gray-700 border-t border-gray-700 transition-all"
                         >
                           <Plus className="w-4 h-4" />
-                          Add new domain...
+                          {t('Add new domain...')}
                         </button>
                       </div>
                     )}
@@ -285,7 +285,7 @@ export default function EmailAddressDialog({
             {/* Preview */}
             {localPart && selectedDomain && (
               <div className="mt-3 text-sm text-gray-400">
-                Preview: <span className="font-mono text-purple-300">{localPart}@{selectedDomain.domain}</span>
+                {t('Preview:')}{' '}<span className="font-mono text-purple-300">{localPart}@{selectedDomain.domain}</span>
               </div>
             )}
           </div>
@@ -295,7 +295,7 @@ export default function EmailAddressDialog({
             <div className="p-4 bg-gray-800/50 border border-gray-700 rounded-xl">
               <div className="flex items-center gap-2 mb-3">
                 <Globe className="w-4 h-4 text-blue-400" />
-                <span className="text-sm font-medium text-gray-200">Add New Domain</span>
+                <span className="text-sm font-medium text-gray-200">{t('Add New Domain')}</span>
               </div>
               <div className="flex gap-2">
                 <input
@@ -333,7 +333,7 @@ export default function EmailAddressDialog({
                 </button>
               </div>
               <p className="text-xs text-gray-500 mt-2">
-                Make sure you own this domain and can configure email routing for it.
+                {t('Make sure you own this domain and can configure email routing for it.')}
               </p>
             </div>
           )}
@@ -341,13 +341,13 @@ export default function EmailAddressDialog({
           {/* Display Name */}
           <div>
             <label className="text-sm font-medium text-gray-300 mb-2 block">
-              Display Name <span className="text-gray-500">(optional)</span>
+              {t('Display Name')}{' '}<span className="text-gray-500">{t('(optional)')}</span>
             </label>
             <input
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Friendly name for this address"
+              placeholder={t('Friendly name for this address')}
               className="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-all"
             />
           </div>
@@ -359,7 +359,7 @@ export default function EmailAddressDialog({
             onClick={onClose}
             className="flex-1 px-4 py-3 bg-gray-800 text-gray-300 rounded-lg hover:bg-gray-700 transition-all font-medium"
           >
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             onClick={handleSubmit}
@@ -369,12 +369,12 @@ export default function EmailAddressDialog({
             {saving ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin" />
-                Adding...
+                {t('Adding...')}
               </>
             ) : (
               <>
                 <Plus className="w-4 h-4" />
-                Add Email Address
+                {t('Add Email Address')}
               </>
             )}
           </button>

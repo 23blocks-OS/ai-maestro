@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import MeetingLobby from '@/components/team-meeting/MeetingLobby'
 import MeetingRoom from '@/components/team-meeting/MeetingRoom'
 import ErrorBoundary from '@/components/ErrorBoundary'
+import { useT } from '@/lib/i18n'
 
 function TeamMeetingContent() {
   const searchParams = useSearchParams()
@@ -26,6 +27,7 @@ function TeamMeetingContent() {
 }
 
 export default function TeamMeetingPage() {
+  const t = useT()
   return (
     <Suspense
       fallback={
@@ -34,7 +36,7 @@ export default function TeamMeetingPage() {
         </div>
       }
     >
-      <ErrorBoundary fallbackLabel="Team Meeting">
+      <ErrorBoundary fallbackLabel={t('Team Meeting')}>
         <TeamMeetingContent />
       </ErrorBoundary>
     </Suspense>

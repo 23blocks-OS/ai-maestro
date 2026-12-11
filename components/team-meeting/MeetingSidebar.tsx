@@ -13,6 +13,7 @@ import WakeAgentDialog from '@/components/WakeAgentDialog'
 import { useToast } from '@/contexts/ToastContext'
 import { buildWakeBody, type WakeChoiceOptions } from '@/lib/wake-request'
 import { canWakeInOneClick, oneClickWakeOptions, oneClickToast } from '@/lib/wake-flow'
+import { useT } from '@/lib/i18n'
 
 interface MeetingSidebarProps {
   agents: Agent[]
@@ -39,6 +40,7 @@ export default function MeetingSidebar({
   messageCountsByAgent = {},
   canRemove = false,
 }: MeetingSidebarProps) {
+  const t = useT()
   const { addToast } = useToast()
   const [wakingAgents, setWakingAgents] = useState<Set<string>>(new Set())
   const [hibernatingAgents, setHibernatingAgents] = useState<Set<string>>(new Set())
@@ -58,14 +60,14 @@ export default function MeetingSidebar({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.message || data.error || 'Failed to hibernate agent')
+        throw new Error(data.message || data.error || t('Failed to hibernate agent'))
       }
     } catch (error) {
       console.error('Failed to hibernate agent:', error)
       addToast({
         type: 'error',
-        title: 'Failed to hibernate agent',
-        message: 'The agent host may be unreachable. Check your network connection and try again.',
+        title: t('Failed to hibernate agent'),
+        message: t('The agent host may be unreachable. Check your network connection and try again.'),
       })
     } finally {
       setHibernatingAgents(prev => {
@@ -84,8 +86,8 @@ export default function MeetingSidebar({
       setWakeDialogAgent(agent)
       return
     }
-    const t = oneClickToast(agent.name, agent)
-    addToast({ type: t.handsOff ? 'warning' : 'info', title: t.title, message: t.message, duration: 4000 })
+    const toast = oneClickToast(agent.name, agent)
+    addToast({ type: toast.handsOff ? 'warning' : 'info', title: toast.title, message: toast.message, duration: 4000 })
     void performWake(agent, '', oneClickWakeOptions(agent))
   }
 
@@ -109,19 +111,19 @@ export default function MeetingSidebar({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.message || data.error || 'Failed to wake agent')
+        throw new Error(data.message || data.error || t('Failed to wake agent'))
       }
 
       setWakeDialogAgent(null)
     } catch (error) {
       console.error('Failed to wake agent:', error)
-      const errMsg = error instanceof Error ? error.message : 'Unknown error'
+      const errMsg = error instanceof Error ? error.message : t('Unknown error')
       addToast({
         type: 'error',
-        title: 'Failed to wake agent',
+        title: t('Failed to wake agent'),
         message: agent.hostUrl
-          ? `Host ${agent.hostUrl} may be unreachable: ${errMsg}`
-          : `${errMsg}. Check your network connection and try again.`,
+          ? t('Host {hostUrl} may be unreachable: {errMsg}', { hostUrl: agent.hostUrl, errMsg })
+          : t('{errMsg}. Check your network connection and try again.', { errMsg }),
       })
       setWakeDialogAgent(null)
     } finally {
@@ -144,20 +146,20 @@ export default function MeetingSidebar({
       {/* Sidebar header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-gray-800">
         <span className="text-xs text-gray-400 font-medium uppercase tracking-wider">
-          Agents ({agents.length})
+          {t('Agents ({n})', { n: agents.length })}
         </span>
         <div className="flex items-center gap-1">
           <button
             onClick={onToggleMode}
             className="p-1 rounded hover:bg-gray-800 text-gray-500 hover:text-gray-300 transition-colors"
-            title={sidebarMode === 'grid' ? 'Switch to list' : 'Switch to grid'}
+            title={sidebarMode === 'grid' ? t('Switch to list') : t('Switch to grid')}
           >
             {sidebarMode === 'grid' ? <List className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />}
           </button>
           <button
             onClick={onAddAgent}
             className="p-1 rounded hover:bg-gray-800 text-gray-500 hover:text-emerald-400 transition-colors"
-            title="Add agent to meeting"
+            title={t('Add agent to meeting')}
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -233,7 +235,7 @@ export default function MeetingSidebar({
                       : 'bg-yellow-500/30 text-yellow-300'
                   }`}>
                     <Circle className={`w-1.5 h-1.5 fill-current ${isOnline ? 'status-online' : ''}`} />
-                    {isOnline ? 'Online' : 'Offline'}
+                    {isOnline ? t('Online') : t('Offline')}
                   </div>
 
                   <div className="flex items-center gap-0.5">
@@ -258,7 +260,7 @@ export default function MeetingSidebar({
                     <div
                       onClick={(e) => { e.stopPropagation(); onRemoveAgent(agent.id) }}
                       className="p-1 rounded-full bg-black/50 backdrop-blur-sm text-gray-400 hover:text-red-400 transition-colors cursor-pointer"
-                      title="Remove from meeting"
+                      title={t('Remove from meeting')}
                     >
                       <X className="w-3 h-3" />
                     </div>
@@ -266,7 +268,7 @@ export default function MeetingSidebar({
                   <div
                     onClick={(e) => handlePopOut(agent, e)}
                     className="p-1 rounded-full bg-black/50 backdrop-blur-sm text-gray-400 hover:text-blue-400 transition-colors cursor-pointer"
-                    title="Pop out to separate window"
+                    title={t('Pop out to separate window')}
                   >
                     <ExternalLink className="w-3 h-3" />
                   </div>
@@ -280,7 +282,7 @@ export default function MeetingSidebar({
                           ? 'text-gray-400 hover:text-amber-400'
                           : 'text-gray-400 hover:text-emerald-400'
                     }`}
-                    title={isOnline ? 'Hibernate agent' : 'Wake agent (Shift-click to choose how)'}
+                    title={isOnline ? t('Hibernate agent') : t('Wake agent (Shift-click to choose how)')}
                   >
                     {isWaking || isHibernating ? (
                       <Loader2 className="w-3 h-3 animate-spin" />
@@ -366,7 +368,7 @@ export default function MeetingSidebar({
                 <div
                   onClick={(e) => handlePopOut(agent, e)}
                   className="p-1 rounded transition-all duration-200 cursor-pointer text-gray-600 opacity-0 group-hover:opacity-100 hover:text-blue-400 hover:bg-gray-700/50"
-                  title="Pop out to separate window"
+                  title={t('Pop out to separate window')}
                 >
                   <ExternalLink className="w-3 h-3" />
                 </div>
@@ -382,7 +384,7 @@ export default function MeetingSidebar({
                         : 'text-gray-600 opacity-0 group-hover:opacity-100 hover:text-emerald-400 hover:bg-gray-700/50'
                     }
                   `}
-                  title={isOnline ? 'Hibernate agent' : 'Wake agent (Shift-click to choose how)'}
+                  title={isOnline ? t('Hibernate agent') : t('Wake agent (Shift-click to choose how)')}
                 >
                   {isWaking || isHibernating ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -397,7 +399,7 @@ export default function MeetingSidebar({
                   <div
                     onClick={(e) => { e.stopPropagation(); onRemoveAgent(agent.id) }}
                     className="p-1 rounded opacity-0 group-hover:opacity-100 text-gray-600 hover:text-red-400 hover:bg-gray-700/50 transition-all duration-200 cursor-pointer"
-                    title="Remove from meeting"
+                    title={t('Remove from meeting')}
                   >
                     <X className="w-3 h-3" />
                   </div>

@@ -2,6 +2,7 @@
 
 import { X } from 'lucide-react'
 import type { TaskWithDeps } from '@/types/task'
+import { useT } from '@/lib/i18n'
 
 interface DependencyPickerProps {
   tasks: TaskWithDeps[]
@@ -11,6 +12,7 @@ interface DependencyPickerProps {
 }
 
 export default function DependencyPicker({ tasks, selectedIds, onChange, excludeTaskId }: DependencyPickerProps) {
+  const t = useT()
   // Filter out the task being edited and already-selected tasks from the dropdown
   const availableTasks = tasks.filter(t =>
     t.id !== excludeTaskId && !selectedIds.includes(t.id)
@@ -30,7 +32,7 @@ export default function DependencyPicker({ tasks, selectedIds, onChange, exclude
 
   return (
     <div className="space-y-1">
-      <label className="text-[10px] text-gray-500 uppercase tracking-wider">Blocked by</label>
+      <label className="text-[10px] text-gray-500 uppercase tracking-wider">{t('Blocked by')}</label>
 
       {/* Selected dependencies */}
       {selectedTasks.length > 0 && (
@@ -60,7 +62,7 @@ export default function DependencyPicker({ tasks, selectedIds, onChange, exclude
           onChange={e => { if (e.target.value) handleAdd(e.target.value) }}
           className="w-full text-[11px] bg-gray-800/50 text-gray-300 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-gray-600"
         >
-          <option value="">Add dependency...</option>
+          <option value="">{t('Add dependency...')}</option>
           {availableTasks.map(t => (
             <option key={t.id} value={t.id}>
               {t.subject.length > 40 ? t.subject.slice(0, 40) + '...' : t.subject}

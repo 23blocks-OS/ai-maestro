@@ -22,7 +22,7 @@ export default function TaskOriginBlock({ origin, agents }: { origin?: TaskOrigi
   if (!origin || Object.keys(origin).length === 0) return null
   const agent = origin.agentId ? agents.find(a => a.id === origin.agentId) : undefined
   const name = agent ? (agent.label || agent.name || agent.id.slice(0, 8)) : origin.agentId ? origin.agentId.slice(0, 8) : null
-  const where = [origin.repo, origin.hostId && !agent ? `host ${origin.hostId}` : null].filter(Boolean).join(' · ')
+  const where = [origin.repo, origin.hostId && !agent ? t('host {hostId}', { hostId: origin.hostId }) : null].filter(Boolean).join(' · ')
 
   return (
     <div className="rounded border border-gray-700/50 bg-gray-800/40 px-2.5 py-2 text-[11px] text-gray-400 space-y-0.5" data-testid="task-origin">

@@ -2,6 +2,7 @@
 
 import { CalendarClock, Users } from 'lucide-react'
 import { dueLabel, dueState, localToday } from '@/lib/task-due'
+import { useT } from '@/lib/i18n'
 
 const TONE = {
   overdue: 'text-red-300 bg-red-500/15',
@@ -15,17 +16,18 @@ const TONE = {
  * red once past ("overdue 2d"). `today` is the reader's local date, passed in by tests.
  */
 export function DueBadge({ due, today }: { due?: string | null; today?: string }) {
+  const t = useT()
   if (!due) return null
-  const t = today ?? localToday()
-  const state = dueState(due, t)
+  const now = today ?? localToday()
+  const state = dueState(due, now)
   return (
     <span
       className={`inline-flex items-center gap-0.5 text-[10px] font-semibold rounded px-1 flex-shrink-0 ${TONE[state.kind]}`}
-      title={`Due ${due}`}
+      title={t('Due {due}', { due })}
       data-testid="due-badge"
       data-due-kind={state.kind}
     >
-      <CalendarClock className="w-2.5 h-2.5" />{dueLabel(due, t)}
+      <CalendarClock className="w-2.5 h-2.5" />{dueLabel(due, now)}
     </span>
   )
 }
@@ -38,11 +40,12 @@ export function ownerLabels(card: { owners?: string[] | null; ownerNames?: strin
 
 /** The extra owners of a card, compact: "with Ana" or "with Ana +2"; all of them in the tooltip */
 export function OwnersLine({ card }: { card: { owners?: string[] | null; ownerNames?: string[] } }) {
+  const t = useT()
   const names = ownerLabels(card)
   if (names.length === 0) return null
   const shown = names.slice(0, 2).join(', ')
   return (
-    <span className="inline-flex items-center gap-0.5 text-[10px] text-gray-500 truncate" title={`Also owned by: ${names.join(', ')}`} data-testid="owners-line">
+    <span className="inline-flex items-center gap-0.5 text-[10px] text-gray-500 truncate" title={t('Also owned by: {names}', { names: names.join(', ') })} data-testid="owners-line">
       <Users className="w-2.5 h-2.5 flex-shrink-0" />
       <span className="truncate">{shown}{names.length > 2 ? ` +${names.length - 2}` : ''}</span>
     </span>

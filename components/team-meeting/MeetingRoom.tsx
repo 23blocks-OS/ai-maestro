@@ -19,6 +19,7 @@ import TaskKanbanBoard from '@/components/team-meeting/TaskKanbanBoard'
 import RingingAnimation from '@/components/team-meeting/RingingAnimation'
 import { VersionChecker } from '@/components/VersionChecker'
 import type { TeamMeetingState, TeamMeetingAction, Team, RightPanelTab, Meeting } from '@/types/team'
+import { rich, useT } from '@/lib/i18n'
 
 const TeamSaveDialog = dynamic(
   () => import('@/components/team-meeting/TeamSaveDialog'),
@@ -206,6 +207,7 @@ interface MeetingRoomProps {
 }
 
 export default function MeetingRoom({ meetingId, teamParam }: MeetingRoomProps) {
+  const t = useT()
   const router = useRouter()
   const { agents, loading: agentsLoading } = useAgents()
   const [state, dispatch] = useReducer(meetingReducer, initialState)
@@ -559,12 +561,12 @@ export default function MeetingRoom({ meetingId, teamParam }: MeetingRoomProps) 
   if (notFound) {
     return (
       <div className="fixed inset-0 bg-gray-950 flex flex-col items-center justify-center gap-4">
-        <p className="text-sm text-gray-400">Meeting not found or has ended.</p>
+        <p className="text-sm text-gray-400">{t('Meeting not found or has ended.')}</p>
         <button
           onClick={() => router.push('/team-meeting')}
           className="text-sm px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg transition-colors"
         >
-          Back to Lobby
+          {t('Back to Lobby')}
         </button>
       </div>
     )
@@ -678,12 +680,12 @@ export default function MeetingRoom({ meetingId, teamParam }: MeetingRoomProps) 
             {showAgentPickerInMeeting && (
               <div className="fixed inset-0 z-40 bg-gray-950/90 backdrop-blur-sm flex flex-col">
                 <div className="flex items-center justify-between px-6 py-3 border-b border-gray-800">
-                  <h3 className="text-sm font-medium text-white">Add Agent to Meeting</h3>
+                  <h3 className="text-sm font-medium text-white">{t('Add Agent to Meeting')}</h3>
                   <button
                     onClick={() => setShowAgentPickerInMeeting(false)}
                     className="text-sm px-3 py-1 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded transition-colors"
                   >
-                    Done
+                    {t('Done')}
                   </button>
                 </div>
                 <div className="flex-1 overflow-auto p-6">
@@ -708,11 +710,11 @@ export default function MeetingRoom({ meetingId, teamParam }: MeetingRoomProps) 
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
               </button>
-              <h1 className="text-sm text-white font-medium">New Meeting</h1>
+              <h1 className="text-sm text-white font-medium">{t('New Meeting')}</h1>
               <div className="flex-1" />
               {state.selectedAgentIds.length > 0 && (
                 <span className="text-xs text-gray-500">
-                  {state.selectedAgentIds.length} selected
+                  {t('{n} selected', { n: state.selectedAgentIds.length })}
                 </span>
               )}
             </div>
@@ -771,18 +773,14 @@ export default function MeetingRoom({ meetingId, teamParam }: MeetingRoomProps) 
         <footer className="border-t border-gray-800 bg-gray-950 px-4 py-2 flex-shrink-0">
           <div className="flex flex-col md:flex-row justify-between items-center gap-1 md:gap-0 md:h-5">
             <p className="text-xs md:text-sm text-white leading-none">
-              <VersionChecker /> • Made with <span className="text-red-500 text-lg inline-block scale-x-125">♥</span> in Boulder Colorado
+              <VersionChecker />{' '}{rich(t('• Made with {span} in Boulder Colorado'), { span: <span className="text-red-500 text-lg inline-block scale-x-125">♥</span> })}
             </p>
             <p className="text-xs md:text-sm text-white leading-none">
-              Concept by{' '}
-              <a href="https://x.com/jkpelaez" target="_blank" rel="noopener noreferrer" className="hover:text-gray-300 transition-colors">
+              {rich(t('Concept by {a} @ {a2}. Coded by Claude'), { a: <a href="https://x.com/jkpelaez" target="_blank" rel="noopener noreferrer" className="hover:text-gray-300 transition-colors">
                 Juan Pelaez
-              </a>{' '}
-              @{' '}
-              <a href="https://23blocks.com" target="_blank" rel="noopener noreferrer" className="font-semibold text-red-500 hover:text-red-400 transition-colors">
+              </a>, a2: <a href="https://23blocks.com" target="_blank" rel="noopener noreferrer" className="font-semibold text-red-500 hover:text-red-400 transition-colors">
                 23blocks
-              </a>
-              . Coded by Claude
+              </a> })}
             </p>
           </div>
         </footer>

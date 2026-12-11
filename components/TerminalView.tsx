@@ -18,7 +18,7 @@ import MobileKeyToolbar from './MobileKeyToolbar'
 import type { Session } from '@/types/session'
 import { useToast } from '@/contexts/ToastContext'
 import { useAttachFiles } from '@/hooks/useAttachFiles'
-import { useT, getT } from '@/lib/i18n'
+import { getT, useT } from '@/lib/i18n'
 
 const LoadingSpinner = () => (
   <div className="absolute inset-0 flex items-center justify-center bg-terminal-bg">
@@ -187,7 +187,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
       // Clipboard API denied - show temporary paste input
       const input = document.createElement('textarea')
       input.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:9999;width:280px;height:80px;padding:12px;border-radius:12px;border:1px solid #4B5563;background:#1F2937;color:#E5E7EB;font-size:14px'
-      input.placeholder = 'Paste here, then tap outside...'
+      input.placeholder = getT()('Paste here, then tap outside...')
       document.body.appendChild(input)
       input.focus()
       input.addEventListener('blur', () => {

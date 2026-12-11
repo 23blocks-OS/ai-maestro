@@ -6,6 +6,7 @@ import { useHosts } from '@/hooks/useHosts'
 import type { Host } from '@/types/host'
 import type { PortableRepository } from '@/types/portable'
 import TransferAnimation from './TransferAnimation'
+import { useT } from '@/lib/i18n'
 
 interface TransferAgentDialogProps {
   agentId: string
@@ -40,6 +41,7 @@ export default function TransferAgentDialog({
   onTransferComplete,
   hostUrl
 }: TransferAgentDialogProps) {
+  const t = useT()
   const { hosts } = useHosts()
   // Base URL for API calls - empty for local, full URL for remote hosts
   const baseUrl = hostUrl || ''
@@ -106,12 +108,12 @@ export default function TransferAgentDialog({
 
   const handleTransfer = async () => {
     if (!selectedHostId || !selectedHost) {
-      setError('Please select a target host')
+      setError(t('Please select a target host'))
       return
     }
 
     setStatus('exporting')
-    setProgress('Preparing agent export...')
+    setProgress(t('Preparing agent export...'))
     setError(null)
 
     // Start animation
@@ -179,7 +181,7 @@ export default function TransferAgentDialog({
         const data = await response.json()
 
         if (!response.ok) {
-          throw new Error(data.message || data.error || 'Transfer failed')
+          throw new Error(data.message || data.error || t('Transfer failed'))
         }
 
         // Transition to arriving
@@ -192,7 +194,7 @@ export default function TransferAgentDialog({
           setTransferDetails({
             messagesImported: (stats.messagesImported?.inbox || 0) + (stats.messagesImported?.sent || 0),
             reposCloned: stats.repositoriesCloned || 0,
-            dbSize: stats.databaseImported ? 'Imported' : undefined
+            dbSize: stats.databaseImported ? t('Imported') : undefined
           })
         }
 
@@ -210,19 +212,19 @@ export default function TransferAgentDialog({
     } catch (err) {
       clearInterval(packingInterval)
       setAnimationPhase('error')
-      setError(err instanceof Error ? err.message : 'Transfer failed')
+      setError(err instanceof Error ? err.message : t('Transfer failed'))
       setStatus('error')
     }
   }
 
   const getStatusMessage = () => {
     switch (status) {
-      case 'exporting': return 'Exporting agent data...'
-      case 'transferring': return 'Transferring to target host...'
-      case 'importing': return 'Importing on target host...'
-      case 'cleaning': return 'Cleaning up source agent...'
-      case 'complete': return 'Transfer complete!'
-      case 'error': return 'Transfer failed'
+      case 'exporting': return t('Exporting agent data...')
+      case 'transferring': return t('Transferring to target host...')
+      case 'importing': return t('Importing on target host...')
+      case 'cleaning': return t('Cleaning up source agent...')
+      case 'complete': return t('Transfer complete!')
+      case 'error': return t('Transfer failed')
       default: return ''
     }
   }
@@ -231,8 +233,8 @@ export default function TransferAgentDialog({
 
   // Show the animated transfer screen when in progress or complete
   if (isInProgress || status === 'complete' || status === 'error') {
-    const currentHostName = 'This machine'
-    const targetHostName = selectedHost?.name || 'Target'
+    const currentHostName = t('This machine')
+    const targetHostName = selectedHost?.name || t('Target')
 
     return (
       <>
@@ -255,7 +257,7 @@ export default function TransferAgentDialog({
               onClick={onClose}
               className="px-8 py-3 bg-gray-800 hover:bg-gray-700 text-white rounded-full font-medium shadow-xl transition-all border border-gray-700"
             >
-              {status === 'complete' ? 'Done' : 'Close'}
+              {status === 'complete' ? t('Done') : t('Close')}
             </button>
           </div>
         )}
@@ -273,7 +275,7 @@ export default function TransferAgentDialog({
               <Send className="w-5 h-5 text-blue-400" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-gray-100">Transfer Agent</h2>
+              <h2 className="text-lg font-semibold text-gray-100">{t('Transfer Agent')}</h2>
               <p className="text-sm text-gray-400">
                 {agentDisplayName || agentAlias}
               </p>
@@ -293,12 +295,12 @@ export default function TransferAgentDialog({
           {/* Target Host Selection */}
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Target Host
+                  {t('Target Host')}
                 </label>
                 {availableHosts.length === 0 ? (
                   <div className="p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
                     <p className="text-sm text-yellow-400">
-                      No other hosts available. Add remote hosts in Settings to enable transfers.
+                      {t('No other hosts available. Add remote hosts in Settings to enable transfers.')}
                     </p>
                   </div>
                 ) : (
@@ -330,7 +332,7 @@ export default function TransferAgentDialog({
               {/* Transfer Mode */}
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Transfer Mode
+                  {t('Transfer Mode')}
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <button
@@ -344,9 +346,9 @@ export default function TransferAgentDialog({
                     <Copy className={`w-6 h-6 ${mode === 'clone' ? 'text-blue-400' : 'text-gray-400'}`} />
                     <div className="text-center">
                       <div className={`font-medium ${mode === 'clone' ? 'text-blue-300' : 'text-gray-300'}`}>
-                        Clone
+                        {t('Clone')}
                       </div>
-                      <div className="text-xs text-gray-500">Keep original</div>
+                      <div className="text-xs text-gray-500">{t('Keep original')}</div>
                     </div>
                   </button>
                   <button
@@ -360,9 +362,9 @@ export default function TransferAgentDialog({
                     <ArrowRight className={`w-6 h-6 ${mode === 'move' ? 'text-orange-400' : 'text-gray-400'}`} />
                     <div className="text-center">
                       <div className={`font-medium ${mode === 'move' ? 'text-orange-300' : 'text-gray-300'}`}>
-                        Move
+                        {t('Move')}
                       </div>
-                      <div className="text-xs text-gray-500">Delete original</div>
+                      <div className="text-xs text-gray-500">{t('Delete original')}</div>
                     </div>
                   </button>
                 </div>
@@ -371,7 +373,7 @@ export default function TransferAgentDialog({
               {/* New Alias (optional) */}
               <div>
                 <label htmlFor="new-alias" className="block text-sm font-medium text-gray-300 mb-2">
-                  New Alias <span className="text-gray-500">(optional)</span>
+                  {t('New Alias')}{' '}<span className="text-gray-500">{t('(optional)')}</span>
                 </label>
                 <input
                   id="new-alias"
@@ -382,7 +384,7 @@ export default function TransferAgentDialog({
                   className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
                 />
                 <p className="text-xs text-gray-500 mt-1">
-                  Leave empty to keep the same alias (may be auto-renamed if it conflicts)
+                  {t('Leave empty to keep the same alias (may be auto-renamed if it conflicts)')}
                 </p>
               </div>
 
@@ -391,17 +393,17 @@ export default function TransferAgentDialog({
                 <label className="block text-sm font-medium text-gray-300 mb-2">
                   <div className="flex items-center gap-2">
                     <FolderGit2 className="w-4 h-4" />
-                    Git Repositories
+                    {t('Git Repositories')}
                   </div>
                 </label>
                 {loadingRepos ? (
                   <div className="p-3 bg-gray-800 border border-gray-700 rounded-lg flex items-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin text-gray-400" />
-                    <span className="text-sm text-gray-400">Detecting repositories...</span>
+                    <span className="text-sm text-gray-400">{t('Detecting repositories...')}</span>
                   </div>
                 ) : repositories.length === 0 ? (
                   <div className="p-3 bg-gray-800 border border-gray-700 rounded-lg">
-                    <p className="text-sm text-gray-500">No git repositories detected</p>
+                    <p className="text-sm text-gray-500">{t('No git repositories detected')}</p>
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -414,8 +416,8 @@ export default function TransferAgentDialog({
                         className="w-4 h-4 rounded bg-gray-700 border-gray-600 text-blue-500 focus:ring-blue-500 focus:ring-offset-gray-900"
                       />
                       <div className="flex-1">
-                        <span className="text-sm font-medium text-gray-200">Clone repositories on target</span>
-                        <p className="text-xs text-gray-500">Git clone the repos to the same paths on the new host</p>
+                        <span className="text-sm font-medium text-gray-200">{t('Clone repositories on target')}</span>
+                        <p className="text-xs text-gray-500">{t('Git clone the repos to the same paths on the new host')}</p>
                       </div>
                     </label>
 
@@ -432,7 +434,7 @@ export default function TransferAgentDialog({
                               {repo.name}
                               {repo.isPrimary && (
                                 <span className="px-1.5 py-0.5 text-xs bg-blue-500/20 text-blue-400 rounded">
-                                  primary
+                                  {t('primary')}
                                 </span>
                               )}
                             </div>
@@ -458,8 +460,7 @@ export default function TransferAgentDialog({
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-orange-400 mt-0.5" />
                 <p className="text-sm text-orange-300">
-                  Move mode will delete the agent from this host after successful transfer.
-                  Messages and work history will be transferred to the new host.
+                  {t('Move mode will delete the agent from this host after successful transfer. Messages and work history will be transferred to the new host.')}
                 </p>
               </div>
             </div>
@@ -472,7 +473,7 @@ export default function TransferAgentDialog({
             onClick={onClose}
             className="px-5 py-2.5 text-gray-400 hover:text-gray-200 transition-colors"
           >
-            Cancel
+            {t('Cancel')}
           </button>
           <button
             onClick={handleTransfer}
@@ -480,7 +481,7 @@ export default function TransferAgentDialog({
             className="px-5 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all font-medium flex items-center gap-2"
           >
             <Send className="w-4 h-4" />
-            {mode === 'move' ? 'Move Agent' : 'Clone Agent'}
+            {mode === 'move' ? t('Move Agent') : t('Clone Agent')}
           </button>
         </div>
       </div>

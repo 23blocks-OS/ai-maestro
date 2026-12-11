@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react'
 import { Download, Calendar, FileText, X, CheckCircle, AlertCircle, Loader2, Settings } from 'lucide-react'
 import { useTranscriptExport } from '@/hooks/useTranscriptExport'
 import type { ExportType, ExportJob } from '@/types/export'
+import { getT, msg, useT } from '@/lib/i18n'
 
 interface TranscriptExportProps {
   agentId: string
@@ -12,12 +13,15 @@ interface TranscriptExportProps {
   className?: string
 }
 
+const STATUSES: Record<string, string> = { pending: msg('pending'), processing: msg('processing'), completed: msg('completed'), failed: msg('failed'), cancelled: msg('cancelled') }
+
 export default function TranscriptExport({ 
   agentId, 
   agentName, 
   onExportComplete,
   className = '' 
 }: TranscriptExportProps) {
+  const t = useT()
   const [format, setFormat] = useState<ExportType>('markdown')
   const [startDate, setStartDate] = useState<string>('')
   const [endDate, setEndDate] = useState<string>('')
@@ -51,7 +55,7 @@ export default function TranscriptExport({
   
   // Handle cancel
   const handleCancel = useCallback((jobId: string) => {
-    if (confirm('Are you sure you want to cancel this export?')) {
+    if (confirm(getT()('Are you sure you want to cancel this export?'))) {
       cancelJob(jobId)
     }
   }, [cancelJob])
@@ -72,7 +76,7 @@ export default function TranscriptExport({
     const labels = {
       json: 'JSON',
       markdown: 'Markdown',
-      plaintext: 'Plain Text',
+      plaintext: t('Plain Text'),
       csv: 'CSV'
     }
     return labels[type] || labels.json
@@ -97,13 +101,13 @@ export default function TranscriptExport({
           {getFormatIcon(job.type)}
           <div>
             <h4 className="text-sm font-medium text-gray-100">
-              {getFormatLabel(job.type)} Export
+              {t('{format} Export', { format: getFormatLabel(job.type) })}
             </h4>
             <p className="text-xs text-gray-500">{job.agentName || agentName}</p>
           </div>
         </div>
         <span className={`px-2 py-1 rounded text-xs font-medium ${getStatusColor(job.status)}`}>
-          {job.status}
+          {t(STATUSES[job.status] ?? job.status)}
         </span>
       </div>
       
@@ -118,7 +122,7 @@ export default function TranscriptExport({
           </div>
           <div className="flex justify-between mt-1">
             <span className="text-xs text-gray-400">
-              {job.status === 'processing' ? 'Processing...' : 'Queued...'}
+              {job.status === 'processing' ? t('Processing...') : t('Queued...')}
             </span>
             <span className="text-xs text-gray-400">{job.progress}%</span>
           </div>
@@ -130,14 +134,14 @@ export default function TranscriptExport({
         <div className="mb-3 p-3 bg-green-900/20 border border-green-800 rounded-md">
           <div className="flex items-center gap-2 text-green-400">
             <CheckCircle className="w-4 h-4" />
-            <span className="text-sm font-medium">Export Complete</span>
+            <span className="text-sm font-medium">{t('Export Complete')}</span>
           </div>
           <p className="text-xs text-gray-400 mt-1">
-            File saved to: <code className="bg-gray-800 px-1 rounded ml-1">{job.filePath}</code>
+            {t('File saved to:')}{' '}<code className="bg-gray-800 px-1 rounded ml-1">{job.filePath}</code>
           </p>
           {job.completedAt && (
             <p className="text-xs text-gray-500 mt-1">
-              Completed at: {new Date(job.completedAt).toLocaleString()}
+              {t('Completed at: {date}', { date: new Date(job.completedAt).toLocaleString(t.locale()) })}
             </p>
           )}
         </div>
@@ -148,7 +152,7 @@ export default function TranscriptExport({
         <div className="mb-3 p-3 bg-red-900/20 border border-red-800 rounded-md">
           <div className="flex items-center gap-2 text-red-400 mb-1">
             <AlertCircle className="w-4 h-4" />
-            <span className="text-sm font-medium">Export Failed</span>
+            <span className="text-sm font-medium">{t('Export Failed')}</span>
           </div>
           <p className="text-xs text-gray-400">{job.errorMessage}</p>
         </div>
@@ -157,14 +161,14 @@ export default function TranscriptExport({
       {/* Actions */}
       <div className="flex justify-between items-center">
         <p className="text-xs text-gray-500">
-          Created: {new Date(job.createdAt).toLocaleString()}
+          {t('Created: {date}', { date: new Date(job.createdAt).toLocaleString(t.locale()) })}
         </p>
         {(job.status === 'pending' || job.status === 'processing') && (
           <button
             onClick={() => handleCancel(job.id)}
             className="px-3 py-1.5 text-xs text-red-400 hover:text-red-300 hover:bg-red-900/30 rounded transition-colors"
           >
-            Cancel
+            {t('Cancel')}
           </button>
         )}
         {job.status === 'failed' && (
@@ -172,7 +176,7 @@ export default function TranscriptExport({
             onClick={handleExport}
             className="px-3 py-1.5 text-xs text-blue-400 hover:text-blue-300 hover:bg-blue-900/30 rounded transition-colors"
           >
-            Retry
+            {t('Retry')}
           </button>
         )}
       </div>
@@ -183,13 +187,13 @@ export default function TranscriptExport({
     <div className={`flex flex-col ${className}`}>
       {/* Export Header */}
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-lg font-semibold text-gray-100">Export Transcript</h3>
+        <h3 className="text-lg font-semibold text-gray-100">{t('Export Transcript')}</h3>
         <button
           onClick={() => setShowOptions(!showOptions)}
           className={`p-2 rounded-lg transition-colors ${
             showOptions ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'
           }`}
-          title="Toggle export options"
+          title={t('Toggle export options')}
         >
           <Settings className="w-5 h-5" />
         </button>
@@ -199,7 +203,7 @@ export default function TranscriptExport({
       {showOptions && (
         <div className="mb-4 p-4 bg-gray-800 rounded-lg border border-gray-700">
           <div className="flex items-center justify-between mb-3">
-            <h4 className="text-sm font-medium text-gray-200">Export Options</h4>
+            <h4 className="text-sm font-medium text-gray-200">{t('Export Options')}</h4>
             <button
               onClick={() => setShowOptions(false)}
               className="text-gray-400 hover:text-gray-200 transition-colors"
@@ -212,7 +216,7 @@ export default function TranscriptExport({
             {/* Format Selection */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">
-                Export Format
+                {t('Export Format')}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {(Object.keys({
@@ -241,7 +245,7 @@ export default function TranscriptExport({
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Start Date (Optional)
+                  {t('Start Date (Optional)')}
                 </label>
                 <div className="relative">
                   <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -256,7 +260,7 @@ export default function TranscriptExport({
               
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  End Date (Optional)
+                  {t('End Date (Optional)')}
                 </label>
                 <div className="relative">
                   <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -279,7 +283,7 @@ export default function TranscriptExport({
                   onChange={(e) => setIncludeMetadata(e.target.checked)}
                   className="w-4 h-4 rounded border-gray-600 text-blue-500 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 bg-gray-900"
                 />
-                <span className="text-sm text-gray-300">Include message metadata</span>
+                <span className="text-sm text-gray-300">{t('Include message metadata')}</span>
               </label>
               
               <label className="flex items-center gap-2 cursor-pointer">
@@ -289,14 +293,14 @@ export default function TranscriptExport({
                   onChange={(e) => setIncludeTimestamps(e.target.checked)}
                   className="w-4 h-4 rounded border-gray-600 text-blue-500 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 bg-gray-900"
                 />
-                <span className="text-sm text-gray-300">Include timestamps</span>
+                <span className="text-sm text-gray-300">{t('Include timestamps')}</span>
               </label>
             </div>
             
             {/* Max Messages */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">
-                Max Messages (0 = no limit)
+                {t('Max Messages (0 = no limit)')}
               </label>
               <input
                 type="number"
@@ -321,12 +325,12 @@ export default function TranscriptExport({
         {loading ? (
           <>
             <Loader2 className="w-5 h-5 animate-spin" />
-            Starting Export...
+            {t('Starting Export...')}
           </>
         ) : (
           <>
             <Download className="w-5 h-5" />
-            Export Transcript
+            {t('Export Transcript')}
           </>
         )}
       </button>
@@ -344,7 +348,7 @@ export default function TranscriptExport({
       {/* Active Jobs */}
       {activeJobs.length > 0 && (
         <div className="mb-4">
-          <h4 className="text-sm font-medium text-gray-200 mb-3">Active Exports</h4>
+          <h4 className="text-sm font-medium text-gray-200 mb-3">{t('Active Exports')}</h4>
           <div className="space-y-2">
             {activeJobs.map(renderJob)}
           </div>
@@ -355,7 +359,7 @@ export default function TranscriptExport({
       {jobs.length > activeJobs.length && (
         <div>
           <h4 className="text-sm font-medium text-gray-200 mb-3">
-            Recent Exports ({jobs.length - activeJobs.length})
+            {t('Recent Exports ({n})', { n: jobs.length - activeJobs.length })}
           </h4>
           <div className="space-y-2">
             {jobs.filter(job => !activeJobs.includes(job)).slice(0, 5).map(renderJob)}
@@ -367,8 +371,8 @@ export default function TranscriptExport({
       {jobs.length === 0 && (
         <div className="text-center py-8 text-gray-500">
           <Download className="w-12 h-12 mx-auto mb-2 text-gray-600" />
-          <p>No exports yet</p>
-          <p className="text-sm mt-1">Configure options above and click Export to start</p>
+          <p>{t('No exports yet')}</p>
+          <p className="text-sm mt-1">{t('Configure options above and click Export to start')}</p>
         </div>
       )}
     </div>

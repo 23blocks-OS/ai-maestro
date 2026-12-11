@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import type { TaskWithDeps, TaskStatus } from '@/types/task'
+import { getT } from '@/lib/i18n'
 
 export type TaskUpdates = {
   subject?: string; description?: string; status?: TaskStatus; assigneeAgentId?: string | null
@@ -48,12 +49,12 @@ export function useTasks(teamId: string | null): UseTasksResult {
     if (!teamId) return
     try {
       const res = await fetch(`/api/teams/${teamId}/tasks`)
-      if (!res.ok) throw new Error('Failed to fetch tasks')
+      if (!res.ok) throw new Error(getT()('Failed to fetch tasks'))
       const data = await res.json()
       setTasks(data.tasks || [])
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch tasks')
+      setError(err instanceof Error ? err.message : getT()('Failed to fetch tasks'))
     }
   }, [teamId])
 
@@ -83,7 +84,7 @@ export function useTasks(teamId: string | null): UseTasksResult {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     })
-    if (!res.ok) throw new Error('Failed to create task')
+    if (!res.ok) throw new Error(getT()('Failed to create task'))
     await fetchTasks()
   }, [teamId, fetchTasks])
 
@@ -98,7 +99,7 @@ export function useTasks(teamId: string | null): UseTasksResult {
     })
     if (!res.ok) {
       await fetchTasks() // Revert optimistic update
-      throw new Error('Failed to update task')
+      throw new Error(getT()('Failed to update task'))
     }
     const data = await res.json()
     await fetchTasks() // Refresh to get resolved deps
@@ -112,7 +113,7 @@ export function useTasks(teamId: string | null): UseTasksResult {
     const res = await fetch(`/api/teams/${teamId}/tasks/${taskId}`, { method: 'DELETE' })
     if (!res.ok) {
       await fetchTasks() // Revert
-      throw new Error('Failed to delete task')
+      throw new Error(getT()('Failed to delete task'))
     }
   }, [teamId, fetchTasks])
 
@@ -127,7 +128,7 @@ export function useTasks(teamId: string | null): UseTasksResult {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ author: { kind: 'operator' }, text, deliver }),
     })
-    if (!res.ok) throw new Error('Could not save the comment')
+    if (!res.ok) throw new Error(getT()('Could not save the comment'))
     const data = await res.json()
     await fetchTasks()
     return { delivered: data.delivered, reason: data.reason }

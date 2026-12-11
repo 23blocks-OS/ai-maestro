@@ -1124,7 +1124,7 @@ export function heartbeat(
   // A remote agent (another machine) presents the value of its hostTokenSecret as the same bearer. Its expected
   // value is in the vault, which is async: only this case answers with a promise (callers await the result).
   if (agent && isRemoteAgent(agent)) {
-    const picked = async () => (await import('@/services/agents-core-service')).finishRemoteRotation(agent.id)
+    const picked = async (since: string) => (await import('@/services/agents-core-service')).finishRemoteRotation(agent.id, since)
     return checkRemoteAgentBearer(agent, authorization, undefined, picked).then(refused =>
       refused ? serviceError(refused.status === 401 ? 'unauthorized' : refused.status === 403 ? 'forbidden' : 'internal_error', refused.error, refused.status)
         : recordRemoteHeartbeat(agent, claudeSessionId, credentialSeen, report))

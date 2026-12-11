@@ -461,8 +461,11 @@ export async function checkRemoteAgentBearer(
   agent: Pick<Agent, 'deployment' | 'name' | 'id'> | null | undefined,
   authorization: string | null | undefined,
   getSecret: RemoteClientDeps['getSecret'] = vaultGetSecret,
-  /** Called when the agent presents the new host token while a rotation record exists: it has picked them up (F154) */
-  onNewToken?: () => unknown
+  /**
+   * Called with the rotation's `since` when it ends (F154): the agent presented the new host token, or the
+   * rotation is past its deadline. Never for the old token, nor while the new one is not written yet.
+   */
+  onNewToken?: (since: string) => unknown
 ): Promise<{ status: number; error: string } | null> {
   if (!agent || !isRemoteAgent(agent)) return null
   let name: string
@@ -480,14 +483,16 @@ export async function checkRemoteAgentBearer(
     console.error(`[Remote agent] heartbeat for ${agent.name || agent.id} refused: ${(err as Error).message}`)
     return { status: 503, error: 'The host cannot read this agent\'s token from its vault' }
   }
-  if (sameToken(presented, expected)) {
-    if (onNewToken && (agent.deployment.cloud as { rotation?: unknown } | undefined)?.rotation) await onNewToken()
-    return null
-  }
-  // During a rotation the agent may still run with the old host token
-  if (pendingRotation(agent)) {
-    const old = await getSecret!(previousTokenNames(agent.id).hostTokenSecret).catch(() => null)
-    if (old && sameToken(presented, old)) return null
-  }
-  return { status: 401, error: 'Invalid bearer token' }
+  const record = (agent.deployment.cloud as { rotation?: Partial<RemoteRotation> } | undefined)?.rotation
+  if (!record) return sameToken(presented, expected) ? null : { status: 401, error: 'Invalid bearer token' }
+  // A rotation: the old host token is compared first, so a token still in both entries (the new one not written
+  // yet) never ends it. Old is accepted only until the deadline.
+  const pending = !!pendingRotation(agent)
+  const old = await getSecret!(previousTokenNames(agent.id).hostTokenSecret).catch(() => null)
+  const since = typeof record.since === 'string' ? record.since : ''
+  if (!pending && onNewToken) await onNewToken(since) // past the deadline: the old entries go
+  if (old && sameToken(presented, old)) return pending ? null : { status: 401, error: 'Invalid bearer token' }
+  if (!sameToken(presented, expected)) return { status: 401, error: 'Invalid bearer token' }
+  if (pending && onNewToken && !(old && sameToken(expected, old))) await onNewToken(since)
+  return null
 }

@@ -5,6 +5,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [0.107.92] - 2026-12-11
 
+### Changed
+- **A card that waits on you says `operator`** — the API said `waitingOn: "juan"` and `waitingOnJuan`, one person's name in everyone's contract. It is now `operator` and `waitingOnOperator`. `juan` is still accepted, and cards saved with it are read as `operator`.
+
 ### Fixed
 - **A remote agent shows what it is doing** (B059) — an agent on a machine of its own never reached AI Maestro with its status, and showed as Working once a minute whatever it did. Its hook now reports through its heartbeat, and `GET /api/sessions/activity` lists it. Rebuild the agent image to get it.
 - **A container or remote agent shows online seconds after a wake, not a minute** (B060) — its first check-in failed when the agent started before AI Maestro, and the next one came 60 seconds later. It now tries again after 1, 2, 4 and up to 32 seconds. Rebuild the agent image to get it.

@@ -5,6 +5,7 @@ import { Plus, ChevronDown, ChevronUp } from 'lucide-react'
 import type { Agent } from '@/types/agent'
 import type { TaskWithDeps } from '@/types/task'
 import DependencyPicker from './DependencyPicker'
+import { useT } from '@/lib/i18n'
 
 interface TaskCreateFormProps {
   agents: Agent[]
@@ -13,6 +14,7 @@ interface TaskCreateFormProps {
 }
 
 export default function TaskCreateForm({ agents, existingTasks, onCreateTask }: TaskCreateFormProps) {
+  const t = useT()
   const [subject, setSubject] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [description, setDescription] = useState('')
@@ -58,7 +60,7 @@ export default function TaskCreateForm({ agents, existingTasks, onCreateTask }: 
           value={subject}
           onChange={e => setSubject(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Add a task..."
+          placeholder={t('Add a task...')}
           className="flex-1 text-sm bg-transparent text-gray-200 placeholder-gray-600 focus:outline-none"
           autoFocus
         />
@@ -67,7 +69,7 @@ export default function TaskCreateForm({ agents, existingTasks, onCreateTask }: 
             type="button"
             onClick={() => setExpanded(!expanded)}
             className="p-1 text-gray-500 hover:text-gray-300 transition-colors"
-            title={expanded ? 'Less options' : 'More options'}
+            title={expanded ? t('Less options') : t('More options')}
           >
             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
@@ -76,13 +78,13 @@ export default function TaskCreateForm({ agents, existingTasks, onCreateTask }: 
 
       {/* Assignee - always visible */}
       <div>
-        <label className="text-[10px] text-gray-500 uppercase tracking-wider mb-1 block">Assign to</label>
+        <label className="text-[10px] text-gray-500 uppercase tracking-wider mb-1 block">{t('Assign to')}</label>
         <select
           value={assigneeAgentId}
           onChange={e => setAssigneeAgentId(e.target.value)}
           className="w-full text-sm bg-gray-800/60 text-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-emerald-600 border border-gray-700 appearance-none cursor-pointer"
         >
-          <option value="">Unassigned</option>
+          <option value="">{t('Unassigned')}</option>
           {agents.map(a => (
             <option key={a.id} value={a.id}>
               {a.label || a.name || a.id.slice(0, 8)}
@@ -94,11 +96,11 @@ export default function TaskCreateForm({ agents, existingTasks, onCreateTask }: 
       {expanded && subject.trim() && (
         <div className="space-y-3">
           <div>
-            <label className="text-[10px] text-gray-500 uppercase tracking-wider mb-1 block">Description</label>
+            <label className="text-[10px] text-gray-500 uppercase tracking-wider mb-1 block">{t('Description')}</label>
             <textarea
               value={description}
               onChange={e => setDescription(e.target.value)}
-              placeholder="Optional details..."
+              placeholder={t('Optional details...')}
               rows={2}
               className="w-full text-sm bg-gray-800/60 text-gray-300 placeholder-gray-600 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-emerald-600 border border-gray-700"
             />
@@ -121,7 +123,7 @@ export default function TaskCreateForm({ agents, existingTasks, onCreateTask }: 
             disabled={submitting}
             className="text-sm px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-colors disabled:opacity-50"
           >
-            {submitting ? 'Adding...' : 'Add Task'}
+            {submitting ? t('Adding...') : t('Add Task')}
           </button>
         </div>
       )}

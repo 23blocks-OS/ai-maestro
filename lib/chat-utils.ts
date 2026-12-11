@@ -5,6 +5,7 @@
  * - Path shortening
  */
 
+import { getT } from '@/lib/i18n/languages'
 // ── Types ─────────────────────────────────────────────────────────
 
 interface ContentBlock {
@@ -273,16 +274,17 @@ export interface ChatDivider {
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
 
 export function dayLabel(timestamp: string, now = new Date()): string {
+  const t = getT()
   const date = new Date(timestamp)
   const days = Math.round((dayStart(now) - dayStart(date)) / 86400000)
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  if (days > 1 && days < 7) return date.toLocaleDateString(undefined, { weekday: 'long' })
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
+  if (days === 0) return t('Today')
+  if (days === 1) return t('Yesterday')
+  if (days > 1 && days < 7) return date.toLocaleDateString(t.locale(), { weekday: 'long' })
+  return date.toLocaleDateString(t.locale(), { month: 'short', day: 'numeric', ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })
 }
 
 export function messageTime(timestamp?: string): string {
-  return timestamp ? new Date(timestamp).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''
+  return timestamp ? new Date(timestamp).toLocaleTimeString(getT().locale(), { hour: 'numeric', minute: '2-digit' }) : ''
 }
 
 /** A key that finds a message again after search: the uuid, or its time when the program writes none. */

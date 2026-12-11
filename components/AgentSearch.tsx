@@ -4,7 +4,7 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import { Search, Filter, X, ChevronDown, ChevronUp, AlertCircle, FileText, MessageSquare, Zap } from 'lucide-react'
 import { useAgentSearch } from '@/hooks/useAgentSearch'
 import type { HighlightedSearchResult } from '@/types/search'
-import { useT, rich } from '@/lib/i18n'
+import { useT, rich, getT } from '@/lib/i18n'
 
 interface AgentSearchProps {
   agentId: string
@@ -107,7 +107,7 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
           {getResultTypeBadge(result)}
         </div>
         <span className="text-xs text-gray-500">
-          {new Date(result.ts * 1000).toLocaleString()}
+          {new Date(result.ts * 1000).toLocaleString(getT().locale())}
         </span>
       </div>
       <div

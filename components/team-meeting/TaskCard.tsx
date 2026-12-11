@@ -2,6 +2,7 @@
 
 import { Archive, Circle, CheckCircle2, PlayCircle, Eye, Hourglass, Lock, User } from 'lucide-react'
 import type { TaskWithDeps, TaskStatus } from '@/types/task'
+import { useT } from '@/lib/i18n'
 
 interface TaskCardProps {
   task: TaskWithDeps
@@ -19,6 +20,7 @@ const statusConfig: Record<TaskStatus, { icon: typeof Circle; color: string; bg:
 }
 
 export default function TaskCard({ task, onSelect, onStatusChange }: TaskCardProps) {
+  const t = useT()
   const config = statusConfig[task.status]
   const StatusIcon = config.icon
 
@@ -46,7 +48,7 @@ export default function TaskCard({ task, onSelect, onStatusChange }: TaskCardPro
         onClick={handleStatusClick}
         disabled={task.isBlocked}
         className={`mt-0.5 flex-shrink-0 ${config.color} hover:opacity-80 transition-opacity ${task.isBlocked ? 'cursor-not-allowed' : ''}`}
-        title={task.isBlocked ? 'Blocked by dependencies' : `Status: ${task.status}`}
+        title={task.isBlocked ? t('Blocked by dependencies') : t('Status: {status}', { status: task.status })}
       >
         {task.isBlocked ? (
           <Lock className="w-4 h-4 text-amber-500" />
@@ -69,12 +71,12 @@ export default function TaskCard({ task, onSelect, onStatusChange }: TaskCardPro
           )}
           {task.blockedBy.length > 0 && (
             <span className="text-[10px] text-amber-500/70">
-              {task.blockedBy.length} dep{task.blockedBy.length > 1 ? 's' : ''}
+              {t.n(task.blockedBy.length, '{n} dep', '{n} deps')}
             </span>
           )}
           {task.blocks.length > 0 && (
             <span className="text-[10px] text-blue-500/70">
-              blocks {task.blocks.length}
+              {t('blocks {n}', { n: task.blocks.length })}
             </span>
           )}
         </div>

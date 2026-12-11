@@ -6,6 +6,7 @@ import { QUADRANTS, quadrantOf, type Quadrant, type TaskWithDeps } from '@/types
 import { waitingLabel } from '@/components/team-meeting/KanbanCard'
 import { DueBadge, OwnersLine, ownerLabels } from '@/components/team-meeting/DueAndOwners'
 import { sortByDue } from '@/lib/task-due'
+import { useT, msg } from '@/lib/i18n'
 
 /** A card on the matrix; the mesh-wide view adds the agent (and host) it belongs to */
 export type MatrixCard = TaskWithDeps & { agentName?: string; hostName?: string }
@@ -21,13 +22,14 @@ interface MatrixViewProps<T extends MatrixCard> {
 
 // Rows are Important / Not important, columns are Urgent / Not urgent (the usual Eisenhower layout)
 const LAYOUT: Array<{ q: Quadrant; tone: string; dot: string; hint: string }> = [
-  { q: 'q1', tone: 'border-red-500/30 bg-red-950/10', dot: 'bg-red-400', hint: 'Urgent and important' },
-  { q: 'q2', tone: 'border-blue-500/30 bg-blue-950/10', dot: 'bg-blue-400', hint: 'Important, not urgent' },
-  { q: 'q3', tone: 'border-amber-500/30 bg-amber-950/10', dot: 'bg-amber-400', hint: 'Urgent, not important' },
-  { q: 'q4', tone: 'border-gray-600/40 bg-gray-900/40', dot: 'bg-gray-500', hint: 'Neither' },
+  { q: 'q1', tone: 'border-red-500/30 bg-red-950/10', dot: 'bg-red-400', hint: msg('Urgent and important') },
+  { q: 'q2', tone: 'border-blue-500/30 bg-blue-950/10', dot: 'bg-blue-400', hint: msg('Important, not urgent') },
+  { q: 'q3', tone: 'border-amber-500/30 bg-amber-950/10', dot: 'bg-amber-400', hint: msg('Urgent, not important') },
+  { q: 'q4', tone: 'border-gray-600/40 bg-gray-900/40', dot: 'bg-gray-500', hint: msg('Neither') },
 ]
 
 function CardChip<T extends MatrixCard>({ card, showAgent, onSelect }: { card: T; showAgent?: boolean; onSelect: (c: T) => void }) {
+  const t = useT()
   const waiting = card.status === 'waiting'
   const unsent = card.comments?.some(c => c.author.kind === 'operator' && !c.deliveredAt)
   return (
@@ -51,7 +53,7 @@ function CardChip<T extends MatrixCard>({ card, showAgent, onSelect }: { card: T
             <User className="w-2.5 h-2.5 flex-shrink-0" />{card.agentName}
           </span>
         )}
-        {unsent && <span title="An instruction has not reached the agent yet"><AlertCircle className="w-3 h-3 text-red-400" /></span>}
+        {unsent && <span title={t('An instruction has not reached the agent yet')}><AlertCircle className="w-3 h-3 text-red-400" /></span>}
         {(card.comments?.length || 0) > 0 && <span className="flex items-center gap-0.5"><MessageSquare className="w-2.5 h-2.5" />{card.comments!.length}</span>}
       </div>
       {ownerLabels(card).length > 0 && <div className="mt-1 min-w-0"><OwnersLine card={card} /></div>}
@@ -76,6 +78,7 @@ function DropZone({ over, setOver, onDropCard, className, children, testId }: {
 }
 
 export default function MatrixView<T extends MatrixCard>({ cards, onPlace, onSelect, showAgent }: MatrixViewProps<T>) {
+  const t = useT()
   const [over, setOver] = useState<string | null>(null)
   const byId = new Map(cards.map(c => [c.id, c]))
   const place = async (id: string, q: Quadrant | null) => {
@@ -92,14 +95,14 @@ export default function MatrixView<T extends MatrixCard>({ cards, onPlace, onSel
       <div className="md:flex-1 flex flex-col min-w-0 md:min-h-0">
         {/* Column headings */}
         <div className="hidden md:grid grid-cols-2 gap-2.5 mb-1.5 pl-6">
-          <div className="text-[10px] uppercase tracking-wider text-gray-500 text-center">Urgent</div>
-          <div className="text-[10px] uppercase tracking-wider text-gray-500 text-center">Not urgent</div>
+          <div className="text-[10px] uppercase tracking-wider text-gray-500 text-center">{t('Urgent')}</div>
+          <div className="text-[10px] uppercase tracking-wider text-gray-500 text-center">{t('Not urgent')}</div>
         </div>
         <div className="md:flex-1 flex gap-1.5 md:min-h-0">
           {/* Row headings */}
           <div className="hidden md:flex flex-col gap-2.5 w-4 flex-shrink-0">
-            <div className="flex-1 flex items-center justify-center"><span className="text-[10px] uppercase tracking-wider text-gray-500 [writing-mode:vertical-rl] rotate-180">Important</span></div>
-            <div className="flex-1 flex items-center justify-center"><span className="text-[10px] uppercase tracking-wider text-gray-500 [writing-mode:vertical-rl] rotate-180">Not important</span></div>
+            <div className="flex-1 flex items-center justify-center"><span className="text-[10px] uppercase tracking-wider text-gray-500 [writing-mode:vertical-rl] rotate-180">{t('Important')}</span></div>
+            <div className="flex-1 flex items-center justify-center"><span className="text-[10px] uppercase tracking-wider text-gray-500 [writing-mode:vertical-rl] rotate-180">{t('Not important')}</span></div>
           </div>
           <div className="flex-1 grid grid-cols-1 md:grid-cols-2 md:grid-rows-2 gap-2.5 md:min-h-0 min-w-0">
             {LAYOUT.map(({ q, tone, dot, hint }) => {
@@ -109,13 +112,13 @@ export default function MatrixView<T extends MatrixCard>({ cards, onPlace, onSel
                   className={`flex flex-col md:min-h-0 rounded-xl border transition-colors ${tone}`} testId={`quadrant-${q}`}>
                   <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-800/50" title={hint}>
                     <span className={`w-2 h-2 rounded-full ${dot}`} />
-                    <span className="text-xs font-medium text-gray-200">{QUADRANTS[q].label}</span>
+                    <span className="text-xs font-medium text-gray-200">{t(QUADRANTS[q].label)}</span>
                     <span className="text-[10px] text-gray-500 bg-gray-800/80 rounded-full px-1.5">{list.length}</span>
                     <span className="md:hidden text-[10px] text-gray-500 truncate">{hint}</span>
                   </div>
                   <div className="md:flex-1 md:overflow-y-auto p-2 space-y-2 md:min-h-0">
                     {list.map(c => <CardChip key={c.id} card={c} showAgent={showAgent} onSelect={onSelect} />)}
-                    {list.length === 0 && <p className="text-[11px] text-gray-600 text-center pt-4">Drop a card here</p>}
+                    {list.length === 0 && <p className="text-[11px] text-gray-600 text-center pt-4">{t('Drop a card here')}</p>}
                   </div>
                 </DropZone>
               )
@@ -127,13 +130,13 @@ export default function MatrixView<T extends MatrixCard>({ cards, onPlace, onSel
       {/* Cards nobody has placed yet */}
       <DropZone over={over === 'tray'} setOver={v => setOver(v ? 'tray' : null)} onDropCard={id => place(id, null)}
         className="w-full md:w-60 md:flex-shrink-0 flex flex-col md:min-h-0 rounded-xl border border-dashed border-gray-700 bg-gray-900/30 transition-colors" testId="matrix-tray">
-        <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-800/50" title="Drag a card into a square to place it; drag it back here to take it off the matrix">
-          <span className="text-xs font-medium text-gray-300">Not placed</span>
+        <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-800/50" title={t('Drag a card into a square to place it; drag it back here to take it off the matrix')}>
+          <span className="text-xs font-medium text-gray-300">{t('Not placed')}</span>
           <span className="text-[10px] text-gray-500 bg-gray-800/80 rounded-full px-1.5">{unplaced.length}</span>
         </div>
         <div className="md:flex-1 md:overflow-y-auto p-2 space-y-2 md:min-h-0">
           {unplaced.map(c => <CardChip key={c.id} card={c} showAgent={showAgent} onSelect={onSelect} />)}
-          {unplaced.length === 0 && <p className="text-[11px] text-gray-600 text-center pt-4">Everything is placed</p>}
+          {unplaced.length === 0 && <p className="text-[11px] text-gray-600 text-center pt-4">{t('Everything is placed')}</p>}
         </div>
       </DropZone>
     </div>

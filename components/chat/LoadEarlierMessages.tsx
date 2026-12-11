@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type RefObject } from 'react'
 import { Loader2 } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 /**
  * The top of a chat list: loads older messages when it scrolls into view, with a button as well
@@ -16,6 +17,7 @@ export default function LoadEarlierMessages({ hasMore, loading, failed, atStart,
   onLoad: () => void
   rootRef: RefObject<HTMLElement | null>
 }) {
+  const t = useT()
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -30,14 +32,14 @@ export default function LoadEarlierMessages({ hasMore, loading, failed, atStart,
   }, [hasMore, loading, failed, onLoad, rootRef])
 
   if (!hasMore) {
-    return atStart ? <div className="text-center text-[11px] text-gray-600 py-2">Beginning of this conversation</div> : null
+    return atStart ? <div className="text-center text-[11px] text-gray-600 py-2">{t('Beginning of this conversation')}</div> : null
   }
 
   return (
     <div ref={ref} className="flex justify-center py-2">
       {loading ? (
         <span className="flex items-center gap-2 text-xs text-gray-400">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading earlier messages…
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />{' '}{t('Loading earlier messages…')}
         </span>
       ) : (
         <button
@@ -45,7 +47,7 @@ export default function LoadEarlierMessages({ hasMore, loading, failed, atStart,
           onClick={onLoad}
           className="text-xs text-gray-400 hover:text-gray-200 px-3 py-1 rounded-full border border-gray-700 hover:border-gray-500"
         >
-          {failed ? 'Could not load earlier messages. Try again' : 'Load earlier messages'}
+          {failed ? t('Could not load earlier messages. Try again') : t('Load earlier messages')}
         </button>
       )}
     </div>

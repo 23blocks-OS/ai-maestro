@@ -4,6 +4,7 @@ import { labelLookup } from '@/lib/agent-label'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Mail, Send, Inbox, Archive, Trash2, AlertCircle, Clock, CheckCircle, Forward, Copy, ChevronDown, Server, ShieldCheck, Globe, HelpCircle } from 'lucide-react'
 import type { Message, MessageSummary } from '@/lib/messageQueue'
+import { useT, rich, getT } from '@/lib/i18n'
 
 /**
  * Agent recipient info for messaging
@@ -25,6 +26,7 @@ interface MessageCenterProps {
 }
 
 export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl, isActive = false }: MessageCenterProps) {
+  const t = useT()
   const labelOf = useMemo(() => labelLookup(allAgents), [allAgents])
   // Use agentId as primary identifier if available, fall back to sessionName
   const messageIdentifier = agentId || sessionName
@@ -169,7 +171,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
   // Send message
   const sendMessage = async () => {
     if (!composeTo || !composeSubject || !composeMessage) {
-      showToast('Please fill in all fields', 'error')
+      showToast(t('Please fill in all fields'), 'error')
       return
     }
 
@@ -201,12 +203,12 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
           setIsForwarding(false)
           setForwardingOriginalMessage(null)
           setView('inbox')
-          showToast('Message forwarded successfully!', 'success')
+          showToast(t('Message forwarded successfully!'), 'success')
           fetchMessages()
           fetchUnreadCount()
         } else {
           const error = await response.json()
-          showToast(`Failed to forward: ${error.error}`, 'error')
+          showToast(t('Failed to forward: {error}', { error: error.error }), 'error')
         }
       } else {
         // Regular message send
@@ -233,16 +235,16 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
           setComposePriority('normal')
           setComposeType('request')
           setView('inbox')
-          showToast('Message sent successfully!', 'success')
+          showToast(t('Message sent successfully!'), 'success')
         } else {
           // A refusal (F042 policy) carries its reason: show it, not a bare failure
           const err = await response.json().catch(() => ({}))
-          showToast(err.message || 'Failed to send message', 'error')
+          showToast(err.message || t('Failed to send message'), 'error')
         }
       }
     } catch (error) {
       console.error('Error sending message:', error)
-      showToast('Error sending message', 'error')
+      showToast(t('Error sending message'), 'error')
     } finally {
       setLoading(false)
     }
@@ -253,7 +255,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
     if (pendingDelete !== messageId) {
       // First click: show confirmation
       setPendingDelete(messageId)
-      showToast('Click delete again to confirm', 'info')
+      showToast(t('Click delete again to confirm'), 'info')
       setTimeout(() => setPendingDelete(null), 5000) // Reset after 5s
       return
     }
@@ -267,10 +269,10 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
       setSelectedMessage(null)
       fetchMessages()
       fetchUnreadCount()
-      showToast('Message deleted', 'success')
+      showToast(t('Message deleted'), 'success')
     } catch (error) {
       console.error('Error deleting message:', error)
-      showToast('Failed to delete message', 'error')
+      showToast(t('Failed to delete message'), 'error')
     }
   }
 
@@ -558,10 +560,10 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
           <button
             onClick={() => setShowExternalAgentInfo(!showExternalAgentInfo)}
             className="flex items-center gap-1.5 px-2 py-1 text-xs text-gray-400 hover:text-gray-200 hover:bg-gray-700 rounded transition-colors"
-            title="Learn about messaging AI Maestro and external agents"
+            title={t('Learn about messaging AI Maestro and external agents')}
           >
             <HelpCircle className="w-3.5 h-3.5" />
-            Agent Types
+            {t('Agent Types')}
           </button>
         </div>
         <div className="flex gap-2">
@@ -574,7 +576,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
             }`}
           >
             <Inbox className="w-4 h-4 inline-block mr-1" />
-            Inbox
+            {t('Inbox')}
             {unreadCount > 0 && (
               <span className="ml-1 px-1.5 py-0.5 text-xs font-bold text-white bg-red-500 rounded-full">
                 {unreadCount}
@@ -590,7 +592,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
             }`}
           >
             <Send className="w-4 h-4 inline-block mr-1" />
-            Sent
+            {t('Sent')}
           </button>
           <button
             onClick={() => setView('compose')}
@@ -601,7 +603,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
             }`}
           >
             <Send className="w-4 h-4 inline-block mr-1" />
-            Compose
+            {t('Compose')}
           </button>
         </div>
       </div>
@@ -617,23 +619,23 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                   <div className="w-6 h-6 bg-green-500/20 rounded-full flex items-center justify-center">
                     <ShieldCheck className="w-3.5 h-3.5 text-green-400" />
                   </div>
-                  <span className="text-sm font-medium text-green-400">AI Maestro Agents</span>
+                  <span className="text-sm font-medium text-green-400">{t('AI Maestro Agents')}</span>
                 </div>
                 <p className="text-xs text-gray-400 mb-2">
-                  Registered agents in your AI Maestro network. These appear in autocomplete when composing messages.
+                  {t('Registered agents in your AI Maestro network. These appear in autocomplete when composing messages.')}
                 </p>
                 <ul className="text-xs text-gray-500 space-y-1">
                   <li className="flex items-center gap-1.5">
                     <span className="w-1 h-1 bg-green-500 rounded-full"></span>
-                    Local agents on this machine
+                    {t('Local agents on this machine')}
                   </li>
                   <li className="flex items-center gap-1.5">
                     <span className="w-1 h-1 bg-green-500 rounded-full"></span>
-                    Network agents on other hosts
+                    {t('Network agents on other hosts')}
                   </li>
                   <li className="flex items-center gap-1.5">
                     <span className="w-1 h-1 bg-green-500 rounded-full"></span>
-                    Push notifications supported
+                    {t('Push notifications supported')}
                   </li>
                 </ul>
               </div>
@@ -644,23 +646,23 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                   <div className="w-6 h-6 bg-blue-500/20 rounded-full flex items-center justify-center">
                     <Globe className="w-3.5 h-3.5 text-blue-400" />
                   </div>
-                  <span className="text-sm font-medium text-blue-400">External Agents</span>
+                  <span className="text-sm font-medium text-blue-400">{t('External Agents')}</span>
                 </div>
                 <p className="text-xs text-gray-400 mb-2">
-                  Agents outside AI Maestro that use the messaging API. Type their address manually in compose.
+                  {t('Agents outside AI Maestro that use the messaging API. Type their address manually in compose.')}
                 </p>
                 <ul className="text-xs text-gray-500 space-y-1">
                   <li className="flex items-center gap-1.5">
                     <span className="w-1 h-1 bg-blue-500 rounded-full"></span>
-                    Custom Claude Code agents
+                    {t('Custom Claude Code agents')}
                   </li>
                   <li className="flex items-center gap-1.5">
                     <span className="w-1 h-1 bg-blue-500 rounded-full"></span>
-                    Third-party integrations
+                    {t('Third-party integrations')}
                   </li>
                   <li className="flex items-center gap-1.5">
                     <span className="w-1 h-1 bg-blue-500 rounded-full"></span>
-                    Use format: <code className="bg-gray-800 px-1 rounded">name@host</code>
+                    {rich(t('Use format: {code}'), { code: <code className="bg-gray-800 px-1 rounded">name@host</code> })}
                   </li>
                 </ul>
               </div>
@@ -683,7 +685,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
             {messages.length === 0 ? (
               <div className="p-8 text-center text-gray-500">
                 <Inbox className="w-12 h-12 mx-auto mb-2 text-gray-300" />
-                <p>No inbox messages</p>
+                <p>{t('No inbox messages')}</p>
               </div>
             ) : (
               <>
@@ -700,11 +702,11 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                         {/* Verified/External indicator */}
                         <div className="mt-0.5">
                           {msg.fromVerified !== false ? (
-                            <span title="AI Maestro Agent">
+                            <span title={t('AI Maestro Agent')}>
                               <ShieldCheck className="w-3.5 h-3.5 text-green-400 flex-shrink-0" />
                             </span>
                           ) : (
-                            <span title="External Agent">
+                            <span title={t('External Agent')}>
                               <Globe className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
                             </span>
                           )}
@@ -731,7 +733,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                     <p className="text-xs text-gray-400 line-clamp-2">{msg.preview}</p>
                     <div className="flex items-center justify-between mt-2">
                       <span className="text-xs text-gray-500">
-                        {new Date(msg.timestamp).toLocaleString()}
+                        {new Date(msg.timestamp).toLocaleString(getT().locale())}
                       </span>
                       {msg.status === 'unread' && (
                         <span className="w-2 h-2 bg-blue-500 rounded-full"></span>
@@ -744,7 +746,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                     onClick={loadMoreInbox}
                     className="w-full p-3 text-sm text-blue-400 hover:bg-gray-700 transition-colors border-t border-gray-700"
                   >
-                    Load more messages...
+                    {t('Load more messages...')}
                   </button>
                 )}
               </>
@@ -761,11 +763,11 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                       {selectedMessage.subject}
                     </h2>
                     <div className="flex items-start gap-2">
-                      <span className="font-medium text-sm text-gray-400 mt-0.5 flex-shrink-0">From:</span>
+                      <span className="font-medium text-sm text-gray-400 mt-0.5 flex-shrink-0">{t('From:')}</span>
                       {/* Verified/External indicator */}
                       <span
                         className={`flex items-center mt-0.5 flex-shrink-0 ${(selectedMessage as any).fromVerified !== false ? 'text-green-400' : 'text-blue-400'}`}
-                        title={(selectedMessage as any).fromVerified !== false ? 'AI Maestro Agent' : 'External Agent'}
+                        title={(selectedMessage as any).fromVerified !== false ? t('AI Maestro Agent') : t('External Agent')}
                       >
                         {(selectedMessage as any).fromVerified !== false ? (
                           <ShieldCheck className="w-4 h-4" />
@@ -780,7 +782,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                         <div className="flex items-center gap-2 text-xs text-gray-500">
                           <span className="truncate">{selectedMessage.fromAlias || selectedMessage.from}@{selectedMessage.fromHost || 'unknown-host'}</span>
                           <span className="flex-shrink-0">•</span>
-                          <span className="flex-shrink-0">{new Date(selectedMessage.timestamp).toLocaleString()}</span>
+                          <span className="flex-shrink-0">{new Date(selectedMessage.timestamp).toLocaleString(getT().locale())}</span>
                         </div>
                       </div>
                     </div>
@@ -795,7 +797,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                             ? 'text-green-400 bg-green-900/30'
                             : 'text-gray-400 hover:bg-gray-800'
                         }`}
-                        title="Copy Message"
+                        title={t('Copy Message')}
                       >
                         <Copy className="w-5 h-5" />
                         <ChevronDown className="w-3 h-3" />
@@ -808,14 +810,14 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                             className="w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-gray-700 transition-colors flex items-center gap-2"
                           >
                             <Copy className="w-4 h-4" />
-                            Copy Message
+                            {t('Copy Message')}
                           </button>
                           <button
                             onClick={copyMessageForLLM}
                             className="w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-gray-700 transition-colors flex items-center gap-2"
                           >
                             <Copy className="w-4 h-4" />
-                            Copy for LLM
+                            {t('Copy for LLM')}
                           </button>
                         </div>
                       )}
@@ -824,21 +826,21 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                     <button
                       onClick={() => prepareForward(selectedMessage)}
                       className="p-2 text-blue-400 hover:bg-blue-900/30 rounded-md transition-colors"
-                      title="Forward"
+                      title={t('Forward')}
                     >
                       <Forward className="w-5 h-5" />
                     </button>
                     <button
                       onClick={() => archiveMessage(selectedMessage.id)}
                       className="p-2 text-gray-400 hover:bg-gray-800 rounded-md transition-colors"
-                      title="Archive"
+                      title={t('Archive')}
                     >
                       <Archive className="w-5 h-5" />
                     </button>
                     <button
                       onClick={() => deleteMessage(selectedMessage.id)}
                       className="p-2 text-red-400 hover:bg-red-900/30 rounded-md transition-colors"
-                      title="Delete"
+                      title={t('Delete')}
                     >
                       <Trash2 className="w-5 h-5" />
                     </button>
@@ -863,7 +865,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
 
                   {selectedMessage.content.context && (
                     <div className="mt-4">
-                      <h3 className="text-sm font-semibold text-gray-300 mb-2">Context:</h3>
+                      <h3 className="text-sm font-semibold text-gray-300 mb-2">{t('Context:')}</h3>
                       <pre className="p-3 bg-gray-800 rounded text-xs overflow-x-auto text-gray-300">
                         {JSON.stringify(selectedMessage.content.context, null, 2)}
                       </pre>
@@ -886,14 +888,14 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                     className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
                   >
                     <Send className="w-4 h-4 inline-block mr-2" />
-                    Reply
+                    {t('Reply')}
                   </button>
                   <button
                     onClick={() => prepareForward(selectedMessage)}
                     className="px-4 py-2 bg-gray-700 text-white rounded-md hover:bg-gray-600 transition-colors"
                   >
                     <Forward className="w-4 h-4 inline-block mr-2" />
-                    Forward
+                    {t('Forward')}
                   </button>
                 </div>
               </div>
@@ -901,7 +903,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
               <div className="flex items-center justify-center h-full text-gray-500">
                 <div className="text-center">
                   <Mail className="w-16 h-16 mx-auto mb-2 text-gray-600" />
-                  <p>Select a message to read</p>
+                  <p>{t('Select a message to read')}</p>
                 </div>
               </div>
             )}
@@ -917,7 +919,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
             {sentMessages.length === 0 ? (
               <div className="p-8 text-center text-gray-500">
                 <Send className="w-12 h-12 mx-auto mb-2 text-gray-300" />
-                <p>No sent messages</p>
+                <p>{t('No sent messages')}</p>
               </div>
             ) : (
               <>
@@ -931,7 +933,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                   >
                     <div className="flex items-start justify-between mb-2">
                       <div className="flex items-start gap-2">
-                        <span className="text-xs text-green-400 font-medium mt-0.5">To:</span>
+                        <span className="text-xs text-green-400 font-medium mt-0.5">{t('To:')}</span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-semibold text-gray-300 truncate">
@@ -954,7 +956,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                     <p className="text-xs text-gray-400 line-clamp-2">{msg.preview}</p>
                     <div className="flex items-center justify-between mt-2">
                       <span className="text-xs text-gray-500">
-                        {new Date(msg.timestamp).toLocaleString()}
+                        {new Date(msg.timestamp).toLocaleString(getT().locale())}
                       </span>
                       <CheckCircle className="w-3 h-3 text-green-500" />
                     </div>
@@ -965,7 +967,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                     onClick={loadMoreSent}
                     className="w-full p-3 text-sm text-blue-400 hover:bg-gray-700 transition-colors border-t border-gray-700"
                   >
-                    Load more messages...
+                    {t('Load more messages...')}
                   </button>
                 )}
               </>
@@ -980,13 +982,13 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-2">
                       <CheckCircle className="w-5 h-5 text-green-500" />
-                      <span className="text-sm text-green-400 font-medium">Sent Message</span>
+                      <span className="text-sm text-green-400 font-medium">{t('Sent Message')}</span>
                     </div>
                     <h2 className="text-xl font-bold text-gray-100 mb-3">
                       {selectedMessage.subject}
                     </h2>
                     <div className="flex items-start gap-2">
-                      <span className="font-medium text-sm text-gray-400 mt-0.5 flex-shrink-0">To:</span>
+                      <span className="font-medium text-sm text-gray-400 mt-0.5 flex-shrink-0">{t('To:')}</span>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-medium text-gray-200 truncate">
                           {(selectedMessage as any).toLabel || labelOf(selectedMessage.to) || selectedMessage.toAlias || selectedMessage.to}
@@ -994,7 +996,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                         <div className="flex items-center gap-2 text-xs text-gray-500">
                           <span className="truncate">{selectedMessage.toAlias || selectedMessage.to}@{selectedMessage.toHost || 'unknown-host'}</span>
                           <span className="flex-shrink-0">•</span>
-                          <span className="flex-shrink-0">{new Date(selectedMessage.timestamp).toLocaleString()}</span>
+                          <span className="flex-shrink-0">{new Date(selectedMessage.timestamp).toLocaleString(getT().locale())}</span>
                         </div>
                       </div>
                     </div>
@@ -1009,7 +1011,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                             ? 'text-green-400 bg-green-900/30'
                             : 'text-gray-400 hover:bg-gray-800'
                         }`}
-                        title="Copy Message"
+                        title={t('Copy Message')}
                       >
                         <Copy className="w-5 h-5" />
                         <ChevronDown className="w-3 h-3" />
@@ -1022,14 +1024,14 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                             className="w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-gray-700 transition-colors flex items-center gap-2"
                           >
                             <Copy className="w-4 h-4" />
-                            Copy Message
+                            {t('Copy Message')}
                           </button>
                           <button
                             onClick={copyMessageForLLM}
                             className="w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-gray-700 transition-colors flex items-center gap-2"
                           >
                             <Copy className="w-4 h-4" />
-                            Copy for LLM
+                            {t('Copy for LLM')}
                           </button>
                         </div>
                       )}
@@ -1055,7 +1057,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
 
                   {selectedMessage.content.context && (
                     <div className="mt-4">
-                      <h3 className="text-sm font-semibold text-gray-300 mb-2">Context:</h3>
+                      <h3 className="text-sm font-semibold text-gray-300 mb-2">{t('Context:')}</h3>
                       <pre className="p-3 bg-gray-800 rounded text-xs overflow-x-auto text-gray-300">
                         {JSON.stringify(selectedMessage.content.context, null, 2)}
                       </pre>
@@ -1067,7 +1069,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
               <div className="flex items-center justify-center h-full text-gray-500">
                 <div className="text-center">
                   <Send className="w-16 h-16 mx-auto mb-2 text-gray-600" />
-                  <p>Select a sent message to view</p>
+                  <p>{t('Select a sent message to view')}</p>
                 </div>
               </div>
             )}
@@ -1079,17 +1081,17 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
       {view === 'compose' && (
         <div className="flex-1 bg-gray-900 p-6 overflow-y-auto">
           <h2 className="text-xl font-bold text-gray-100 mb-6">
-            {isForwarding ? 'Forward Message' : 'Compose Message'}
+            {isForwarding ? t('Forward Message') : t('Compose Message')}
           </h2>
 
           {isForwarding && (
             <div className="mb-4 p-3 bg-blue-900/30 border border-blue-700 rounded-md">
               <p className="text-sm text-blue-300">
                 <Forward className="w-4 h-4 inline-block mr-1" />
-                Forwarding message from <strong>{forwardingOriginalMessage ? formatAgentName(forwardingOriginalMessage.from, forwardingOriginalMessage.fromAlias, forwardingOriginalMessage.fromHost) : ''}</strong>
+                {rich(t('Forwarding message from {strong}'), { strong: <strong>{forwardingOriginalMessage ? formatAgentName(forwardingOriginalMessage.from, forwardingOriginalMessage.fromAlias, forwardingOriginalMessage.fromHost) : ''}</strong> })}
               </p>
               <p className="text-xs text-blue-400 mt-1">
-                You can add a note at the top of the message before the forwarded content.
+                {t('You can add a note at the top of the message before the forwarded content.')}
               </p>
             </div>
           )}
@@ -1097,14 +1099,14 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
           <div className="space-y-4 max-w-2xl">
             <div className="relative">
               <label htmlFor="compose-to" className="block text-sm font-medium text-gray-300 mb-1">
-                To (Agent Name):
+                {t('To (Agent Name):')}
               </label>
               <input
                 ref={toInputRef}
                 id="compose-to"
                 name="to"
                 type="text"
-                aria-label="Recipient agent name"
+                aria-label={t('Recipient agent name')}
                 aria-autocomplete="list"
                 aria-expanded={showAgentSuggestions}
                 value={composeTo}
@@ -1113,7 +1115,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                 onFocus={() => composeTo && filteredAgents.length > 0 && setShowAgentSuggestions(true)}
                 autoComplete="off"
                 className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="Type agent name or agent@host"
+                placeholder={t('Type agent name or agent@host')}
               />
 
               {/* Autocomplete suggestions dropdown */}
@@ -1121,7 +1123,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                 <div
                   ref={suggestionsRef}
                   role="listbox"
-                  aria-label="Agent suggestions"
+                  aria-label={t('Agent suggestions')}
                   className="absolute z-20 w-full mt-1 bg-gray-800 border border-gray-600 rounded-md shadow-lg max-h-60 overflow-y-auto"
                 >
                   {filteredAgents.map((agent, index) => {
@@ -1157,80 +1159,80 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                 <div className="mt-2 flex items-center gap-2 p-2 bg-blue-900/30 border border-blue-700/50 rounded-md">
                   <Globe className="w-4 h-4 text-blue-400 flex-shrink-0" />
                   <div className="text-xs">
-                    <span className="text-blue-300 font-medium">External Agent</span>
-                    <span className="text-blue-400/70 ml-1">— This agent is not registered in AI Maestro. The message will be sent via API.</span>
+                    <span className="text-blue-300 font-medium">{t('External Agent')}</span>
+                    <span className="text-blue-400/70 ml-1">{t('— This agent is not registered in AI Maestro. The message will be sent via API.')}</span>
                   </div>
                 </div>
               ) : (
                 <p className="mt-1 text-xs text-gray-500">
-                  Type to search AI Maestro agents, or enter <code className="bg-gray-800 px-1 rounded">agent@host</code> for external agents.
+                  {rich(t('Type to search AI Maestro agents, or enter {code} for external agents.'), { code: <code className="bg-gray-800 px-1 rounded">agent@host</code> })}
                 </p>
               )}
             </div>
 
             <div>
               <label htmlFor="compose-subject" className="block text-sm font-medium text-gray-300 mb-1">
-                Subject:
+                {t('Subject:')}
               </label>
               <input
                 id="compose-subject"
                 name="subject"
                 type="text"
-                aria-label="Message subject"
+                aria-label={t('Message subject')}
                 value={composeSubject}
                 onChange={(e) => setComposeSubject(e.target.value)}
                 className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="Enter subject"
+                placeholder={t('Enter subject')}
               />
             </div>
 
             <div className="flex gap-4">
               <div className="flex-1">
                 <label className="block text-sm font-medium text-gray-300 mb-1">
-                  Priority:
+                  {t('Priority:')}
                 </label>
                 <select
                   value={composePriority}
                   onChange={(e) => setComposePriority(e.target.value as any)}
                   className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
-                  <option value="low">Low</option>
-                  <option value="normal">Normal</option>
-                  <option value="high">High</option>
-                  <option value="urgent">Urgent</option>
+                  <option value="low">{t('Low')}</option>
+                  <option value="normal">{t('Normal')}</option>
+                  <option value="high">{t('High')}</option>
+                  <option value="urgent">{t('Urgent')}</option>
                 </select>
               </div>
 
               <div className="flex-1">
                 <label className="block text-sm font-medium text-gray-300 mb-1">
-                  Type:
+                  {t('Type:')}
                 </label>
                 <select
                   value={composeType}
                   onChange={(e) => setComposeType(e.target.value as any)}
                   className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
-                  <option value="request">Request</option>
-                  <option value="response">Response</option>
-                  <option value="notification">Notification</option>
-                  <option value="update">Update</option>
+                  <option value="request">{t('Request')}</option>
+                  <option value="response">{t('Response')}</option>
+                  <option value="notification">{t('Notification')}</option>
+                  <option value="update">{t('Update')}</option>
                 </select>
               </div>
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-1">
-                Message:
+                {t('Message:')}
               </label>
               <textarea
                 id="compose-message"
                 name="message"
-                aria-label="Message body"
+                aria-label={t('Message body')}
                 value={composeMessage}
                 onChange={(e) => setComposeMessage(e.target.value)}
                 rows={10}
                 className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-sm"
-                placeholder="Enter your message..."
+                placeholder={t('Enter your message...')}
               />
             </div>
 
@@ -1240,7 +1242,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                 disabled={loading}
                 className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {loading ? (isForwarding ? 'Forwarding...' : 'Sending...') : (isForwarding ? 'Forward Message' : 'Send Message')}
+                {loading ? (isForwarding ? t('Forwarding...') : t('Sending...')) : (isForwarding ? t('Forward Message') : t('Send Message'))}
               </button>
               <button
                 onClick={() => {
@@ -1250,7 +1252,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
                 }}
                 className="px-6 py-2 bg-gray-700 text-gray-200 rounded-md hover:bg-gray-600 transition-colors"
               >
-                Cancel
+                {t('Cancel')}
               </button>
             </div>
           </div>

@@ -35,9 +35,11 @@ import {
   paneCardBelongsToTranscriptQuestion,
 } from '@/lib/question-state.mjs'
 import type { Agent, AgentView } from '@/types/agent'
+import { useT, getT } from '@/lib/i18n'
 
 // Collapsible thinking block
 function ThinkingBlock({ text, timestamp }: { text: string; timestamp?: string }) {
+  const t = useT()
   const [expanded, setExpanded] = useState(false)
   const preview = text.slice(0, 120) + (text.length > 120 ? '...' : '')
 
@@ -54,10 +56,10 @@ function ThinkingBlock({ text, timestamp }: { text: string; timestamp?: string }
             ) : (
               <ChevronRight className="w-3.5 h-3.5 text-purple-400" />
             )}
-            <span className="text-xs text-purple-400 italic">Thinking</span>
+            <span className="text-xs text-purple-400 italic">{t('Thinking')}</span>
             {timestamp && (
               <span className="text-xs text-purple-500/50 ml-auto">
-                {new Date(timestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+                {new Date(timestamp).toLocaleTimeString(getT().locale('en-US'), { hour: '2-digit', minute: '2-digit' })}
               </span>
             )}
           </div>
@@ -161,24 +163,26 @@ const QUESTION_OTHER_SETTLE_MS = 400
 
 /** What a system note is, in a few words (B024). */
 function systemNoteLabel(kind: string | undefined, text: string): string {
+  const t = getT()
   if (kind === 'skill') {
     const name = text.match(/^Base directory for this skill:\s*(\S+)/)?.[1]?.split('/').filter(Boolean).pop()
-    return name ? `Skill loaded: ${name}` : 'Skill loaded'
+    return name ? t('Skill loaded: {name}', { name }) : t('Skill loaded')
   }
-  if (kind === 'stop-hook') return 'Unread messages notice'
-  if (kind === 'message-notice') return 'New message notice'
-  if (kind === 'task-notification') return 'Background task notice'
-  if (kind === 'agent-message') return 'Message from another session'
-  if (kind === 'canvas') return 'Canvas action'
-  if (kind === 'reaction') return 'Reaction sent to the agent'
-  if (kind === 'interrupted') return 'Interrupted'
-  if (kind === 'command') return 'Slash command'
-  if (kind === 'compact-summary') return 'Conversation summary after compaction'
-  return 'System'
+  if (kind === 'stop-hook') return t('Unread messages notice')
+  if (kind === 'message-notice') return t('New message notice')
+  if (kind === 'task-notification') return t('Background task notice')
+  if (kind === 'agent-message') return t('Message from another session')
+  if (kind === 'canvas') return t('Canvas action')
+  if (kind === 'reaction') return t('Reaction sent to the agent')
+  if (kind === 'interrupted') return t('Interrupted')
+  if (kind === 'command') return t('Slash command')
+  if (kind === 'compact-summary') return t('Conversation summary after compaction')
+  return t('System')
 }
 
 /** Text the system put in the conversation, shown in X-Ray only: on the left, not as the person's bubble. */
 function SystemNote({ kind, text, timestamp }: { kind?: string; text: string; timestamp?: string }) {
+  const t = useT()
   const lines = text.split('\n')
   const label = systemNoteLabel(kind, text)
   return (
@@ -186,12 +190,12 @@ function SystemNote({ kind, text, timestamp }: { kind?: string; text: string; ti
       <div className="max-w-[85%] min-w-0 rounded-xl border border-dashed border-slate-600 bg-slate-900/70 px-3 py-2 text-slate-300">
         <div className="flex items-center gap-2 text-xs text-slate-400 mb-1">
           <Info className="w-3.5 h-3.5" />
-          <span>System · {label}</span>
-          {timestamp && <span className="opacity-60">{new Date(timestamp).toLocaleTimeString()}</span>}
+          <span>{t('System · {label}', { label })}</span>
+          {timestamp && <span className="opacity-60">{new Date(timestamp).toLocaleTimeString(getT().locale())}</span>}
         </div>
         {lines.length > 4 || text.length > 400 ? (
           <details>
-            <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-200">Show text ({lines.length} lines)</summary>
+            <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-200">{t('Show text ({n} lines)', { n: lines.length })}</summary>
             <pre className="mt-1 whitespace-pre-wrap break-words text-xs font-mono">{text}</pre>
           </details>
         ) : (
@@ -203,6 +207,7 @@ function SystemNote({ kind, text, timestamp }: { kind?: string; text: string; ti
 }
 
 export default function ChatView({ agent, isActive = false }: ChatViewProps) {
+  const t = useT()
   const { requests: secretRequests, refresh: refreshSecretRequests } = useSecretRequests(agent.id, isActive)
   const { requests: sqlWriteRequests, refresh: refreshSqlWriteRequests } = useSqlWriteRequests(agent.id, isActive)
   // What the sidebar and terminal read: one status for every view
@@ -562,7 +567,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
             }
 
             case 'chat:error': {
-              setError(data.error || 'Unknown error')
+              setError(data.error || t('Unknown error'))
               setIsLoading(false)
               break
             }
@@ -733,7 +738,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
   const sendQuickResponse = (text: string) => {
     setHookState(null)  // clear the sticky card optimistically
     const sent = sendChatMessage('chat:permissionResponse', { key: text })
-    if (!sent) setError('Not connected — reopen the agent and try again')
+    if (!sent) setError(t('Not connected — reopen the agent and try again'))
   }
 
   // Retry a failed pending message (re-sends and resets its expiry clock)
@@ -746,7 +751,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         ? { ...p, status: sent ? 'sending' as const : 'failed' as const, timestamp: new Date().toISOString() }
         : p
     ))
-    if (!sent) setError('Not connected — reconnecting...')
+    if (!sent) setError(t('Not connected — reconnecting...'))
   }
 
   const dismissPendingMessage = (id: string) => {
@@ -784,7 +789,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
 
     // Check connection BEFORE clearing input — don't lose the user's text
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      setError('Not connected — reconnecting...')
+      setError(t('Not connected — reconnecting...'))
       reconnectAttemptsRef.current = 0
       if (wsRef.current && wsRef.current.readyState !== WebSocket.CLOSED) {
         wsRef.current.close()
@@ -824,7 +829,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
       sendChatMessage('chat:permissionResponse', { key: String(q.otherIndex) })
       setTimeout(() => {
         if (!doSend()) {
-          setError('Not connected — reconnecting…')
+          setError(t('Not connected — reconnecting…'))
           setPendingMessages(prev =>
             prev.map(p => (p.id === pendingMsg.id ? { ...p, status: 'failed' as const } : p))
           )
@@ -834,7 +839,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
       sent = doSend()
     }
     if (!sent) {
-      setError('Failed to send — try again')
+      setError(t('Failed to send — try again'))
       setPendingMessages(prev => prev.filter(p => p.id !== pendingMsg.id))
       setInput(messageToSend)
       try { localStorage.setItem(draftKey, messageToSend) } catch { /* ignore */ }
@@ -883,7 +888,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
 
   const formatTimestamp = (timestamp?: string) => {
     if (!timestamp) return ''
-    return new Date(timestamp).toLocaleTimeString('en-US', {
+    return new Date(timestamp).toLocaleTimeString(getT().locale('en-US'), {
       hour: '2-digit',
       minute: '2-digit'
     })
@@ -980,7 +985,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         return (
           <div className="px-3 pb-3">
             <div className="text-xs font-mono bg-gray-950/50 px-2 py-1.5 rounded text-yellow-300">
-              /{input.pattern || ''}/{input.path ? ` in ${input.path}` : ''}
+              /{input.pattern || ''}/{input.path ? t(' in {path}', { path: input.path }) : ''}
             </div>
           </div>
         )
@@ -1006,7 +1011,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
   const isOnline = isRunning(agent)
 
   // Group consecutive tool-only messages into collapsible bursts
-  const groupedItems = useMemo(() => withDividers(groupMessages(messages, chatMode), find.found), [messages, chatMode, find.found])
+  const groupedItems = useMemo(() => withDividers(groupMessages(messages, chatMode), find.found), [messages, chatMode, find.found, t])
 
   // The status is the shared store's (hooks/useSessionActivity.ts), the same
   // value the sidebar and the terminal show. The chat's own data only adds the
@@ -1020,7 +1025,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
       <AgentHeaderBar
         hostId={agent.hostId}
         remote={getAgentBaseUrl(agent) !== ''}
-        name={agent.label || agent.name || 'Agent'}
+        name={agent.label || agent.name || t('Agent')}
         roleLine={agentRoleLine(agent.tags)}
         workingDirectory={agentWorkingDirectory(agent)}
         address={primaryAmpAddress(agent as any)}
@@ -1031,10 +1036,10 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         avatar={{ agentId: agent.id, src: agent.avatar, hostUrl: getAgentBaseUrl(agent), state: avatarStateForPresence(presence) }}
         status={
           presence === 'working'
-            ? (liveActivity ? `Working · ${liveActivity.label}${liveActivity.detail ? ` · ${liveActivity.detail}` : ''}…` : 'Working…')
+            ? (liveActivity ? t('Working · {label}…', { label: liveActivity.label + (liveActivity.detail ? ` · ${liveActivity.detail}` : '') }) : t('Working…'))
             : presence === 'needs-you'
-              ? (hookState?.status === 'permission_request' ? 'Needs you · approval' : 'Needs you')
-              : presenceStyle.label
+              ? (hookState?.status === 'permission_request' ? t('Needs you · approval') : t('Needs you'))
+              : t(presenceStyle.label)
         }
         actions={
           // X-Ray changes what the chat shows (thinking and tool calls), so it
@@ -1046,11 +1051,11 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                 ? 'text-amber-300 bg-amber-400/15 hover:bg-amber-400/25'
                 : 'text-gray-300 hover:bg-gray-700'
             }`}
-            title={chatMode === 'power' ? 'X-Ray on: showing thinking, tool calls and system notes. Click to hide them' : 'X-Ray off: click to show thinking, tool calls and system notes'}
+            title={chatMode === 'power' ? t('X-Ray on: showing thinking, tool calls and system notes. Click to hide them') : t('X-Ray off: click to show thinking, tool calls and system notes')}
             aria-pressed={chatMode === 'power'}
           >
             <ScanEye className="w-4 h-4" />
-            X-Ray
+            {t('X-Ray')}
           </button>
         }
       />
@@ -1081,8 +1086,8 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         {!isLoading && messages.length === 0 && !error && secretRequests.length === 0 && sqlWriteRequests.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-gray-500">
             <MessageSquare className="w-16 h-16 mb-4 opacity-30" />
-            <p className="text-base text-gray-400">Talk to {agent.label || agent.name || 'this agent'}</p>
-            <p className="text-xs mt-1">Send instructions, approve permissions, or ask questions</p>
+            <p className="text-base text-gray-400">{t('Talk to {label}', { label: agent.label || agent.name || t('this agent') })}</p>
+            <p className="text-xs mt-1">{t('Send instructions, approve permissions, or ask questions')}</p>
           </div>
         )}
 
@@ -1152,7 +1157,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
               <div key={message.uuid || index} className="flex items-center gap-3 my-3 px-2">
                 <div className="flex-1 border-t border-gray-700/50" />
                 <span className="text-xs text-gray-500 italic whitespace-nowrap">
-                  {message.summary || 'Conversation compacted'}
+                  {message.summary || t('Conversation compacted')}
                 </span>
                 <div className="flex-1 border-t border-gray-700/50" />
               </div>
@@ -1202,7 +1207,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                         <Bot className="w-3.5 h-3.5" />
                       )}
                       <span className="text-xs opacity-70">
-                        {isQueued ? 'Queued' : isUser ? 'You' : (agent.label || agent.name || 'Agent')}
+                        {isQueued ? t('Queued') : isUser ? t('You') : (agent.label || agent.name || t('Agent'))}
                       </span>
                       {message.timestamp && (
                         <span className="text-xs opacity-50 ml-auto">
@@ -1242,7 +1247,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                             >
                               <Wrench className="w-3.5 h-3.5 text-orange-400 flex-shrink-0" />
                               <span className="text-xs text-orange-300 font-medium">
-                                {tool.name || 'Tool'}
+                                {tool.name || t('Tool')}
                               </span>
                               {preview && !isExpanded && (
                                 <span className="text-xs text-orange-400/60 font-mono truncate flex-1 ml-1">
@@ -1297,7 +1302,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                             >
                               <Check className="w-3 h-3 flex-shrink-0 text-gray-600" />
                               <span className="truncate">{q.header || q.question}</span>
-                              <span className="text-gray-600 flex-shrink-0">· answered</span>
+                              <span className="text-gray-600 flex-shrink-0">{t('· answered')}</span>
                             </div>
                           ))}
                         </div>
@@ -1353,7 +1358,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                                   <span className="text-gray-400 font-bold w-5 text-center flex-shrink-0">
                                     {q.options.length + 1}
                                   </span>
-                                  <span className="text-sm text-gray-300">Other</span>
+                                  <span className="text-sm text-gray-300">{t('Other')}</span>
                                 </button>
                               )}
                             </div>
@@ -1374,7 +1379,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                           ? 'text-blue-300 hover:text-white'
                           : 'text-gray-500 hover:text-gray-300'
                       }`}
-                      title="Copy message"
+                      title={t('Copy message')}
                     >
                       {copiedIndex === index ? (
                         <Check className="w-3 h-3" />
@@ -1421,7 +1426,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                 <div className="flex items-center gap-2 mb-2">
                   <div className="w-2 h-2 rounded-full animate-pulse bg-amber-400" />
                   <span className="text-xs font-medium text-amber-400">
-                    {hookState.description || hookState.message || `Allow ${hookState.toolName || 'action'}?`}
+                    {hookState.description || hookState.message || t('Allow {toolName}?', { toolName: hookState.toolName || t('action') })}
                   </span>
                 </div>
 
@@ -1497,7 +1502,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   )}
                   <span className="text-xs opacity-70">
-                    {pending.status === 'quarantined' ? 'Held for approval' : pending.status === 'rejected' ? 'Not delivered' : pending.status === 'failed' ? 'Not delivered yet — it may not have reached the agent' : pending.status === 'delivered' ? 'Delivered' : 'Sending...'}
+                    {pending.status === 'quarantined' ? t('Held for approval') : pending.status === 'rejected' ? t('Not delivered') : pending.status === 'failed' ? t('Not delivered yet — it may not have reached the agent') : pending.status === 'delivered' ? t('Delivered') : t('Sending...')}
                   </span>
                   <span className="text-xs opacity-50 ml-auto">
                     {formatTimestamp(pending.timestamp)}
@@ -1512,14 +1517,14 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                         onClick={() => retryPendingMessage(pending.id)}
                         className="px-2 py-1 text-xs rounded bg-red-700/60 hover:bg-red-600/60 border border-red-500/50 transition-colors"
                       >
-                        Retry
+                        {t('Retry')}
                       </button>
                     )}
                     <button
                       onClick={() => dismissPendingMessage(pending.id)}
                       className="px-2 py-1 text-xs rounded bg-gray-800/60 hover:bg-gray-700/60 border border-gray-600/50 transition-colors"
                     >
-                      Dismiss
+                      {t('Dismiss')}
                     </button>
                   </div>
                 )}
@@ -1542,7 +1547,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
             className="absolute -top-12 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium shadow-lg flex items-center gap-1.5 transition-colors"
           >
             <ChevronDown className="w-3.5 h-3.5" />
-            New messages
+            {t('New messages')}
           </button>
         </div>
       )}
@@ -1551,13 +1556,13 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
       <div className="border-t border-gray-700 bg-gray-800 p-4 flex-shrink-0">
         {!isOnline && (
           <div className="mb-3 px-3 py-2 bg-yellow-900/20 border border-yellow-800 rounded-lg text-xs text-yellow-400">
-            Agent is offline. Wake the session to send messages.
+            {t('Agent is offline. Wake the session to send messages.')}
           </div>
         )}
         {isOnline && !chatWsConnected && (
           <div className="mb-3 px-3 py-2 bg-yellow-900/20 border border-yellow-800 rounded-lg text-xs text-yellow-400 flex items-center gap-2">
             <Loader2 className="w-3 h-3 animate-spin" />
-            Chat disconnected — reconnecting...
+            {t('Chat disconnected — reconnecting...')}
           </div>
         )}
 
@@ -1570,7 +1575,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
             onPaste={attach.onPaste}
-            placeholder={isOnline ? `Message ${agent.label || agent.name || 'agent'}... (Enter to send)` : "Agent is offline"}
+            placeholder={isOnline ? t('Message {label}... (Enter to send)', { label: agent.label || agent.name || t('agent') }) : t('Agent is offline')}
             className="flex-1 bg-gray-900 text-gray-200 text-sm rounded-lg px-4 py-3 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 border border-gray-700 disabled:opacity-50"
             rows={1}
             style={{ maxHeight: '160px' }}
@@ -1590,7 +1595,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         </div>
 
         <div className="mt-2 text-xs text-gray-500">
-          Enter = Send &bull; Shift+Enter = New Line &bull; Paste an image or use the clip to attach files
+          {t('Enter = Send • Shift+Enter = New Line • Paste an image or use the clip to attach files')}
         </div>
       </div>
     </div>

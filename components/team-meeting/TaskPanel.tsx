@@ -7,6 +7,7 @@ import type { TaskWithDeps, TaskStatus } from '@/types/task'
 import TaskCard from './TaskCard'
 import TaskCreateForm from './TaskCreateForm'
 import TaskDetailView from './TaskDetailView'
+import { useT } from '@/lib/i18n'
 
 interface TaskPanelProps {
   agents: Agent[]
@@ -23,6 +24,7 @@ export default function TaskPanel({
   agents, tasks, pendingTasks, inProgressTasks, completedTasks,
   onCreateTask, onUpdateTask, onDeleteTask,
 }: TaskPanelProps) {
+  const t = useT()
   const [selectedTask, setSelectedTask] = useState<TaskWithDeps | null>(null)
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({ completed: true })
 
@@ -68,7 +70,7 @@ export default function TaskPanel({
         {/* In Progress */}
         {inProgressTasks.length > 0 && (
           <TaskSection
-            title="In Progress"
+            title={t('In Progress')}
             count={inProgressTasks.length}
             collapsed={!!collapsedSections.in_progress}
             onToggle={() => toggleSection('in_progress')}
@@ -81,13 +83,13 @@ export default function TaskPanel({
 
         {/* Pending */}
         <TaskSection
-          title="Pending"
+          title={t('Pending')}
           count={pendingTasks.length}
           collapsed={!!collapsedSections.pending}
           onToggle={() => toggleSection('pending')}
         >
           {pendingTasks.length === 0 ? (
-            <p className="text-[11px] text-gray-600 px-3 py-2">No pending tasks</p>
+            <p className="text-[11px] text-gray-600 px-3 py-2">{t('No pending tasks')}</p>
           ) : (
             pendingTasks.map(t => (
               <TaskCard key={t.id} task={t} onSelect={setSelectedTask} onStatusChange={handleStatusChange} />
@@ -98,7 +100,7 @@ export default function TaskPanel({
         {/* Completed */}
         {completedTasks.length > 0 && (
           <TaskSection
-            title="Completed"
+            title={t('Completed')}
             count={completedTasks.length}
             collapsed={!!collapsedSections.completed}
             onToggle={() => toggleSection('completed')}

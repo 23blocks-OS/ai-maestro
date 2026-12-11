@@ -33,6 +33,7 @@ import { useKeepScrollOnPrepend } from '@/hooks/useKeepScrollOnPrepend'
 import { groupMessages, getToolPreviewText, messageTime, withDividers, type ToolBurst } from '@/lib/chat-utils'
 import { useChatFind } from '@/hooks/useChatFind'
 import { ChatFind, ChatDividerLine } from '@/components/chat/ChatFind'
+import { useT } from '@/lib/i18n'
 
 interface MobileChatViewProps {
   agentId: string
@@ -70,6 +71,7 @@ interface ChatMessage {
 
 // Copy button with checkmark feedback
 function CopyButton({ text, className = '' }: { text: string; className?: string }) {
+  const t = useT()
   const [copied, setCopied] = useState(false)
 
   const handleCopy = async (e: React.MouseEvent) => {
@@ -101,7 +103,7 @@ function CopyButton({ text, className = '' }: { text: string; className?: string
           ? 'bg-green-600/20 text-green-400'
           : 'bg-gray-700/50 text-gray-400 hover:text-gray-200 active:bg-gray-600/50'
       } ${className}`}
-      aria-label={copied ? 'Copied' : 'Copy'}
+      aria-label={copied ? t('Copied') : t('Copy')}
     >
       {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
     </button>
@@ -255,6 +257,7 @@ function extractAskUserQuestion(msg: ChatMessage): { id?: string; questions: Arr
 }
 
 function ThinkingBlock({ text }: { text: string }) {
+  const t = useT()
   const [expanded, setExpanded] = useState(false)
   const preview = text.slice(0, 80) + (text.length > 80 ? '...' : '')
 
@@ -265,7 +268,7 @@ function ThinkingBlock({ text }: { text: string }) {
     >
       <div className="flex items-center gap-1.5 text-xs text-gray-500">
         {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-        <span className="italic">Thinking</span>
+        <span className="italic">{t('Thinking')}</span>
       </div>
       {expanded ? (
         <p className="text-xs text-gray-400 mt-1 whitespace-pre-wrap select-text max-h-48 overflow-y-auto">{text}</p>
@@ -277,6 +280,7 @@ function ThinkingBlock({ text }: { text: string }) {
 }
 
 export default function MobileChatView({ agentId, agentName, sessionName: sessionNameProp, hostId, baseUrl = '', workingDirectory, address, account, activeDevice }: MobileChatViewProps) {
+  const t = useT()
   const { requests: secretRequests, refresh: refreshSecretRequests } = useSecretRequests(agentId)
   const { requests: sqlWriteRequests, refresh: refreshSqlWriteRequests } = useSqlWriteRequests(agentId)
   // One status for every view (the sidebar and terminal read the same feed)
@@ -514,7 +518,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
             }
 
             case 'chat:error': {
-              setError(data.error || 'Unknown error')
+              setError(data.error || t('Unknown error'))
               break
             }
           }
@@ -609,7 +613,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
 
     // Check connection BEFORE clearing input
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-      setError('Not connected — reconnecting...')
+      setError(t('Not connected — reconnecting...'))
       reconnectAttemptsRef.current = 0
       if (wsRef.current && wsRef.current.readyState !== WebSocket.CLOSED) {
         wsRef.current.close()
@@ -630,7 +634,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
 
     const sent = sendChatWs('chat:send', { message: text })
     if (!sent) {
-      setError('Failed to send — try again')
+      setError(t('Failed to send — try again'))
       setPendingMessages(prev => prev.filter(p => p.timestamp !== pendingMsg.timestamp))
       setInput(text)
     }
@@ -659,7 +663,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
     const p = pendingMessages.find(x => x.timestamp === timestamp)
     if (!p) return
     const sent = sendChatWs('chat:send', { message: p.text })
-    if (!sent) setError('Not connected — reconnecting...')
+    if (!sent) setError(t('Not connected — reconnecting...'))
     const fresh = new Date().toISOString()
     setPendingMessages(prev => prev.map(x => x.timestamp === timestamp ? { ...x, status: sent ? 'sending' as const : 'failed' as const, timestamp: sent ? fresh : x.timestamp } : x))
   }
@@ -670,7 +674,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
   const sendQuickResponse = (text: string) => {
     setHookState(null)  // clear the card optimistically
     const sent = sendChatWs('chat:permissionResponse', { key: text })
-    if (!sent) setError('Not connected — reopen the agent and try again')
+    if (!sent) setError(t('Not connected — reopen the agent and try again'))
   }
 
   // Check if an AskUserQuestion has been answered
@@ -701,7 +705,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
   }
 
   // Group consecutive tool-only messages into collapsible bursts
-  const groupedItems = useMemo(() => withDividers(groupMessages(messages as any[], 'power', false), find.found), [messages, find.found])
+  const groupedItems = useMemo(() => withDividers(groupMessages(messages as any[], 'power', false), find.found), [messages, find.found, t])
 
   // Determine status
   const isPermission = hookState?.status === 'permission_request'
@@ -725,8 +729,8 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-1 py-2" style={{ minHeight: 0 }}>
         {messages.length === 0 && !error && secretRequests.length === 0 && sqlWriteRequests.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-gray-500">
-            <p className="text-sm">No messages yet</p>
-            <p className="text-xs mt-1">Conversation will appear here</p>
+            <p className="text-sm">{t('No messages yet')}</p>
+            <p className="text-xs mt-1">{t('Conversation will appear here')}</p>
           </div>
         )}
 
@@ -775,7 +779,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
               <div key={key} className="flex items-center gap-3 my-2 mx-3">
                 <div className="flex-1 border-t border-gray-700/50" />
                 <span className="text-xs text-gray-500 italic whitespace-nowrap">
-                  {(msg as any).summary || 'Conversation compacted'}
+                  {(msg as any).summary || t('Conversation compacted')}
                 </span>
                 <div className="flex-1 border-t border-gray-700/50" />
               </div>
@@ -823,7 +827,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                   <div className="px-3 py-2 rounded-2xl rounded-br-sm bg-yellow-600/80 text-white text-sm border border-yellow-500 select-text">
                     <div className="flex items-center gap-1.5 mb-1">
                       <Loader2 className="w-3 h-3 animate-spin" />
-                      <span className="text-xs opacity-70">Queued</span>
+                      <span className="text-xs opacity-70">{t('Queued')}</span>
                     </div>
                     <p className="whitespace-pre-wrap">{text}</p>
                   </div>
@@ -852,7 +856,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                           <div key={qIdx} className="flex items-center gap-2 text-xs text-gray-500 px-2 py-1 rounded bg-gray-800/20">
                             <Check className="w-3 h-3 flex-shrink-0 text-gray-600" />
                             <span className="truncate">{q.header || q.question}</span>
-                            <span className="text-gray-600 flex-shrink-0">· answered</span>
+                            <span className="text-gray-600 flex-shrink-0">{t('· answered')}</span>
                           </div>
                         ))}
                       </div>
@@ -891,7 +895,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                               className="flex items-center gap-2 w-full text-left px-3 py-2 rounded-lg bg-gray-800/30 active:bg-gray-700/40 border border-gray-600/30 transition-all"
                             >
                               <span className="text-gray-400 font-bold w-5 text-center flex-shrink-0">{q.options.length + 1}</span>
-                              <span className="text-sm text-gray-300">Other</span>
+                              <span className="text-sm text-gray-300">{t('Other')}</span>
                             </button>
                           )}
                         </div>
@@ -929,7 +933,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                         <div key={j} className="flex items-center gap-1.5 text-xs text-gray-500 italic py-0.5">
                           <Wrench className="w-3 h-3 flex-shrink-0" />
                           <span className="truncate">
-                            Used <span className="text-gray-400">{tool.name}</span>
+                            {t('Used')}{' '}<span className="text-gray-400">{tool.name}</span>
                           </span>
                         </div>
                       ))}
@@ -955,7 +959,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                             <div key={qIdx} className="flex items-center gap-2 text-xs text-gray-500 px-2 py-1 rounded bg-gray-800/20">
                               <Check className="w-3 h-3 flex-shrink-0 text-gray-600" />
                               <span className="truncate">{q.header || q.question}</span>
-                              <span className="text-gray-600 flex-shrink-0">· answered</span>
+                              <span className="text-gray-600 flex-shrink-0">{t('· answered')}</span>
                             </div>
                           ))}
                         </div>
@@ -994,7 +998,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                                 className="flex items-center gap-2 w-full text-left px-3 py-2 rounded-lg bg-gray-800/30 active:bg-gray-700/40 border border-gray-600/30 transition-all"
                               >
                                 <span className="text-gray-400 font-bold w-5 text-center flex-shrink-0">{q.options.length + 1}</span>
-                                <span className="text-sm text-gray-300">Other</span>
+                                <span className="text-sm text-gray-300">{t('Other')}</span>
                               </button>
                             )}
                           </div>
@@ -1024,15 +1028,15 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                     : pending.status === 'delivered' ? <Check className="w-3 h-3" />
                     : <Loader2 className="w-3 h-3 animate-spin" />}
                   <span className="text-xs opacity-70">
-                    {pending.status === 'quarantined' ? 'Held for approval' : pending.status === 'rejected' ? 'Not delivered' : pending.status === 'failed' ? 'Not delivered yet' : pending.status === 'delivered' ? 'Delivered' : 'Sending...'}
+                    {pending.status === 'quarantined' ? t('Held for approval') : pending.status === 'rejected' ? t('Not delivered') : pending.status === 'failed' ? t('Not delivered yet') : pending.status === 'delivered' ? t('Delivered') : t('Sending...')}
                   </span>
                 </div>
                 <p className="whitespace-pre-wrap">{pending.text}</p>
                 {pending.note && <p className="text-xs opacity-80 mt-1 break-words">{pending.note}</p>}
                 {(pending.status === 'failed' || pending.status === 'quarantined' || pending.status === 'rejected') && (
                   <div className="flex items-center gap-2 mt-2">
-                    {pending.status === 'failed' && <button onClick={() => retryPending(pending.timestamp)} className="px-2 py-1 text-xs rounded bg-blue-800/60 border border-blue-400/50">Retry</button>}
-                    <button onClick={() => setPendingMessages(prev => prev.filter(p => p.timestamp !== pending.timestamp))} className="px-2 py-1 text-xs rounded bg-gray-800/60 border border-gray-600/50">Dismiss</button>
+                    {pending.status === 'failed' && <button onClick={() => retryPending(pending.timestamp)} className="px-2 py-1 text-xs rounded bg-blue-800/60 border border-blue-400/50">{t('Retry')}</button>}
+                    <button onClick={() => setPendingMessages(prev => prev.filter(p => p.timestamp !== pending.timestamp))} className="px-2 py-1 text-xs rounded bg-gray-800/60 border border-gray-600/50">{t('Dismiss')}</button>
                   </div>
                 )}
               </div>
@@ -1061,7 +1065,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
         {showPermission && (
           <div className="px-3 py-2 bg-yellow-900/20 border-b border-yellow-800/50">
             <p className="text-xs text-yellow-300 mb-2">
-              {hookState?.description || hookState?.message || `Allow ${hookState?.toolName || 'action'}?`}
+              {hookState?.description || hookState?.message || t('Allow {toolName}?', { toolName: hookState?.toolName || t('action') })}
             </p>
             {hookState?.toolName === 'Bash' && hookState?.toolInput?.command && (
               <pre className="text-xs bg-gray-950/50 p-2 rounded font-mono overflow-x-auto max-h-20 overflow-y-auto mb-2 text-gray-300">
@@ -1096,14 +1100,14 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                   disabled={sending}
                   className="px-4 py-1.5 text-xs font-medium rounded-md bg-green-700 hover:bg-green-600 text-white transition-colors disabled:opacity-50"
                 >
-                  Yes
+                  {t('Yes')}
                 </button>
                 <button
                   onClick={() => sendQuickResponse('n')}
                   disabled={sending}
                   className="px-4 py-1.5 text-xs font-medium rounded-md bg-red-700 hover:bg-red-600 text-white transition-colors disabled:opacity-50"
                 >
-                  No
+                  {t('No')}
                 </button>
               </div>
             )}
@@ -1118,11 +1122,9 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
               const style = PRESENCE_STYLE[presence]
               return (
                 <>
-                  <div className={`w-2 h-2 rounded-full flex-shrink-0 ${style.dot}`} title={style.title} />
+                  <div className={`w-2 h-2 rounded-full flex-shrink-0 ${style.dot}`} title={t(style.title)} />
                   <span className={`min-w-0 truncate text-xs ${style.text}`}>
-                    {presence === 'working' && liveActivity
-                      ? `Working · ${liveActivity.label}${liveActivity.detail ? ` · ${liveActivity.detail}` : ''}`
-                      : style.label}
+                    {presence === 'working' && liveActivity ? t('Working · {label}', { label: liveActivity.label + (liveActivity.detail ? ` · ${liveActivity.detail}` : '') }) : t(style.label)}
                   </span>
                   {presence === 'working' && <Loader2 className={`w-3 h-3 animate-spin ${style.text}`} />}
                 </>
@@ -1150,7 +1152,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
         {!chatWsConnected && (
           <div className="mb-2 px-2 py-1.5 bg-yellow-900/20 border border-yellow-800/50 rounded-lg text-xs text-yellow-400 flex items-center gap-1.5">
             <Loader2 className="w-3 h-3 animate-spin" />
-            Reconnecting...
+            {t('Reconnecting...')}
           </div>
         )}
         <div className="flex items-end gap-2">
@@ -1159,11 +1161,11 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
           <button
             onClick={() => sendChatWs('chat:cycleMode')}
             disabled={!chatWsConnected}
-            aria-label="Change mode (Shift+Tab)"
-            title="Change mode (Shift+Tab)"
+            aria-label={t('Change mode (Shift+Tab)')}
+            title={t('Change mode (Shift+Tab)')}
             className="flex-shrink-0 px-2 py-2 rounded-xl text-xs font-medium text-gray-400 hover:text-gray-200 hover:bg-gray-800 disabled:opacity-30 transition-colors"
           >
-            ⇧Tab
+            {t('⇧Tab')}
           </button>
           <textarea
             ref={textareaRef}
@@ -1171,7 +1173,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
             onChange={handleTextareaChange}
             onKeyDown={handleKeyDown}
             onPaste={attach.onPaste}
-            placeholder={`Message ${agentName}...`}
+            placeholder={t('Message {agentName}...', { agentName })}
             rows={1}
             className="flex-1 bg-gray-800 text-gray-200 text-sm rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-blue-500 placeholder-gray-500"
             style={{ maxHeight: '96px' }}

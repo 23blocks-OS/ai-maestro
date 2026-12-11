@@ -2,8 +2,10 @@
 
 import { useState } from 'react'
 import { Copy, Check } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 function CopyButton({ text, className = '' }: { text: string; className?: string }) {
+  const t = useT()
   const [copied, setCopied] = useState(false)
 
   const handleCopy = async (e: React.MouseEvent) => {
@@ -34,7 +36,7 @@ function CopyButton({ text, className = '' }: { text: string; className?: string
           ? 'bg-green-600/20 text-green-400'
           : 'bg-gray-700/50 text-gray-400 hover:text-gray-200 active:bg-gray-600/50'
       } ${className}`}
-      aria-label={copied ? 'Copied' : 'Copy'}
+      aria-label={copied ? t('Copied') : t('Copy')}
     >
       {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
     </button>

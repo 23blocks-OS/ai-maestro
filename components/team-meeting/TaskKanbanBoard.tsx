@@ -7,14 +7,15 @@ import type { TaskWithDeps, TaskStatus } from '@/types/task'
 import KanbanColumn from './KanbanColumn'
 import TaskDetailView from './TaskDetailView'
 import TaskCreateForm from './TaskCreateForm'
+import { useT, msg } from '@/lib/i18n'
 
 const COLUMNS: { status: TaskStatus; label: string; dotColor: string; icon: typeof Circle }[] = [
-  { status: 'backlog', label: 'Backlog', dotColor: 'bg-gray-500', icon: Archive },
-  { status: 'pending', label: 'To Do', dotColor: 'bg-gray-400', icon: Circle },
-  { status: 'in_progress', label: 'In Progress', dotColor: 'bg-blue-400', icon: PlayCircle },
-  { status: 'review', label: 'Review', dotColor: 'bg-amber-400', icon: Eye },
-  { status: 'waiting', label: 'Waiting', dotColor: 'bg-orange-400', icon: Hourglass },
-  { status: 'completed', label: 'Done', dotColor: 'bg-emerald-400', icon: CheckCircle2 },
+  { status: 'backlog', label: msg('Backlog'), dotColor: 'bg-gray-500', icon: Archive },
+  { status: 'pending', label: msg('To Do'), dotColor: 'bg-gray-400', icon: Circle },
+  { status: 'in_progress', label: msg('In Progress'), dotColor: 'bg-blue-400', icon: PlayCircle },
+  { status: 'review', label: msg('Review'), dotColor: 'bg-amber-400', icon: Eye },
+  { status: 'waiting', label: msg('Waiting'), dotColor: 'bg-orange-400', icon: Hourglass },
+  { status: 'completed', label: msg('Done'), dotColor: 'bg-emerald-400', icon: CheckCircle2 },
 ]
 
 interface TaskKanbanBoardProps {
@@ -41,10 +42,11 @@ export default function TaskKanbanBoard({
   onCreateTask,
   onClose,
   teamName,
-  title = 'Kanban Board',
+  title,
   onAddComment,
   onRetryComment,
 }: TaskKanbanBoardProps) {
+  const t = useT()
   const [selectedTask, setSelectedTask] = useState<TaskWithDeps | null>(null)
   const [quickAddStatus, setQuickAddStatus] = useState<TaskStatus | null>(null)
   const [waitingTaskId, setWaitingTaskId] = useState<string | null>(null)
@@ -97,12 +99,12 @@ export default function TaskKanbanBoard({
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-2 border-b border-gray-800 flex-shrink-0">
         <div className="flex items-center gap-3">
-          <h3 className="text-sm font-medium text-white">{title}</h3>
+          <h3 className="text-sm font-medium text-white">{title ?? t('Kanban Board')}</h3>
           {teamName && (
             <span className="text-xs text-gray-500">{teamName}</span>
           )}
           <span className="text-[10px] text-gray-600 bg-gray-800 rounded-full px-2 py-0.5">
-            {tasks.length} task{tasks.length !== 1 ? 's' : ''}
+            {t.n(tasks.length, '{n} task', '{n} tasks')}
           </span>
         </div>
         {onClose && (
@@ -111,7 +113,7 @@ export default function TaskKanbanBoard({
             className="flex items-center gap-1.5 text-xs px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded transition-colors"
           >
             <X className="w-3 h-3" />
-            Close
+            {t('Close')}
           </button>
         )}
       </div>
@@ -163,7 +165,7 @@ export default function TaskKanbanBoard({
           >
             <div className="flex items-center justify-between mb-4">
               <h4 className="text-sm font-medium text-gray-200">
-                New task in {COLUMNS.find(c => c.status === quickAddStatus)?.label}
+                {t('New task in {label}', { label: t(COLUMNS.find(c => c.status === quickAddStatus)?.label || '') })}
               </h4>
               <button onClick={() => setQuickAddStatus(null)} className="p-1 hover:bg-gray-800 rounded">
                 <X className="w-4 h-4 text-gray-500" />

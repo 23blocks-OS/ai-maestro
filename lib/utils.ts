@@ -1,4 +1,6 @@
+import { getT } from '@/lib/i18n/languages'
 export function formatDistanceToNow(date: string | Date): string {
+  const t = getT()
   const now = new Date()
   const past = new Date(date)
   const diffMs = now.getTime() - past.getTime()
@@ -8,12 +10,12 @@ export function formatDistanceToNow(date: string | Date): string {
   const hours = Math.floor(minutes / 60)
   const days = Math.floor(hours / 24)
 
-  if (seconds < 60) return 'just now'
-  if (minutes < 60) return `${minutes}m ago`
-  if (hours < 24) return `${hours}h ago`
-  if (days < 7) return `${days}d ago`
+  if (seconds < 60) return t('just now')
+  if (minutes < 60) return t('{n}m ago', { n: minutes })
+  if (hours < 24) return t('{n}h ago', { n: hours })
+  if (days < 7) return t('{n}d ago', { n: days })
 
-  return past.toLocaleDateString()
+  return past.toLocaleDateString(t.locale())
 }
 
 export function cn(...classes: (string | undefined | null | false)[]): string {

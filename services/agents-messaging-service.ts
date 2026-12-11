@@ -404,6 +404,12 @@ export async function forwardMessage(
 // PUBLIC API — AMP Addresses (GET/POST /api/agents/:id/amp/addresses)
 // ===========================================================================
 
+/** The addresses an agent answers to (B061 rule 6); its registered address is the primary one */
+function answeredAddresses(agent: Parameters<typeof agentAddresses>[0]): Array<{ address: string; primary: boolean }> {
+  const main = typeof agent.metadata?.amp?.address === 'string' ? agent.metadata.amp.address.toLowerCase() : undefined
+  return agentAddresses(agent, getOrganization() ?? undefined).map(address => ({ address, primary: address === main }))
+}
+
 export function listAMPAddresses(agentId: string): ServiceResult<any> {
   try {
     const agent = getAgent(agentId)
@@ -411,8 +417,9 @@ export function listAMPAddresses(agentId: string): ServiceResult<any> {
       return notFound('Agent', agentId)
     }
     // What the agent answers to (B061 rule 6); addresses stored here before are shown, read-only, as `stored`
-    const addresses = agentAddresses(agent, getOrganization() ?? undefined).map((address, i) => ({ address, primary: i === 0 }))
-    const stored = getAgentAMPAddresses(agentId)
+    const addresses = answeredAddresses(agent)
+    // The registration also stores the real address there: only the others were never delivered to
+    const stored = getAgentAMPAddresses(agentId).filter(s => !addresses.some(a => a.address === s.address.toLowerCase()))
     return {
       data: { agentId: agent.id, agentName: agent.name || agent.alias, addresses, ...(stored.length ? { stored, note: 'Stored addresses are kept for reference only: messages never reached them' } : {}) },
       status: 200
@@ -441,8 +448,7 @@ export function getAMPAddress(agentId: string, address: string): ServiceResult<a
     }
 
     const ampAddress = decodeURIComponent(address).toLowerCase()
-    const addresses = getAgentAMPAddresses(agentId)
-    const found = addresses.find(a => a.address.toLowerCase() === ampAddress)
+    const found = answeredAddresses(agent).find(a => a.address === ampAddress)
 
     if (!found) {
       return notFound('AMP address', ampAddress)

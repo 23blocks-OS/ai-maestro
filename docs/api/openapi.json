@@ -4300,7 +4300,7 @@
      "Messages"
     ],
     "summary": "Answers 410: AMP addresses are read-only (B061)",
-    "description": "An address the agent already has is updated.",
+    "description": "An agent answers to the addresses of its AMP registrations, listed by GET. A second address on the same provider waits for the AMP spec.",
     "requestBody": {
      "required": true,
      "content": {
@@ -4633,7 +4633,7 @@
      "Messages"
     ],
     "summary": "Answers 410: AMP addresses are read-only (B061)",
-    "description": "primary: true makes the others not primary.",
+    "description": "An agent answers to the addresses of its AMP registrations, listed by GET. A second address on the same provider waits for the AMP spec.",
     "requestBody": {
      "required": true,
      "content": {

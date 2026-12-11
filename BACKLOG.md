@@ -166,6 +166,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F151** — [A trustworthy idle signal for remote agents](./backlog/F151-idle-signal-for-remote-agents.md) — `Completed`
 - **F152** — [The interface in several languages, Spanish first](./backlog/F152-languages-spanish-first.md) — `In Progress`
 - **F153** — [Events for a platform that runs AI Maestro](./backlog/F153-webhook-events-for-platforms.md) — `Done` (PR #1073)
+- **F154** — [Rotate a remote agent's tokens](./backlog/F154-rotate-remote-agent-tokens.md) — `Todo`
 
 ## Bugs
 
@@ -228,6 +229,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B058** — [A remote agent's terminal does not know its size](./backlog/B058-remote-agent-terminal-size.md) — `Completed`
 - **B059** — [A remote agent's status never reaches AI Maestro](./backlog/B059-remote-agent-status.md) — `Completed`
 - **B060** — [A remote agent shows offline for a minute after a wake](./backlog/B060-first-heartbeat-retry.md) — `Completed`
+- **B062** — [The agent server has no limit on wrong tokens](./backlog/B062-agent-server-wrong-token-limit.md) — `Todo`
 
 ## Unfiled
 

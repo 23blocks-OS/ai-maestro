@@ -6,7 +6,7 @@
  */
 
 import { typeFields } from '@/lib/agent-brain.mjs'
-import { getAgent, getAgentByAlias, getAgentByName, getAgentSkills, loadAgents, saveAgents, folderOwner, folderTakenMessage, dropAgentDevices } from '@/lib/agent-registry'
+import { getAgent, getAgentByAlias, getAgentByName, getAgentSkills, loadAgents, saveAgents, folderOwner, folderTakenMessage, dropAgentDevices, nameTakenElsewhere } from '@/lib/agent-registry'
 import { getSkillById } from '@/lib/marketplace-skills'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 
@@ -741,6 +741,11 @@ export async function importAgent(
     // Check for name conflict
     const newAgentName = options.newName || options.newAlias || importedAgentName
     const existingAgent = getAgentByName(newAgentName) || getAgentByAlias(newAgentName)
+    // The same agent from another computer is a move: only another agent with the name blocks it
+    const takenOn = existingAgent ? null : nameTakenElsewhere(newAgentName, options.newId ? undefined : importedAgent.id)
+    if (takenOn) {
+      return { data: { success: false, error: 'name_taken', warnings, errors: [`An agent named "${newAgentName}" is already on ${takenOn}. Agent names are unique across your computers: import it with another name.`], stats } as AgentImportResult, status: 409 }
+    }
     if (existingAgent && !options.overwrite) {
       return {
         data: {

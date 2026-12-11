@@ -18,9 +18,9 @@ import path from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { v4 as uuidv4 } from 'uuid'
-import { createAgent, getAgent, deleteAgent } from '@/lib/agent-registry'
+import { createAgent, getAgent, deleteAgent, nameTakenElsewhere } from '@/lib/agent-registry'
 import { bootstrapAmpIdentity } from '@/services/agents-docker-service'
-import { type ServiceResult, missingField, operationFailed, invalidRequest, invalidField, notFound } from '@/services/service-errors'
+import { type ServiceResult, missingField, operationFailed, invalidRequest, invalidField, notFound, nameTakenOn } from '@/services/service-errors'
 import type { Agent } from '@/types/agent'
 import { containerTypeProblem } from '@/lib/agent-brain.mjs'
 import { installedBases } from '@/lib/agent-types.mjs'
@@ -351,6 +351,9 @@ export async function createCloudAgent(body: CloudCreateRequest): Promise<Servic
   if (typeError) return invalidField('agentType', typeError)
 
   const name = body.name.trim()
+  // A name is unique across the computers (B061 rule 4), checked before anything is provisioned
+  const takenOn = nameTakenElsewhere(name)
+  if (takenOn) return nameTakenOn(name, takenOn, n => !nameTakenElsewhere(n))
   const refused = governanceCheck('agent.create', agentParty({ name }))
   if (refused) return policyDeniedResult(refused)
   const provider = body.provider

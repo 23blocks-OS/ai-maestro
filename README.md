@@ -10,7 +10,7 @@
 
 Every agent gets a role, memory, an inbox and a schedule. Agents and people message each other, hand off work and ask for approval, across all your computers and from your phone. Works with Claude Code, Codex, Grok Build and any terminal agent.
 
-[![Version](https://img.shields.io/badge/version-0.107.97-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
+[![Version](https://img.shields.io/badge/version-0.107.98-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/23blocks-OS/ai-maestro)
 [![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/23blocks-OS/ai-maestro?style=social)](https://github.com/23blocks-OS/ai-maestro)
@@ -464,6 +464,17 @@ We love contributions. See [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines.
 
 - [Report a bug](https://github.com/23blocks-OS/ai-maestro/issues)
 - [Request a feature](https://github.com/23blocks-OS/ai-maestro/issues/new?labels=enhancement)
+
+### Languages
+
+The dashboard is in English and Spanish. Japanese and Korean are coming: their translations are drafts, and you can already pick them. Change the language in Settings > Language, or at the bottom of the page on a phone. How it works: [docs/SPEC-LANGUAGES.md](./docs/SPEC-LANGUAGES.md).
+
+### Help wanted: reviewers
+
+- **Translations.** If Spanish, Japanese or Korean is your first language, please read [`lib/i18n/es.json`](./lib/i18n/es.json), [`ja.json`](./lib/i18n/ja.json) or [`ko.json`](./lib/i18n/ko.json) and fix what is wrong or sounds strange.
+- **Code.** Read an [open pull request](https://github.com/23blocks-OS/ai-maestro/pulls) and leave a comment.
+
+How to start: [CONTRIBUTING.md](./CONTRIBUTING.md#reviewers-wanted).
 
 ### Contributors
 

@@ -70,6 +70,7 @@ import {
   trustProjectDirectory,
   folderOwner,
   setRemoteCloudStatus,
+  nameTakenElsewhere,
 } from '@/lib/agent-registry'
 import { resolveAgentIdentifier } from '@/lib/messageQueue'
 import { getHosts, getPeerHosts, getSelfHost, getSelfHostId, isSelf, updateHostRaw } from '@/lib/hosts-config'
@@ -105,7 +106,7 @@ import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { raisesMode } from '@/lib/freedom'
 import { withoutAmp } from '@/lib/request-metadata'
-import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict } from '@/services/service-errors'
+import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict, nameTakenOn } from '@/services/service-errors'
 import { parseCredential, settingsWarnings, describeCredential, credentialCheck, forgetCredentialSeen, grantedNames, credentialLauncherPath } from '@/lib/agent-credential'
 import { loginFor } from '@/lib/claude-login'
 import { wakesHeldSince } from '@/lib/wake-queue'
@@ -1185,6 +1186,9 @@ export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): 
     }
     const badType = typeProblem(body.type, body.brain, installedBases())
     if (badType) return invalidRequest(badType)
+    // A name is unique across the computers (B061 rule 4); a record for another computer's agent is its own
+    const takenOn = !body.hostId || isSelf(body.hostId) ? nameTakenElsewhere(body.name) : null
+    if (takenOn) return nameTakenOn(body.name!, takenOn, n => !nameTakenElsewhere(n))
     const party = agentParty({ name: body.name, hostId: body.hostId })
     const refused = governanceCheck('agent.create', party, caller)
       || (grantedNames(null, body.credential).length ? governanceCheck('secret.grant', party, caller) : null)
@@ -1258,6 +1262,9 @@ export async function createRemoteAgent(
   }
   const badType = typeProblem(dry.type, dry.brain, installedBases())
   if (badType) return invalidRequest(badType)
+  // A name is unique across the computers (B061 rule 4)
+  const takenOn = nameTakenElsewhere(body.name)
+  if (takenOn) return nameTakenOn(body.name!, takenOn, n => !nameTakenElsewhere(n))
   const party = agentParty({ name: body.name, hostId: body.hostId })
   // Creating it writes two vault entries: the same gate as naming one (lib/agent-credential.ts)
   const refused = governanceCheck('agent.create', party, caller) || governanceCheck('secret.grant', party, caller)
@@ -1449,6 +1456,12 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
     // The mode and its switch time decide what may resume a conversation: only the mode switch sets them
     // The same goes for who a member is: registration and approval set those
     const { runtimeMode: _mode, runtimeSwitchedAt: _switched, lastRuntime: _last, registrationStatus: _status, kind: _kind, deviceNetworks: _networks, ...patch } = body as UpdateAgentRequest
+    // updateAgent renames from name, or from the older alias field
+    const newName = typeof patch.name === 'string' ? patch.name : typeof patch.alias === 'string' ? patch.alias : undefined
+    if (newName && newName.toLowerCase() !== (existing.name || existing.alias || '').toLowerCase()) {
+      const takenOn = nameTakenElsewhere(newName, id)
+      if (takenOn) return nameTakenOn(newName, takenOn, n => !nameTakenElsewhere(n))
+    }
     const agent = updateAgent(id, patch)
     if (!agent) {
       return notFound('Agent', id)

@@ -22,11 +22,11 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `GET /api/agents/{id}` | Get one agent |
 | `PATCH /api/agents/{id}` | Change an agent's settings |
 | `DELETE /api/agents/{id}` | Delete an agent |
-| `GET /api/agents/{id}/amp/addresses` | List the agent's AMP addresses |
-| `POST /api/agents/{id}/amp/addresses` | Add an AMP address to the agent |
+| `GET /api/agents/{id}/amp/addresses` | List the addresses the agent answers to (old stored ones under stored, read-only) |
+| `POST /api/agents/{id}/amp/addresses` | Answers 410: AMP addresses are read-only (B061) |
 | `GET /api/agents/{id}/amp/addresses/{address}` | Get one of the agent's AMP addresses |
-| `PATCH /api/agents/{id}/amp/addresses/{address}` | Change one of the agent's AMP addresses |
-| `DELETE /api/agents/{id}/amp/addresses/{address}` | Remove one of the agent's AMP addresses |
+| `PATCH /api/agents/{id}/amp/addresses/{address}` | Answers 410: AMP addresses are read-only (B061) |
+| `DELETE /api/agents/{id}/amp/addresses/{address}` | Answers 410: AMP addresses are read-only (B061) |
 | `GET /api/agents/{id}/avatar-loops` | List the states with an avatar video |
 | `GET /api/agents/{id}/avatar-loops/{state}` | Get one avatar video |
 | `GET /api/agents/{id}/board` | Get every card of an agent on this host |

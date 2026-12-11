@@ -20,6 +20,7 @@ import { parseBackupName } from '@/lib/agent-backup-retention'
 import { runtimeOf, runningOutsideTmux, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
 import { matchProgramName } from '@/lib/program-names'
 import { ampRefusalsFile, readAmpRefusals } from '@/lib/amp-refusals'
+import { addressWarningsFile, readAddressWarnings } from '@/lib/address-warnings'
 import { allOnPath, realDeps, type ReadinessDeps } from '@/services/tool-readiness-service'
 import { resolveJsonlPathForDir } from '@/lib/chat-transcript.mjs'
 import { loginReachable, HEADLESS_TOKEN_FILE } from '@/lib/agent-credential-env.mjs'
@@ -560,6 +561,39 @@ export function checkAmpRefusals(now = Date.now(), file = ampRefusalsFile()): Di
     message: `${g.n} message(s) from ${g.from} refused: ${g.reason}${g.via ? ` (via ${g.via})` : ''}; last at ${g.last.slice(0, 16).replace('T', ' ')} UTC`,
   }))
   return check('amp-refusals', 'host', items, 'No AMP messages refused in the last 24 hours', `${recent.length} AMP message(s) refused in the last 24 hours`, hint)
+}
+
+// ---------------------------------------------------------------------------
+// address-rules (B061): messages refused because of their name, and names on several computers
+// ---------------------------------------------------------------------------
+
+const WHAT: Record<string, string> = {
+  'partial-name': 'only part of a name matched',
+  'shared-name': 'a name agents on several computers have',
+}
+
+export function checkAddressRules(shared: Array<{ name: string; homes: string[] }>, now = Date.now(), file = addressWarningsFile()): DiagnosticCheck {
+  const hint = 'Send to the full agent name, and give agents on different computers different names (docs/design/agent-address-rules.md). A computer whose id changed can leave its old names behind. Every refusal is in ~/.aimaestro/logs/address-warnings.jsonl.'
+  // Step-1 lines of a kind no longer written ('pending-hides') were warnings, not refusals
+  const recent = readAddressWarnings(now - 24 * 60 * 60 * 1000, file).filter(w => w.kind in WHAT)
+  const groups = new Map<string, { kind: string; given: string; matched: string[]; from?: string; n: number }>()
+  for (const w of recent) {
+    const k = `${w.kind}|${w.given}|${w.from ?? ''}`
+    const g = groups.get(k) || { kind: w.kind, given: w.given, matched: w.matched, from: w.from, n: 0 }
+    g.n++; g.matched = w.matched
+    groups.set(k, g)
+  }
+  const items: DiagnosticItem[] = [
+    ...shared.map(s => ({ key: `shared:${s.name}`, status: 'warn' as const, message: `"${s.name}" is the name of agents on ${s.homes.join(', ')}` })),
+    ...[...groups.values()].sort((a, b) => b.n - a.n).slice(0, 10).map(g => ({
+      key: `address:${g.kind}:${g.given}:${g.from ?? ''}`,
+      status: 'warn' as const,
+      message: g.from
+        ? `To "${g.given}" from ${g.from}, ${g.n} time(s): ${WHAT[g.kind] || g.kind} (${g.matched.join(', ')})`
+        : `To "${g.given}", ${g.n} time(s): ${WHAT[g.kind] || g.kind} (${g.matched.join(', ')})`,
+    })),
+  ]
+  return check('address-rules', 'agents', items, 'Every agent name is unique and every message used a full name', `${shared.length} shared name(s), and ${recent.length} message(s) refused in the last 24 hours because of their name`, hint)
 }
 
 // ---------------------------------------------------------------------------

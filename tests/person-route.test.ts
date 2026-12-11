@@ -29,6 +29,8 @@ vi.mock('@/lib/person-keys', () => ({ personKeyFor: (...a: [string, string?]) =>
 vi.mock('@/lib/person-mailbox', () => ({ saveMessage: (...a: unknown[]) => saveMock(...a) }))
 vi.mock('@/lib/push-expo', () => ({ pushMessage: (m: unknown) => pushMock(m) }))
 const eventMock = vi.hoisted(() => vi.fn())
+const addrWarn = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/address-warnings', () => ({ recordAddressWarning: addrWarn }))
 vi.mock('@/lib/webhook-service', async (orig) => ({ ...(await orig<Record<string, unknown>>()), emitPersonMessage: (m: unknown) => eventMock(m) }))
 vi.mock('@/lib/people-registry', async (orig) => ({ ...(await orig<Record<string, unknown>>()), getPerson: (id: string) => (people.has(id) ? { id, displayName: 'Ana' } : null) }))
 vi.mock('@/lib/hosts-config-server.mjs', () => ({
@@ -199,6 +201,8 @@ it('a person on this host reaches an agent on another host', async () => {
   const r = await routeMessage({ ...fields, signature, key_id: 'k_phone', sender_kind: 'person' } as any, null, 'mac', null, signature, null)
   expect(r).toMatchObject({ status: 200, data: { method: 'mesh', remote_host: 'mini' } })
   expect(JSON.parse((fetchMock.mock.calls[0] as any[])[1].body)).toMatchObject({ to: 'carol', key_id: 'k_phone' })
+  // B061: the receiving host delivers to the agent this host chose
+  expect(JSON.parse((fetchMock.mock.calls[0] as any[])[1].body)._forwarded.agent_id).toBe('carol-uuid')
   vi.unstubAllGlobals()
 })
 
@@ -226,5 +230,87 @@ describe('who may reach whom (F042) on the AMP route', () => {
     const signature = crypto.sign(null, Buffer.from(signingString({ ...fields, in_reply_to: '' })), privateKey).toString('base64')
     const r = await routeMessage({ ...fields, signature, key_id: 'k_phone', sender_kind: 'person' } as any, null, 'mac', null, signature, null)
     expect(r).toMatchObject({ status: 403, data: refusal })
+  })
+})
+
+describe('B061: exact names; a shared name is refused; the receiving host never chooses again', () => {
+  const entry = (id: string, name: string, home: string) => ({ type: 'agent', id, fields: { name: { value: name }, home: { value: home }, deleted: { value: false } } })
+  afterEach(() => { ;(globalThis as any).__aimDirectory = {}; addrWarn.mockClear(); vi.unstubAllGlobals() })
+  beforeEach(() => { bob.humanManager = PERSON; keyMock.mockReset().mockResolvedValue(active); vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); deliverMock.mockClear() })
+  // A signed person message, as this host sends it (fromHost 'mac'), or as host 'mini' forwards it
+  const route = (to: string, via = 'mac', fwd: Record<string, unknown> = {}) => {
+    const fields = { from: FROM, to, subject: 'hi', priority: 'normal' as const, payload: { type: 'request', message: 'hi', context: { sent_at: new Date().toISOString(), nonce: crypto.randomBytes(16).toString('hex') } } }
+    const signature = crypto.sign(null, Buffer.from(signingString({ ...fields, in_reply_to: '' })), privateKey).toString('base64')
+    const body: any = { ...fields, signature, key_id: 'k_phone', sender_kind: 'person' }
+    if (via !== 'mac') body._forwarded = { original_from: FROM, original_to: to, forwarded_by: via, ...fwd }
+    return routeMessage(body, null, via, null, signature, null)
+  }
+
+  it('a name agents on two computers have is refused, and the answer names each full address', async () => {
+    ;(globalThis as any).__aimDirectory = { a: entry('bob-uuid', 'bob', 'mac'), b: entry('other', 'bob', 'mini') }
+    const r = await route('bob@acme.aimaestro.local')
+    expect(r.status).toBe(404)
+    expect((r.data as any).message).toContain('bob@mac.aimaestro.local, bob@mini.aimaestro.local')
+    expect(deliverMock).not.toHaveBeenCalled()
+    expect((addrWarn.mock.calls[0] as any[])[0]).toMatchObject({ kind: 'shared-name', matched: ['bob@mac', 'bob@mini'] })
+  })
+
+  it('an address that names this computer reaches its agent, even when another computer has the name', async () => {
+    ;(globalThis as any).__aimDirectory = { a: entry('bob-uuid', 'bob', 'mac'), b: entry('other', 'bob', 'mini') }
+    const r = await route('bob@mac.aimaestro.local')
+    expect(r.status).toBe(200)
+    expect(fetchMock.mock.calls.some(c => String(c[0]).includes('/api/v1/route'))).toBe(false)
+    expect(deliverMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('from another host: the agent it chose, or a refusal; never a choice of its own', async () => {
+    expect((await route('bob', 'mini', { agent_id: 'bob-uuid' })).status).toBe(200)
+    deliverMock.mockClear()
+    const r = await route('bob', 'mini', { agent_id: 'someone-else' })
+    expect(r.status).toBe(404)
+    expect(deliverMock).not.toHaveBeenCalled()
+  })
+
+  it('a name nobody has exactly is refused, and close names are suggested, never delivered to', async () => {
+    ;(globalThis as any).__aimDirectory = { a: entry('crm-id', 'acme-api-crm', 'mini') }
+    const r = await route('crm@acme.aimaestro.local')
+    expect(r.status).toBe(404)
+    expect((r.data as any).message).toContain('Did you mean: acme-api-crm?')
+    expect(fetchMock.mock.calls.some(c => String(c[0]).includes('/api/v1/route'))).toBe(false)
+  })
+
+  it('a computer no host config names does not make a name shared (its entries stay after it retires)', async () => {
+    ;(globalThis as any).__aimDirectory = { a: entry('bob-uuid', 'bob', 'mac'), b: entry('old', 'bob', 'retired-host') }
+    const r = await route('bob@acme.aimaestro.local')
+    expect(String((r.data as any).message || '')).not.toContain('More than one computer')
+    expect(addrWarn).not.toHaveBeenCalled()
+  })
+
+  it('a pending agent here does not make the name shared: the agent elsewhere is not refused because of it', async () => {
+    ;(globalThis as any).__aimDirectory = { a: entry('bob-uuid', 'bob', 'mac'), b: entry('other', 'bob', 'mini') }
+    ;(bob as any).registrationStatus = 'pending'
+    try {
+      const r = await route('bob@acme.aimaestro.local')
+      expect(String((r.data as any).message || '')).not.toContain('More than one computer')
+    } finally { delete (bob as any).registrationStatus }
+  })
+
+  it('an older host that forwards the agent id as the recipient still reaches it', async () => {
+    expect((await route('bob-uuid', 'mini')).status).toBe(200)
+  })
+
+  it('when the other host refuses the recipient, the sender says so: never "queued"', async () => {
+    enqueueMock.mockClear()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'not_found', message: "Recipient 'carol' not found" }), { status: 404 })))
+    const r = await route('carol@acme.aimaestro.local')
+    expect(r.status).toBe(404)
+    expect((r.data as any).error).toBe('not_found')
+    expect(enqueueMock).not.toHaveBeenCalled()
+  })
+
+  it('a damaged directory file answers 404 for an unknown name, not 500', async () => {
+    ;(globalThis as any).__aimDirectory = { broken: null, 'agent:x': { type: 'agent', id: 'x' } }
+    expect((await route('nobody@acme.aimaestro.local')).status).toBe(404)
+    expect((await route('bob', 'mini', { agent_id: 'bob-uuid' })).status).toBe(200)
   })
 })

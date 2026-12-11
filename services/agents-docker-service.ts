@@ -15,11 +15,12 @@ import path from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { v4 as uuidv4 } from 'uuid'
-import { createAgent, deleteAgent, getAgent, loadAgents, saveAgents, updateAgent } from '@/lib/agent-registry'
+import { createAgent, deleteAgent, getAgent, loadAgents, saveAgents, updateAgent, nameTakenElsewhere } from '@/lib/agent-registry'
 import { getHosts, isSelfHost, getOrganization } from '@/lib/hosts-config'
-import { generateKeyPair, saveKeyPair } from '@/lib/amp-keys'
+import { generateKeyPair, loadKeyPair, saveKeyPair } from '@/lib/amp-keys'
+import { rotateKnownKey } from '@/lib/amp-known-keys'
 import { registerAgent } from '@/services/amp-service'
-import { type ServiceResult, missingField, operationFailed, invalidRequest, invalidField, invalidState, notFound, gone, serviceError } from '@/services/service-errors'
+import { type ServiceResult, missingField, operationFailed, invalidRequest, invalidField, invalidState, notFound, gone, serviceError, nameTakenOn } from '@/services/service-errors'
 import type { Agent, RequestedAgentType, SandboxMount } from '@/types/agent'
 import { containerTypeProblem } from '@/lib/agent-brain.mjs'
 import { installedBases } from '@/lib/agent-types.mjs'
@@ -1063,10 +1064,30 @@ export function mergeEnv(common: Record<string, string>, operator: Record<string
 // Failures are logged loudly but non-fatal — the container is already
 // running by the time we get here, the agent can use its program normally,
 // only AMP signing is unavailable until an operator amp-init runs manually.
+/**
+ * Copy an agent's messaging key pair (~/.agent-messaging/agents/<id>/keys) to the server's store
+ * (~/.aimaestro/agents/<id>/keys), where a recreate reads it (B061 rule 5). After a key rotation by the agent
+ * itself the server holds only the public key, so without this the recreate would make a new key.
+ */
+export function keepMessagingKeyPair(agentId: string, hostHome: string = os.homedir()): void {
+  try {
+    const from = path.join(hostHome, '.agent-messaging', 'agents', agentId, 'keys')
+    const privatePem = fs.readFileSync(path.join(from, 'private.pem'), 'utf8')
+    const publicPem = fs.readFileSync(path.join(from, 'public.pem'), 'utf8')
+    if (!privatePem.includes('PRIVATE KEY') || !publicPem.includes('PUBLIC KEY')) return
+    const to = path.join(hostHome, '.aimaestro', 'agents', agentId, 'keys')
+    fs.mkdirSync(to, { recursive: true })
+    fs.writeFileSync(path.join(to, 'private.pem'), privatePem, { mode: 0o600 })
+    fs.writeFileSync(path.join(to, 'public.pem'), publicPem, { mode: 0o644 })
+  } catch { /* no messaging copy: the server's copy is used */ }
+}
+
 export async function bootstrapAmpIdentity(
   agentId: string,
   agentName: string,
-  hostHome: string = os.homedir()
+  hostHome: string = os.homedir(),
+  /** A recreate: the predecessor whose key pair this agent keeps, so its address, key and DID stay the same (B061) */
+  keyFrom?: string
 ): Promise<void> {
   const tenant = getOrganization()
   if (!tenant) {
@@ -1074,7 +1095,9 @@ export async function bootstrapAmpIdentity(
     return
   }
 
-  const keyPair = await generateKeyPair()
+  const kept = keyFrom ? loadKeyPair(keyFrom) : null
+  if (keyFrom && !kept?.privatePem) console.warn(`[Docker Service] ${agentName}: the previous agent's key pair is gone; a new one is made`)
+  const keyPair = kept?.privatePem ? kept : await generateKeyPair()
 
   // registerAgent adopts the existing agent record (we just created it with
   // this UUID), issues an API key, marks the agent AMP-registered, and calls
@@ -1109,6 +1132,10 @@ export async function bootstrapAmpIdentity(
     api_key: string
     provider: { name: string; endpoint: string; route_url: string }
     tenant: string
+  }
+  // A recreate whose old key is gone: this host made the new key, so its own record of the address moves to it
+  if (keyFrom && !kept?.privatePem) {
+    try { rotateKnownKey(regResp.address, keyPair.fingerprint, new Date().toISOString()) } catch { /* best effort */ }
   }
 
   // Messaging-side per-UUID dir is the path amp-helper inside the container
@@ -1235,6 +1262,10 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
       }
     }
   }
+
+  // A name is unique across the computers (B061 rule 4); the predecessor of a recreate lives here, so it does not count
+  const takenOn = nameTakenElsewhere(name)
+  if (takenOn) return nameTakenOn(name, takenOn, n => !nameTakenElsewhere(n))
 
   // Verify Docker is available
   try {
@@ -1471,7 +1502,7 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
   // Bootstrap AMP identity server-side so the per-UUID bind mount lands
   // populated with keys + registration. Non-fatal — container is already up.
   try {
-    await bootstrapAmpIdentity(agentId, name)
+    await bootstrapAmpIdentity(agentId, name, undefined, body.persistFromAgentId)
   } catch (err) {
     console.warn('[Docker Service] AMP bootstrap threw:', err instanceof Error ? err.message : err)
   }
@@ -1624,6 +1655,8 @@ export async function recreateDockerAgent(
   // ~/.agent-messaging/agents/<old-UUID> to free the AMP index for the new
   // agent's registration; ~/.aimaestro/agents/<old-UUID> stays per the
   // audit-trail convention (centralized cleanup tracked separately).
+  // The soft delete removes the messaging copy of the keys, the only real one after the agent rotated its own key
+  keepMessagingKeyPair(agentId)
   if (!deleteAgent(agentId, false)) {
     return operationFailed('soft-delete prior agent', `agent ${agentId} could not be marked as deleted`)
   }
@@ -1644,7 +1677,12 @@ export async function recreateDockerAgent(
   if (typeof newAgentId === 'string' && newAgentId) {
     const patches: Partial<Agent> = {}
     for (const field of RECREATE_PRESERVED_FIELDS) {
-      const value = (oldAgent as unknown as Record<string, unknown>)[field]
+      let value = (oldAgent as unknown as Record<string, unknown>)[field]
+      // The AMP record is the new registration's (its API key hash); the old one would replace it (B061)
+      if (field === 'metadata' && value && typeof value === 'object' && 'amp' in value) {
+        const { amp: _amp, ...rest } = value as Record<string, unknown>
+        value = rest
+      }
       if (value !== undefined) {
         ;(patches as unknown as Record<string, unknown>)[field] = value
       }

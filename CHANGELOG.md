@@ -3,6 +3,17 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.91] - 2026-12-11
+
+### Added
+- **The API is documented** — every route and WebSocket, each marked public or internal, in `docs/api/`. Public is the contract for apps and projects built on AI Maestro; `GET /api/config` gives its version (`apiVersion`, now 1). CI fails on a route that is not documented.
+
+### Fixed
+- **The terminal of a container or remote agent has the right size** (B058) — it stayed at 80 by 24 whatever the window, and its history drew as a staircase. It now opens at your window's size and follows it. Rebuild the agent image to get it.
+
+### Security
+- **Registering an agent cannot overwrite other files** — `POST /api/agents/register` used the id it was given as a file name without checking it.
+
 ## [0.107.90] - 2026-12-10
 
 ### Fixed

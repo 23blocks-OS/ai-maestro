@@ -42,6 +42,7 @@ jobs:
     # The remote-agent server (agent-container/): its own package and node --test suites. The tmux tests run
     # on a private tmux server (tmux -L), so they need tmux on the runner.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     strategy:
       matrix:

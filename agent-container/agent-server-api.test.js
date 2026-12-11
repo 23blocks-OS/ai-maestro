@@ -548,8 +548,9 @@ test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !h
   // 2. A menu on screen: the notification waits (no keys typed) and goes in on a later cycle
   T(['send-keys', '-t', `${SESSION}:0.0`, '-l', '--', `node -e "console.log('Do you want to proceed?\\n❯ 1. Yes\\n  2. No\\n\\nEsc to cancel'); setTimeout(()=>{}, 60000)"`])
   T(['send-keys', '-t', `${SESSION}:0.0`, 'Enter'])
-  await waitFor('Esc to cancel')
+  assert.ok((await waitFor('Esc to cancel')).includes('Esc to cancel'))
   for (let i = 0; i < 100 && !(await (await get('/api/status')).json()).running; i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal((await (await get('/api/status')).json()).running, true, 'the menu program runs')
   host.queue = [{ ...pending('msg_menu_99999999'), verification: record() }]
   r = await server.pullMessages()
   assert.deepEqual([r.written, r.notified, r.deferred, r.acknowledged], [1, 0, 1, 1])
@@ -557,6 +558,7 @@ test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !h
   assert.ok(!(await (await get('/api/capture?lines=80')).json()).text.includes('[#99999999]'), 'nothing typed into the menu')
   T(['send-keys', '-t', `${SESSION}:0.0`, 'C-c'])
   for (let i = 0; i < 100 && (await (await get('/api/status')).json()).running; i++) await new Promise((r2) => setTimeout(r2, 100))
+  assert.equal((await (await get('/api/status')).json()).running, false, 'the menu program ended')
   r = await server.pullMessages()
   assert.equal(r.notified, 1, 'the deferred notice goes in once the menu is gone')
   assert.ok((await waitFor('[#99999999]')).includes('[#99999999]'))

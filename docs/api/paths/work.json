@@ -1116,7 +1116,7 @@
     "Sessions"
    ],
    "summary": "Create an agent and start its program",
-   "description": "Opens a terminal, adds the agent when the name is new, and types its start command. Allow 60 seconds. With hostId of another host, that host does the work.",
+   "description": "Opens a terminal, adds the agent when the name is new, and types its start command. Allow 60 seconds. With hostId of another host, that host does the work, and its 4xx answer passes through.",
    "requestBody": {
     "required": true,
     "content": {
@@ -1231,7 +1231,7 @@
         },
         "hostId": {
          "type": "string",
-         "description": "Host to create it on; this host when absent"
+         "description": "Host to create it on; this host when absent. An unknown host is a 400"
         }
        },
        "required": [
@@ -4373,6 +4373,14 @@
           "boolean",
           "null"
          ]
+        },
+        "org": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "Organization id; null clears it",
+         "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
         }
        }
       }
@@ -5240,7 +5248,7 @@
     "Teams"
    ],
    "summary": "Add a task to a team",
-   "description": "The task starts as pending. Other fields, such as status or urgent, need a PUT afterwards.",
+   "description": "The task starts as pending unless you send a status.",
    "requestBody": {
     "required": true,
     "content": {
@@ -5325,6 +5333,44 @@
            "description": "Cut at 1000 characters"
           }
          }
+        },
+        "status": {
+         "type": "string",
+         "enum": [
+          "backlog",
+          "pending",
+          "in_progress",
+          "review",
+          "waiting",
+          "completed"
+         ]
+        },
+        "waitingOn": {
+         "type": "string",
+         "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name. Required when status becomes waiting"
+        },
+        "waitingNote": {
+         "type": "string"
+        },
+        "urgent": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "important": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "org": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "Organization id; null clears it",
+         "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
         }
        },
        "required": [
@@ -11771,6 +11817,37 @@
               "read",
               "archived"
              ]
+            },
+            "quarantine": {
+             "type": "object",
+             "properties": {
+              "quarantine_id": {
+               "type": "string"
+              },
+              "reason": {
+               "type": "string"
+              },
+              "rules_triggered": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              },
+              "reason_text": {
+               "type": "string"
+              },
+              "reviewers": {
+               "type": "array",
+               "items": {
+                "type": "string"
+               }
+              },
+              "expires_at": {
+               "type": "string"
+              }
+             },
+             "additionalProperties": true,
+             "description": "Only on a sent message that a rule held for approval"
             }
            },
            "required": [
@@ -12015,6 +12092,174 @@
              "read",
              "archived"
             ]
+           },
+           "quarantine": {
+            "type": "object",
+            "properties": {
+             "quarantine_id": {
+              "type": "string"
+             },
+             "reason": {
+              "type": "string"
+             },
+             "rules_triggered": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              }
+             },
+             "reason_text": {
+              "type": "string"
+             },
+             "reviewers": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              }
+             },
+             "expires_at": {
+              "type": "string"
+             }
+            },
+            "additionalProperties": true,
+            "description": "Only on a sent message that a rule held for approval"
+           }
+          },
+          "required": [
+           "id",
+           "box",
+           "from",
+           "to",
+           "subject",
+           "timestamp",
+           "payload",
+           "status"
+          ]
+         }
+        },
+        "required": [
+         "message"
+        ]
+       }
+      }
+     }
+    },
+    "202": {
+     "description": "Held: a person must approve it first. message.quarantine is set",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "message": {
+          "type": "object",
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "box": {
+            "type": "string",
+            "enum": [
+             "inbox",
+             "sent"
+            ]
+           },
+           "from": {
+            "type": "string"
+           },
+           "to": {
+            "type": "string"
+           },
+           "subject": {
+            "type": "string"
+           },
+           "priority": {
+            "type": "string",
+            "enum": [
+             "low",
+             "normal",
+             "high",
+             "urgent"
+            ]
+           },
+           "in_reply_to": {
+            "type": "string"
+           },
+           "timestamp": {
+            "type": "string",
+            "format": "date-time"
+           },
+           "payload": {
+            "type": "object",
+            "properties": {
+             "type": {
+              "type": "string"
+             },
+             "message": {
+              "type": "string"
+             },
+             "context": {
+              "type": "object",
+              "additionalProperties": true
+             }
+            },
+            "additionalProperties": true
+           },
+           "signature": {
+            "type": "string"
+           },
+           "key_id": {
+            "type": "string"
+           },
+           "sender_kind": {
+            "type": "string",
+            "enum": [
+             "agent",
+             "person"
+            ]
+           },
+           "verified": {
+            "type": "boolean",
+            "description": "The sender's signature was checked"
+           },
+           "status": {
+            "type": "string",
+            "enum": [
+             "unread",
+             "read",
+             "archived"
+            ]
+           },
+           "quarantine": {
+            "type": "object",
+            "properties": {
+             "quarantine_id": {
+              "type": "string"
+             },
+             "reason": {
+              "type": "string"
+             },
+             "rules_triggered": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              }
+             },
+             "reason_text": {
+              "type": "string"
+             },
+             "reviewers": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              }
+             },
+             "expires_at": {
+              "type": "string"
+             }
+            },
+            "additionalProperties": true,
+            "description": "Only on a sent message that a rule held for approval"
            }
           },
           "required": [
@@ -12215,6 +12460,37 @@
              "read",
              "archived"
             ]
+           },
+           "quarantine": {
+            "type": "object",
+            "properties": {
+             "quarantine_id": {
+              "type": "string"
+             },
+             "reason": {
+              "type": "string"
+             },
+             "rules_triggered": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              }
+             },
+             "reason_text": {
+              "type": "string"
+             },
+             "reviewers": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              }
+             },
+             "expires_at": {
+              "type": "string"
+             }
+            },
+            "additionalProperties": true,
+            "description": "Only on a sent message that a rule held for approval"
            }
           },
           "required": [
@@ -12394,6 +12670,37 @@
              "read",
              "archived"
             ]
+           },
+           "quarantine": {
+            "type": "object",
+            "properties": {
+             "quarantine_id": {
+              "type": "string"
+             },
+             "reason": {
+              "type": "string"
+             },
+             "rules_triggered": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              }
+             },
+             "reason_text": {
+              "type": "string"
+             },
+             "reviewers": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              }
+             },
+             "expires_at": {
+              "type": "string"
+             }
+            },
+            "additionalProperties": true,
+            "description": "Only on a sent message that a rule held for approval"
            }
           },
           "required": [
@@ -14550,6 +14857,27 @@
         "required": [
          "team"
         ]
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "A field is missing or not valid",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "error": {
+          "type": "string",
+          "description": "Error code, for example not_found"
+         },
+         "message": {
+          "type": "string",
+          "description": "The reason in plain words"
+         }
+        },
+        "additionalProperties": true
        }
       }
      }

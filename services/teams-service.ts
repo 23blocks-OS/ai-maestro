@@ -30,7 +30,8 @@ import { parseDueInput, parseOwnersInput, parseResult } from '@/lib/task-due'
 import { getSelfHostId } from '@/lib/hosts-config'
 import { loadTasks, resolveTaskDeps, createTask, getTask, updateTask, deleteTask, wouldCreateCycle } from '@/lib/task-registry'
 import { loadDocuments, createDocument, getDocument, updateDocument, deleteDocument } from '@/lib/document-registry'
-import type { TaskStatus } from '@/types/task'
+import { isOrgId } from '@/lib/org-registry'
+import type { Task, TaskStatus } from '@/types/task'
 import { getAgent } from '@/lib/agent-registry'
 import { notifyAgent } from '@/lib/notification-service'
 import { findPeerHostUrl } from '@/lib/owning-host'
@@ -61,6 +62,13 @@ export interface CreateTaskParams {
   origin?: unknown
   due?: unknown
   owners?: unknown
+  status?: TaskStatus
+  waitingOn?: string
+  waitingNote?: string
+  urgent?: boolean | null
+  important?: boolean | null
+  /** Organization slug, or null for the assignee's */
+  org?: string | null
 }
 
 export interface UpdateTaskParams {
@@ -72,6 +80,8 @@ export interface UpdateTaskParams {
   priority?: number
   waitingOn?: string
   waitingNote?: string
+  /** Organization slug, or null to clear */
+  org?: string | null
   /** What was actually done (F077), or null to clear */
   result?: string | null
   urgent?: boolean | null
@@ -103,6 +113,30 @@ export interface NotifyTeamParams {
 
 const VALID_TASK_STATUSES = ['backlog', 'pending', 'in_progress', 'review', 'waiting', 'completed']
 
+const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string')
+
+/** The fields a new card and a changed one share. `params.org` is normalised to lowercase here. */
+function checkCard(params: Pick<UpdateTaskParams, 'status' | 'waitingOn' | 'urgent' | 'important' | 'org'>, existing?: Task): ServiceResult<never> | null {
+  for (const key of ['urgent', 'important'] as const) {
+    const v = params[key]
+    if (v !== undefined && v !== null && typeof v !== 'boolean') return invalidField(key, `${key} must be true, false or null`)
+  }
+  if (params.org !== undefined && params.org !== null) {
+    const org = typeof params.org === 'string' ? params.org.trim().toLowerCase() : ''
+    if (!isOrgId(org)) return invalidField('org', 'org must be an organization id: lowercase letters, digits and hyphens')
+    params.org = org
+  }
+  // Validate status enum
+  if (params.status !== undefined && !VALID_TASK_STATUSES.includes(params.status)) {
+    return invalidField('status', 'Invalid status. Must be backlog, pending, in_progress, review, waiting, or completed')
+  }
+  // A waiting card says what it waits on: operator, outside, hold, or an agent id
+  if ((params.status ?? existing?.status) === 'waiting' && !(params.waitingOn ?? existing?.waitingOn)) {
+    return invalidField('waitingOn', 'A waiting card needs waitingOn: operator, outside, hold, or an agent id or name')
+  }
+  return null
+}
+
 // ===========================================================================
 // PUBLIC API -- called by API routes
 // ===========================================================================
@@ -129,9 +163,7 @@ export function createNewTeam(params: CreateTeamParams): ServiceResult<{ team: a
     return missingField('name')
   }
 
-  if (agentIds && !Array.isArray(agentIds)) {
-    return invalidField('agentIds', 'agentIds must be an array')
-  }
+  if (agentIds && !isStringList(agentIds)) return invalidField('agentIds', 'agentIds must be an array of agent id strings')
 
   try {
     const team = createTeam({ name, description, agentIds: agentIds || [] })
@@ -157,6 +189,7 @@ export function getTeamById(id: string): ServiceResult<{ team: any }> {
  * Update a team by ID.
  */
 export function updateTeamById(id: string, params: UpdateTeamParams): ServiceResult<{ team: any }> {
+  if (params.agentIds !== undefined && !isStringList(params.agentIds)) return invalidField('agentIds', 'agentIds must be an array of agent id strings')
   try {
     // Filter out undefined values to avoid overwriting existing fields
     const updates: Record<string, unknown> = {}
@@ -234,6 +267,10 @@ export function createTeamTask(teamId: string, params: CreateTaskParams): Servic
     }
   }
 
+  params = { ...params, status: params.status || undefined }
+  const bad = checkCard(params)
+  if (bad) return bad
+
   try {
     const task = createTask({
       teamId,
@@ -244,9 +281,20 @@ export function createTeamTask(teamId: string, params: CreateTaskParams): Servic
       priority,
       due: due.value,
       owners: owners.value,
+      org: params.org,
       kind: ko.value.kind,
       origin: ko.value.origin,
     })
+    const { status, urgent, important } = params
+    // A new card starts as pending and not placed: the rest is its first change
+    if ((status && status !== 'pending') || urgent !== undefined || important !== undefined) {
+      const r = updateTask(teamId, task.id, {
+        ...(status && status !== 'pending' ? { status, waitingOn: normalWaitingOn(params.waitingOn), waitingNote: params.waitingNote } : {}),
+        urgent,
+        important,
+      })
+      return { data: { task: r.task || task }, status: 201 }
+    }
     return { data: { task }, status: 201 }
   } catch (error) {
     console.error('Failed to create task:', error)
@@ -273,9 +321,9 @@ export function updateTeamTask(
   }
 
   const { subject, description, status, assigneeAgentId, blockedBy, priority, waitingOn, waitingNote, urgent, important } = params
-  for (const [key, v] of [['urgent', urgent], ['important', important]] as const) {
-    if (v !== undefined && v !== null && typeof v !== 'boolean') return invalidField(key, `${key} must be true, false or null`)
-  }
+  if (subject !== undefined && (typeof subject !== 'string' || !subject.trim())) return invalidField('subject', 'subject must be text, not empty')
+  const bad = checkCard(params, existing)
+  if (bad) return bad
 
   const res = parseResult(params.result)
   if (!res.ok) return invalidField('result', res.message)
@@ -299,16 +347,6 @@ export function updateTeamTask(
     }
   }
 
-  // Validate status enum
-  if (status !== undefined && !VALID_TASK_STATUSES.includes(status)) {
-    return invalidField('status', 'Invalid status. Must be backlog, pending, in_progress, review, waiting, or completed')
-  }
-
-  // A waiting card says what it waits on: operator, outside, hold, or an agent id
-  if ((status ?? existing.status) === 'waiting' && !(waitingOn ?? existing.waitingOn)) {
-    return invalidField('waitingOn', 'A waiting card needs waitingOn: operator, outside, hold, or an agent id or name')
-  }
-
   try {
     const result = updateTask(teamId, taskId, {
       subject,
@@ -323,6 +361,7 @@ export function updateTeamTask(
       important,
       due: due.value,
       owners: owners.value,
+      org: params.org,
       result: res.value,
     })
 

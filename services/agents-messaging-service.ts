@@ -65,6 +65,9 @@ import { type Caller, checkMailbox, checkSender, senderViaOf } from '@/lib/calle
 /** These routes name the mailbox by agent id */
 const agentIdOf = (id: string) => getAgent(id)?.id ?? null
 
+/** lib/agent-messaging throws this for an agent it does not know */
+const isAgentNotFound = (e: unknown) => e instanceof Error && e.message.startsWith('Agent not found')
+
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
@@ -231,8 +234,7 @@ export async function listMessages(
       return { data: { messages }, status: 200 }
     }
   } catch (error) {
-    // lib/agent-messaging throws this for an id that is not an agent: a 404, not a server fault
-    if (/^Agent not found/.test((error as Error).message)) return notFound('Agent', agentId)
+    if (isAgentNotFound(error)) return notFound('Agent', agentId)
     console.error('Failed to list messages:', error)
     return operationFailed('list messages', (error as Error).message)
   }
@@ -306,6 +308,7 @@ export async function getMessage(
 
     return { data: { message: msg }, status: 200 }
   } catch (error) {
+    if (isAgentNotFound(error)) return notFound('Agent', agentId)
     console.error('Failed to get message:', error)
     return operationFailed('get message', (error as Error).message)
   }
@@ -338,6 +341,7 @@ export async function updateMessage(
       return invalidRequest('Invalid action')
     }
   } catch (error) {
+    if (isAgentNotFound(error)) return notFound('Agent', agentId)
     console.error('Failed to update message:', error)
     return operationFailed('update message', (error as Error).message)
   }
@@ -359,6 +363,7 @@ export async function deleteMessageById(
 
     return { data: { success: true }, status: 200 }
   } catch (error) {
+    if (isAgentNotFound(error)) return notFound('Agent', agentId)
     console.error('Failed to delete message:', error)
     return operationFailed('delete message', (error as Error).message)
   }
@@ -517,7 +522,7 @@ export function updateAMPAddressOnAgent(
     }
   } catch (error) {
     const message = (error as Error).message || 'Failed to update AMP address'
-    if (message.includes('not found')) {
+    if (message.includes('not found') || message.startsWith('Agent has no ')) {
       return notFound('AMP address', address)
     }
     console.error('Failed to update AMP address:', error)
@@ -538,7 +543,7 @@ export function removeAMPAddressFromAgent(agentId: string, address: string): Ser
     }
   } catch (error) {
     const message = (error as Error).message || 'Failed to remove AMP address'
-    if (message.includes('not found')) {
+    if (message.includes('not found') || message.startsWith('Agent has no ')) {
       return notFound('AMP address', address)
     }
     console.error('Failed to remove AMP address:', error)
@@ -673,7 +678,7 @@ export function updateEmailAddressOnAgent(
     }
   } catch (error) {
     const message = (error as Error).message || 'Failed to update email address'
-    if (message.includes('not found')) {
+    if (message.includes('not found') || message.startsWith('Agent has no ')) {
       return notFound('Email address', address)
     }
     console.error('Failed to update email address:', error)
@@ -705,7 +710,7 @@ export function removeEmailAddressFromAgent(agentId: string, address: string): S
     }
   } catch (error) {
     const message = (error as Error).message || 'Failed to remove email address'
-    if (message.includes('not found')) {
+    if (message.includes('not found') || message.startsWith('Agent has no ')) {
       return notFound('Email address', address)
     }
     console.error('Failed to remove email address:', error)

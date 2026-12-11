@@ -5446,6 +5446,9 @@
     "404": {
      "description": "No agent with this id on this host"
     },
+    "413": {
+     "description": "The whole upload is too large"
+    },
     "500": {
      "description": "Unexpected failure"
     }
@@ -6182,10 +6185,10 @@
      "description": "The calling agent may use only its own mailbox"
     },
     "404": {
-     "description": "No such message"
+     "description": "No such agent or message"
     },
     "500": {
-     "description": "Failed, or no agent with this id"
+     "description": "Unexpected failure"
     }
    }
   },
@@ -6239,10 +6242,10 @@
      "description": "The calling agent may use only its own mailbox"
     },
     "404": {
-     "description": "No such message"
+     "description": "No such agent or message"
     },
     "500": {
-     "description": "Failed, or no agent with this id"
+     "description": "Unexpected failure"
     }
    }
   },
@@ -6486,10 +6489,10 @@
      "description": "The calling agent may use only its own mailbox"
     },
     "404": {
-     "description": "No such message"
+     "description": "No such agent or message"
     },
     "500": {
-     "description": "Failed, or no agent with this id"
+     "description": "Unexpected failure"
     }
    }
   }
@@ -7637,7 +7640,7 @@
     "Agents"
    ],
    "summary": "Clear the agent's free key-value data",
-   "description": "Today it removes nothing: the empty data is merged with what is there.",
+   "description": "amp, which the server sets, stays.",
    "responses": {
     "200": {
      "description": "Done",

@@ -67,7 +67,7 @@ function codexSessionStatus(agent: any): 'active' | 'idle' | null {
     return null
   }
 }
-import { getHosts, getSelfHost, isSelf, getHostById } from '@/lib/hosts-config'
+import { getHosts, getSelfHost, isSelf, getHostById, findHostByAnyIdentifier } from '@/lib/hosts-config'
 import { persistSession, loadPersistedSessions, unpersistSession } from '@/lib/session-persistence'
 import { parseNameForDisplay, isCallSession, cannotBeStarted } from '@/types/agent'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
@@ -200,13 +200,9 @@ async function httpPost(url: string, body: any, timeout = 10000): Promise<any> {
   if (response.ok) {
     try { return JSON.parse(data) } catch { throw new Error(`Invalid JSON: ${data.substring(0, 100)}`) }
   } else {
-    try {
-      const errorData = JSON.parse(data)
-      throw new Error(errorData.error || `HTTP ${response.status}`)
-    } catch (e) {
-      if (e instanceof Error && e.message.includes('HTTP')) throw e
-      throw new Error(`HTTP ${response.status}: ${data.substring(0, 100)}`)
-    }
+    let body: unknown
+    try { body = JSON.parse(data) } catch { /* not JSON */ }
+    throw Object.assign(new Error(`HTTP ${response.status}: ${data.substring(0, 100)}`), { status: response.status, body })
   }
 }
 
@@ -1276,11 +1272,13 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
 
   // Determine target host
   const selfHost = getSelfHost()
-  const targetHost = hostId ? getHostById(hostId) : selfHost
-  const isRemoteTarget = targetHost && !isSelf(targetHost.id)
+  const targetHost = !hostId || isSelf(hostId) ? selfHost
+    : getHostById(hostId) || getHosts().find(h => h.name?.toLowerCase() === hostId.toLowerCase()) || findHostByAnyIdentifier(hostId)
+  if (!targetHost) return invalidField('hostId', `Unknown host "${hostId}". GET /api/hosts lists the hosts`)
+  const isRemoteTarget = !isSelf(targetHost.id)
 
   // Forward to remote host if needed
-  if (isRemoteTarget && targetHost) {
+  if (isRemoteTarget) {
     try {
       const remoteUrl = `${targetHost.url}/api/sessions/create`
       console.log(`[Sessions] Creating session "${name}" on remote host ${targetHost.name} at ${remoteUrl}`)
@@ -1288,6 +1286,9 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
       console.log(`[Sessions] Successfully created session "${name}" on ${targetHost.name}`)
       return { data, status: 200 }
     } catch (error) {
+      const { status, body } = error as { status?: number; body?: { error?: unknown } }
+      // The host's own answer about the request (a bad name, a name taken). A 401 is about this host's access to it.
+      if (status && status >= 400 && status < 500 && status !== 401 && body?.error) return { data: body as any, status }
       const errorMessage = error instanceof Error ? error.message : 'Unknown error'
       const errorCause = (error as any)?.cause
       const causeCode = errorCause?.code || ''

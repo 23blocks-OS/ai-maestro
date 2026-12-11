@@ -28,6 +28,8 @@ export interface PersonMessage {
   /** The host's own verdict on the sender's signature */
   verified: boolean
   status: PersonMessageStatus
+  /** Sent only: a rule held it for approval (AMP 07 `quarantined`); the outcome notice says what became of it */
+  quarantine?: Record<string, unknown>
 }
 
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,100}$/

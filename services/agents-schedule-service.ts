@@ -31,8 +31,14 @@ export function getAllSchedules(): ServiceResult<{ schedules: Schedule[] }> {
   return ok({ schedules: listSchedules() })
 }
 
-export function getScheduleById(scheduleId: string): ServiceResult<{ schedule: Schedule }> {
+/** The schedule; with an agent id (the per-agent routes), only when it is that agent's */
+function findSchedule(scheduleId: string, agentId?: string): Schedule | null {
   const schedule = getSchedule(scheduleId)
+  return schedule && (agentId === undefined || schedule.agentId === agentId) ? schedule : null
+}
+
+export function getScheduleById(scheduleId: string, agentId?: string): ServiceResult<{ schedule: Schedule }> {
+  const schedule = findSchedule(scheduleId, agentId)
   if (!schedule) return notFound('Schedule', scheduleId)
   return ok({ schedule })
 }
@@ -62,9 +68,10 @@ export function createAgentSchedule(
 
 export function updateAgentSchedule(
   scheduleId: string,
-  body: ScheduleUpdate
+  body: ScheduleUpdate,
+  agentId?: string
 ): ServiceResult<{ schedule: Schedule }> {
-  const existing = getSchedule(scheduleId)
+  const existing = findSchedule(scheduleId, agentId)
   if (!existing) return notFound('Schedule', scheduleId)
 
   try {
@@ -77,8 +84,8 @@ export function updateAgentSchedule(
   }
 }
 
-export function deleteAgentSchedule(scheduleId: string): ServiceResult<{ success: boolean }> {
-  const existing = getSchedule(scheduleId)
+export function deleteAgentSchedule(scheduleId: string, agentId?: string): ServiceResult<{ success: boolean }> {
+  const existing = findSchedule(scheduleId, agentId)
   if (!existing) return notFound('Schedule', scheduleId)
 
   deleteSchedule(scheduleId)
@@ -108,9 +115,10 @@ export async function triggerSchedule(
 
 export function getScheduleExecutions(
   scheduleId: string,
-  limit = 20
+  limit = 20,
+  agentId?: string
 ): ServiceResult<{ executions: ScheduleExecution[] }> {
-  const schedule = getSchedule(scheduleId)
+  const schedule = findSchedule(scheduleId, agentId)
   if (!schedule) return notFound('Schedule', scheduleId)
   return ok({ executions: listExecutions(scheduleId, limit) })
 }

@@ -50,7 +50,8 @@ export async function sendAsPerson(personId: string, body: Record<string, unknow
   const routed = await routeMessage(req, null, getSelfHostId(), null, null, null)
   if (routed.status >= 400 || !routed.data) return routed as unknown as ServiceResult<{ message: PersonMessage }>
 
-  const r = routed.data as { id?: string; delivered_at?: string; queued_at?: string }
+  const r = routed.data as { id?: string; delivered_at?: string; queued_at?: string; status?: string; quarantine?: Record<string, unknown> }
+  const held = routed.status === 202 && r.status === 'quarantined'
   const message: PersonMessage = {
     id: r.id || `msg_${Date.now()}`,
     box: 'sent',
@@ -66,9 +67,10 @@ export async function sendAsPerson(personId: string, body: Record<string, unknow
     sender_kind: 'person',
     verified: true,
     status: 'read',
+    ...(held ? { quarantine: r.quarantine ?? {} } : {}),
   }
   saveMessage(personId, message)
-  return { data: { message }, status: 200 }
+  return { data: { message }, status: held ? 202 : 200 }
 }
 
 export function listPersonMessages(personId: string, q: { box?: string | null; since?: string | null; with?: string | null; limit?: string | null }, caller?: Caller): ServiceResult<{ messages: PersonMessage[] }> {

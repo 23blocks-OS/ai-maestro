@@ -13,6 +13,8 @@
  */
 
 import { getAgent } from '@/lib/agent-registry'
+import { isSelf } from '@/lib/hosts-config'
+import { peerAuth } from '@/lib/host-sync'
 import { sendChatMessage } from '@/services/agents-chat-service'
 import {
   isRejection,
@@ -96,5 +98,36 @@ export async function uploadFilesToAgent(
         : {}),
     },
     status: 200,
+  }
+}
+
+/**
+ * POST /api/agents/{id}/files, for the Next route and the headless router: `body` is the request, or its bytes as a
+ * Response. The bytes must land on the machine the agent runs on, so a request for a remote agent is sent there.
+ */
+export async function receiveUpload(agentId: string, body: { formData(): Promise<FormData> }): Promise<ServiceResult<any>> {
+  try {
+    const entries = (await body.formData()).getAll('files').filter((f): f is File => typeof f !== 'string')
+    if (entries.length === 0) return invalidRequest('No files provided')
+
+    const agent = getAgent(agentId)
+    const isLocal = !agent?.hostId || isSelf(agent.hostId) || (agent?.hostUrl ? isSelf(agent.hostUrl) : false)
+    if (!isLocal && agent?.hostUrl) {
+      const proxied = new FormData()
+      for (const f of entries) proxied.append('files', f, f.name)
+      const res = await fetch(`${agent.hostUrl}/api/agents/${agentId}/files`, {
+        method: 'POST', body: proxied, headers: peerAuth(agent.hostUrl), signal: AbortSignal.timeout(60_000),
+      })
+      return { data: await res.json().catch(() => ({})), status: res.status }
+    }
+
+    const files: IncomingFile[] = []
+    for (const f of entries) {
+      files.push({ filename: f.name || null, contentType: f.type || null, bytes: Buffer.from(await f.arrayBuffer()) })
+    }
+    return await uploadFilesToAgent(agentId, files)
+  } catch (error) {
+    console.error('[Agent Files] Error:', error)
+    return serviceError('internal_error', error instanceof Error ? error.message : 'Unknown error', 500)
   }
 }

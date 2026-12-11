@@ -28,10 +28,7 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 // ---- allowlists (every entry needs a reason) -------------------------------
 
 /** Next routes with no headless twin. Key: `METHOD /normalised/path`. */
-const NEXT_ONLY: Record<string, string> = {
-  'POST /api/agents/[]/files':
-    'multipart upload with server-side proxy to the agent host; headless has only the single-purpose import multipart parser, no reusable body parser (documented gap in B012)',
-}
+const NEXT_ONLY: Record<string, string> = {}
 
 /** Headless routes with no Next twin. */
 const HEADLESS_ONLY: Record<string, string> = {

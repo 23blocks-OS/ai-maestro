@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getAgent, updateAgent } from '@/lib/agent-registry'
+import { clearAgentMetadata, getAgent, updateAgent } from '@/lib/agent-registry'
 import { withoutAmp } from '@/lib/request-metadata'
 
 /**
@@ -56,7 +56,7 @@ export async function PATCH(
 
 /**
  * DELETE /api/agents/[id]/metadata
- * Clear all agent metadata
+ * Clear all agent metadata, except the AMP record (the server's own)
  */
 export async function DELETE(
   request: NextRequest,
@@ -64,9 +64,7 @@ export async function DELETE(
 ) {
   try {
     const { id: agentId } = await params
-    const agent = updateAgent(agentId, { metadata: {} })
-
-    if (!agent) {
+    if (!clearAgentMetadata(agentId)) {
       return NextResponse.json({ error: 'Agent not found' }, { status: 404 })
     }
 

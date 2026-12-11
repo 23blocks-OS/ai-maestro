@@ -6955,7 +6955,6 @@
         "Schedules"
       ],
       "summary": "Get a schedule, or its past runs",
-      "description": "The agent id in the path is not checked; only the schedule id counts.",
       "parameters": [
         {
           "name": "executions",
@@ -7132,7 +7131,7 @@
           }
         },
         "404": {
-          "description": "No such schedule",
+          "description": "No such schedule for this agent",
           "content": {
             "application/json": {
               "schema": {
@@ -7163,7 +7162,6 @@
         "Schedules"
       ],
       "summary": "Change a schedule",
-      "description": "The agent id in the path is not checked; only the schedule id counts.",
       "requestBody": {
         "required": true,
         "content": {
@@ -7329,7 +7327,7 @@
           }
         },
         "404": {
-          "description": "No such schedule",
+          "description": "No such schedule for this agent",
           "content": {
             "application/json": {
               "schema": {
@@ -7360,7 +7358,6 @@
         "Schedules"
       ],
       "summary": "Delete a schedule and its history",
-      "description": "The agent id in the path is not checked; only the schedule id counts.",
       "responses": {
         "200": {
           "description": "Deleted",
@@ -7379,7 +7376,7 @@
           }
         },
         "404": {
-          "description": "No such schedule",
+          "description": "No such schedule for this agent",
           "content": {
             "application/json": {
               "schema": {
@@ -8595,7 +8592,7 @@
           }
         },
         "500": {
-          "description": "Failed, or the agent has no stored AMP addresses",
+          "description": "Unexpected failure",
           "content": {
             "application/json": {
               "schema": {
@@ -8716,7 +8713,7 @@
           }
         },
         "500": {
-          "description": "Failed, or the agent has no stored AMP addresses",
+          "description": "Unexpected failure",
           "content": {
             "application/json": {
               "schema": {
@@ -9293,7 +9290,7 @@
           }
         },
         "500": {
-          "description": "Failed, or the agent has no stored email addresses",
+          "description": "Unexpected failure",
           "content": {
             "application/json": {
               "schema": {
@@ -9397,7 +9394,7 @@
           }
         },
         "500": {
-          "description": "Failed, or the agent has no stored email addresses",
+          "description": "Unexpected failure",
           "content": {
             "application/json": {
               "schema": {

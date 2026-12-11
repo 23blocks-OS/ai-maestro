@@ -3,6 +3,25 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.98] - 2026-12-11
+
+### Added
+- **The Doctor shows names that are about to stop working** (B061, step 1) — a new check, address-rules, lists agent names used on more than one computer. It also lists warnings from the last day about messages that a coming version will refuse: one found only by the last part of a name ("crm" for "api-crm"), one sent to a name that agents on several computers have, and one stopped by a pending agent while another computer has the name. Nothing is refused yet. Each case is in `~/.aimaestro/logs/address-warnings.jsonl`.
+
+### Changed
+- **Languages and reviewers in the docs** — the site (aimaestro.sh), the README and CONTRIBUTING.md now say the dashboard is in Spanish, that Japanese and Korean are coming, and ask native speakers to review the translations and anyone to review pull requests.
+- **An agent's address list is read-only** (B061, step 5) — `GET /api/agents/{id}/amp/addresses` lists the addresses the agent really answers to (its AMP registrations). Addresses stored there before are shown apart, under `stored`: messages never reached them. Adding, changing or removing one answers `410`. A second address on the same provider waits for the AMP spec. The unused address editor is removed.
+- **Messages go to exact agent names only** (B061, step 2) — a message no longer reaches an agent whose name only ends with the name given ("crm" for "api-crm"). AMP says a short address is the whole name. The answer is `404` and suggests the full name. A name that agents on more than one computer have is refused too, and the answer lists each full address (`name@computer.aimaestro.local`). An address that names a computer goes to that computer's agent.
+- **The receiving computer delivers to the agent the sender chose** — a forwarded message carries the agent's id, and the receiving computer never chooses another one.
+- **A pending agent no longer hides another one** — an approved agent with the same name on another computer gets the message.
+- **Agent names are unique across your computers** (B061, step 4) — creating, renaming, importing or registering an agent with a name that an agent on another computer already has answers `409 name_taken`, with suggestions (AMP spec 03). The check uses the mesh directory, so two computers that never meet can still make the same name; the Doctor shows those.
+
+### Fixed
+- **A damaged directory file no longer fails messages** — it gave `500` instead of `404` for a name nobody has.
+- **A recreated Docker agent keeps its AMP identity** (B061, step 3) — it keeps its key pair, so its address, key and DID stay the same, and its new registration is no longer overwritten by the old record. Before, its messages carried the old DID and its next registration was refused.
+- **A recreated Docker agent keeps a key it rotated itself** (B061, step 3 follow-up) — after the agent rotated its own key, only its messaging folder held the private key, and the recreate deleted it first and made a new one. Now the recreate keeps it. When the old key really is gone, this computer records the new key for the address, so the agent's signed messages are not refused as a key conflict.
+- **The author credit spells Peláez with its accent** on the Teams pages and in the meeting room, as elsewhere.
+
 ## [0.107.97] - 2026-12-11
 
 ### Added

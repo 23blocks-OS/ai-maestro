@@ -1,6 +1,6 @@
 # The interface in several languages (F152)
 
-The dashboard, on a desktop and on a phone, shows English or Spanish. Code: `lib/i18n/`.
+The dashboard, on a desktop and on a phone, shows English, Spanish or (a draft) Japanese. Code: `lib/i18n/`.
 
 ## The approach, and why
 
@@ -10,7 +10,7 @@ The dashboard, on a desktop and on a phone, shows English or Spanish. Code: `lib
 4. **About 80 lines of our own, no dependency.** A library adds URL routing, message formats and a provider that this app does not need. Plurals come from the browser (`Intl.PluralRules`).
 5. **A test finds what is missing** (`tests/i18n.test.ts`): a key without a translation, a key nobody uses, a lost `{placeholder}`, a missing plural form.
 
-The choice (Automatic, English, Español) is in Settings, Language, and in the footer on a phone. It stays in this browser (`localStorage`, `aimaestro-language`). "Automatic" follows the browser's language. The server renders English; in another language the page stays hidden for the moment its dictionary needs to load, so no English text shows first.
+The choice (Automatic, English, Español, 日本語) is in Settings, Language, and in the footer on a phone. It stays in this browser (`localStorage`, `aimaestro-language`). "Automatic" follows the browser's language. The server renders English; in another language the page stays hidden for the moment its dictionary needs to load, so no English text shows first.
 
 ## Add a text
 
@@ -26,7 +26,7 @@ Text in a table outside a component: `msg('Ready')` there, `t(row.label)` where 
 
 ## Add a language
 
-Add `lib/i18n/fr.json` (copy `es.json` and translate the values) and one line in `LANGUAGES` in `lib/i18n/languages.ts`. Right-to-left languages need layout work first.
+Add `lib/i18n/fr.json` (copy `es.json` and translate the values) and one line in `LANGUAGES` in `lib/i18n/languages.ts`. Add `draft: true` to that line until it is finished and a native speaker has read it: the test then reports missing or unused texts without failing, they show in English, and the browser's language never chooses it (a person must pick it). Right-to-left languages need layout work first.
 
 ## What stays English
 
@@ -69,3 +69,41 @@ Formal "usted", neutral Latin American, short. No em dashes. Say what the person
 | Companion | Acompañante | |
 
 Kept as they are: chat, skill, prompt, plugin, token, commit, pull request, webhook, streaming, hook, gateway, Kanban, Backlog, Canvas, Docs, WorkTree, Zoom, Marketplace, terminal.
+
+## Japanese
+
+A draft (`draft: true`), translated by an AI. **A native speaker who works with developer tools must read it before the draft mark goes**, first the glossary below, then the status and permission words on real screens.
+
+What Japanese needs besides the words:
+
+| Subject | State |
+|---|---|
+| Typing with an input method (also Chinese and Korean) | Fixed: the Enter, Escape and arrows that choose characters never reach our handlers (`lib/ime-guard.ts`, once for the whole page). Not for the pages of modules. The terminal needs no guard: xterm.js handles input methods |
+| Japanese in the terminal | Fixed: without a UTF-8 locale (a server that pm2 starts at login) tmux showed `_` for each character and garbled what was typed; the attach now sets one. Characters take two cells (Unicode 11) |
+| Fonts | Nothing to do: Archivo and JetBrains Mono have no Japanese, and `lang="ja"` makes the browser use the system's font, with Japanese shapes. No download. Some texts are 9 or 10 pixels, small for kanji |
+| Line breaks | Fixed in `app/globals.css`, only under `:lang(ja)`: breaks between phrases (Chrome; Safari and Firefox break anywhere), no letter-spacing, no italics |
+| Width | About as wide as English. The agent page's tabs take three rows at 1280 pixels |
+| Plurals | One form, `other` |
+| Word order | Placeholders and `rich()` allow it. Not where a sentence is split in the screen (a bold name, then "is asleep"): those read as a label, or start with a particle |
+| Dates, numbers | By `t.locale()` |
+| Sorting | By `localeCompare`: kana in order; kanji by character, not by reading, which needs a reading for each name |
+| Names | Agent and organization names, and tags' `org:`, stay a-z; labels, teams and cards take any text |
+
+Style: です・ます in sentences, a noun or verb noun on buttons and labels, never あなた. Half-width digits and Latin, with a half-width space beside Japanese; full-width 、。？！（）; a half-width colon and space. Long vowel mark: サーバー, フォルダー, ブラウザー, コンテナー. A failure: 〜できませんでした.
+
+| English | Japanese | Note |
+|---|---|---|
+| agent, host | エージェント, ホスト | |
+| wake, hibernate, hibernated | 起動, 休止, 休止中 | as Windows says 休止; "start" is also 起動 |
+| Working, Needs you, Ready, Offline | 作業中, 要対応, 待機中, オフライン | status; the Attention page is also 要対応 |
+| Waiting (a card) | 待ち | |
+| Careful, Balanced, Hands-off | 慎重, バランス, おまかせ | |
+| Supervised, Plan Only, Trust Edits, Smart Auto, Full Autonomy | 都度確認, 計画のみ, 編集を許可, スマート自動, 完全自動 | |
+| Do first, Schedule, Delegate, Delete | すぐやる, 予定する, 任せる, 削除 | matrix |
+| team, meeting, task, card, board | チーム, 会議, タスク, カード, ボード | |
+| people | ユーザー | the humans |
+| owner, assignee, reports to | オーナー, 担当者, 報告先 | |
+| vault, credential | 保管庫, 認証情報 | |
+| memory, consolidation, recall | メモリ, 整理, プロンプトへの挿入 | |
+| subconscious, cerebellum | 潜在意識, 小脳 | literal; may sound strange |
+| Doctor, Pop Out, Playback | 診断, 別ウィンドウ, 再生 | |

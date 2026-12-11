@@ -5,6 +5,7 @@ import { Search, Filter, X, ChevronDown, ChevronUp, AlertCircle, FileText, Messa
 import { useAgentSearch } from '@/hooks/useAgentSearch'
 import type { HighlightedSearchResult } from '@/types/search'
 import { useT, rich, getT } from '@/lib/i18n'
+import { isKey } from '@/lib/ime-guard'
 
 interface AgentSearchProps {
   agentId: string
@@ -57,7 +58,7 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
   // Keyboard shortcut for search (Ctrl/Cmd + K)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && isKey(e, 'k')) {
         e.preventDefault()
         if (searchInputRef.current) {
           searchInputRef.current.focus()

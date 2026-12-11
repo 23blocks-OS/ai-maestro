@@ -33,6 +33,7 @@ import { isRunning, isHibernated as isHibernatedAgent } from '@/lib/agent-presen
 import { buildWakeBody, type WakeChoiceOptions } from '@/lib/wake-request'
 import { canWakeInOneClick, oneClickWakeOptions, oneClickToast } from '@/lib/wake-flow'
 import { useT, rich } from '@/lib/i18n'
+import { isKey } from '@/lib/ime-guard'
 
 // Dynamic imports for heavy components that are conditionally rendered
 // This reduces initial bundle size by ~100KB+
@@ -263,7 +264,7 @@ export default function DashboardPage() {
       }
 
       // Ctrl/Cmd + E - Export
-      if ((e.metaKey || e.ctrlKey) && e.key === 'e') {
+      if ((e.metaKey || e.ctrlKey) && isKey(e, 'e')) {
         e.preventDefault()
         if (activeAgentId) {
           setShowExportDialog(true)

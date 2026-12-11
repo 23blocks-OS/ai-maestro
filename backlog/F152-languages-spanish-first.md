@@ -31,4 +31,6 @@ How it works, how to add a text or a language, and the Spanish words: [docs/SPEC
 - Pages: World (174), People (72), Marketplace and Plugin Builder (145), Companion and Immersive (36), Help (23, plus its tutorials)
 - Text from the server: phone notifications, API errors, the Doctor's checks. The server must send a code, not words, first.
 
+**Japanese:** a draft, 日本語 in Settings, with every text Spanish had on 2026-12-11. It needs the texts added since, and a native speaker to read it; then remove `draft` in `lib/i18n/languages.ts`.
+
 Add each area in its own pull request. Keep a page in English until all of it can be translated.

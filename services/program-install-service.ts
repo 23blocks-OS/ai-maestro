@@ -127,7 +127,8 @@ export async function programInstallRequest(method: 'GET' | 'POST', hostUrl?: st
   if (!hostUrl || isSelf(hostUrl)) {
     if (method === 'GET') return getInstallJob()
     const r = await startInstall(body || {})
-    return { data: r.data && 'job' in r.data ? { job: r.data.job } : r.data, status: r.status }
+    // A started install: `wait` stays here. A refusal (busy has a job too) is answered whole
+    return { data: r.status === 202 && r.data && 'job' in r.data ? { job: r.data.job } : r.data, status: r.status }
   }
   const known = getHosts().find((h) => h.url.replace(/\/+$/, '') === hostUrl.replace(/\/+$/, ''))
   if (!known) return { data: { error: 'Unknown host' }, status: 400 }

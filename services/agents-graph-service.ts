@@ -292,7 +292,7 @@ export async function indexDbSchema(
     console.log(`[Graph Service] Introspecting database...`)
     const { Pool } = await import('pg')
     const pool = new Pool({ connectionString })
-    const dbSchema = await introspectDatabase(pool)
+    const dbSchema = await introspectDatabase(pool).finally(() => pool.end())
 
     if (clear) {
       console.log(`[Graph Service] Clearing existing database schema graph...`)

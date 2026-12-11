@@ -23,8 +23,8 @@ $TaskName = 'AI Maestro'
 $StateFile = Join-Path $env:USERPROFILE '.aimaestro\service.json'
 $LogFile = Join-Path $env:USERPROFILE '.aimaestro\logs\server.log'
 
-function Test-Up {
-  try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 "http://127.0.0.1:$Port/api/sessions" | Out-Null; return $true } catch { return $false }
+function Test-Up([int]$TimeoutSec = 3) {
+  try { Invoke-WebRequest -UseBasicParsing -TimeoutSec $TimeoutSec "http://127.0.0.1:$Port/api/sessions" | Out-Null; return $true } catch { return $false }
 }
 
 function Get-State {
@@ -89,7 +89,8 @@ switch ($Command) {
   'start' { if (Test-Up) { "AI Maestro is already running at $Url" } else { Start-Server; "AI Maestro is running at $Url" } }
   'stop' { if (Stop-Server) { "AI Maestro stopped. Your agents are still running." } else { "AI Maestro is not running." } }
   'restart' { Stop-Server | Out-Null; Start-Sleep -Seconds 1; Start-Server; "AI Maestro is running at $Url" }
-  'status' { if (Test-Up) { "AI Maestro is running at $Url" } else { "AI Maestro is not running"; exit 3 } }
+  # A busy server (just started) answers late; a stopped one refuses the connection, so this waits only for the first
+  'status' { if (Test-Up -TimeoutSec 30) { "AI Maestro is running at $Url" } else { "AI Maestro is not running"; exit 3 } }
   'logs' { if (Test-Path $LogFile) { Get-Content -Tail 100 -Wait $LogFile } else { "No log yet ($LogFile)" } }
   'update' {
     $bash = & (Join-Path $PSScriptRoot 'git-bash.ps1')

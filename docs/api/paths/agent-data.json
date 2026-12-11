@@ -7792,7 +7792,7 @@
       ],
       "summary": "Start memory consolidation",
       "x-internal": true,
-      "description": "Action index does nothing: it only answers that indexing runs later.",
+      "description": "Action index starts nothing: it answers success false, and indexing runs by itself.",
       "requestBody": {
         "required": true,
         "content": {

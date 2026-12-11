@@ -114,14 +114,19 @@ export function saveDirectory(dir: Directory = loadDirectory()): void {
   fs.renameSync(tmp, file)
 }
 
-/** A live entity by address (agent or person), or null. Tombstones do not answer */
+/**
+ * The one live entity with this address (agent or person), or null. Tombstones do not answer, a damaged entry is
+ * skipped, and an address that two entities claim answers null: a clash is shown, never guessed (B061).
+ */
 export function lookupAddress(address: string): (Record<string, unknown> & { type: EntityType; id: string }) | null {
   const a = address.trim().toLowerCase()
+  const found: Array<Record<string, unknown> & { type: EntityType; id: string }> = []
   for (const e of Object.values(loadDirectory())) {
+    if (!e?.fields) continue
     const v = valuesOf(e)
-    if (v.deleted !== true && Array.isArray(v.addresses) && v.addresses.some((x) => typeof x === 'string' && x.toLowerCase() === a)) return { ...v, type: e.type, id: e.id }
+    if (v.deleted !== true && Array.isArray(v.addresses) && v.addresses.some((x) => typeof x === 'string' && x.toLowerCase() === a)) found.push({ ...v, type: e.type, id: e.id })
   }
-  return null
+  return found.length === 1 ? found[0] : null
 }
 
 /** A live entity by type and id, or null */

@@ -564,17 +564,16 @@ export function checkAmpRefusals(now = Date.now(), file = ampRefusalsFile()): Di
 }
 
 // ---------------------------------------------------------------------------
-// address-rules (B061 step 1): messages the coming name rules would refuse, and names on several computers
+// address-rules (B061): messages refused because of their name, and names on several computers
 // ---------------------------------------------------------------------------
 
 const WHAT: Record<string, string> = {
-  'partial-name': 'found only by the last part of a name',
+  'partial-name': 'only part of a name matched',
   'shared-name': 'a name agents on several computers have',
-  'pending-hides': 'stopped by a pending agent while another computer has the name',
 }
 
 export function checkAddressRules(shared: Array<{ name: string; homes: string[] }>, now = Date.now(), file = addressWarningsFile()): DiagnosticCheck {
-  const hint = 'A coming version refuses these messages (docs/design/agent-address-rules.md). Send to the full agent name, and give agents on different computers different names. A computer whose id changed can leave its old names behind. Every case is in ~/.aimaestro/logs/address-warnings.jsonl.'
+  const hint = 'Send to the full agent name, and give agents on different computers different names (docs/design/agent-address-rules.md). A computer whose id changed can leave its old names behind. Every refusal is in ~/.aimaestro/logs/address-warnings.jsonl.'
   const recent = readAddressWarnings(now - 24 * 60 * 60 * 1000, file)
   const groups = new Map<string, { kind: string; given: string; matched: string[]; from?: string; n: number }>()
   for (const w of recent) {
@@ -593,7 +592,7 @@ export function checkAddressRules(shared: Array<{ name: string; homes: string[] 
         : `To "${g.given}", ${g.n} time(s): ${WHAT[g.kind] || g.kind} (${g.matched.join(', ')})`,
     })),
   ]
-  return check('address-rules', 'agents', items, 'Every agent name is unique and every message used a full name', `${shared.length} shared name(s), and ${recent.length} warning(s) in the last 24 hours about messages that a coming version refuses`, hint)
+  return check('address-rules', 'agents', items, 'Every agent name is unique and every message used a full name', `${shared.length} shared name(s), and ${recent.length} message(s) refused in the last 24 hours because of their name`, hint)
 }
 
 // ---------------------------------------------------------------------------

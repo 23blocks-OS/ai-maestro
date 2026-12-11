@@ -1,6 +1,6 @@
 # F156 — A terminal attach that does not resize the agent's screen
 
-**Status:** Todo
+**Status:** Done
 **Type:** Feature
 **Created:** 2026-12-11
 

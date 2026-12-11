@@ -255,6 +255,8 @@ describe('attachCommand', () => {
     expect(rt.attachCommand(S)).toEqual({ command: TMUX, args: ['attach-session', '-t', `=${S}:`] })
     expect(rt.attachCommand(S, { socketPath: '/s' })).toEqual({ command: TMUX, args: ['-S', '/s', 'attach-session', '-t', `=${S}:`] })
     expect(rt.attachCommand(`${S}__call`, { readOnly: true })).toEqual({ command: TMUX, args: ['attach-session', '-t', `=${S}__call:`, '-r'] })
+    // F156: a phone's own client never sizes the window
+    expect(rt.attachCommand(S, { ignoreSize: true })).toEqual({ command: TMUX, args: ['attach-session', '-t', `=${S}:`, '-f', 'ignore-size'] })
   })
 
   it('gives tmux a UTF-8 locale when the server has none, so Japanese is not shown as "_"', () => {

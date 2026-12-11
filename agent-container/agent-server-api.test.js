@@ -588,6 +588,33 @@ test('a terminal opens at the size in its URL, and says when its history is comp
   ws.close()
 })
 
+test('a noResize terminal has its own tmux client and never changes the window size (F156)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  await post('/api/wake', { program: 'none' })
+  const WebSocket = require('ws')
+  const open = (q) => new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${base.replace('http', 'ws')}/term?name=${SESSION}&${q}`, { headers: auth })
+    const frames = []
+    ws.on('error', reject)
+    ws.on('message', (m) => { frames.push(m.toString()); if (frames.at(-1).includes('history-complete')) resolve({ ws, frames }) })
+  })
+  const width = () => T(['display-message', '-p', '-t', SESSION, '#{window_width}x#{window_height}']).trim()
+  const clients = () => T(['list-clients', '-t', SESSION, '-F', '#{client_name}']).trim().split('\n').filter(Boolean).length
+  const desk = await open('cols=150&rows=40')
+  const before = width() // 150 by 39 or so: the status line takes rows
+  assert.match(before, /^150x/)
+  const phone = await open('noResize=1&cols=40&rows=20')
+  assert.deepEqual(phone.frames.map((f) => { try { return JSON.parse(f) } catch { return null } }).find((m) => m?.type === 'fixed-size'), { type: 'fixed-size', cols: 150, rows: 40 })
+  assert.equal(clients(), 2, 'its own tmux client')
+  phone.ws.send(JSON.stringify({ type: 'resize', cols: 40, rows: 20 }))
+  await new Promise((r) => setTimeout(r, 300))
+  assert.equal(width(), before, 'the phone never narrows the window')
+  phone.ws.close()
+  for (let i = 0; i < 40 && clients() !== 1; i++) await new Promise((r) => setTimeout(r, 50))
+  assert.equal(clients(), 1, 'closing it detaches only its own client')
+  assert.equal(width(), before)
+  desk.ws.close()
+})
+
 // ── The report of what the agent does (F151) ──
 
 test('statusReport: what Claude in the pane does, and unknown in any doubt', { skip: !hasTmux && 'tmux not installed' }, async () => {

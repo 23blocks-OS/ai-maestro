@@ -224,10 +224,11 @@ export function useWebSocket({
           //   history-complete → scroll-to-bottom + unlocks resize forwarding
           //   server-caps      → gates the tmux-scroll feature
           //   connected        → container attach logging
+          //   fixed-size       → the terminal's size is the server's (F156)
           // This blanket typed-JSON drop below used to swallow these too,
           // leaving TerminalView's handlers dead (resize gate never opened,
           // caps never learned).
-          if (parsed.type === 'history-complete' || parsed.type === 'server-caps' || parsed.type === 'connected') {
+          if (parsed.type === 'history-complete' || parsed.type === 'server-caps' || parsed.type === 'connected' || parsed.type === 'fixed-size') {
             onMessageRef.current?.(event.data)
             return
           }

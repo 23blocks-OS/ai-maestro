@@ -362,6 +362,15 @@ export function useTerminal(options: UseTerminalOptions = {}) {
     }
   }, [])
 
+  /** F156: the server fixed the size (a phone's own tmux client): show the window at that size and never fit again */
+  const fixSize = useCallback((cols: number, rows: number) => {
+    const term = terminalRef.current
+    if (!term || !(cols > 1 && rows > 1)) return
+    // Every fit caller (the resize observer, the terminal registry) goes through this addon
+    if (fitAddonRef.current) fitAddonRef.current.fit = () => {}
+    term.resize(cols, rows)
+  }, [])
+
   const clearTerminal = useCallback(() => {
     if (terminalRef.current) {
       terminalRef.current.clear()
@@ -384,6 +393,7 @@ export function useTerminal(options: UseTerminalOptions = {}) {
     initializeTerminal,
     disposeTerminal,
     fitTerminal,
+    fixSize,
     clearTerminal,
     writeToTerminal,
     setSendData,

@@ -51,6 +51,8 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
   const { uploadFiles, isUploading } = useAttachFiles(session.agentId)
   const terminalRef = useRef<HTMLDivElement>(null)
   const [isReady, setIsReady] = useState(false)
+  // F156: a terminal whose size the server fixed (a phone) scrolls instead of fitting
+  const [fixedSize, setFixedSize] = useState(false)
   const messageBufferRef = useRef<string[]>([])
   const historyCompleteRef = useRef(false)
   const lastSentSizeRef = useRef<{ cols: number; rows: number } | null>(null)
@@ -101,7 +103,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
 
   const { registerTerminal, unregisterTerminal, reportActivity } = useTerminalRegistry()
 
-  const { terminal, initializeTerminal, fitTerminal, setSendData } = useTerminal({
+  const { terminal, initializeTerminal, fitTerminal, fixSize, setSendData } = useTerminal({
     sessionId: session.id,
     disableWebGL: isTouch,  // MOBILE FIX: WebGL context loss on backgrounding causes blank terminals
     onRegister: (fitAddon) => {
@@ -250,6 +252,13 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
           // Unlock resize forwarding — from now on, only real user-initiated
           // resizes (browser window drag, notes panel toggle) will be sent.
           historyCompleteRef.current = true
+          return
+        }
+
+        // F156: this connection has its own tmux client at the window's size: show it whole, scroll on this side
+        if (parsed.type === 'fixed-size') {
+          fixSize(Number(parsed.cols), Number(parsed.rows))
+          setFixedSize(true)
           return
         }
 
@@ -821,6 +830,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
             minHeight: 0,
             width: '100%',
             position: 'relative',
+            ...(fixedSize ? { overflow: 'auto' } : {}),
           }}
         />
 

@@ -121,6 +121,7 @@ import {
   rotateKeypair,
   registerAgent,
 } from '@/services/amp-service'
+import { agentActivity } from '@/services/shared-state'
 
 // ============================================================================
 // Test constants
@@ -189,6 +190,19 @@ describe('getHealthStatus', () => {
     expect((result.data as any)?.provider).toBe('testorg.aimaestro.local')
     expect((result.data as any)?.version).toBe('0.1.3')
     expect((result.data as any)?.uptime_seconds).toBeGreaterThanOrEqual(0)
+  })
+
+  it('counts a remote agent by its heartbeat, not by the stored session', () => {
+    const remote = makeAgent({ sessions: [{ index: 0, status: 'online', createdAt: '', lastActive: '' }], deployment: { type: 'cloud', cloud: { provider: 'remote' } } as any })
+    mockAgentRegistry.loadAgents.mockReturnValue([remote])
+    const online = () => (getHealthStatus().data as any).agents_online
+
+    expect(online()).toBe(0)
+    agentActivity.set(remote.id, Date.now() - 60_000)
+    expect(online()).toBe(1)
+    agentActivity.set(remote.id, Date.now() - 121_000)
+    expect(online()).toBe(0)
+    agentActivity.delete(remote.id)
   })
 
   it('returns unhealthy on error', () => {

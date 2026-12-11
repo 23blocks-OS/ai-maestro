@@ -71,7 +71,7 @@ import { getHosts, getSelfHost, isSelf, getHostById } from '@/lib/hosts-config'
 import { persistSession, loadPersistedSessions, unpersistSession } from '@/lib/session-persistence'
 import { parseNameForDisplay, isCallSession, cannotBeStarted } from '@/types/agent'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
-import { sessionActivity, agentActivity, terminalSessions, hookStatus as hookStatusMap, partStatus, observedExpired, peerActivity, peerSessions, broadcastStatusUpdate, broadcastChatEvent } from '@/services/shared-state'
+import { sessionActivity, agentActivity, terminalSessions, hookStatus as hookStatusMap, partStatus, remoteStates, remoteStateOf, observedExpired, peerActivity, peerSessions, broadcastStatusUpdate, broadcastChatEvent, type RemoteState } from '@/services/shared-state'
 import { observedPermissionVerdict, OBSERVED_GRACE_MS } from '@/lib/observed-permission.mjs'
 import { capturePaneSync } from '@/lib/tmux-runtime.mjs'
 import { HOOK_STATUS_TTL_MS } from '@/lib/session-idle'
@@ -110,6 +110,8 @@ export interface SessionActivityInfo {
   hostId?: string
   /** Why the agent needs you although no hook says so: a blocked startup, or stopped after repeated crashes */
   blocked?: string
+  /** A remote agent whose machine reports what it does (F151) */
+  remote?: RemoteState
 }
 
 export interface CreateSessionParams {
@@ -909,6 +911,21 @@ export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<R
     }
   })
 
+  // A remote agent's machine reports its state every minute (F151). It corrects a hook report that was lost, and keeps
+  // the entry of an agent that has been quiet. 'unknown' and 'signed_out' are no status: they add no entry.
+  for (const agent of agents) {
+    const sessionName = agent.name || agent.alias
+    const remote = isRemoteAgent(agent) && !agent.deletedAt ? remoteStateOf(agent.id) : undefined
+    if (!sessionName || !remote) continue
+    const status = REMOTE_STATUS[remote.state]
+    const current = activity[sessionName]
+    // Not to 'waiting' over a status that is there: the terminal shows an approval was given before the hook says so
+    if (status && (!current || (status !== 'waiting' && status !== current.status && !current.blocked))) {
+      activity[sessionName] = { lastActivity: current?.lastActivity || remote.idleSince || remote.reportedAt, status }
+    }
+    if (activity[sessionName]) activity[sessionName].remote = remote
+  }
+
   // An agent is one identity with several parts: its main session, and others such as a voice part that talks while
   // the main session is quiet. The agent shows the most pressing state of any part: Needs you, then Working, then Ready.
   for (const agent of agents) {
@@ -1135,13 +1152,46 @@ export async function isAgentBearer(agentId: string, bearer: string): Promise<bo
 }
 
 /** What the hook of a remote agent says in its heartbeat. Its agent server's own heartbeat, every minute, has none of it. */
-export interface RemoteReport { hookStatus?: unknown; notificationType?: unknown; background?: unknown }
+export interface RemoteReport { hookStatus?: unknown; notificationType?: unknown; background?: unknown; report?: unknown }
 const HOOK_STATUSES = new Set(['active', 'idle', 'waiting_for_input', 'permission_request', 'started', 'ended'])
+
+const REMOTE_STATUS: Partial<Record<RemoteState['state'], SessionActivityStatus>> = { working: 'active', waiting: 'waiting', idle: 'idle' }
+const REMOTE_STATES = new Set(['working', 'waiting', 'idle', 'signed_out', 'unknown'])
+const REMOTE_IDLE_MAX_MS = 30 * 24 * 60 * 60 * 1000
+// A heartbeat can be under way for 10 s (agent-server.js); one read before the hook's newer word must not undo it
+const REPORT_IN_FLIGHT_MS = 15_000
+
+function setRemoteState(agentId: string, state: RemoteState['state'], idleMs: number): void {
+  const now = Date.now()
+  remoteStates.set(agentId, { state, idleSince: state === 'idle' ? new Date(now - idleMs).toISOString() : null, reportedAt: new Date(now).toISOString() })
+}
+
+/** The minute report of a remote agent's machine (F151); one that is not exactly as expected is ignored. */
+function takeMachineReport(agentId: string, name: string, report: unknown): void {
+  const { state, idleMs } = (report ?? {}) as { state?: unknown; idleMs?: unknown }
+  if (typeof state !== 'string' || !REMOTE_STATES.has(state)) return
+  if (state !== 'idle') return setRemoteState(agentId, state as RemoteState['state'], 0)
+  if (typeof idleMs !== 'number' || !Number.isFinite(idleMs) || idleMs < 0) return
+  const hook = hookStatusMap.get(name)
+  if (hook && Date.now() - hook.at < REPORT_IN_FLIGHT_MS && normalizeActivityStatus(hook.status, hook.notificationType) !== 'idle') return
+  setRemoteState(agentId, 'idle', Math.min(idleMs, REMOTE_IDLE_MAX_MS))
+}
+
+/** The hook's word between two minute reports. Nothing for a machine that sends none (an older image). */
+function takeHookWord(agentId: string, hookStatus: string, notificationType?: string): void {
+  const last = remoteStateOf(agentId)
+  if (!last) return
+  if (hookStatus === 'active') return setRemoteState(agentId, 'working', 0)
+  if (hookNeedsYou(hookStatus, notificationType)) return setRemoteState(agentId, 'waiting', 0)
+  const idle = hookStatus === 'idle' || (hookStatus === 'waiting_for_input' && notificationType === 'idle_prompt')
+  if (!idle) return setRemoteState(agentId, 'unknown', 0)
+  setRemoteState(agentId, 'idle', last.idleSince ? Date.now() - Date.parse(last.idleSince) : 0)
+}
 
 /**
  * The heartbeat of a remote agent, its token already checked (B059). With a hook's report it is also the agent's status,
- * as /api/sessions/activity/update is for an agent on this host. Without one it says only that the machine is up: it
- * used to show the agent as Working, once a minute.
+ * as /api/sessions/activity/update is for an agent on this host. Without one it comes from the agent server: the machine is
+ * up, and with a `report`, what the agent does (F151).
  */
 function recordRemoteHeartbeat(
   agent: NonNullable<ReturnType<typeof getAgent>>, claudeSessionId?: string, credentialSeen?: unknown, report?: RemoteReport | null
@@ -1152,8 +1202,10 @@ function recordRemoteHeartbeat(
   if (name && typeof hookStatus === 'string' && HOOK_STATUSES.has(hookStatus)) {
     const type = typeof report?.notificationType === 'string' ? report.notificationType.slice(0, 64) : undefined
     const background = typeof report?.background === 'number' && report.background > 0 ? report.background : undefined
+    takeHookWord(agent.id, hookStatus, type)
     return broadcastActivityUpdate(name, hookStatus, hookStatus, type, agent.id, undefined, background)
   }
+  takeMachineReport(agent.id, name, report?.report)
   void broadcastComputedStatus(name, 'idle', undefined, undefined, agent.id)
   return { data: { success: true }, status: 200 }
 }

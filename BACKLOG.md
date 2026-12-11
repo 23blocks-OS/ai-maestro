@@ -163,6 +163,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F148** — [Task stages that stop for a person at set points](./backlog/F148-stages-with-approval-points.md) — `Todo` (first of the three; builds on F141 and F118)
 - **F149** — [Scores for finished work, by a second agent](./backlog/F149-score-finished-work.md) — `Todo` (after F139 is in use)
 - **F150** — [A whole team from one repository](./backlog/F150-team-from-a-repository.md) — `Todo` (last of the three; extends F133)
+- **F151** — [A trustworthy idle signal for remote agents](./backlog/F151-idle-signal-for-remote-agents.md) — `Completed`
 
 ## Bugs
 

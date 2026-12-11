@@ -2132,6 +2132,40 @@
             "blocked": {
              "type": "string",
              "description": "Why the agent cannot go on"
+            },
+            "remote": {
+             "type": "object",
+             "description": "What a remote agent does, as its own machine reports it every minute. Missing when there is no report of the last 15 minutes.",
+             "properties": {
+              "state": {
+               "type": "string",
+               "enum": [
+                "working",
+                "waiting",
+                "idle",
+                "signed_out",
+                "unknown"
+               ],
+               "description": "signed_out: no Claude runs in its terminal; unknown: anything the machine is not sure of"
+              },
+              "idleSince": {
+               "type": [
+                "string",
+                "null"
+               ],
+               "format": "date-time",
+               "description": "Since when it is idle; null in any other state"
+              },
+              "reportedAt": {
+               "type": "string",
+               "format": "date-time"
+              }
+             },
+             "required": [
+              "state",
+              "idleSince",
+              "reportedAt"
+             ]
             }
            },
            "required": [

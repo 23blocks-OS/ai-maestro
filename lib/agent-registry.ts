@@ -312,7 +312,7 @@ export function loadAgents(): Agent[] {
  * listed agent wrote them to disk, and a stale "running" or meeting room then read back as fact.
  */
 export function storedAgent(agent: Agent | AgentView): Agent {
-  const { credentialCheck, sharedFolder, credentialLogin, inMeeting, activeDevice, session, isOrphan, lifecycle, ...stored } = agent as AgentView
+  const { credentialCheck, sharedFolder, credentialLogin, inMeeting, remoteState, activeDevice, session, isOrphan, lifecycle, ...stored } = agent as AgentView
   // A copy: the caller's object (often the cached list) is not changed by saving it
   const record: Agent = { ...stored, ...(stored.launchOptions ? { launchOptions: { ...stored.launchOptions } } : {}) }
   migrateRecord(record)

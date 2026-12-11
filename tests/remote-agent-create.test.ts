@@ -116,6 +116,12 @@ describe('a created remote agent that beats is online with a terminal', () => {
     expect(a.session).toMatchObject({ status: 'online', tmuxSessionName: 'max-beat', runtime: 'terminal' })
     expect(a.session.standalone).toBeUndefined()
     expect(a.lifecycle).toBe('running')
+    expect(a).not.toHaveProperty('remoteState')
+    // F151: what its machine reports, unknown and signed_out too; never in the stored record
+    await sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${d.remoteTokens.AIMAESTRO_HOST_TOKEN}`, { report: { state: 'signed_out' } })
+    a = await listed(d.agent.id)
+    expect(a.remoteState).toEqual({ state: 'signed_out', idleSince: null, reportedAt: expect.any(String) })
+    expect(reg.storedAgent(a)).not.toHaveProperty('remoteState')
 
     fetchMock.mockImplementation(async (url: string) => new URL(url).pathname === '/api/hibernate' ? json({ stopped: true }) : json({}, 404))
     expect((await core.hibernateAgent(d.agent.id, {})).status).toBe(200)

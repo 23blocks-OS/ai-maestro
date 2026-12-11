@@ -396,6 +396,28 @@ test('the heartbeat presents AIMAESTRO_HOST_TOKEN when set (remote agent), else 
   assert.deepEqual(seen, ['Bearer host-tok', 'Bearer agent-tok'])
 })
 
+test('the heartbeat of a remote agent carries the report, the one of a Docker agent does not (F151)', async () => {
+  const bodies = []
+  const orig = host.server.listeners('request')[0]
+  host.server.removeAllListeners('request')
+  host.server.on('request', (req, res) => {
+    let body = ''
+    req.on('data', (c) => { body += c })
+    req.on('end', () => { bodies.push(JSON.parse(body)); res.end('{}') })
+  })
+  const stub = { pullMessages: async () => ({ written: 0 }), statusReport: async () => ({ state: 'idle', idleMs: 5 }) }
+  try {
+    for (const token of ['host-tok', '']) {
+      clearInterval(startHeartbeat(configFromEnv({ AGENT_ID: 'rita', AIMAESTRO_HOST_URL: host.url, AIMAESTRO_HOST_TOKEN: token }), stub))
+      for (let i = 0; i < 40 && bodies.length < (token ? 1 : 2); i++) await new Promise((r) => setTimeout(r, 25))
+    }
+  } finally {
+    host.server.removeAllListeners('request')
+    host.server.on('request', orig)
+  }
+  assert.deepEqual(bodies, [{ status: 'active', report: { state: 'idle', idleMs: 5 } }, { status: 'active' }])
+})
+
 test('a heartbeat the host did not take is sent again in seconds, not at the next interval (B060)', async () => {
   const orig = host.server.listeners('request')[0]
   let beats = 0
@@ -564,4 +586,126 @@ test('a terminal opens at the size in its URL, and says when its history is comp
   assert.equal(JSON.parse(frames[0]).type, 'connected')
   assert.ok(!frames.some((f) => /[^\r]\n/.test(f)), 'line breaks are CRLF: the browser terminal does not convert them')
   ws.close()
+})
+
+// ── The report of what the agent does (F151) ──
+
+test('statusReport: what Claude in the pane does, and unknown in any doubt', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const S = SESSION + '-report'
+  const dir = path.join(tmp, 'report')
+  const states = path.join(dir, '.aimaestro', 'chat-state')
+  fs.mkdirSync(states, { recursive: true })
+  // A program that ps shows as claude. It writes its pid; a second argument makes it start another one through a shell.
+  const claude = path.join(dir, 'claude')
+  fs.writeFileSync(claude, `#!${process.execPath}
+const [,, pidFile, nested] = process.argv
+require('fs').writeFileSync(pidFile, String(process.pid))
+if (nested) require('child_process').spawn('sh', ['-c', process.argv[1] + ' ' + nested + '; :'], { stdio: 'inherit' })
+setInterval(() => {}, 1000)
+`, { mode: 0o755 })
+  T(['new-session', '-d', '-s', S, '-x', '100', '-y', '30', 'sh'])
+  const type = (line) => { T(['send-keys', '-t', `${S}:0.0`, '-l', '--', line]); T(['send-keys', '-t', `${S}:0.0`, 'Enter']) }
+  const start = async (...pidFiles) => {
+    type([claude, ...pidFiles].join(' '))
+    const last = pidFiles.at(-1)
+    for (let i = 0; i < 100 && !(fs.existsSync(last) && fs.readFileSync(last, 'utf8')); i++) await new Promise((r) => setTimeout(r, 50))
+    return pidFiles.map((f) => Number(fs.readFileSync(f, 'utf8')))
+  }
+  const srv = await createAgentServer({ agentId: 'bob', sessionName: S, workspace: dir, home: dir, ampDir: path.join(dir, 'amp'), tmuxSocket: SOCKET })
+  let clock = 1_000_000 // the monotonic clock, ms
+  let stamp = Date.now() + 60_000 // after the start of the fake Claude
+  const beat = async (after = 60_000) => srv.statusReport(clock += after)
+  let pid = 0
+  // One hook event, as writeState writes it
+  const hook = (status, extra = {}, file = 'a'.repeat(16)) => {
+    stamp += 1000
+    const f = path.join(states, file + '.json')
+    fs.writeFileSync(f, JSON.stringify({ status, pid, promptId: 'p1', updatedAt: new Date(stamp).toISOString(), ...extra }))
+    fs.utimesSync(f, stamp / 1000, stamp / 1000)
+  }
+  const idlePrompt = { notificationType: 'idle_prompt' }
+
+  // The screen of the sh that runs alone: no Claude
+  for (let i = 0; i < 40 && (await beat()).state !== 'signed_out'; i++) await new Promise((r) => setTimeout(r, 50))
+  assert.deepEqual(await beat(), { state: 'signed_out' })
+
+  pid = (await start(path.join(dir, 'pid1')))[0]
+  assert.deepEqual(await beat(), { state: 'unknown' }, 'no state file')
+
+  hook('active')
+  assert.deepEqual(await beat(), { state: 'working' })
+  hook('active', { background: 2 })
+  assert.deepEqual(await beat(), { state: 'working' }, 'background work')
+  hook('permission_request')
+  assert.deepEqual(await beat(), { state: 'waiting' })
+  hook('waiting_for_input', { notificationType: 'elicitation_dialog' })
+  assert.deepEqual(await beat(), { state: 'waiting' })
+  hook('waiting_for_input', { notificationType: 'something_new' })
+  assert.deepEqual(await beat(), { state: 'unknown' })
+  hook('ended')
+  assert.deepEqual(await beat(), { state: 'unknown' })
+
+  // Idle: counted from the first look, and the "still idle" notice of the same turn does not move it
+  hook('idle')
+  assert.deepEqual(await beat(), { state: 'idle', idleMs: 0 })
+  hook('waiting_for_input', idlePrompt)
+  assert.deepEqual(await beat(), { state: 'idle', idleMs: 60_000 })
+  assert.deepEqual(await beat(), { state: 'idle', idleMs: 120_000 })
+  // A whole turn between two looks, in the same conversation or not, starts the count again
+  hook('active', { promptId: 'p2' })
+  hook('idle', { promptId: 'p2' })
+  assert.deepEqual(await beat(), { state: 'idle', idleMs: 0 })
+  hook('active', { promptId: 'p3' })
+  hook('waiting_for_input', { ...idlePrompt, promptId: 'p3' })
+  assert.deepEqual(await beat(), { state: 'idle', idleMs: 0 }, 'a notice of another turn')
+  hook('idle', { promptId: 'p3' })
+  assert.deepEqual(await beat(), { state: 'idle', idleMs: 0 }, 'a turn that resumed without a prompt')
+  assert.deepEqual(await beat(), { state: 'idle', idleMs: 60_000 })
+  hook('active', { promptId: 'p4' })
+  assert.deepEqual(await beat(), { state: 'working' })
+
+  // The agent works in a subfolder: the newest file speaks. Half written, it is not read past
+  hook('idle', {}, 'a'.repeat(16))
+  hook('active', {}, 'b'.repeat(16))
+  assert.deepEqual(await beat(), { state: 'working' })
+  fs.writeFileSync(path.join(states, 'b'.repeat(16) + '.json'), '{"status":')
+  fs.utimesSync(path.join(states, 'b'.repeat(16) + '.json'), stamp / 1000, stamp / 1000)
+  assert.deepEqual(await beat(), { state: 'unknown' })
+  fs.rmSync(path.join(states, 'b'.repeat(16) + '.json'))
+
+  // Of a process that is gone, or that is not the Claude in the pane
+  hook('idle', { pid: 999_999 })
+  assert.deepEqual(await beat(), { state: 'unknown' })
+  hook('idle', { pid: process.pid })
+  assert.deepEqual(await beat(), { state: 'unknown' })
+  // The pid came back after a reboot: the file is older than the process
+  hook('idle', { updatedAt: '2026-01-01T00:00:00Z' })
+  assert.deepEqual(await beat(), { state: 'unknown' })
+  // ...but a clock that was set while this Claude ran does not make its file old
+  hook('idle')
+  assert.equal((await beat()).state, 'idle')
+  hook('idle', { updatedAt: '2026-01-01T00:00:00Z' })
+  assert.equal((await beat()).state, 'idle')
+
+  // A Claude started by the agent's own Claude does not speak for it
+  T(['send-keys', '-t', `${S}:0.0`, 'C-c'])
+  const [outer, inner] = await start(path.join(dir, 'pid2'), path.join(dir, 'pid3'))
+  pid = inner
+  hook('idle')
+  assert.deepEqual(await beat(), { state: 'unknown' })
+  pid = outer
+  hook('idle')
+  assert.equal((await beat()).state, 'idle')
+  T(['send-keys', '-t', `${S}:0.0`, 'C-c'])
+
+  // The screen shows a turn, whatever the file says
+  fs.writeFileSync(claude, fs.readFileSync(claude, 'utf8') + "console.log('* Thinking (esc to interrupt)')\n")
+  pid = (await start(path.join(dir, 'pid4')))[0]
+  hook('idle')
+  for (let i = 0; i < 20 && (await beat()).state !== 'working'; i++) await new Promise((r) => setTimeout(r, 50))
+  assert.deepEqual(await beat(), { state: 'working' })
+
+  T(['kill-session', '-t', `=${S}`])
+  assert.deepEqual(await beat(), { state: 'unknown' }, 'no session')
+  await srv.close()
 })

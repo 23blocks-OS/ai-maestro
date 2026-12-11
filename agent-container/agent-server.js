@@ -80,6 +80,16 @@ function shellQuote(s) {
   return `'${String(s).replace(/'/g, `'\\''`)}'`
 }
 
+/** A hook state in one word, by the rules of lib/agent-presence.ts (hookNeedsYou, claimsActivity) */
+function hookMeaning({ status, notificationType }) {
+  if (status === 'active') return 'working'
+  if (status === 'idle') return 'idle'
+  if (status === 'permission_request') return 'waiting'
+  if (status !== 'waiting_for_input') return 'unknown'
+  if (notificationType === 'idle_prompt') return 'idle'
+  return notificationType === 'permission_prompt' || notificationType === 'elicitation_dialog' ? 'waiting' : 'unknown'
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 class HttpError extends Error {
@@ -584,6 +594,65 @@ async function createAgentServer(cfg) {
     return pulling
   }
 
+  // ── What the agent does now, for the heartbeat of a remote agent (F151) ──
+  let idle = null      // the idle spell that goes on: { since, stamp, promptId }
+  let acceptedPid = 0  // the Claude process whose state file was accepted at the last look
+
+  /**
+   * { state: 'working'|'waiting'|'idle'|'signed_out'|'unknown', idleMs? }. A busy agent is never 'idle': any doubt is
+   * 'unknown'. `now` is a monotonic clock, so a machine that was paused does not wake up idle for hours.
+   */
+  async function statusReport(now = performance.now()) {
+    const { state, file } = await readState().catch(() => ({ state: 'unknown' }))
+    if (state !== 'idle') { idle = null; return { state } }
+    // The "still idle" notice of the same turn rewrites the file; any other new write is the end of another turn
+    const goesOn = idle && (idle.stamp === file.updatedAt ||
+      (file.notificationType === 'idle_prompt' && file.promptId && file.promptId === idle.promptId))
+    idle = { since: goesOn ? idle.since : now, stamp: file.updatedAt, promptId: file.promptId }
+    return { state, idleMs: Math.round(now - idle.since) }
+  }
+
+  async function readState() {
+    const pane = /^(\d+):-?(.*)$/.exec((await tmux(['display-message', '-p', '-t', TARGET, '#{pane_pid}:#{pane_current_command}'])).trim())
+    if (!pane) return { state: 'unknown' }
+    const panePid = Number(pane[1])
+    const procs = new Map()
+    const ps = await run('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'args='], { env: { ...process.env, LC_ALL: 'C' } })
+    for (const line of ps.split('\n')) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(line)
+      if (m) procs.set(Number(m[1]), { ppid: Number(m[2]), start: Date.parse(m[3]), words: m[4].split(' ') })
+    }
+    // Claude itself, with only shells between it and the pane: a Claude that another one started does not speak for the agent
+    const claudeInPane = (pid) => {
+      if (!procs.get(pid)?.words.slice(0, 2).some((w) => /(^|\/)claude(\.exe)?$|\/claude\/versions\/[^/]+$|\/claude-code\/[^/]+$/.test(w))) return false
+      while (pid !== panePid) {
+        pid = procs.get(pid).ppid
+        const up = procs.get(pid)
+        if (!up || !SHELLS.has(path.basename(up.words[0]).replace(/^-/, ''))) return false
+      }
+      return true
+    }
+    if (SHELLS.has(pane[2]) && ![...procs.keys()].some(claudeInPane)) return { state: 'signed_out' }
+
+    // The hook's newest state file, whatever folder it is for: the machine is this agent's own. Written by another
+    // process, or before this Claude started (a pid can come back after a reboot), it says nothing about now.
+    const dir = path.join(home, '.aimaestro', 'chat-state')
+    const newest = fs.readdirSync(dir).filter((n) => /^[0-9a-f]{16}\.json$/.test(n))
+      .map((n) => ({ n, at: fs.statSync(path.join(dir, n)).mtimeMs })).sort((a, b) => b.at - a.at)[0]
+    const file = newest && JSON.parse(fs.readFileSync(path.join(dir, newest.n), 'utf8'))
+    const pid = file && claudeInPane(file.pid) ? file.pid : 0
+    // The start time moves when the machine's clock is set, so a process is asked for it once (ps gives whole seconds)
+    acceptedPid = pid && (pid === acceptedPid || procs.get(pid).start <= Date.parse(file.updatedAt) + 2000) ? pid : 0
+    if (!acceptedPid) return { state: 'unknown' }
+
+    const state = hookMeaning(file)
+    if (state !== 'idle') return { state }
+    // The screen can contradict it: a turn that started without a hook, or a menu such as the sign-in one
+    const busy = await paneBusy(pane[2])
+    if (busy) return { state: busy === 'a turn is in progress' ? 'working' : busy === 'pane unreadable' ? 'unknown' : 'waiting' }
+    return { state, file }
+  }
+
   // ── Routes behind the token ──
   async function api(req, res, url) {
     switch (`${req.method} ${url.pathname}`) {
@@ -850,7 +919,7 @@ async function createAgentServer(cfg) {
     return new Promise((resolve) => httpServer.close(() => resolve()))
   }
 
-  return { httpServer, listen, close, pullMessages, formatNotification }
+  return { httpServer, listen, close, pullMessages, formatNotification, statusReport }
 }
 
 // ── AMP identity from the machine driver ────────────────────────────────────
@@ -996,8 +1065,10 @@ function startHeartbeat(cfg, server) {
   const heartbeat = async () => {
     if (!url) return
     try {
+      // Only a remote agent: a Docker agent's host reads the hook's state itself
+      const report = cfg.hostToken && server.statusReport ? await server.statusReport() : undefined
       const res = await fetch(url, {
-        method: 'POST', headers, body: JSON.stringify({ status: 'active' }), signal: AbortSignal.timeout(10_000),
+        method: 'POST', headers, body: JSON.stringify({ status: 'active', report }), signal: AbortSignal.timeout(10_000),
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       retryMs = FIRST_RETRY_MS

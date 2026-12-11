@@ -29,9 +29,9 @@
  *   POST   /api/v1/federation/deliver         -> deliverFederated
  */
 
-import { agentsNamed, lookupAddress, lookupAgentName, lookupEntity } from '@/lib/mesh-directory'
+import { agentsNamed, loadDirectory, lookupAddress, lookupAgentName, lookupEntity, valuesOf } from '@/lib/mesh-directory'
 import { recordAddressWarning } from '@/lib/address-warnings'
-import { parseSessionName } from '@/types/agent'
+import { parseSessionName, type Agent } from '@/types/agent'
 import { enqueue as enqueueOutbox, type OutboxItem } from '@/lib/mesh-outbox'
 import { recordAmpRefusal } from '@/lib/amp-refusals'
 import { hostAuthHeaders } from '@/lib/access-token.mjs'
@@ -47,7 +47,7 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 
-import { loadAgents, createAgent, getAgent, getAgentByName, getAgentByNameAnyHost, updateAgent, deleteAgent, markAgentAsAMPRegistered, checkMeshAgentExists, getAMPRegisteredAgents, folderOwner } from '@/lib/agent-registry'
+import { loadAgents, createAgent, getAgent, getAgentByName, getAgentByAlias, getAgentByNameAnyHost, updateAgent, deleteAgent, markAgentAsAMPRegistered, checkMeshAgentExists, getAMPRegisteredAgents, folderOwner } from '@/lib/agent-registry'
 import { authenticateRequest, createApiKey, hashApiKey, extractApiKeyFromHeader, revokeApiKey, rotateApiKey, revokeAllKeysForAgent } from '@/lib/amp-auth'
 import { saveKeyPair, loadKeyPair, loadAllRegistrations, calculateFingerprint, verifySignature, generateKeyPair } from '@/lib/amp-keys'
 import { checkKnownKey, recordKnownKey, rotateKnownKey } from '@/lib/amp-known-keys'
@@ -327,19 +327,31 @@ function decodeUserKey(token: string): { ownerId: string; tenantId: string } | n
  *
  * Returns null if the address cannot be parsed (e.g. bare name with no @).
  */
-/**
- * B061 step 1: write down a delivery that the coming rules refuse (found by part of a name, or a name on several
- * computers). Only a warning: it never changes or fails the delivery, even with a damaged directory.
- */
-function noteLooseAddress(to: string, name: string, agentId: string | undefined, from: string, o: { where: string; shared: boolean }): void {
+/** An agent of this host by its exact name, alias or session name ("website_1"); never part of a name (B061) */
+function exactLocalAgent(name: string): Agent | null {
+  const self = getSelfHostId()
+  const byId = getAgent(name)
+  return getAgentByName(name, self) || getAgentByAlias(name, self) || (byId && livesHere(byId) ? byId : null)
+    || getAgentByName(parseSessionName(name).agentName, self) || null
+}
+
+/** An agent of this computer: its host is empty, this one, or an old id of this one that no host config names */
+function livesHere(agent: Agent): boolean {
+  return !agent.hostId || isSelf(agent.hostId) || !getHostById(agent.hostId)
+}
+
+/** Agents whose name ends with this one ("crm" for "api-crm"), for a not-found answer: never delivered to */
+function closeNames(name: string): string[] {
+  const n = name.toLowerCase()
+  const names = new Set<string>()
+  for (const a of loadAgents()) if (!a.deletedAt && a.name && a.name.toLowerCase().split(/[-_]/).at(-1) === n && a.name.toLowerCase() !== n) names.add(a.name)
   try {
-    const a = agentId ? getAgent(agentId) : null
-    const exact = a && ([a.id, a.name, a.alias].some(x => x?.toLowerCase() === name) || (a.name || '').toLowerCase() === parseSessionName(name).agentName.toLowerCase())
-    if (a && !exact) recordAddressWarning({ kind: 'partial-name', given: to, matched: [`${a.name || a.alias}@${a.hostId || getSelfHostId()}`], where: o.where, from })
-    if (!o.shared) return
-    const homes = [...new Set(agentsNamed(name).map(x => x.home).filter((h): h is string => typeof h === 'string'))]
-    if (homes.length > 1) recordAddressWarning({ kind: 'shared-name', given: to, matched: homes.map(h => `${name}@${h}`), where: o.where, from })
-  } catch { /* only a warning */ }
+    for (const e of Object.values(loadDirectory())) {
+      const v = e?.fields ? valuesOf(e) : null
+      if (v && e.type === 'agent' && v.deleted !== true && typeof v.name === 'string' && v.name.toLowerCase().split(/[-_]/).at(-1) === n && v.name.toLowerCase() !== n) names.add(v.name)
+    }
+  } catch { /* only a hint */ }
+  return [...names].sort().slice(0, 5)
 }
 
 function parseAMPAddress(address: string): {
@@ -379,7 +391,7 @@ function generateMessageId(): string {
 export async function forwardOutboxItem(item: OutboxItem): Promise<{ ok: boolean; status?: number; error?: string }> {
   const host = getHostById(item.hostId)
   if (!host) return { ok: false, status: 404, error: `host ${item.hostId} is no longer configured` }
-  const r = await forwardToHost({ id: host.id, url: host.url }, item.recipient, item.envelope as any, item.body as any, getSelfHostId(), item.senderPublicPem)
+  const r = await forwardToHost({ id: host.id, url: host.url }, item.recipient, item.envelope as any, item.body as any, getSelfHostId(), item.senderPublicPem, item.agentId)
   if (r.denied) return { ok: false, status: r.status || 403, error: r.denied.message }
   return { ok: r.ok, status: r.status, error: r.error }
 }
@@ -393,7 +405,9 @@ async function forwardToHost(
   envelope: AMPEnvelope,
   body: AMPRouteRequest,
   selfHostId: string,
-  senderPublicPem?: string
+  senderPublicPem?: string,
+  /** The agent this host chose: the receiving host delivers to it and does not choose again (B061) */
+  agentId?: string
 ): Promise<{ ok: boolean; result?: Record<string, unknown>; error?: string; status?: number; denied?: { error: string; message: string }; held?: Record<string, unknown> }> {
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS)
@@ -425,7 +439,8 @@ async function forwardToHost(
           original_from: envelope.from,
           original_to: envelope.to,
           forwarded_by: selfHostId,
-          forwarded_at: envelope.timestamp
+          forwarded_at: envelope.timestamp,
+          ...(agentId ? { agent_id: agentId } : {}),
         }
       })
     })
@@ -1500,21 +1515,32 @@ async function routeMessageUnrecorded(
     let resolvedHostId: string | undefined
     let resolvedAgentId: string | undefined
 
-    if (isMeshForwarded && !fromThisHost) {
-      const localAgent = getAgentByName(recipientName, selfHostIdValue)
-      if (localAgent) {
+    // The sending host chose the agent; this host delivers to that one, or refuses. It never chooses again (B061)
+    const sentAgentId = typeof (fwdMeta as { agent_id?: unknown } | undefined)?.agent_id === 'string' ? (fwdMeta as { agent_id: string }).agent_id : undefined
+    if ((isMeshForwarded && !fromThisHost) || (targetTenant && targetTenant !== organization && isSelf(targetTenant))) {
+      // From another host, or an address that names this computer: an agent of this host, by its exact name
+      const localAgent = isMeshForwarded && !fromThisHost && sentAgentId ? getAgent(sentAgentId) : exactLocalAgent(recipientName)
+      if (localAgent && livesHere(localAgent)) {
         resolvedHostId = selfHostIdValue
         resolvedAgentId = localAgent.id
-      } else {
-        const resolved = resolveAgentIdentifier(recipientName)
-        if (resolved?.agentId) {
-          resolvedAgentId = resolved.agentId
-          resolvedHostId = selfHostIdValue
-        }
       }
     } else if (isExplicitRemote) {
       resolvedHostId = targetTenant
     } else {
+      // A name agents on several computers have is refused, never guessed: the answer names each one (B061, AMP 06a)
+      // Only computers this one knows count (a retired host's entries stay), and a pending agent here does not
+      const pendingHere = exactLocalAgent(recipientName)?.registrationStatus === 'pending'
+      const homes = [...new Set(agentsNamed(recipientName).map(a => a.home)
+        .filter((h): h is string => typeof h === 'string')
+        .map(h => isSelf(h) ? selfHostIdValue : h)
+        .filter(h => h === selfHostIdValue ? !pendingHere : !!getHostById(h)))]
+      if (homes.length > 1) {
+        recordAddressWarning({ kind: 'shared-name', given: body.to, matched: homes.map(h => `${recipientName}@${h}`), where: 'route', from: envelope.from })
+        return {
+          data: { error: 'not_found', message: `More than one computer has an agent named '${recipientName}'. Send to one of: ${homes.map(h => `${recipientName}@${getAMPProviderDomain(h)}`).join(', ')}` },
+          status: 404,
+        }
+      }
       const meshResult = await checkMeshAgentExists(recipientName, MESH_DISCOVERY_TIMEOUT_MS)
       if (meshResult.exists && meshResult.host) {
         resolvedHostId = meshResult.host
@@ -1538,12 +1564,6 @@ async function routeMessageUnrecorded(
         }
       }
     }
-
-    noteLooseAddress(body.to, recipientName, resolvedAgentId, envelope.from, {
-      where: isMeshForwarded && !fromThisHost ? 'receive' : 'route',
-      // A host-qualified address names one computer, and the sending host already looked
-      shared: !isExplicitRemote && !(targetTenant && isSelf(targetTenant)) && !(isMeshForwarded && !fromThisHost),
-    })
 
     const recipientAgent = resolvedAgentId ? getAgent(resolvedAgentId) : null
     Object.assign(routed, { recipientName, resolvedHostId, resolvedAgentId })
@@ -1664,7 +1684,7 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
       }
 
       console.log(`[AMP Route] Forwarding to ${recipientName}@${resolvedHostId} via ${remoteHost.url}`)
-      const fwd = await forwardToHost(remoteHost, recipientName, envelope, body, selfHostIdValue, senderKeyPair?.publicPem)
+      const fwd = await forwardToHost(remoteHost, recipientName, envelope, body, selfHostIdValue, senderKeyPair?.publicPem, resolvedAgentId)
       if (fwd.denied) return { data: fwd.denied as any, status: 403 }
       if (fwd.held) return { data: fwd.held as any, status: 202 }
 
@@ -1682,8 +1702,12 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
       console.error(`[AMP Route] Mesh delivery to ${resolvedHostId} failed: ${fwd.error}`)
       // The host is there but did not answer: keep the signed message and forward it when it does (B034).
       // The relay queue is pull-only, so a remote agent would never get it from there.
+      // The other host refused the recipient (B061: it delivers only to the agent this host chose): say so, never "queued"
+      if (fwd.status === 404) {
+        return { data: { error: 'not_found', message: `${resolvedHostId}: ${fwd.error || `recipient '${recipientName}' not found`}` }, status: 404 }
+      }
       if (!fwd.status || fwd.status >= 500) {
-        enqueueOutbox({ id: messageId, hostId: remoteHost.id, recipient: recipientName, envelope: envelope as any, body: body as any, senderPublicPem: senderKeyPair?.publicPem })
+        enqueueOutbox({ id: messageId, hostId: remoteHost.id, recipient: recipientName, ...(resolvedAgentId ? { agentId: resolvedAgentId } : {}), envelope: envelope as any, body: body as any, senderPublicPem: senderKeyPair?.publicPem })
         return {
           data: { id: messageId, status: 'queued', method: 'mesh', queued_at: now, error: `${resolvedHostId} did not answer (${fwd.error}); kept and retried` } as AMPRouteResponse,
           status: 200,
@@ -1712,8 +1736,11 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
 
     if (!localAgent) {
       if (!resolvedAgentId) {
+        // AMP's short address is the whole name: a close name is suggested, never delivered to (B061)
+        const close = closeNames(recipientName)
+        if (close.length) recordAddressWarning({ kind: 'partial-name', given: body.to, matched: close, where: 'route', from: envelope.from })
         return {
-          data: { error: 'not_found', message: `Recipient '${recipientName}' not found on any host` },
+          data: { error: 'not_found', message: `Recipient '${recipientName}' not found on any host${close.length ? `. Did you mean: ${close.join(', ')}?` : ''}` },
           status: 404
         }
       }
@@ -1725,10 +1752,6 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
     }
 
     if (localAgent.registrationStatus === 'pending') {
-      try {
-        const elsewhere = agentsNamed(recipientName).filter(a => typeof a.home === 'string' && !isSelf(a.home))
-        if (elsewhere.length) recordAddressWarning({ kind: 'pending-hides', given: body.to, matched: elsewhere.map(a => `${recipientName}@${a.home}`), where: 'route', from: envelope.from })
-      } catch { /* only a warning: never fails the message */ }
       return {
         data: { error: 'recipient_pending', message: `Recipient '${recipientName}' is waiting for the owner to approve it` },
         status: 403

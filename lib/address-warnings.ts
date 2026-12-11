@@ -1,16 +1,15 @@
 /**
- * Messages the B061 rules would refuse (docs/design/agent-address-rules.md, rollout step 1). Nothing is refused
- * yet: each one is written down, so we can see who sends to a short or shared name before the rules change.
- * One JSON line each in ~/.aimaestro/logs/address-warnings.jsonl, read by the Doctor's address-rules check.
+ * Messages refused because of their name (B061, docs/design/agent-address-rules.md): only part of a name matched,
+ * or agents on several computers have it. One JSON line each in ~/.aimaestro/logs/address-warnings.jsonl, read by
+ * the Doctor's address-rules check, so whoever still sends to such a name can be found.
  */
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 
 export type AddressWarningKind =
-  | 'partial-name' // found by the last part of a name ("crm" -> "api-crm"): AMP has no such rule
-  | 'shared-name' // agents on more than one computer have this name: which one gets it is a guess
-  | 'pending-hides' // a pending agent here stopped a message, and an agent elsewhere has the name
+  | 'partial-name' // refused: only the last part of a name matched ("crm" for "api-crm"); AMP has no such rule
+  | 'shared-name' // refused: agents on more than one computer have this name
 
 export interface AddressWarning {
   at: string

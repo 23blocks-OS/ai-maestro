@@ -488,15 +488,21 @@ test("another provider's key is never sent to the host", async () => {
 test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !hasTmux && 'tmux not installed' }, async () => {
   let res = await post('/api/wake', { program: 'none' })
   assert.deepEqual(await res.json(), { started: true, program: 'none' })
-  const status = await (await get('/api/status')).json()
+  // Until the pane's child has exec'd the shell, pane_current_command is not a shell and reads as a running program
+  let status
+  for (let i = 0; i < 100 && (!status || status.running); i++) {
+    if (status) await new Promise((r) => setTimeout(r, 100))
+    status = await (await get('/api/status')).json()
+  }
   assert.equal(status.session, true)
   assert.equal(status.running, false)
 
   const marker = 'marker-' + Math.random().toString(36).slice(2)
   assert.equal((await post('/api/input', { text: `echo ${marker}` })).status, 200)
+  // Up to ~10 s: a loaded machine or CI runner can take seconds to start a shell or a node process
   const waitFor = async (needle) => {
     let text = ''
-    for (let i = 0; i < 20 && !text.includes(needle); i++) {
+    for (let i = 0; i < 70 && !text.includes(needle); i++) {
       await new Promise((r) => setTimeout(r, 150))
       text = (await (await get('/api/capture?lines=80')).json()).text
     }
@@ -542,15 +548,17 @@ test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !h
   // 2. A menu on screen: the notification waits (no keys typed) and goes in on a later cycle
   T(['send-keys', '-t', `${SESSION}:0.0`, '-l', '--', `node -e "console.log('Do you want to proceed?\\n❯ 1. Yes\\n  2. No\\n\\nEsc to cancel'); setTimeout(()=>{}, 60000)"`])
   T(['send-keys', '-t', `${SESSION}:0.0`, 'Enter'])
-  await waitFor('Esc to cancel')
-  for (let i = 0; i < 20 && !(await (await get('/api/status')).json()).running; i++) await new Promise((r) => setTimeout(r, 100))
+  assert.ok((await waitFor('Esc to cancel')).includes('Esc to cancel'))
+  for (let i = 0; i < 100 && !(await (await get('/api/status')).json()).running; i++) await new Promise((r) => setTimeout(r, 100))
+  assert.equal((await (await get('/api/status')).json()).running, true, 'the menu program runs')
   host.queue = [{ ...pending('msg_menu_99999999'), verification: record() }]
   r = await server.pullMessages()
   assert.deepEqual([r.written, r.notified, r.deferred, r.acknowledged], [1, 0, 1, 1])
   await new Promise((r2) => setTimeout(r2, 400))
   assert.ok(!(await (await get('/api/capture?lines=80')).json()).text.includes('[#99999999]'), 'nothing typed into the menu')
   T(['send-keys', '-t', `${SESSION}:0.0`, 'C-c'])
-  for (let i = 0; i < 20 && (await (await get('/api/status')).json()).running; i++) await new Promise((r2) => setTimeout(r2, 100))
+  for (let i = 0; i < 100 && (await (await get('/api/status')).json()).running; i++) await new Promise((r2) => setTimeout(r2, 100))
+  assert.equal((await (await get('/api/status')).json()).running, false, 'the menu program ended')
   r = await server.pullMessages()
   assert.equal(r.notified, 1, 'the deferred notice goes in once the menu is gone')
   assert.ok((await waitFor('[#99999999]')).includes('[#99999999]'))
@@ -580,6 +588,7 @@ test('a terminal opens at the size in its URL, and says when its history is comp
   const frames = []
   await new Promise((resolve, reject) => {
     ws.on('error', reject)
+    ws.on('close', (code, why) => reject(new Error(`closed before history-complete: ${code} ${why}`)))
     ws.on('message', (m) => { frames.push(m.toString()); if (frames.at(-1).includes('history-complete')) resolve() })
   })
   assert.equal(T(['display-message', '-p', '-t', SESSION, '#{window_width}']).trim(), '133')
@@ -595,6 +604,7 @@ test('a noResize terminal has its own tmux client and never changes the window s
     const ws = new WebSocket(`${base.replace('http', 'ws')}/term?name=${SESSION}&${q}`, { headers: auth })
     const frames = []
     ws.on('error', reject)
+    ws.on('close', (code, why) => reject(new Error(`closed before history-complete: ${code} ${why}`)))
     ws.on('message', (m) => { frames.push(m.toString()); if (frames.at(-1).includes('history-complete')) resolve({ ws, frames }) })
   })
   const width = () => T(['display-message', '-p', '-t', SESSION, '#{window_width}x#{window_height}']).trim()
@@ -618,7 +628,7 @@ test('a noResize terminal has its own tmux client and never changes the window s
   await new Promise((r) => setTimeout(r, 300))
   assert.equal(width(), resized, 'following the window never changes it')
   phone.ws.close()
-  for (let i = 0; i < 40 && clients() !== 1; i++) await new Promise((r) => setTimeout(r, 50))
+  for (let i = 0; i < 200 && clients() !== 1; i++) await new Promise((r) => setTimeout(r, 50))
   assert.equal(clients(), 1, 'closing it detaches only its own client')
   assert.equal(width(), resized)
   desk.ws.close()
@@ -644,7 +654,7 @@ setInterval(() => {}, 1000)
   const start = async (...pidFiles) => {
     type([claude, ...pidFiles].join(' '))
     const last = pidFiles.at(-1)
-    for (let i = 0; i < 100 && !(fs.existsSync(last) && fs.readFileSync(last, 'utf8')); i++) await new Promise((r) => setTimeout(r, 50))
+    for (let i = 0; i < 200 && !(fs.existsSync(last) && fs.readFileSync(last, 'utf8')); i++) await new Promise((r) => setTimeout(r, 50))
     return pidFiles.map((f) => Number(fs.readFileSync(f, 'utf8')))
   }
   const srv = await createAgentServer({ agentId: 'bob', sessionName: S, workspace: dir, home: dir, ampDir: path.join(dir, 'amp'), tmuxSocket: SOCKET })
@@ -662,7 +672,7 @@ setInterval(() => {}, 1000)
   const idlePrompt = { notificationType: 'idle_prompt' }
 
   // The screen of the sh that runs alone: no Claude
-  for (let i = 0; i < 40 && (await beat()).state !== 'signed_out'; i++) await new Promise((r) => setTimeout(r, 50))
+  for (let i = 0; i < 200 && (await beat()).state !== 'signed_out'; i++) await new Promise((r) => setTimeout(r, 50))
   assert.deepEqual(await beat(), { state: 'signed_out' })
 
   pid = (await start(path.join(dir, 'pid1')))[0]
@@ -738,7 +748,7 @@ setInterval(() => {}, 1000)
   fs.writeFileSync(claude, fs.readFileSync(claude, 'utf8') + "console.log('* Thinking (esc to interrupt)')\n")
   pid = (await start(path.join(dir, 'pid4')))[0]
   hook('idle')
-  for (let i = 0; i < 20 && (await beat()).state !== 'working'; i++) await new Promise((r) => setTimeout(r, 50))
+  for (let i = 0; i < 200 && (await beat()).state !== 'working'; i++) await new Promise((r) => setTimeout(r, 50))
   assert.deepEqual(await beat(), { state: 'working' })
 
   T(['kill-session', '-t', `=${S}`])

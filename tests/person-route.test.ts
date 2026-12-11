@@ -29,6 +29,8 @@ vi.mock('@/lib/person-keys', () => ({ personKeyFor: (...a: [string, string?]) =>
 vi.mock('@/lib/person-mailbox', () => ({ saveMessage: (...a: unknown[]) => saveMock(...a) }))
 vi.mock('@/lib/push-expo', () => ({ pushMessage: (m: unknown) => pushMock(m) }))
 const eventMock = vi.hoisted(() => vi.fn())
+const addrWarn = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/address-warnings', () => ({ recordAddressWarning: addrWarn }))
 vi.mock('@/lib/webhook-service', async (orig) => ({ ...(await orig<Record<string, unknown>>()), emitPersonMessage: (m: unknown) => eventMock(m) }))
 vi.mock('@/lib/people-registry', async (orig) => ({ ...(await orig<Record<string, unknown>>()), getPerson: (id: string) => (people.has(id) ? { id, displayName: 'Ana' } : null) }))
 vi.mock('@/lib/hosts-config-server.mjs', () => ({
@@ -226,5 +228,34 @@ describe('who may reach whom (F042) on the AMP route', () => {
     const signature = crypto.sign(null, Buffer.from(signingString({ ...fields, in_reply_to: '' })), privateKey).toString('base64')
     const r = await routeMessage({ ...fields, signature, key_id: 'k_phone', sender_kind: 'person' } as any, null, 'mac', null, signature, null)
     expect(r).toMatchObject({ status: 403, data: refusal })
+  })
+})
+
+describe('B061 step 1: warnings only, delivery unchanged', () => {
+  const entry = (id: string, name: string, home: string) => ({ type: 'agent', id, fields: { name: { value: name }, home: { value: home }, deleted: { value: false } } })
+  afterEach(() => { ;(globalThis as any).__aimDirectory = {}; addrWarn.mockClear(); vi.unstubAllGlobals() })
+  // Sent from this host (as in 'a person on this host reaches an agent on another host'): the sending side looks
+  const route = () => {
+    const fields = { from: FROM, to: 'bob@acme.aimaestro.local', subject: 'hi', priority: 'normal' as const, payload: { type: 'request', message: 'hi', context: { sent_at: new Date().toISOString(), nonce: crypto.randomBytes(16).toString('hex') } } }
+    const signature = crypto.sign(null, Buffer.from(signingString({ ...fields, in_reply_to: '' })), privateKey).toString('base64')
+    return routeMessage({ ...fields, signature, key_id: 'k_phone', sender_kind: 'person' } as any, null, 'mac', null, signature, null)
+  }
+  beforeEach(() => { bob.humanManager = PERSON; keyMock.mockReset().mockResolvedValue(active); vi.stubGlobal('fetch', fetchMock) })
+
+  it('a name agents on two computers have is written down; the answer is the same as without it', async () => {
+    const before = await route()
+    expect(addrWarn).not.toHaveBeenCalled()
+    ;(globalThis as any).__aimDirectory = { a: entry('bob-uuid', 'bob', 'mac'), b: entry('other', 'bob', 'mini') }
+    const after = await route()
+    expect(addrWarn.mock.calls.map(c => (c as any[])[0].kind)).toEqual(['shared-name'])
+    expect((addrWarn.mock.calls[0] as any[])[0]).toMatchObject({ given: 'bob@acme.aimaestro.local', matched: ['bob@mac', 'bob@mini'], where: 'route' })
+    expect(after.status).toBe(before.status)
+  })
+
+  it('a damaged directory file does not change the answer where the warnings run', async () => {
+    const before = await send()
+    ;(globalThis as any).__aimDirectory = { broken: null, 'agent:x': { type: 'agent', id: 'x' }, 'agent:bob': entry('bob-uuid', 'bob', 'mac') }
+    expect((await send()).status).toBe(before.status)
+    expect(before.status).toBe(200)
   })
 })

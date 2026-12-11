@@ -31,6 +31,7 @@
 
 import { agentsNamed, lookupAddress, lookupAgentName, lookupEntity } from '@/lib/mesh-directory'
 import { recordAddressWarning } from '@/lib/address-warnings'
+import { parseSessionName } from '@/types/agent'
 import { enqueue as enqueueOutbox, type OutboxItem } from '@/lib/mesh-outbox'
 import { recordAmpRefusal } from '@/lib/amp-refusals'
 import { hostAuthHeaders } from '@/lib/access-token.mjs'
@@ -326,6 +327,21 @@ function decodeUserKey(token: string): { ownerId: string; tenantId: string } | n
  *
  * Returns null if the address cannot be parsed (e.g. bare name with no @).
  */
+/**
+ * B061 step 1: write down a delivery that the coming rules refuse (found by part of a name, or a name on several
+ * computers). Only a warning: it never changes or fails the delivery, even with a damaged directory.
+ */
+function noteLooseAddress(to: string, name: string, agentId: string | undefined, from: string, o: { where: string; shared: boolean }): void {
+  try {
+    const a = agentId ? getAgent(agentId) : null
+    const exact = a && ([a.id, a.name, a.alias].some(x => x?.toLowerCase() === name) || (a.name || '').toLowerCase() === parseSessionName(name).agentName.toLowerCase())
+    if (a && !exact) recordAddressWarning({ kind: 'partial-name', given: to, matched: [`${a.name || a.alias}@${a.hostId || getSelfHostId()}`], where: o.where, from })
+    if (!o.shared) return
+    const homes = [...new Set(agentsNamed(name).map(x => x.home).filter((h): h is string => typeof h === 'string'))]
+    if (homes.length > 1) recordAddressWarning({ kind: 'shared-name', given: to, matched: homes.map(h => `${name}@${h}`), where: o.where, from })
+  } catch { /* only a warning */ }
+}
+
 function parseAMPAddress(address: string): {
   name: string
   tenant: string
@@ -1521,11 +1537,13 @@ async function routeMessageUnrecorded(
           resolvedAgentId = known.id
         }
       }
-
-      // B061 step 1: a name agents on several computers have is a guess today; written down until it is refused
-      const homes = [...new Set(agentsNamed(recipientName).map(a => String(a.home)))]
-      if (homes.length > 1) recordAddressWarning({ kind: 'shared-name', given: body.to, matched: homes.map(h => `${recipientName}@${h}`), where: 'route', from: envelope.from })
     }
+
+    noteLooseAddress(body.to, recipientName, resolvedAgentId, envelope.from, {
+      where: isMeshForwarded && !fromThisHost ? 'receive' : 'route',
+      // A host-qualified address names one computer, and the sending host already looked
+      shared: !isExplicitRemote && !(targetTenant && isSelf(targetTenant)) && !(isMeshForwarded && !fromThisHost),
+    })
 
     const recipientAgent = resolvedAgentId ? getAgent(resolvedAgentId) : null
     Object.assign(routed, { recipientName, resolvedHostId, resolvedAgentId })
@@ -1707,8 +1725,10 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
     }
 
     if (localAgent.registrationStatus === 'pending') {
-      const elsewhere = agentsNamed(recipientName).filter(a => typeof a.home === 'string' && !isSelf(a.home))
-      if (elsewhere.length) recordAddressWarning({ kind: 'pending-hides', given: body.to, matched: elsewhere.map(a => `${recipientName}@${a.home}`), where: 'route', from: envelope.from })
+      try {
+        const elsewhere = agentsNamed(recipientName).filter(a => typeof a.home === 'string' && !isSelf(a.home))
+        if (elsewhere.length) recordAddressWarning({ kind: 'pending-hides', given: body.to, matched: elsewhere.map(a => `${recipientName}@${a.home}`), where: 'route', from: envelope.from })
+      } catch { /* only a warning: never fails the message */ }
       return {
         data: { error: 'recipient_pending', message: `Recipient '${recipientName}' is waiting for the owner to approve it` },
         status: 403

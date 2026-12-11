@@ -626,8 +626,6 @@ export function getAgentByPartialName(partialName: string): Agent | null {
     return segments.length > 1 && segments[segments.length - 1].toLowerCase() === lower
   })
   if (matches.length === 0) return null
-  // B061 step 1: AMP has no partial match; written down until the rule refuses it
-  recordAddressWarning({ kind: 'partial-name', given: partialName, matched: matches.map(a => `${a.name}@${a.hostId || getSelfHostId()}`), where: 'registry' })
   if (matches.length === 1) return matches[0]
   // Prefer agent on self host to reduce ambiguity
   const selfId = getSelfHostId()?.toLowerCase()
@@ -2869,7 +2867,7 @@ export async function checkMeshAgentExists(
     || findInMesh(a => usable(a) && nameOf(a) === sessionBase)
     || (() => {
       const h = findInMesh(a => usable(a) && lastSegment(a) === normalizedName)
-      if (h) recordAddressWarning({ kind: 'partial-name', given: name, matched: [`${h.agent.name}@${h.hostId}`], where: 'mesh' })
+      if (h) recordAddressWarning({ kind: 'partial-name', given: name, matched: [`${h.agent.name || h.agent.alias}@${h.hostId}`], where: 'mesh' })
       return h
     })()
   if (hit) {

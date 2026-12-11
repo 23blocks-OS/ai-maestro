@@ -136,7 +136,7 @@ export function lookupEntity(type: EntityType, id: string): (Record<string, unkn
 export function agentsNamed(name: string): Array<Record<string, unknown> & { type: EntityType; id: string }> {
   const n = name.trim().toLowerCase()
   return Object.values(loadDirectory())
-    .filter((e) => e.type === 'agent' && e.fields.deleted?.value !== true && String(e.fields.name?.value ?? '').toLowerCase() === n)
+    .filter((e) => e?.type === 'agent' && !!e.fields && e.fields.deleted?.value !== true && String(e.fields.name?.value ?? '').toLowerCase() === n)
     .map((e) => ({ ...valuesOf(e), type: 'agent' as const, id: e.id }))
 }
 
@@ -150,7 +150,7 @@ export function lookupAgentName(name: string): (Record<string, unknown> & { type
 export function sharedAgentNames(): Array<{ name: string; homes: string[] }> {
   const byName = new Map<string, Set<string>>()
   for (const e of Object.values(loadDirectory())) {
-    if (e.type !== 'agent' || e.fields.deleted?.value === true) continue
+    if (e?.type !== 'agent' || !e.fields || e.fields.deleted?.value === true) continue
     const n = String(e.fields.name?.value ?? '').toLowerCase()
     if (!n) continue
     if (!byName.has(n)) byName.set(n, new Set())

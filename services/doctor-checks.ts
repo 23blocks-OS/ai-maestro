@@ -574,7 +574,7 @@ const WHAT: Record<string, string> = {
 }
 
 export function checkAddressRules(shared: Array<{ name: string; homes: string[] }>, now = Date.now(), file = addressWarningsFile()): DiagnosticCheck {
-  const hint = 'A coming version refuses these messages (docs/design/agent-address-rules.md). Send to the full agent name, and give agents on different computers different names. Every case is in ~/.aimaestro/logs/address-warnings.jsonl.'
+  const hint = 'A coming version refuses these messages (docs/design/agent-address-rules.md). Send to the full agent name, and give agents on different computers different names. A computer whose id changed can leave its old names behind. Every case is in ~/.aimaestro/logs/address-warnings.jsonl.'
   const recent = readAddressWarnings(now - 24 * 60 * 60 * 1000, file)
   const groups = new Map<string, { kind: string; given: string; matched: string[]; from?: string; n: number }>()
   for (const w of recent) {
@@ -589,11 +589,11 @@ export function checkAddressRules(shared: Array<{ name: string; homes: string[] 
       key: `address:${g.kind}:${g.given}:${g.from ?? ''}`,
       status: 'warn' as const,
       message: g.from
-        ? `${g.n} message(s) to "${g.given}" from ${g.from}: ${WHAT[g.kind] || g.kind} (${g.matched.join(', ')})`
-        : `${g.n} message(s) to "${g.given}": ${WHAT[g.kind] || g.kind} (${g.matched.join(', ')})`,
+        ? `To "${g.given}" from ${g.from}, ${g.n} time(s): ${WHAT[g.kind] || g.kind} (${g.matched.join(', ')})`
+        : `To "${g.given}", ${g.n} time(s): ${WHAT[g.kind] || g.kind} (${g.matched.join(', ')})`,
     })),
   ]
-  return check('address-rules', 'agents', items, 'Every agent name is unique and every message used a full name', `${shared.length} shared name(s) and ${recent.length} message(s) in the last 24 hours that a coming version refuses`, hint)
+  return check('address-rules', 'agents', items, 'Every agent name is unique and every message used a full name', `${shared.length} shared name(s), and ${recent.length} warning(s) in the last 24 hours about messages that a coming version refuses`, hint)
 }
 
 // ---------------------------------------------------------------------------

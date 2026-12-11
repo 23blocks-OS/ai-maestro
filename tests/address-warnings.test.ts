@@ -35,6 +35,7 @@ describe('names in the directory', () => {
 
   it('finds a name on several computers, never a deleted one, and lookupAgentName still refuses to guess', () => {
     ;(globalThis as any).__aimDirectory = Object.fromEntries([
+      ['broken', null], ['agent:9', { type: 'agent', id: '9' }],
       agent('1', 'lola', 'mac'), agent('2', 'Lola', 'mini'), agent('3', 'crm', 'mac'), agent('4', 'crm', 'mini', true), agent('5', 'pas-lola', 'mac'),
     ])
     expect(agentsNamed('LOLA').map(a => a.id)).toEqual(['1', '2'])
@@ -54,11 +55,11 @@ describe('Doctor address-rules', () => {
     recordAddressWarning({ kind: 'shared-name', given: 'lola@acme.aimaestro.local', matched: ['lola@mac', 'lola@mini'], where: 'route' }, file)
     const r = checkAddressRules([{ name: 'lola', homes: ['mac', 'mini'] }], Date.now(), file)
     expect(r.status).toBe('warn')
-    expect(r.message).toBe('1 shared name(s) and 2 message(s) in the last 24 hours that a coming version refuses')
+    expect(r.message).toBe('1 shared name(s), and 2 warning(s) in the last 24 hours about messages that a coming version refuses')
     expect(r.items?.map(i => i.message)).toEqual([
       '"lola" is the name of agents on mac, mini',
-      '1 message(s) to "crm" from bob@acme.aimaestro.local: found only by the last part of a name (api-crm@mac-mini)',
-      '1 message(s) to "lola@acme.aimaestro.local": a name agents on several computers have (lola@mac, lola@mini)',
+      'To "crm" from bob@acme.aimaestro.local, 1 time(s): found only by the last part of a name (api-crm@mac-mini)',
+      'To "lola@acme.aimaestro.local", 1 time(s): a name agents on several computers have (lola@mac, lola@mini)',
     ])
   })
 })

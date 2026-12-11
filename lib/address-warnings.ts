@@ -10,7 +10,7 @@ import path from 'path'
 export type AddressWarningKind =
   | 'partial-name' // found by the last part of a name ("crm" -> "api-crm"): AMP has no such rule
   | 'shared-name' // agents on more than one computer have this name: which one gets it is a guess
-  | 'pending-hides' // a pending agent here stopped a message that an approved agent elsewhere could take
+  | 'pending-hides' // a pending agent here stopped a message, and an agent elsewhere has the name
 
 export interface AddressWarning {
   at: string
@@ -25,7 +25,7 @@ export interface AddressWarning {
 }
 
 const MAX_BYTES = 1024 * 1024
-const KEEP_LINES = 2000
+const KEEP_BYTES = 512 * 1024
 /** The same warning from the same place is written once a minute, not on every retry */
 const QUIET_MS = 60_000
 const lastWritten = new Map<string, number>()
@@ -38,11 +38,12 @@ export function addressWarningsFile(home = os.homedir()): string {
 export function recordAddressWarning(w: Omit<AddressWarning, 'at'>, fileArg?: string, now = Date.now()): void {
   const file = fileArg ?? (process.env.VITEST ? null : addressWarningsFile())
   if (!file) return
-  const key = `${file}|${w.kind}|${w.given}|${w.where}|${w.from ?? ''}`
+  const clip = (s: string) => s.slice(0, 300)
+  const key = `${file}|${w.kind}|${clip(w.given)}|${w.where}|${clip(w.from ?? '')}`
   if (now - (lastWritten.get(key) ?? -Infinity) < QUIET_MS) return
+  if (lastWritten.size > 1000) for (const [k, t] of lastWritten) if (now - t >= QUIET_MS) lastWritten.delete(k)
   lastWritten.set(key, now)
   try {
-    const clip = (s: string) => s.slice(0, 300)
     const line: AddressWarning = {
       at: new Date(now).toISOString(), kind: w.kind, given: clip(w.given), matched: w.matched.slice(0, 10).map(clip), where: w.where,
       ...(w.from && { from: clip(w.from) }),
@@ -51,8 +52,10 @@ export function recordAddressWarning(w: Omit<AddressWarning, 'at'>, fileArg?: st
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.appendFileSync(file, JSON.stringify(line) + '\n')
     if (fs.statSync(file).size > MAX_BYTES) {
-      const lines = fs.readFileSync(file, 'utf8').trim().split('\n').slice(-KEEP_LINES)
-      fs.writeFileSync(file, lines.join('\n') + '\n')
+      // The newest half megabyte, from a line start
+      const text = fs.readFileSync(file, 'utf8')
+      const tail = text.slice(-KEEP_BYTES)
+      fs.writeFileSync(file, tail.slice(tail.indexOf('\n') + 1))
     }
   } catch (error) {
     console.warn('[AddressRules] Could not record a warning:', (error as Error).message)

@@ -4,6 +4,9 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Another language than English is loading (lib/i18n/languages.ts) */
+html[data-language-wait] body { visibility: hidden; }
+
 /* ══ DESIGN SYSTEM ═══════════════════════════════════════════════════════════
    Colour lives here and nowhere else. Components reference a semantic role
    (bg-surface, text-ink, border-hairline) or a themed ramp step (bg-gray-800) —

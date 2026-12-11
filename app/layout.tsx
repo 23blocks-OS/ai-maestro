@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Archivo, JetBrains_Mono } from 'next/font/google'
 import Providers from '@/components/Providers'
 import ClientDiagnostics from '@/components/ClientDiagnostics'
+import { LANGUAGE_SCRIPT } from '@/lib/i18n/languages'
 import './globals.css'
 
 // Archivo: a signage grotesque with a real width axis, so one family covers UI
@@ -46,7 +47,9 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en">
+    // The first script may set another language (F152) before React hydrates
+    <html lang="en" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: LANGUAGE_SCRIPT }} /></head>
       <body className={`${sans.variable} ${mono.variable} font-sans`}><ClientDiagnostics /><Providers>{children}</Providers></body>
     </html>
   )

@@ -1,2 +1,0 @@
-### Fixed
-- **A recreated Docker agent keeps a key it rotated itself** (B061, step 3 follow-up) — after the agent rotated its own key, only its messaging folder held the private key, and the recreate deleted it first and made a new one. Now the recreate keeps it. When the old key really is gone, this computer records the new key for the address, so the agent's signed messages are not refused as a key conflict.

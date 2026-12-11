@@ -1099,7 +1099,7 @@ export async function registerPeer(body: PeerRegistrationRequest): Promise<Servi
 // POST /api/hosts/:id/reactivate — re-enable a circuit-broken host
 // ---------------------------------------------------------------------------
 
-export async function reactivateHost(id: string): Promise<ServiceResult<{ success: boolean; host?: Host }>> {
+export async function reactivateHost(id: string): Promise<ServiceResult<{ success: boolean; host?: Omit<Host, 'token'> }>> {
   try {
     if (!id) {
       return missingField('id')
@@ -1142,7 +1142,7 @@ export async function reactivateHost(id: string): Promise<ServiceResult<{ succes
     clearHostsCache()
 
     console.log(`[Hosts] Reactivated host: ${id} (was ${isDisabled ? 'disabled' : 'circuit-broken'})`)
-    return { data: { success: true, host }, status: 200 }
+    return { data: { success: true, host: withoutToken(host) }, status: 200 }
   } catch (error) {
     console.error(`[Hosts] Failed to reactivate host '${id}':`, error)
     return operationFailed('reactivate host')

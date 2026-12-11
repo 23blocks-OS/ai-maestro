@@ -40,4 +40,15 @@ describe('bootstrapAmpIdentity', () => {
     expect(sentKey()).not.toBe(first)
     expect(keys.loadKeyPair('next-id')?.publicPem).toBe(sentKey())
   })
+  it('the messaging copy of a key the agent rotated itself is kept for the recreate', async () => {
+    const rotated = await keys.generateKeyPair()
+    keys.saveKeyPair('rot-id', { ...rotated, privatePem: '' }) // after a rotation the server keeps only the public key
+    const dir = path.join(home, '.agent-messaging', 'agents', 'rot-id', 'keys')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'private.pem'), rotated.privatePem)
+    fs.writeFileSync(path.join(dir, 'public.pem'), rotated.publicPem)
+    docker.keepMessagingKeyPair('rot-id', home)
+    await docker.bootstrapAmpIdentity('rot-new', 'erin', home, 'rot-id')
+    expect(sentKey()).toBe(rotated.publicPem)
+  })
 })

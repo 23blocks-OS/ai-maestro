@@ -15,6 +15,7 @@ import { sessionExistsSync, killSessionSync, renameSessionSync } from '@/lib/age
 import { pruneAgentBackups } from '@/lib/agent-backup-retention'
 import { computeHash, getGenderFromHash, getAvatarUrl } from '@/lib/hash-utils'
 import { writeFileAtomicSync } from '@/lib/atomic-write.mjs'
+import { recordAddressWarning } from '@/lib/address-warnings'
 import { emitAgentEvent } from '@/lib/webhook-service'
 
 const AIMAESTRO_DIR = path.join(os.homedir(), '.aimaestro')
@@ -625,6 +626,8 @@ export function getAgentByPartialName(partialName: string): Agent | null {
     return segments.length > 1 && segments[segments.length - 1].toLowerCase() === lower
   })
   if (matches.length === 0) return null
+  // B061 step 1: AMP has no partial match; written down until the rule refuses it
+  recordAddressWarning({ kind: 'partial-name', given: partialName, matched: matches.map(a => `${a.name}@${a.hostId || getSelfHostId()}`), where: 'registry' })
   if (matches.length === 1) return matches[0]
   // Prefer agent on self host to reduce ambiguity
   const selfId = getSelfHostId()?.toLowerCase()
@@ -2864,7 +2867,11 @@ export async function checkMeshAgentExists(
     || findInMesh(a => usable(a) && nameOf(a) === normalizedName)
     || findInMesh(a => usable(a) && (a.alias || '').toLowerCase() === normalizedName)
     || findInMesh(a => usable(a) && nameOf(a) === sessionBase)
-    || findInMesh(a => usable(a) && lastSegment(a) === normalizedName)
+    || (() => {
+      const h = findInMesh(a => usable(a) && lastSegment(a) === normalizedName)
+      if (h) recordAddressWarning({ kind: 'partial-name', given: name, matched: [`${h.agent.name}@${h.hostId}`], where: 'mesh' })
+      return h
+    })()
   if (hit) {
     result.exists = true
     result.host = hit.hostId

@@ -29,7 +29,8 @@
  *   POST   /api/v1/federation/deliver         -> deliverFederated
  */
 
-import { lookupAddress, lookupAgentName, lookupEntity } from '@/lib/mesh-directory'
+import { agentsNamed, lookupAddress, lookupAgentName, lookupEntity } from '@/lib/mesh-directory'
+import { recordAddressWarning } from '@/lib/address-warnings'
 import { enqueue as enqueueOutbox, type OutboxItem } from '@/lib/mesh-outbox'
 import { recordAmpRefusal } from '@/lib/amp-refusals'
 import { hostAuthHeaders } from '@/lib/access-token.mjs'
@@ -1520,6 +1521,10 @@ async function routeMessageUnrecorded(
           resolvedAgentId = known.id
         }
       }
+
+      // B061 step 1: a name agents on several computers have is a guess today; written down until it is refused
+      const homes = [...new Set(agentsNamed(recipientName).map(a => String(a.home)))]
+      if (homes.length > 1) recordAddressWarning({ kind: 'shared-name', given: body.to, matched: homes.map(h => `${recipientName}@${h}`), where: 'route', from: envelope.from })
     }
 
     const recipientAgent = resolvedAgentId ? getAgent(resolvedAgentId) : null
@@ -1702,6 +1707,8 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
     }
 
     if (localAgent.registrationStatus === 'pending') {
+      const elsewhere = agentsNamed(recipientName).filter(a => typeof a.home === 'string' && !isSelf(a.home))
+      if (elsewhere.length) recordAddressWarning({ kind: 'pending-hides', given: body.to, matched: elsewhere.map(a => `${recipientName}@${a.home}`), where: 'route', from: envelope.from })
       return {
         data: { error: 'recipient_pending', message: `Recipient '${recipientName}' is waiting for the owner to approve it` },
         status: 403

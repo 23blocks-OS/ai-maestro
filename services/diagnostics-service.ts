@@ -39,10 +39,11 @@ import { deriveDidKey } from '@/lib/amp-did'
 import { type ServiceResult, invalidRequest, runtimeConflict, serviceError } from '@/services/service-errors'
 import { getPolicy, type PolicyReport } from '@/services/policy-service'
 import { quarantineHealth } from '@/lib/policy-approvals'
+import { sharedAgentNames } from '@/lib/mesh-directory'
 import {
   type DiagnosticStatus, type DiagnosticCheck, type DiagnosticCategory,
   checkAgentFolders, checkNameHints, checkAmpMailboxes, checkGhostAgents, checkOutsideAgents,
-  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkLegacyBootEntry, checkHeadlessTokenFile, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, checkModules, readAppVersion, runningAppVersion,
+  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkLegacyBootEntry, checkHeadlessTokenFile, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkAddressRules, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, checkModules, readAppVersion, runningAppVersion,
   liveTmuxNames, ghostSavers, listDeletedAgentBackups, dirBytes, formatBytes,
 } from '@/services/doctor-checks'
 
@@ -486,6 +487,7 @@ async function buildReport(): Promise<ServiceResult<DiagnosticReport>> {
     ['amp-scripts', () => checkAmpScripts(home, repoDir)],
     ['agent-programs', () => checkAgentPrograms(agents, home)],
     ['amp-refusals', () => checkAmpRefusals()],
+    ['address-rules', () => checkAddressRules(sharedAgentNames())],
     ['cross-origin', () => checkCrossOrigin()],
     ['policy', () => checkPolicyRules(getPolicy().data as PolicyReport)],
     ['policy-approvals', () => checkPolicyApprovals(quarantineHealth())],

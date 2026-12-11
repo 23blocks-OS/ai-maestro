@@ -19,6 +19,8 @@ vi.mock('@/lib/hosts-config', () => ({
   getHosts: () => [],
 }))
 
+const addrWarn = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/address-warnings', () => ({ recordAddressWarning: addrWarn }))
 vi.mock('@/lib/amp-inbox-writer', () => ({
   renameInIndex: vi.fn(),
   removeFromIndex: vi.fn(),
@@ -1140,6 +1142,8 @@ describe('checkMeshAgentExists', () => {
     const f = vi.fn(); vi.stubGlobal('fetch', f)
     expect((await checkMeshAgentExists('website_1')).agent?.id).toBe('r1')
     expect((await checkMeshAgentExists('crm')).agent?.id).toBe('r2')
+    // B061 step 1: still found, and written down
+    expect(addrWarn).toHaveBeenCalledWith({ kind: 'partial-name', given: 'crm', matched: ['23blocks-api-crm@mac-mini'], where: 'mesh' })
     expect((await checkMeshAgentExists('r2')).agent?.id).toBe('r2')
     expect(f).not.toHaveBeenCalled()
   })

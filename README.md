@@ -10,7 +10,7 @@
 
 Every agent gets a role, memory, an inbox and a schedule. Agents and people message each other, hand off work and ask for approval, across all your computers and from your phone. Works with Claude Code, Codex, Grok Build and any terminal agent.
 
-[![Version](https://img.shields.io/badge/version-0.107.96-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
+[![Version](https://img.shields.io/badge/version-0.107.97-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/23blocks-OS/ai-maestro)
 [![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/23blocks-OS/ai-maestro?style=social)](https://github.com/23blocks-OS/ai-maestro)

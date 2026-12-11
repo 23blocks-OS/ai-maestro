@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { Play, Pause, SkipBack, SkipForward, RotateCcw, FastForward, MessageSquare, Clock, AlertCircle } from 'lucide-react'
 import { useAgentPlayback, PLAYBACK_SPEEDS } from '@/hooks/useAgentPlayback'
@@ -153,7 +154,7 @@ export default function AgentPlayback({
       <div className={`p-4 bg-red-900/20 border border-red-800 rounded-lg ${className}`}>
         <div className="flex items-center gap-2 text-red-400">
           <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          <span className="text-sm">{error.message}</span>
+          <span className="text-sm">{serverText(error.message)}</span>
         </div>
       </div>
     )

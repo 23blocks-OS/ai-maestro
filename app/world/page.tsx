@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
@@ -32,6 +33,7 @@ import { getAgentBaseUrl } from '@/lib/agent-utils'
 import { PULSE_MS, type WorldPulse } from '@/lib/world/pulse'
 import Minimap from '@/components/world/Minimap'
 import OfficeView from '@/components/world/OfficeView'
+import { useT, msg, rich } from '@/lib/i18n'
 
 // The 3D scene is client-only and code-split, like Zoom's heavy views
 const WorldScene = dynamic(() => import('@/components/world/WorldScene'), {
@@ -47,24 +49,24 @@ const WorldScene = dynamic(() => import('@/components/world/WorldScene'), {
 // are only where its agents happen to run. "By location" is the other cut. (The org + host mode
 // stays in lib/world/grouping.ts; it is no longer offered, because an org spans locations.)
 const MODES: Array<{ id: WorldGroupMode; label: string; title: string }> = [
-  { id: 'org', label: 'By org', title: 'One island per organization, whatever machines its agents run on' },
-  { id: 'host', label: 'By location', title: 'One island per host: where the agents run' },
+  { id: 'org', label: msg('By org'), title: msg('One island per organization, whatever machines its agents run on') },
+  { id: 'host', label: msg('By location'), title: msg('One island per host: where the agents run') },
 ]
 
 type StatusFilter = 'all' | AgentPresence
 const FILTERS: Array<{ id: StatusFilter; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'needs-you', label: 'Needs you' },
-  { id: 'working', label: 'Working' },
-  { id: 'ready', label: 'Ready' },
-  { id: 'offline', label: 'Offline' },
+  { id: 'all', label: msg('All') },
+  { id: 'needs-you', label: msg('Needs you') },
+  { id: 'working', label: msg('Working') },
+  { id: 'ready', label: msg('Ready') },
+  { id: 'offline', label: msg('Offline') },
 ]
 
 const LENSES: Array<{ id: WorldLens; label: string; title: string; icon: typeof Activity }> = [
-  { id: 'status', label: 'Status', title: 'Who is working, ready, waiting for you or offline', icon: Activity },
-  { id: 'work', label: 'Work', title: 'What is on each agent\'s plate, and what is waiting on you', icon: ListChecks },
-  { id: 'relations', label: 'Relations', title: 'Who works with whom: messages and shared cards', icon: Share2 },
-  { id: 'reports', label: 'Reports', title: 'Who reports to whom: each agent\'s manager, person or agent', icon: Network },
+  { id: 'status', label: msg('Status'), title: msg('Who is working, ready, waiting for you or offline'), icon: Activity },
+  { id: 'work', label: msg('Work'), title: msg("What is on each agent's plate, and what is waiting on you"), icon: ListChecks },
+  { id: 'relations', label: msg('Relations'), title: msg('Who works with whom: messages and shared cards'), icon: Share2 },
+  { id: 'reports', label: msg('Reports'), title: msg("Who reports to whom: each agent's manager, person or agent"), icon: Network },
 ]
 
 const localDate = () => {
@@ -102,6 +104,7 @@ const PRESENCE_RANK: Record<AgentPresence, number> = { 'needs-you': 0, working: 
  * presenceOf) — this page only groups it (lib/world/grouping.ts) and draws it.
  */
 function WorldContent() {
+  const t = useT()
   const { hosts } = useHosts()
   // The People directory of every host: managers are stored as person ids
   const { people: directory } = usePeople(hosts)
@@ -313,8 +316,8 @@ function WorldContent() {
   const nameOfAgent = useMemo(() => new Map(agents.map(a => [a.id, agentDisplay(a)])), [agents])
   // What floats over a selected agent (in a headset there is no side panel to read)
   const labelOfAgent = useMemo(
-    () => new Map(agents.map(a => [a.id, `${agentDisplay(a)} · ${PRESENCE_STYLE[presenceOf(a)].label}`])),
-    [agents, presenceOf],
+    () => new Map(agents.map(a => [a.id, `${agentDisplay(a)} · ${t(PRESENCE_STYLE[presenceOf(a)].label)}`])),
+    [agents, presenceOf, t],
   )
   const recent = useMemo(() => [...events].reverse().slice(0, 6), [events])
 
@@ -351,7 +354,8 @@ function WorldContent() {
     : (selectedBuilding && figures.length >= 24 ? bestZoneMode(zoneAgentsIn, zoneCtx) : 'none')
   const zones = useMemo(
     () => (!selectedBuilding || zoneMode === 'none' ? [] : zoneAgents(zoneAgentsIn, zoneMode, zoneCtx)),
-    [selectedBuilding, zoneMode, zoneAgentsIn, zoneCtx],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- t: the rooms' names are in the language shown
+    [selectedBuilding, zoneMode, zoneAgentsIn, zoneCtx, t],
   )
   // Minute resolution: during a replay the clock moves every tick, the ties only need to follow it by the minute
   const untilMinute = replay ? Math.floor(replay.cursor / 60_000) : null
@@ -409,8 +413,8 @@ function WorldContent() {
   const suggestionLabel = useCallback((a: (typeof agents)[number]) => {
     const sg = suggestionOf(a)
     if (!sg) return null
-    return sg.managerAgentId ? `${nameOfAgent.get(sg.managerAgentId) ?? 'an agent'} (agent)` : `${managerName(sg.humanManager, people)} (person)`
-  }, [suggestionOf, nameOfAgent, people])
+    return sg.managerAgentId ? t('{name} (agent)', { name: nameOfAgent.get(sg.managerAgentId) ?? t('an agent') }) : t('{name} (person)', { name: managerName(sg.humanManager, people) })
+  }, [suggestionOf, nameOfAgent, people, t])
   const agentManagerRows: ManagerRow[] = useMemo(
     () => [...manages].map(([id, count]) => ({ key: id, id, label: nameOfAgent.get(id) ?? id.slice(0, 8), count })).sort((a, b) => b.count - a.count),
     [manages, nameOfAgent],
@@ -427,18 +431,18 @@ function WorldContent() {
   // Saving goes to the agent's own host (it may not be this one); the agent list refreshes after
   const saveManager = async (agentId: string, patch: { humanManager?: string | null; managerAgentId?: string | null }): Promise<string | null> => {
     const a = agentById.get(agentId)
-    if (!a) return 'That agent is not in the list any more'
-    if (patch.managerAgentId && wouldLoop(agentId, patch.managerAgentId.toLowerCase(), managerOf)) return 'That would make a loop of managers'
+    if (!a) return t('That agent is not in the list any more')
+    if (patch.managerAgentId && wouldLoop(agentId, patch.managerAgentId.toLowerCase(), managerOf)) return t('That would make a loop of managers')
     try {
       const res = await fetch(`${getAgentBaseUrl(a)}/api/agents/${agentId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
-        return data?.error || `Could not save (${res.status})`
+        return data?.error || t('Could not save ({status})', { status: res.status })
       }
       await refreshAgents()
       return null
     } catch {
-      return 'Could not reach that agent\'s host'
+      return t("Could not reach that agent's host")
     }
   }
   const [applying, setApplying] = useState(false)
@@ -454,7 +458,7 @@ function WorldContent() {
       else ok++
     }
     setApplying(false)
-    setApplyNote(`${ok} set${failed ? `, ${failed} could not be saved` : ''}.`)
+    setApplyNote(failed ? t('{ok} set, {failed} could not be saved.', { ok, failed }) : t('{ok} set.', { ok }))
   }
 
   const groupLabel = useMemo(() => new Map(groups.map(g => [g.key, g.label])), [groups])
@@ -523,26 +527,31 @@ function WorldContent() {
     selectIsland(needsYouKeys[(i + 1) % needsYouKeys.length])
   }
 
+  const countsText = (c: { working: number; ready: number; offline: number }) => [t('{n} working', { n: c.working }), t.n(c.ready, '{n} ready', '{n} ready'), t.n(c.offline, '{n} offline', '{n} offline')]
+  const openCardsText = (n: number) => t.n(n, '{n} open cards', '{n} open cards')
+  // The mode in a sentence ("4 rooms by team")
+  const zoneWord = (m: ZoneMode) => ({ none: '', manager: t('manager||rooms by'), together: t('together||rooms by'), role: t('role||rooms by'), team: t('team||rooms by') })[m]
+
   const offlineHosts = hosts.filter(h => h.enabled === false)
 
   return (
     <div className="flex h-screen flex-col bg-gray-950 text-gray-100">
       <header className="flex flex-shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-gray-800 px-4 py-2.5">
-        <Link href="/" className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-800 hover:text-gray-200" aria-label="Back to the dashboard">
+        <Link href="/" className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-800 hover:text-gray-200" aria-label={t('Back to the dashboard')}>
           <ArrowLeft className="h-4 w-4" />
         </Link>
         <Globe className="h-4 w-4 text-teal-400" />
-        <h1 className="text-sm font-medium">World</h1>
-        <span className="hidden text-xs text-gray-500 sm:inline">hosts and orgs as islands, agents as figures</span>
+        <h1 className="text-sm font-medium">{t('World')}</h1>
+        <span className="hidden text-xs text-gray-500 sm:inline">{t('hosts and orgs as islands, agents as figures')}</span>
         <div className="flex-1" />
-        <span className="hidden whitespace-nowrap text-xs text-gray-400 sm:inline">{agents.length} agents · {groups.length} islands{hiddenCount > 0 ? ` · ${hiddenCount} test hidden` : ''}</span>
+        <span className="hidden whitespace-nowrap text-xs text-gray-400 sm:inline">{[t.n(agents.length, '{n} agents', '{n} agents'), t.n(groups.length, '{n} islands', '{n} islands'), ...(hiddenCount > 0 ? [t.n(hiddenCount, '{n} test hidden', '{n} test hidden')] : [])].join(' · ')}</span>
         {needsYouKeys.length > 0 && (
-          <button onClick={jumpToNeedsYou} className="flex items-center gap-1 rounded-full bg-orange-500/15 px-2.5 py-1 text-xs text-orange-400 hover:bg-orange-500/25" title="Fly to the next island with an agent waiting for you">
-            {groups.reduce((n, g) => n + g.counts.needsYou, 0)} need you <ChevronRight className="h-3 w-3" />
+          <button onClick={jumpToNeedsYou} className="flex items-center gap-1 rounded-full bg-orange-500/15 px-2.5 py-1 text-xs text-orange-400 hover:bg-orange-500/25" title={t('Fly to the next island with an agent waiting for you')}>
+            {t.n(groups.reduce((n, g) => n + g.counts.needsYou, 0), '{n} need you', '{n} need you')}{' '}<ChevronRight className="h-3 w-3" />
           </button>
         )}
-        <div className="flex gap-1" role="group" aria-label="How the world is drawn">
-          {([['3d', '3D map', Box, 'Fly around the fleet in 3D (needs WebGL; VR in a headset)'], ['2d', '2D office', LayoutGrid, 'A simple animated floor plan: light, works everywhere, including a phone']] as const).map(([id, label, Icon, title]) => (
+        <div className="flex gap-1" role="group" aria-label={t('How the world is drawn')}>
+          {([['3d', t('3D map'), Box, t('Fly around the fleet in 3D (needs WebGL; VR in a headset)')], ['2d', t('2D office'), LayoutGrid, t('A simple animated floor plan: light, works everywhere, including a phone')]] as const).map(([id, label, Icon, title]) => (
             <button
               key={id}
               onClick={() => setRenderer(id)}
@@ -554,47 +563,47 @@ function WorldContent() {
             </button>
           ))}
         </div>
-        <div className="flex gap-1" role="group" aria-label="What the world shows">
+        <div className="flex gap-1" role="group" aria-label={t('What the world shows')}>
           {LENSES.map(l => (
             <button
               key={l.id}
               onClick={() => setLens(l.id)}
-              title={l.title}
+              title={t(l.title)}
               aria-pressed={lens === l.id}
               className={`flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${lens === l.id ? 'bg-sky-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}
             >
-              <l.icon className="h-3 w-3" />{l.label}
+              <l.icon className="h-3 w-3" />{t(l.label)}
             </button>
           ))}
         </div>
         <button
           onClick={() => (replay ? setReplay(null) : startReplay())}
-          title="Play the last hours of messages back as pulses"
+          title={t('Play the last hours of messages back as pulses')}
           aria-pressed={!!replay}
           className={`flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${replay ? 'bg-amber-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}
         >
-          <History className="h-3 w-3" />Replay
+          <History className="h-3 w-3" />{t('Replay')}
         </button>
-        <div className="flex gap-1" role="group" aria-label="Group islands by">
+        <div className="flex gap-1" role="group" aria-label={t('Group islands by')}>
           {MODES.map(m => (
             <button
               key={m.id}
               onClick={() => { setMode(m.id); selectIsland(null) }}
-              title={m.title}
+              title={t(m.title)}
               className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs ${mode === m.id ? 'bg-teal-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}
             >
-              {m.label}
+              {t(m.label)}
             </button>
           ))}
         </div>
-        <button onClick={refreshAgents} className="rounded-lg p-2 text-gray-400 transition-colors hover:bg-gray-800 hover:text-white" title="Refresh agents">
+        <button onClick={refreshAgents} className="rounded-lg p-2 text-gray-400 transition-colors hover:bg-gray-800 hover:text-white" title={t('Refresh agents')}>
           <RefreshCw className="h-4 w-4" />
         </button>
       </header>
 
       {offlineHosts.length > 0 && (
         <div className="border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
-          Offline: {offlineHosts.map(h => h.name || h.id).join(', ')} — their islands are dark.
+          {t('Offline: {hosts} — their islands are dark.', { hosts: offlineHosts.map(h => h.name || h.id).join(', ') })}
         </div>
       )}
 
@@ -606,13 +615,13 @@ function WorldContent() {
         <div className="flex flex-1 items-center justify-center">
           <div className="text-center">
             <AlertCircle className="mx-auto mb-4 h-12 w-12 text-red-500" />
-            <p className="mb-4 text-gray-400">{error.message}</p>
-            <button onClick={refreshAgents} className="rounded-lg bg-teal-600 px-4 py-2 text-white transition-colors hover:bg-teal-700">Try Again</button>
+            <p className="mb-4 text-gray-400">{serverText(error.message)}</p>
+            <button onClick={refreshAgents} className="rounded-lg bg-teal-600 px-4 py-2 text-white transition-colors hover:bg-teal-700">{t('Try Again')}</button>
           </div>
         </div>
       ) : agents.length === 0 ? (
         <div className="flex flex-1 items-center justify-center text-sm text-gray-500">
-          No agents yet. Start an agent from the dashboard and its island appears here.
+          {t('No agents yet. Start an agent from the dashboard and its island appears here.')}
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -659,34 +668,34 @@ function WorldContent() {
                 <input
                   value={query}
                   onChange={e => setQuery(e.target.value)}
-                  placeholder="Search an agent, org or host"
-                  aria-label="Search agents"
+                  placeholder={t('Search an agent, org or host')}
+                  aria-label={t('Search agents')}
                   className="w-full rounded-lg border border-gray-800 bg-gray-900 py-1.5 pl-8 pr-3 text-sm text-gray-100 placeholder-gray-600 focus:border-teal-600 focus:outline-none"
                 />
               </label>
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by status">
+              <div className="flex flex-wrap gap-1" role="group" aria-label={t('Filter by status')}>
                 {FILTERS.map(f => (
                   <button
                     key={f.id}
                     onClick={() => setFilter(f.id)}
                     className={`rounded-full px-2.5 py-0.5 text-xs ${filter === f.id ? 'bg-teal-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}
                   >
-                    {f.label}
+                    {t(f.label)}
                   </button>
                 ))}
               </div>
             </div>
             {team && (
               <div className="flex items-center gap-2 border-b border-gray-800 bg-teal-900/20 px-4 py-2 text-xs text-teal-200">
-                <span className="min-w-0 flex-1 truncate">Team <strong>{team.name}</strong> lit up · {team.agentIds.length} agents</span>
+                <span className="min-w-0 flex-1 truncate">{rich(t.n(team.agentIds.length, 'Team {team} lit up · {n} agents', 'Team {team} lit up · {n} agents'), { team: <strong>{team.name}</strong> })}</span>
                 <a href={`${team.hostBase}/team-meeting?meeting=new&team=${encodeURIComponent(team.id)}`} target="_blank" rel="noopener noreferrer"
-                  className="rounded bg-teal-600 px-2 py-0.5 text-white hover:bg-teal-700">Meet</a>
-                <button onClick={() => setTeamId(null)} className="rounded px-1.5 py-0.5 text-gray-400 hover:bg-gray-800">Clear</button>
+                  className="rounded bg-teal-600 px-2 py-0.5 text-white hover:bg-teal-700">{t('Meet')}</a>
+                <button onClick={() => setTeamId(null)} className="rounded px-1.5 py-0.5 text-gray-400 hover:bg-gray-800">{t('Clear')}</button>
               </div>
             )}
             {filtering && !selected ? (
               <ul className="divide-y divide-gray-800/60">
-                {matches.length === 0 && <li className="px-4 py-6 text-center text-sm text-gray-500">No agent matches.</li>}
+                {matches.length === 0 && <li className="px-4 py-6 text-center text-sm text-gray-500">{t('No agent matches.')}</li>}
                 {matches.slice(0, 200).map(({ agent, presence, groupKey }) => (
                   <li key={agent.id}>
                     <button onClick={() => { setSelectedKey(groupKey); setSelectedBuildingKey(buildingOfAgent.get(agent.id) ?? null); setSelectedAgentId(agent.id) }} className="flex w-full items-center gap-2.5 px-4 py-2 text-left hover:bg-gray-900">
@@ -695,7 +704,7 @@ function WorldContent() {
                         <span className="block truncate text-sm text-gray-100">{agentDisplay(agent)}</span>
                         <span className="block truncate text-xs text-gray-500">{groups.find(g => g.key === groupKey)?.label} · {agent.hostName || agent.hostId}</span>
                       </span>
-                      <span className={`text-xs ${PRESENCE_STYLE[presence].text}`}>{PRESENCE_STYLE[presence].label}</span>
+                      <span className={`text-xs ${PRESENCE_STYLE[presence].text}`}>{t(PRESENCE_STYLE[presence].label)}</span>
                     </button>
                   </li>
                 ))}
@@ -715,12 +724,12 @@ function WorldContent() {
               )}
               {recent.length > 0 && (
                 <div className="border-b border-gray-800 px-4 py-2.5">
-                  <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-gray-500">{replay ? 'Replay' : 'Live messages'}</p>
+                  <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-gray-500">{replay ? t('Replay') : t('Live messages')}</p>
                   <ul className="space-y-0.5">
                     {recent.map(e => (
                       <li key={e.id} className="truncate text-xs text-gray-400">
                         <span className="text-amber-400">●</span> {e.from} → {nameOfAgent.get(e.toAgentId) ?? e.toAgentId.slice(0, 8)}
-                        <span className="text-gray-600"> · {replay ? new Date(e.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : `${Math.max(0, Math.round((Date.now() - e.ts) / 1000))}s ago`}</span>
+                        <span className="text-gray-600"> · {replay ? new Date(e.ts).toLocaleTimeString(t.locale(), { hour: '2-digit', minute: '2-digit' }) : t('{n}s ago', { n: Math.max(0, Math.round((Date.now() - e.ts) / 1000)) })}</span>
                       </li>
                     ))}
                   </ul>
@@ -734,13 +743,11 @@ function WorldContent() {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-gray-100">{g.label}</span>
                         <span className="block text-xs text-gray-500">
-                          {g.counts.working} working · {g.counts.ready} ready · {g.counts.offline} offline
-                          {lens === 'work' ? ` · ${g.agents.reduce((n, a) => n + (work.get(a.id)?.open ?? 0), 0)} open cards` : ''}
-                          {g.offline ? ' · host offline' : g.offlineHostIds.length > 0 ? ` · ${g.offlineHostIds.length} host${g.offlineHostIds.length > 1 ? 's' : ''} offline` : ''}
+                          {[...countsText(g.counts), ...(lens === 'work' ? [openCardsText(g.agents.reduce((n, a) => n + (work.get(a.id)?.open ?? 0), 0))] : []), ...(g.offline ? [t('host offline')] : g.offlineHostIds.length > 0 ? [t.n(g.offlineHostIds.length, '{n} host offline', '{n} hosts offline')] : [])].join(' · ')}
                         </span>
                       </span>
                       {g.counts.needsYou > 0 && (
-                        <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-xs text-orange-400">{g.counts.needsYou} need{g.counts.needsYou > 1 ? '' : 's'} you</span>
+                        <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-xs text-orange-400">{t.n(g.counts.needsYou, '{n} needs you', '{n} need you')}</span>
                       )}
                       <span className="text-xs text-gray-500">{g.counts.total}</span>
                     </button>
@@ -751,19 +758,18 @@ function WorldContent() {
             ) : !selectedBuilding ? (
               <div>
                 <div className="flex items-center gap-2 border-b border-gray-800 px-4 py-3">
-                  <button onClick={goBack} className="rounded-lg p-1 text-gray-400 hover:bg-gray-800 hover:text-gray-200" aria-label="Back to all islands">
+                  <button onClick={goBack} className="rounded-lg p-1 text-gray-400 hover:bg-gray-800 hover:text-gray-200" aria-label={t('Back to all islands')}>
                     <ArrowLeft className="h-4 w-4" />
                   </button>
                   <div className="min-w-0">
                     <h2 className="truncate text-sm font-medium">{selected.label}</h2>
                     <p className="text-xs text-gray-500">
-                      {selected.buildings.length} building{selected.buildings.length === 1 ? '' : 's'} · {selected.counts.total} agents · {selected.counts.working} working · {selected.counts.needsYou} needs you
-                      {selected.offline ? ' · host offline' : ''}
+                      {[t.n(selected.buildings.length, '{n} building', '{n} buildings'), t.n(selected.counts.total, '{n} agents', '{n} agents'), t('{n} working', { n: selected.counts.working }), t.n(selected.counts.needsYou, '{n} needs you', '{n} needs you'), ...(selected.offline ? [t('host offline')] : [])].join(' · ')}
                     </p>
                   </div>
                 </div>
                 <p className="px-4 pt-3 text-xs text-gray-500">
-                  {selected.mode === 'org' ? 'One building per host this organization runs on.' : 'One building per organization running on this host.'} Click a building to go inside.
+                  {selected.mode === 'org' ? t('One building per host this organization runs on. Click a building to go inside.') : t('One building per organization running on this host. Click a building to go inside.')}
                 </p>
                 <ul className="divide-y divide-gray-800/60">
                   {selected.buildings.map(b => (
@@ -773,11 +779,11 @@ function WorldContent() {
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm text-gray-100">{b.label}</span>
                           <span className="block text-xs text-gray-500">
-                            {b.counts.working} working · {b.counts.ready} ready · {b.counts.offline} offline{b.offline ? ' · host offline' : ''}
+                            {[...countsText(b.counts), ...(b.offline ? [t('host offline')] : [])].join(' · ')}
                           </span>
                         </span>
                         {b.counts.needsYou > 0 && (
-                          <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-xs text-orange-400">{b.counts.needsYou} need{b.counts.needsYou > 1 ? '' : 's'} you</span>
+                          <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-xs text-orange-400">{t.n(b.counts.needsYou, '{n} needs you', '{n} need you')}</span>
                         )}
                         <span className="text-xs text-gray-500">{b.counts.total}</span>
                       </button>
@@ -788,29 +794,28 @@ function WorldContent() {
             ) : (
               <div>
                 <div className="flex items-center gap-2 border-b border-gray-800 px-4 py-3">
-                  <button onClick={goBack} className="rounded-lg p-1 text-gray-400 hover:bg-gray-800 hover:text-gray-200" aria-label="Back to the island">
+                  <button onClick={goBack} className="rounded-lg p-1 text-gray-400 hover:bg-gray-800 hover:text-gray-200" aria-label={t('Back to the island')}>
                     <ArrowLeft className="h-4 w-4" />
                   </button>
                   <div className="min-w-0">
                     <p className="truncate text-[11px] text-gray-500">{selected.label} ›</p>
                     <h2 className="truncate text-sm font-medium">{selectedBuilding.label}</h2>
                     <p className="text-xs text-gray-500">
-                      {selectedBuilding.counts.total} agents · {selectedBuilding.counts.working} working · {selectedBuilding.counts.needsYou} needs you · {selectedBuilding.counts.ready} ready · {selectedBuilding.counts.offline} offline
-                      {selectedBuilding.offline ? ' · host offline' : ''}
+                      {[t.n(selectedBuilding.counts.total, '{n} agents', '{n} agents'), t('{n} working', { n: selectedBuilding.counts.working }), t.n(selectedBuilding.counts.needsYou, '{n} needs you', '{n} needs you'), t.n(selectedBuilding.counts.ready, '{n} ready', '{n} ready'), t.n(selectedBuilding.counts.offline, '{n} offline', '{n} offline'), ...(selectedBuilding.offline ? [t('host offline')] : [])].join(' · ')}
                     </p>
                   </div>
                 </div>
                 {selectedBuilding.agents.length >= 8 && (
-                  <div className="flex flex-wrap items-center gap-1 border-b border-gray-800 px-4 py-2" role="group" aria-label="Rooms inside this building">
-                    <span className="mr-1 text-[11px] uppercase tracking-wide text-gray-500">Rooms by</span>
-                    <button onClick={() => pickZones('auto')} title="Pick the grouping that fits this building best" aria-pressed={zoneChoice === 'auto'}
-                      className={`rounded-full px-2.5 py-0.5 text-xs ${zoneChoice === 'auto' ? 'bg-teal-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}>Auto</button>
+                  <div className="flex flex-wrap items-center gap-1 border-b border-gray-800 px-4 py-2" role="group" aria-label={t('Rooms inside this building')}>
+                    <span className="mr-1 text-[11px] uppercase tracking-wide text-gray-500">{t('Rooms by')}</span>
+                    <button onClick={() => pickZones('auto')} title={t('Pick the grouping that fits this building best')} aria-pressed={zoneChoice === 'auto'}
+                      className={`rounded-full px-2.5 py-0.5 text-xs ${zoneChoice === 'auto' ? 'bg-teal-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}>{t('Auto')}</button>
                     {ZONE_MODES.map(m => (
-                      <button key={m.id} onClick={() => pickZones(m.id)} title={m.title} aria-pressed={zoneChoice === m.id}
-                        className={`rounded-full px-2.5 py-0.5 text-xs ${zoneChoice === m.id ? 'bg-teal-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}>{m.label}</button>
+                      <button key={m.id} onClick={() => pickZones(m.id)} title={t(m.title)} aria-pressed={zoneChoice === m.id}
+                        className={`rounded-full px-2.5 py-0.5 text-xs ${zoneChoice === m.id ? 'bg-teal-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}>{t(m.label)}</button>
                     ))}
                     <span className="ml-1 text-[11px] text-gray-600">
-                      {zones.length > 0 ? `${zones.length} rooms${zoneChoice === 'auto' ? ` by ${zoneMode}` : ''}` : zoneChoice === 'auto' ? (figures.length >= 24 ? 'nothing splits it yet' : '') : zoneMode === 'none' ? '' : 'nothing to split by'}
+                      {zones.length > 0 ? zoneChoice === 'auto' ? t('{n} rooms by {mode}', { n: zones.length, mode: zoneWord(zoneMode) }) : t('{n} rooms', { n: zones.length }) : zoneChoice === 'auto' ? (figures.length >= 24 ? t('nothing splits it yet') : '') : zoneMode === 'none' ? '' : t('nothing to split by')}
                     </span>
                   </div>
                 )}
@@ -833,9 +838,9 @@ function WorldContent() {
                         humanManager: openAgent.humanManager,
                         humanManagerName: managerName(openAgent.humanManager, people),
                         people: people.map(p => ({ id: p.id, name: p.email ? `${p.displayName} · ${p.email}` : p.displayName })).sort((x, y) => x.name.localeCompare(y.name)),
-                        manager: openAgent.managerAgentId ? { id: openAgent.managerAgentId, name: nameOfAgent.get(openAgent.managerAgentId.toLowerCase()) ?? 'an agent on another host' } : null,
+                        manager: openAgent.managerAgentId ? { id: openAgent.managerAgentId, name: nameOfAgent.get(openAgent.managerAgentId.toLowerCase()) ?? t('an agent on another host') } : null,
                         reports: agents.filter(a => a.managerAgentId?.toLowerCase() === openAgent.id.toLowerCase()).map(a => ({ id: a.id, name: nameOfAgent.get(a.id) ?? a.id.slice(0, 8) })),
-                        suggestion: (() => { const sg = suggestionOf(openAgent); return sg ? { ...sg, label: suggestionLabel(openAgent) ?? 'the suggestion' } : null })(),
+                        suggestion: (() => { const sg = suggestionOf(openAgent); return sg ? { ...sg, label: suggestionLabel(openAgent) ?? t('the suggestion') } : null })(),
                         choices: agents.filter(a => a.id !== openAgent.id).map(a => ({ id: a.id, name: `${nameOfAgent.get(a.id) ?? a.id.slice(0, 8)} · ${a.hostName || a.hostId}` })).sort((x, y) => x.name.localeCompare(y.name)),
                       },
                       onSave: patch => saveManager(openAgent.id, patch),
@@ -854,11 +859,11 @@ function WorldContent() {
                           <span className="block truncate text-sm text-gray-100">{agentDisplay(agent)}</span>
                           <span className="block truncate text-xs text-gray-500">
                             {agent.hostName || agent.hostId}
-                            {lens === 'work' && (work.get(agent.id)?.open ?? 0) > 0 ? ` · ${work.get(agent.id)!.open} open${work.get(agent.id)!.waitingOnYou ? ` · ${work.get(agent.id)!.waitingOnYou} for you` : ''}` : ''}
-                            {lens === 'relations' && (outside.get(agent.id) ?? 0) > 0 ? ` · ${outside.get(agent.id)} link${outside.get(agent.id) === 1 ? '' : 's'} outside` : ''}
+                            {lens === 'work' && (work.get(agent.id)?.open ?? 0) > 0 ? t(' · {open} open', { open: work.get(agent.id)!.open }) + (work.get(agent.id)!.waitingOnYou ? t(' · {n} for you', { n: work.get(agent.id)!.waitingOnYou }) : '') : ''}
+                            {lens === 'relations' && (outside.get(agent.id) ?? 0) > 0 ? t.n(outside.get(agent.id)!, ' · {n} link outside', ' · {n} links outside') : ''}
                           </span>
                         </span>
-                        <span className={`text-xs ${PRESENCE_STYLE[presence].text}`}>{PRESENCE_STYLE[presence].label}</span>
+                        <span className={`text-xs ${PRESENCE_STYLE[presence].text}`}>{t(PRESENCE_STYLE[presence].label)}</span>
                       </button>
                     </li>
                   ))}
@@ -878,6 +883,7 @@ function WorldContent() {
  * The gate sits above WorldContent so a browser without the flag fetches nothing.
  */
 export default function WorldPage() {
+  const t = useT()
   const { enabled, ready } = useExperiment('world-view')
 
   if (!ready) {
@@ -891,13 +897,13 @@ export default function WorldPage() {
     return (
       <div className="flex h-screen flex-col items-center justify-center gap-4 bg-gray-950 px-6 text-center text-gray-300">
         <FlaskConical className="h-10 w-10 text-purple-400" />
-        <h1 className="text-lg font-medium text-gray-100">World view is a beta</h1>
+        <h1 className="text-lg font-medium text-gray-100">{t('World view is a beta')}</h1>
         <p className="max-w-md text-sm text-gray-400">
-          Turn it on in Settings → Experiments to see your hosts and organizations as islands, with their agents on them.
+          {t('Turn it on in Settings → Experiments to see your hosts and organizations as islands, with their agents on them.')}
         </p>
         <div className="flex gap-2">
-          <Link href="/settings" className="rounded-lg bg-purple-600 px-4 py-2 text-sm text-white transition-colors hover:bg-purple-700">Open Settings</Link>
-          <Link href="/" className="rounded-lg bg-gray-800 px-4 py-2 text-sm text-gray-200 transition-colors hover:bg-gray-700">Back to the dashboard</Link>
+          <Link href="/settings" className="rounded-lg bg-purple-600 px-4 py-2 text-sm text-white transition-colors hover:bg-purple-700">{t('Open Settings')}</Link>
+          <Link href="/" className="rounded-lg bg-gray-800 px-4 py-2 text-sm text-gray-200 transition-colors hover:bg-gray-700">{t('Back to the dashboard')}</Link>
         </div>
       </div>
     )

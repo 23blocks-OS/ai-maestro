@@ -24,6 +24,7 @@ import type { AgentTie, GroupArc, TieKind, WorkSummary } from '@/lib/world/relat
 import type { AgentPresence } from '@/lib/agent-presence'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import type { WorldAway, WorldFigure, WorldLens, WorldTies } from '@/components/world/WorldScene'
+import { useT } from '@/lib/i18n'
 
 // The status colours, as in the 3D map and PRESENCE_STYLE (lib/agent-presence.ts)
 const HEX: Record<AgentPresence, string> = { working: '#10b981', 'needs-you': '#f97316', ready: '#facc15', offline: '#6b7280', unknown: '#4b5563' }
@@ -242,6 +243,7 @@ interface RoomProps {
 
 /** Inside a building: its floor, back wall, and people */
 function Room({ building, half, figures, selectedAgentId, onSelectAgent, names, lens, work, tieList, away, manages, zones }: RoomProps) {
+  const t = useT()
   const { figures: staged, step, zones: zoneRects } = useMemo(() => stageRoom(figures, half, zones), [figures, half, zones])
   const s = spriteScale(step)
   const dimById = useMemo(() => new Set(figures.filter(f => f.dim).map(f => f.id)), [figures])
@@ -266,14 +268,14 @@ function Room({ building, half, figures, selectedAgentId, onSelectAgent, names, 
           className="of-btn"
           role="button"
           tabIndex={0}
-          aria-label={`${away.count} agents away. ${away.expanded ? 'Hide' : 'Show'} them`}
+          aria-label={away.expanded ? t.n(away.count, '{n} agents away. Hide them', '{n} agents away. Hide them') : t.n(away.count, '{n} agents away. Show them', '{n} agents away. Show them')}
           onClick={e => { e.stopPropagation(); away.onToggle() }}
           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); away.onToggle() } }}
         >
           {/* a couch just below the room (not in it, where rooms inside the room stand), with a plate to show or hide who is away */}
           <rect className="of-focus" x={-1.1} y={-0.3} width={2.2} height={0.62} rx={0.16} fill="#374151" stroke="#4b5563" strokeWidth={0.04} />
           <rect x={-1.1} y={-0.3} width={2.2} height={0.2} rx={0.1} fill="#4b5563" />
-          <text x={0} y={0.2} fontSize={0.18} textAnchor="middle" fill="#e5e7eb" fontFamily="system-ui, sans-serif" fontWeight={600}>{`Away · ${away.count} · ${away.expanded ? 'hide' : 'show'}`}</text>
+          <text x={0} y={0.2} fontSize={0.18} textAnchor="middle" fill="#e5e7eb" fontFamily="system-ui, sans-serif" fontWeight={600}>{away.expanded ? t('Away · {n} · hide', { n: away.count }) : t('Away · {n} · show', { n: away.count })}</text>
         </g>
       )}
       <g>
@@ -299,17 +301,17 @@ function Room({ building, half, figures, selectedAgentId, onSelectAgent, names, 
         })}
       </g>
       {/* the top layer: ties, then bubbles and tags, drawn unscaled so they stay readable in a crowd */}
-      {(lens === 'relations' || lens === 'reports') && tieList.map(t => {
-        const p = at.get(t.a), q = at.get(t.b)
+      {(lens === 'relations' || lens === 'reports') && tieList.map(tie => {
+        const p = at.get(tie.a), q = at.get(tie.b)
         if (!p || !q) return null
         const [cx, cy] = bulge(p.x, p.z - 0.5 * s, q.x, q.z - 0.5 * s, 0.3)
-        return <path key={`${t.a}|${t.b}|${t.kind}`} d={`M${p.x} ${p.z - 0.5 * s} Q${cx} ${cy} ${q.x} ${q.z - 0.5 * s}`} fill="none" stroke={TIE_HEX[t.kind]} strokeWidth={0.04 + Math.min(t.weight, 40) * 0.004} opacity={0.85} pointerEvents="none" />
+        return <path key={`${tie.a}|${tie.b}|${tie.kind}`} d={`M${p.x} ${p.z - 0.5 * s} Q${cx} ${cy} ${q.x} ${q.z - 0.5 * s}`} fill="none" stroke={TIE_HEX[tie.kind]} strokeWidth={0.04 + Math.min(tie.weight, 40) * 0.004} opacity={0.85} pointerEvents="none" />
       })}
       {ordered.map(f => {
         if (dimById.has(f.id)) return null
         const w = work?.get(f.id)
-        const say = w?.ask ? clip(w.ask.subject, 30) : f.presence === 'needs-you' ? 'needs you' : null
-        const badge = lens === 'work' && w && w.open > 0 ? `${w.open}${w.overdue > 0 ? ` · ${w.overdue} late` : ''}` : null
+        const say = w?.ask ? clip(w.ask.subject, 30) : f.presence === 'needs-you' ? t('needs you') : null
+        const badge = lens === 'work' && w && w.open > 0 ? `${w.open}${w.overdue > 0 ? t.n(w.overdue, ' · {n} late', ' · {n} late') : ''}` : null
         const mg = lens === 'reports' ? manages?.get(f.id) : undefined
         return (
           <g key={`t-${f.id}`}>
@@ -317,7 +319,7 @@ function Room({ building, half, figures, selectedAgentId, onSelectAgent, names, 
               <g className="of-pop of-anim"><Pill x={f.x} y={f.z - 1.2 * s - 0.05} text={say} size={0.17} bg="rgba(194,65,12,0.95)" /></g>
             )}
             {badge && <Pill x={f.x + 0.38 * s} y={f.z - 0.3 * s} text={badge} size={0.13} bg={w && w.overdue > 0 ? 'rgba(153,27,27,0.95)' : 'rgba(30,64,175,0.95)'} />}
-            {mg ? <Pill x={f.x + 0.4 * s} y={f.z - 0.3 * s} text={`manages ${mg}`} size={0.13} bg="rgba(13,148,136,0.95)" /> : null}
+            {mg ? <Pill x={f.x + 0.4 * s} y={f.z - 0.3 * s} text={t('manages {n}', { n: mg })} size={0.13} bg="rgba(13,148,136,0.95)" /> : null}
             {f.id === selectedAgentId && names?.get(f.id) && <Pill x={f.x} y={f.z - 1.25 * s} text={names.get(f.id)!} size={0.2} bg="rgba(3,7,18,0.85)" fg="#e5e7eb" />}
           </g>
         )
@@ -419,6 +421,7 @@ export default function OfficeView({
   groups, selectedKey, selectedBuildingKey = null, onSelect, onSelectBuilding, figures, onBack,
   selectedAgentId = null, onSelectAgent, names, pulses = [], dimmed, dimmedBuildings, lens = 'status', work, ties, away, manages, zones,
 }: OfficeViewProps) {
+  const t = useT()
   const wrap = useRef<HTMLDivElement>(null)
   const size = useElementSize(wrap)
   const reduced = usePrefersReducedMotion()
@@ -466,7 +469,7 @@ export default function OfficeView({
   return (
     <div ref={wrap} className="of-anim relative h-full w-full select-none" style={{ background: '#030712' }} data-renderer="2d">
       <style>{CSS}</style>
-      <svg viewBox={boxToViewBox(box)} className="block h-full w-full" role="group" aria-label="The fleet as a floor plan: one floor per organization, one room per machine">
+      <svg viewBox={boxToViewBox(box)} className="block h-full w-full" role="group" aria-label={t('The fleet as a floor plan: one floor per organization, one room per machine')}>
         {groups.map((g, i) => {
           const [px, pz] = positions[i]
           const r = islandRadius(g.counts.total)
@@ -483,7 +486,7 @@ export default function OfficeView({
                 className="of-btn"
                 role="button"
                 tabIndex={0}
-                aria-label={`${g.label}, ${g.counts.total} agents${g.counts.needsYou ? `, ${g.counts.needsYou} need you` : ''}`}
+                aria-label={[g.label, t.n(g.counts.total, '{n} agents', '{n} agents'), ...(g.counts.needsYou ? [t.n(g.counts.needsYou, '{n} need you', '{n} need you')] : [])].join(', ')}
                 onClick={e => { e.stopPropagation(); if (!isSel) onSelect(g.key) }}
                 onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && !isSel) { e.preventDefault(); onSelect(g.key) } }}
               >
@@ -508,7 +511,7 @@ export default function OfficeView({
                     className="of-btn"
                     role="button"
                     tabIndex={0}
-                    aria-label={`${b.label}, ${b.counts.total} agents`}
+                    aria-label={`${b.label}, ${t.n(b.counts.total, '{n} agents', '{n} agents')}`}
                     onClick={e => { e.stopPropagation(); if (isSel) onSelectBuilding?.(b.key); else onSelect(g.key) }}
                     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (isSel) onSelectBuilding?.(b.key); else onSelect(g.key) } }}
                   >
@@ -520,7 +523,7 @@ export default function OfficeView({
                     {asks > 0 && !dimB && <rect x={w / 2 - 0.62} y={-d / 2 - 0.13} width={0.22} height={0.22} rx={0.04} fill="#38bdf8" transform={`rotate(45 ${w / 2 - 0.51} ${-d / 2 - 0.02})`} />}
                     {isSel && (
                       <text x={0} y={d / 2 + 0.24} fontSize={0.24} textAnchor="middle" fill="#94a3b8" fontFamily="system-ui, sans-serif">
-                        {b.counts.total}{open !== null ? ` · ${open} open` : ''}{asks > 0 ? ` · ${asks} for you` : ''}
+                        {b.counts.total}{open !== null ? t(' · {open} open', { open }) : ''}{asks > 0 ? t(' · {n} for you', { n: asks }) : ''}
                       </text>
                     )}
                   </g>
@@ -564,7 +567,7 @@ export default function OfficeView({
           onClick={onBack}
           className="absolute left-3 top-3 rounded-lg bg-gray-900/90 px-3 py-1.5 text-xs text-gray-200 shadow hover:bg-gray-800"
         >
-          ← {selectedBuildingKey ? 'back to the floor' : 'all floors'}
+          ← {selectedBuildingKey ? t('back to the floor') : t('all floors')}
         </button>
       )}
     </div>

@@ -18,7 +18,8 @@ import MobileKeyToolbar from './MobileKeyToolbar'
 import type { Session } from '@/types/session'
 import { useToast } from '@/contexts/ToastContext'
 import { useAttachFiles } from '@/hooks/useAttachFiles'
-import { getT, useT } from '@/lib/i18n'
+import { useT, getT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 const LoadingSpinner = () => (
   <div className="absolute inset-0 flex items-center justify-center bg-terminal-bg">
@@ -746,7 +747,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
       {connectionMessage && !connectionError && (
         <div className="px-4 py-2 bg-yellow-900/20 border-b border-yellow-800">
           <p className="text-sm text-yellow-400">
-            🔄 {connectionMessage}
+            🔄 {serverText(connectionMessage)}
           </p>
         </div>
       )}
@@ -755,7 +756,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
       {connectionError && (
         <div className="px-4 py-3 bg-red-900/20 border-b border-red-800">
           <p className="text-sm text-red-400 mb-2">
-            ⚠️ {connectionError.message}
+            ⚠️ {serverText(connectionError.message)}
           </p>
           {errorHint && (
             <div className="mt-2 p-2 bg-gray-800/50 rounded border border-gray-700">

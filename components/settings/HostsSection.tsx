@@ -9,6 +9,7 @@ import ConnectPhoneDialog from '@/components/ConnectPhoneDialog'
 import HostCapabilitiesRow from '@/components/settings/HostCapabilitiesRow'
 import type { HostCapabilities } from '@/lib/host-capabilities'
 import { useT, getT, msg, rich } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface OrganizationInfo {
   organization: string | null
@@ -453,7 +454,7 @@ export default function HostsSection() {
       {error && (
         <div className="flex items-center gap-2 p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400">
           <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          <p className="text-sm">{error}</p>
+          <p className="text-sm">{serverText(error)}</p>
           <button
             onClick={() => setError(null)}
             className="ml-auto text-red-400 hover:text-red-300"
@@ -612,7 +613,7 @@ export default function HostsSection() {
                     {isRemoteHost(host) && host.lastSyncError && (
                       <>
                         <span className="text-gray-600">•</span>
-                        <div className="flex items-center gap-1.5 text-orange-400" title={host.lastSyncError}>
+                        <div className="flex items-center gap-1.5 text-orange-400" title={serverText(host.lastSyncError)}>
                           <AlertCircle className="w-3.5 h-3.5" />
                           <span>{t('Sync warning')}</span>
                         </div>
@@ -824,7 +825,7 @@ function AddHostWizard({
               {discoveryError && (
                 <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400">
                   <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                  <p className="text-sm">{discoveryError}</p>
+                  <p className="text-sm">{serverText(discoveryError)}</p>
                 </div>
               )}
             </div>
@@ -950,7 +951,7 @@ function AddHostWizard({
               {discoveryError && (
                 <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400">
                   <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                  <p className="text-sm">{discoveryError}</p>
+                  <p className="text-sm">{serverText(discoveryError)}</p>
                 </div>
               )}
             </div>

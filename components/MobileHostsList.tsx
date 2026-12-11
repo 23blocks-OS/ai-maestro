@@ -19,6 +19,7 @@ import { useHosts } from '@/hooks/useHosts'
 import { isSelfHost } from '@/lib/host-kind'
 import { useSessionActivity } from '@/hooks/useSessionActivity'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface MobileHostsListProps {
   agents: Agent[]
@@ -191,7 +192,7 @@ export default function MobileHostsList({
       <div className="flex flex-col items-center justify-center h-full px-6 text-center bg-gray-900">
         <AlertCircle className="w-12 h-12 text-red-400 mb-4" />
         <p className="text-lg font-medium text-gray-300 mb-2">{t('Connection Error')}</p>
-        <p className="text-sm text-red-400 mb-4">{error.message}</p>
+        <p className="text-sm text-red-400 mb-4">{serverText(error.message)}</p>
         {onRefresh && (
           <button
             onClick={onRefresh}

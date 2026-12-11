@@ -7,8 +7,10 @@ import SkillPicker, { getSkillKey } from '@/components/plugin-builder/SkillPicke
 import PluginComposer from '@/components/plugin-builder/PluginComposer'
 import BuildAction from '@/components/plugin-builder/BuildAction'
 import type { PluginSkillSelection, PluginBuildConfig } from '@/types/plugin-builder'
+import { useT } from '@/lib/i18n'
 
 export default function PluginBuilderPage() {
+  const t = useT()
   // Plugin metadata
   const [name, setName] = useState('my-custom-plugin')
   const [version, setVersion] = useState('1.0.0')
@@ -47,13 +49,13 @@ export default function PluginBuilderPage() {
     && skills.length > 0
 
   const disabledReason = !name.trim()
-    ? 'Enter a plugin name'
+    ? t('Enter a plugin name')
     : !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(name)
-    ? 'Invalid plugin name (letters, numbers, hyphens, underscores only)'
+    ? t('Invalid plugin name (letters, numbers, hyphens, underscores only)')
     : !version.trim()
-    ? 'Enter a version'
+    ? t('Enter a version')
     : skills.length === 0
-    ? 'Select at least one skill'
+    ? t('Select at least one skill')
     : undefined
 
   return (
@@ -63,13 +65,13 @@ export default function PluginBuilderPage() {
         <Link
           href="/"
           className="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-gray-800 transition-colors"
-          title="Back to dashboard"
+          title={t('Back to dashboard')}
         >
           <ArrowLeft className="w-5 h-5" />
         </Link>
         <Puzzle className="w-5 h-5 text-cyan-400" />
-        <h1 className="text-lg font-semibold text-white">Plugin Builder</h1>
-        <span className="text-xs text-gray-500 ml-2">Compose custom Claude Code plugins</span>
+        <h1 className="text-lg font-semibold text-white">{t('Plugin Builder')}</h1>
+        <span className="text-xs text-gray-500 ml-2">{t('Compose custom Claude Code plugins')}</span>
       </header>
 
       {/* Main content: two columns */}

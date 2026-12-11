@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Brain, Activity, Clock, MessageSquare, Database, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { getT, useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 interface ExtendedSubconsciousStatus {
   success: boolean
   discoveredAgents: number
@@ -190,7 +191,7 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
             {error ? (
               <div className="flex items-center gap-2 text-red-400 text-sm">
                 <AlertCircle className="w-4 h-4" />
-                <span>{t('Connection error: {error}', { error })}</span>
+                <span>{t('Connection error: {error}', { error: serverText(error) })}</span>
               </div>
             ) : loading ? (
               <div className="flex items-center gap-2 text-gray-400 text-sm">

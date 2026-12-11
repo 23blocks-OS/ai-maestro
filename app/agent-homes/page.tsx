@@ -4,13 +4,14 @@
  * Every agent's homes, across every host. Each host is asked for its own, in parallel, so a slow host blocks nothing and
  * a host that does not answer is named, as the Doctor does. Managing a home happens in the agent's profile.
  */
+import { serverText } from '@/lib/server-text'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useHosts } from '@/hooks/useHosts'
 import { isSelfHost } from '@/lib/host-kind'
 import { homeState, type AgentHome } from '@/components/AgentHomesSection'
 import type { Host } from '@/types/host'
-import { rich, useT } from '@/lib/i18n'
+import { useT, rich } from '@/lib/i18n'
 
 interface HostHomes {
   agents?: { agentId: string; name?: string; devices: AgentHome[]; error?: string }[]
@@ -65,20 +66,20 @@ export default function AgentHomesPage() {
         </div>
         {noHomes && (
           <p className="text-sm text-gray-500" data-testid="no-homes">
-            {rich(t('No devices yet. Most agents do not need one. See {link}.'), { link: <a className="text-blue-300" href="https://agentdevices.org" target="_blank" rel="noopener noreferrer">agentdevices.org</a> })}
+            {rich(t('No devices yet. Most agents do not need one. See {a}.'), { a: <a className="text-blue-300" href="https://agentdevices.org" target="_blank" rel="noopener noreferrer">agentdevices.org</a> })}
           </p>
         )}
         {enabled.map((host) => {
           const homes = state[host.id]
           if (!homes) return null
-          if (homes.error) return <p key={host.id} className="text-sm text-amber-300">{t('{host} did not answer: {error}', { host: host.name || host.id, error: homes.error })}</p>
+          if (homes.error) return <p key={host.id} className="text-sm text-amber-300">{t('{name} did not answer: {error}', { name: host.name || host.id, error: serverText(homes.error) })}</p>
           if (!homes.agents?.length) return null
           return (
             <section key={host.id}>
               <h2 className="text-sm font-medium text-gray-400 mb-2">{host.name || host.id}</h2>
               <div className="grid gap-3 md:grid-cols-2">
                 {homes.agents.flatMap((agent) => [
-                  ...(agent.error ? [<p key={agent.agentId} className="text-sm text-red-300 break-words">{agent.name}: {agent.error}</p>] : []),
+                  ...(agent.error ? [<p key={agent.agentId} className="text-sm text-red-300 break-words">{agent.name}: {serverText(agent.error)}</p>] : []),
                   ...agent.devices.map((home) => (
                     <article key={`${agent.agentId}:${home.key}`} className="border border-gray-700 rounded-lg p-4">
                       <div className="flex justify-between gap-3">
@@ -87,7 +88,7 @@ export default function AgentHomesPage() {
                       </div>
                       <p className="mt-1 text-sm text-blue-200">{agent.name}{home.active && <span className="ml-2 text-xs text-green-400">{t('Active')}</span>}</p>
                       <p className="mt-1 text-xs text-gray-500 break-words">{home.capabilities.join(' · ') || t('No capabilities yet')}</p>
-                      <p className="mt-1 text-xs text-gray-500">{t('Last seen {when}', { when: home.lastSeen ? new Date(home.lastSeen).toLocaleString(t.locale()) : t('never') })}</p>
+                      <p className="mt-1 text-xs text-gray-500">{home.lastSeen ? t('Last seen {when}', { when: new Date(home.lastSeen).toLocaleString(t.locale()) }) : t('Last seen never')}</p>
                     </article>
                   )),
                 ])}

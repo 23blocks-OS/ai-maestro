@@ -18,8 +18,7 @@ import type { AgentPresence } from '@/lib/agent-presence'
 import { dueLabel, dueState, localToday } from '@/lib/task-due'
 import { isWaitingOnOperator } from '@/types/task'
 import { USAGE_ALERT_PERCENT } from '@/lib/status-format'
-import { msg } from '@/lib/i18n/languages'
-import { getT } from '@/lib/i18n'
+import { getT, msg } from '@/lib/i18n/languages'
 
 export type AttentionKind = 'needs-you' | 'waiting-on-you' | 'in-review' | 'overdue' | 'usage-limit' | 'messages-held'
 
@@ -131,7 +130,7 @@ export function buildAttention(
     items.push({
       key: `limit:${a.id}`, kind: 'usage-limit', agentId: a.id, agentName: display(a), roleLine: agentRoleLine(a.tags),
       hostId: a.hostId, hostName: a.hostName,
-      title: t('Weekly model limit at {n}%', { n: Math.floor(w.percent) }),
+      title: t('Weekly model limit at {percent}%', { percent: Math.floor(w.percent) }),
       detail: t('Resets {date}. Switch its model or account before it stops.', { date: new Date(w.resetsAt).toLocaleString(t.locale()) }),
       since: null, waitedMs: null,
     })

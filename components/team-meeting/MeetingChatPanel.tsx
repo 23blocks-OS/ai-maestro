@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { PRESENCE_STYLE } from '@/lib/agent-presence'
 import { useState, useRef, useEffect } from 'react'
 import { Send, Users, User, X, Loader2, AlertTriangle, Check } from 'lucide-react'
@@ -238,7 +239,7 @@ export default function MeetingChatPanel({ agents, messages, onSendToAgent, onBr
               <button onClick={delivery.dismissDelivery} className="p-0.5 text-gray-500 hover:text-gray-300" title={t('Dismiss')}><X className="w-3 h-3" /></button>
             </div>
             {failed.map(r => (
-              <div key={r.agentId} className="pl-5 text-amber-300/90">{nameOf(r)}: {r.error || t('not delivered')}</div>
+              <div key={r.agentId} className="pl-5 text-amber-300/90">{nameOf(r)}: {serverText(r.error) || t('not delivered')}</div>
             ))}
           </div>
         )

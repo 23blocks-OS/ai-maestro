@@ -13,6 +13,7 @@ import type { AgentView as Agent } from '@/types/agent'
 import { isRunning, isHibernated as isHibernatedAgent } from '@/lib/agent-presence'
 import './zoom.css'
 import { useT, rich } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 // Dynamic import for AgentCard to reduce initial bundle
 const AgentCard = dynamic(
@@ -212,7 +213,7 @@ export default function ZoomPage() {
               <div className="flex items-center justify-center h-64">
                 <div className="text-center">
                   <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
-                  <p className="text-gray-400 mb-4">{error.message}</p>
+                  <p className="text-gray-400 mb-4">{serverText(error.message)}</p>
                   <button
                     onClick={refreshAgents}
                     className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-lg transition-colors"

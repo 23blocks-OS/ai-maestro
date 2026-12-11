@@ -6,6 +6,7 @@
  * person then reads four sentences, on this computer's microphone (the default) or at a device.
  */
 
+import { serverText } from '@/lib/server-text'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Mic, Square, Trash2, X } from 'lucide-react'
 import { isSelfHost } from '@/lib/host-kind'
@@ -297,7 +298,7 @@ export function VoiceEnrollPanel({ person, voiceHosts, onClose }: { person: Mesh
               : t('Read the sentence at the device now.')}</p>
           )}
           {status === 'checking' && <p className="text-xs text-gray-400">{t('Checking the recording…')}</p>}
-          {phase.at === 'sentence' && phase.error && <p className="text-xs text-red-300" role="alert">{phase.error}</p>}
+          {phase.at === 'sentence' && phase.error && <p className="text-xs text-red-300" role="alert">{serverText(phase.error)}</p>}
 
           <div className="flex gap-2">
             {status === 'recording'
@@ -354,7 +355,7 @@ function MarkDevice({ person, source }: { person: MeshPerson; source: { h: Voice
     <div className="rounded-md border border-gray-700 p-3 space-y-2">
       <p className="text-gray-200">{t("Is {device} {name}'s own?", { device: source.k.name, name: person.displayName })}</p>
       <p className="text-gray-500">{t('Say yes only if {name} is the one who uses it. Then {agent} treats what is said there as {name}, not as a guess. A voice that does not match is still flagged.', { name: person.displayName, agent: source.k.agentName })}</p>
-      {typeof state === 'object' && <p role="alert" className="text-red-300">{state.error}</p>}
+      {typeof state === 'object' && <p role="alert" className="text-red-300">{serverText(state.error)}</p>}
       <div className="flex gap-2">
         <button onClick={mark} disabled={state === 'working'} className="px-3 py-1.5 rounded-md bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-40">{t("Yes, it is {name}'s", { name: person.displayName })}</button>
         <button onClick={() => setState('skipped')} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 hover:bg-gray-700">{t('No, others use it too')}</button>

@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useState, useEffect, useRef } from 'react'
 import { X, Clock, FileCode, GitBranch, MessageSquare, Wrench, ChevronRight, User, Bot, Terminal, Sparkles, List, MessageCircle, Search, ChevronUp, ChevronDown, Copy, Check } from 'lucide-react'
 import { useT } from '@/lib/i18n'
@@ -776,7 +777,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
           <div className="flex items-center justify-center h-full">
             <div className="text-center max-w-md px-6">
               <p className="text-red-400 mb-2">{t('Failed to load conversation')}</p>
-              <p className="text-sm text-gray-500">{error}</p>
+              <p className="text-sm text-gray-500">{serverText(error)}</p>
               <button
                 onClick={loadConversation}
                 className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"

@@ -19,6 +19,7 @@ import { useExperiment } from '@/hooks/useExperiment'
 import { useAgentTypes } from '@/hooks/useAgentTypes'
 import type { AgentTypeInfo } from '@/services/agent-types-service'
 import { useT, getT, msg, rich } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 /** The types offered for a runtime: a Jarvis-based agent's parts expect a terminal session on a host */
 const typesFor = (runtime: string, types: AgentTypeInfo[]) => types.filter(t => t.base !== 'jarvis' || runtime === 'tmux')
@@ -553,7 +554,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
                     <p className="text-amber-300 text-sm font-semibold mb-1">
                       {t('Created, but the program did not start')}
                     </p>
-                    <p className="text-amber-200/80 text-xs leading-relaxed">{creationWarning}</p>
+                    <p className="text-amber-200/80 text-xs leading-relaxed">{serverText(creationWarning)}</p>
                     <p className="text-amber-200/60 text-xs mt-2">
                       {t('The agent exists, but its terminal is sitting at a shell prompt — messages sent to it now would be run as shell commands, not read.')}
                     </p>
@@ -561,7 +562,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
                 )}
                 {creationError && (
                   <div className="mt-4 text-center">
-                    <p className="text-red-400 text-sm mb-3">{creationError}</p>
+                    <p className="text-red-400 text-sm mb-3">{serverText(creationError)}</p>
                     <button
                       onClick={() => {
                         setIsCreating(false)

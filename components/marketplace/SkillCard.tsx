@@ -16,6 +16,7 @@ import {
   Code
 } from 'lucide-react'
 import type { MarketplaceSkill } from '@/types/marketplace'
+import { useT } from '@/lib/i18n'
 
 interface SkillCardProps {
   skill: MarketplaceSkill
@@ -32,6 +33,7 @@ export default function SkillCard({
   onViewDetails,
   disabled = false
 }: SkillCardProps) {
+  const t = useT()
   const handleInstall = (e: React.MouseEvent) => {
     e.stopPropagation()
     if (!disabled && !isInstalled && onInstall) {
@@ -70,7 +72,7 @@ export default function SkillCard({
           {isInstalled ? (
             <span className="flex items-center gap-1 px-2 py-1 bg-emerald-500/10 text-emerald-400 text-xs rounded-md flex-shrink-0">
               <Check className="w-3 h-3" />
-              Installed
+              {t('Installed')}
             </span>
           ) : (
             <button
@@ -79,7 +81,7 @@ export default function SkillCard({
               className="flex items-center gap-1 px-2 py-1 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 text-xs rounded-md transition-colors flex-shrink-0 disabled:opacity-50"
             >
               <Plus className="w-3 h-3" />
-              Add
+              {t('Add')}
             </button>
           )}
         </div>
@@ -88,7 +90,7 @@ export default function SkillCard({
       {/* Description */}
       <div className="p-4 pt-3">
         <p className="text-xs text-gray-400 line-clamp-2 mb-3">
-          {skill.description || 'No description available'}
+          {skill.description || t('No description available')}
         </p>
 
         {/* Metadata Row */}
@@ -104,7 +106,7 @@ export default function SkillCard({
           {skill.userInvocable && (
             <span className="flex items-center gap-1 text-amber-400/70">
               <Code className="w-3 h-3" />
-              Invocable
+              {t('Invocable')}
             </span>
           )}
         </div>
@@ -122,7 +124,7 @@ export default function SkillCard({
             ))}
             {skill.allowedTools.length > 3 && (
               <span className="px-1.5 py-0.5 text-gray-500 text-[10px]">
-                +{skill.allowedTools.length - 3} more
+                {t('+{n} more', { n: skill.allowedTools.length - 3 })}
               </span>
             )}
           </div>
@@ -133,7 +135,7 @@ export default function SkillCard({
       <div className="px-4 pb-3 opacity-0 group-hover:opacity-100 transition-opacity">
         <div className="flex items-center gap-1 text-xs text-gray-500">
           <ExternalLink className="w-3 h-3" />
-          View details
+          {t('View details')}
         </div>
       </div>
     </div>

@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertCircle, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { useT, getT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface QuarantineView {
   quarantine_id: string
@@ -142,7 +143,7 @@ export default function ApprovalsSection() {
       {error && (
         <div className="flex items-center gap-2 p-4 mb-6 bg-red-500/10 border border-red-500/30 rounded-lg text-red-300">
           <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          <span>{error}</span>
+          <span>{serverText(error)}</span>
           <button onClick={() => setError(null)} className="ml-auto hover:text-red-200" aria-label={t('Dismiss')}>
             <X className="w-4 h-4" />
           </button>

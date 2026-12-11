@@ -8,6 +8,7 @@ import MultiComputerGuide from './guides/MultiComputerGuide'
 import DockerLocalGuide from './guides/DockerLocalGuide'
 import DockerHybridGuide from './guides/DockerHybridGuide'
 import AdvancedGuide from './guides/AdvancedGuide'
+import { useT } from '@/lib/i18n'
 
 export type UseCase =
   | 'single-computer'
@@ -23,6 +24,7 @@ interface OnboardingFlowProps {
 }
 
 export default function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
+  const t = useT()
   const [selectedUseCase, setSelectedUseCase] = useState<UseCase>(null)
   const [connecting, setConnecting] = useState(false)
 
@@ -61,7 +63,7 @@ export default function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowPro
         onClick={() => setConnecting(true)}
         className="fixed bottom-4 right-4 px-3 py-1.5 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-sm text-gray-200"
       >
-        Connect your phone
+        {t('Connect your phone')}
       </button>
       {connecting && <ConnectPhoneDialog onClose={() => setConnecting(false)} />}
     </div>

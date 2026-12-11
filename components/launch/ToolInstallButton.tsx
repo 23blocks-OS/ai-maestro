@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { InstallJob } from '@/services/program-install-service'
 import { useT, rich } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 const POLL_MS = 2000
 // The server stops an install after 10 minutes; this leaves a margin
@@ -94,7 +95,7 @@ export default function ToolInstallButton({ tool, command, hostUrl, hostLabel, o
     <div className="mt-1 text-[11px]">
       {phase === 'failed' && (
         <div className="text-red-300" data-testid="tool-install-failed">
-          <p className="break-words">{error || job?.message || t('The install failed.')}</p>
+          <p className="break-words">{serverText(error || job?.message) || t('The install failed.')}</p>
           {job?.output && (
             <details className="mt-1 text-zinc-500">
               <summary className="cursor-pointer">{t('npm output')}</summary>

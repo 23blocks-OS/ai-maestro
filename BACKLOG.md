@@ -165,7 +165,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F150** — [A whole team from one repository](./backlog/F150-team-from-a-repository.md) — `Todo` (last of the three; extends F133)
 - **F151** — [A trustworthy idle signal for remote agents](./backlog/F151-idle-signal-for-remote-agents.md) — `Completed`
 - **F152** — [The interface in several languages, Spanish first](./backlog/F152-languages-spanish-first.md) — `In Progress`
-- **F153** — [Events for a platform that runs AI Maestro](./backlog/F153-webhook-events-for-platforms.md) — `Todo` (design in review)
+- **F153** — [Events for a platform that runs AI Maestro](./backlog/F153-webhook-events-for-platforms.md) — `Done` (PR #1073)
 
 ## Bugs
 

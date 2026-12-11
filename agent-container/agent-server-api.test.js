@@ -581,6 +581,15 @@ test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !h
   assert.equal((await (await get('/api/status')).json()).session, false)
 })
 
+test('wake starts the program in a session it just created', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  // A new session's pane may not show its shell yet; that must not read as "a program is already running"
+  for (let i = 0; i < 5; i++) {
+    const res = await post('/api/wake', { program: 'claude', args: ['--version'] })
+    assert.deepEqual(await res.json(), { started: true, program: 'claude' })
+    await post('/api/hibernate', {})
+  }
+})
+
 test('a terminal opens at the size in its URL, and says when its history is complete (B058)', { skip: !hasTmux && 'tmux not installed' }, async () => {
   await post('/api/wake', { program: 'none' })
   const WebSocket = require('ws')

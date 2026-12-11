@@ -716,7 +716,9 @@ async function createAgentServer(cfg) {
         const existed = await sessionExists()
         if (!existed) await tmux(['new-session', '-d', '-s', SESSION_NAME, '-c', cwd || cfg.workspace])
         if (!command) return sendJson(res, 200, { started: !existed, program: 'none' })
-        if ((await paneInfo()).running) return sendJson(res, 200, { started: false, program: command, reason: 'A program is already running' })
+        // Only a session that was there can run a program. A new one has only its shell, and for its first moments
+        // tmux may not show the shell yet (it would look like a program, and the program would never start).
+        if (existed && (await paneInfo()).running) return sendJson(res, 200, { started: false, program: command, reason: 'A program is already running' })
         // CI is unset so the program sees an interactive environment (the image sets CI=true for its build).
         const cd = existed && cwd ? `cd ${shellQuote(cwd)} && ` : ''
         await withPaneLock(() => sendText(`${cd}unset CI && ${[command, ...args.map(shellQuote)].join(' ')}`))

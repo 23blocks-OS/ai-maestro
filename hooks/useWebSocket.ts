@@ -23,6 +23,7 @@ interface UseWebSocketOptions {
   onClose?: () => void
   onError?: (error: Event) => void
   autoConnect?: boolean
+  noResize?: boolean  // F156: a phone: its own tmux client, never resizing the agent's window
 }
 
 export function useWebSocket({
@@ -37,6 +38,7 @@ export function useWebSocket({
   onClose,
   onError,
   autoConnect = true,
+  noResize = false,
 }: UseWebSocketOptions) {
   const [isConnected, setIsConnected] = useState(false)
   const [connectionError, setConnectionError] = useState<Error | null>(null)
@@ -91,9 +93,10 @@ export function useWebSocket({
     if (initialRows && initialRows > 0) {
       url += `&rows=${initialRows}`
     }
+    if (noResize) url += '&noResize=1'
 
     return url
-  }, [sessionId, hostId, socketPath, initialCols, initialRows])
+  }, [sessionId, hostId, socketPath, initialCols, initialRows, noResize])
 
   const sendMessage = useCallback((data: string | WebSocketMessage) => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {

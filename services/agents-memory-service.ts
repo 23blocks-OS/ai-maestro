@@ -1077,7 +1077,7 @@ export async function queryLongTermMemories(
 export async function deleteLongTermMemory(agentId: string, memoryId: string): Promise<ServiceResult<any>> {
   try {
     if (!memoryId) {
-      return missingField('memoryId')
+      return missingField('id')
     }
 
     const unknownAgent = unknownAgentResult(agentId)
@@ -1472,7 +1472,7 @@ export async function initializeTracking(
         session_id: `${agentId}-session-1`,
         agent_id: agentId,
         session_name: agentId,
-        project_path: `/Users/juanpelaez/projects/example-project`,
+        project_path: '~/projects/example-project',
         log_file: `~/.aimaestro/agents/${agentId}/logs/session-1.log`
       })
 
@@ -1480,7 +1480,7 @@ export async function initializeTracking(
       await upsertProject(agentDb, {
         project_id: projectId,
         agent_id: agentId,
-        project_path: '/Users/juanpelaez/projects/example-project',
+        project_path: '~/projects/example-project',
         project_name: 'example-project'
       })
 

@@ -18170,7 +18170,7 @@
     ],
     "summary": "Start memory consolidation",
     "x-internal": true,
-    "description": "Action index does nothing: it only answers that indexing runs later.",
+    "description": "Action index starts nothing: it answers success false, and indexing runs by itself.",
     "requestBody": {
      "required": true,
      "content": {
@@ -41486,7 +41486,7 @@
       "description": "This program cannot be installed, or unknown host"
      },
      "409": {
-      "description": "Another install runs (the body is its job), or npm is missing (error and message)",
+      "description": "Another install runs (error busy, message and its job), or npm is missing (error and message)",
       "content": {
        "application/json": {
         "schema": {
@@ -43749,7 +43749,7 @@
          "properties": {
           "receipt_sent": {
            "type": "boolean",
-           "description": "Always true"
+           "description": "true only when the receipt reached the sender (delivered_via is websocket)"
           },
           "message_id": {
            "type": "string"
@@ -45659,7 +45659,7 @@
      "Webhooks"
     ],
     "summary": "Create a webhook",
-    "description": "Only agent.email.changed is sent today.",
+    "description": "An agent event carries the agent's id, name and host only. agent.updated is sent when its settings or name change, not for its running state.",
     "requestBody": {
      "required": true,
      "content": {

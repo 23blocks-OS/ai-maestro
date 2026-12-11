@@ -15,6 +15,7 @@ import { sessionExistsSync, killSessionSync, renameSessionSync } from '@/lib/age
 import { pruneAgentBackups } from '@/lib/agent-backup-retention'
 import { computeHash, getGenderFromHash, getAvatarUrl } from '@/lib/hash-utils'
 import { writeFileAtomicSync } from '@/lib/atomic-write.mjs'
+import { emitAgentEvent } from '@/lib/webhook-service'
 
 const AIMAESTRO_DIR = path.join(os.homedir(), '.aimaestro')
 const AGENTS_DIR = path.join(AIMAESTRO_DIR, 'agents')
@@ -654,6 +655,15 @@ export function getAgentByClaudeSessionId(sessionId: string): Agent | null {
   return agents.find(a => !a.deletedAt && a.claudeSessionId === sessionId) || null
 }
 
+/** Tells the webhooks, without waiting: a slow or failing one never touches the change itself. */
+function announce(event: Parameters<typeof emitAgentEvent>[0], agent: Agent): void {
+  emitAgentEvent(event, agent.id, agent.name || agent.alias || 'unknown', agent.hostId || getSelfHostId())
+    .catch(err => console.error(`[Webhook] Failed to emit ${event}:`, err))
+}
+
+/** What the server writes about an agent while it runs; a change to only these is not an agent.updated. */
+const RUN_STATE_FIELDS = new Set(['status', 'sessions', 'lastActive', 'lastRuntime', 'launchCount', 'metrics', 'claudeSessionId', 'runtimeMode', 'runtimeSwitchedAt', 'crashRestarts', 'crashFailedAt'])
+
 /**
  * Create a new agent
  */
@@ -825,6 +835,7 @@ export function createAgent(request: CreateAgentRequest): Agent {
   writeAgentDirHint(agent.name, agent.workingDirectory)
   trustProjectDirectory(agent.workingDirectory, agent.credential)
   installTypeSkills(agent)
+  announce('agent.created', agent)
 
   return agent
 }
@@ -944,6 +955,7 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
   }
 
   // Update agent
+  const before = agents[index]
   agents[index] = {
     ...agents[index],
     ...updateData,
@@ -962,8 +974,11 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
     lastActive: new Date().toISOString()
   }
 
-  saveAgents(agents)
+  const saved = saveAgents(agents)
   invalidateAgentCache()
+  const changed = Object.keys({ ...updates, ...updateData }).some(key => !RUN_STATE_FIELDS.has(key)
+    && JSON.stringify(before[key as keyof Agent]) !== JSON.stringify(agents[index][key as keyof Agent]))
+  if (saved && changed) announce('agent.updated', agents[index])
   // A new type brings its skills and takes the old type's away
   if (updates.type !== undefined) installTypeSkills(agents[index])
   return agents[index]
@@ -1168,10 +1183,12 @@ export function deleteAgent(id: string, hard: boolean = false, opts: { keepSessi
   if (!hard) {
     // --- Soft-delete path: mark as deleted, preserve agent data on disk, clean AMP ---
     const agentIndex = agents.findIndex(a => a.id === id)
+    const alreadyDeleted = !!agentToDelete.deletedAt
     agents[agentIndex].deletedAt = new Date().toISOString()
     agents[agentIndex].status = 'deleted'
-    saveAgents(agents)
+    const saved = saveAgents(agents)
     invalidateAgentCache()
+    if (saved && !alreadyDeleted) announce('agent.deleted', agentToDelete)
     dropAgentDevices(id)
 
     // Clean up AMP directory and index so deleted agents stop receiving messages
@@ -1201,8 +1218,10 @@ export function deleteAgent(id: string, hard: boolean = false, opts: { keepSessi
 
   // Remove agent from registry
   const filtered = agents.filter(a => a.id !== id)
-  saveAgents(filtered)
+  const saved = saveAgents(filtered)
   invalidateAgentCache()
+  // Purging an agent that was deleted before is not a second deletion
+  if (saved && !agentToDelete.deletedAt) announce('agent.deleted', agentToDelete)
   dropAgentDevices(id)
 
   // Clean up agent-specific directory (database, etc.)
@@ -1551,6 +1570,7 @@ export function renameAgent(agentId: string, newName: string): boolean {
 
   const saved = saveAgents(agents)
   if (saved) invalidateAgentCache(oldName || undefined)
+  if (saved && oldName !== normalizedNewName) announce('agent.updated', agents[index])
 
   // Update AMP name→UUID index and config.json
   if (saved && oldName) {

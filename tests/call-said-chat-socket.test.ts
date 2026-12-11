@@ -8,7 +8,7 @@ import fs from 'fs'
 import path from 'path'
 
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.mjs'), 'utf8')
-const chatOnlyStart = server.indexOf('sessionState.chatClients.add(ws)')
+const chatOnlyStart = server.indexOf('addChatClient(sessionState.chatClients, ws)')
 const chatOnly = server.slice(chatOnlyStart, server.indexOf('Chat-only client disconnected', chatOnlyStart))
 const frames = server.slice(server.indexOf('async function handleChatFrame('), server.indexOf('async function handleCallSaid('))
 

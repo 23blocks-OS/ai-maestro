@@ -22,6 +22,7 @@ import { compressJson } from './lib/json-compression.mjs'
 import { approvalKindForProgram, parseApprovalForProgram, needsPaneApprovalCard, cardWithPaneMenu } from './lib/pane-approval.mjs'
 import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
+import { protocolFrame, chatFrameFailure, addChatClient, sweepChatClients, endTerminal, readWhenReady } from './lib/term-socket.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
 // (argv only, target validated there). tests/no-shell-tmux.test.ts fails if a
 // shell-string or direct child_process call to tmux comes back.
@@ -684,6 +685,16 @@ function broadcastJsonlUpdates(sessionName, sessionState) {
   }
 }
 
+/** The session's terminal is gone: no activity, and no idle notice, from it any more */
+function forgetActivity(sessionName) {
+  sessionActivity.delete(sessionName)
+  const idleTimer = idleTimers.get(sessionName)
+  if (idleTimer?.timer) {
+    clearTimeout(idleTimer.timer)
+  }
+  idleTimers.delete(sessionName)
+}
+
 /**
  * Clean up a session's PTY and resources
  * Called when last client disconnects, on error, or when PTY exits
@@ -704,6 +715,13 @@ function cleanupSession(sessionName, sessionState, reason = 'unknown', ptyAlread
   // Prevent double cleanup
   if (sessionState.cleanedUp) {
     console.log(`[PTY] Session ${sessionName} already cleaned up, skipping`)
+    return
+  }
+
+  // Only the terminal ended, and a chat is open: it stays live and follows the agent into its next terminal
+  if (ptyAlreadyExited && endTerminal(sessionState)) {
+    forgetActivity(sessionName)
+    console.log(`[PTY] Terminal of ${sessionName} ended (reason: ${reason}); ${sessionState.chatClients.size} chat client(s) stay`)
     return
   }
   sessionState.cleanedUp = true
@@ -776,13 +794,7 @@ function cleanupSession(sessionName, sessionState, reason = 'unknown', ptyAlread
   // Remove from terminal sessions map
   terminalSessions.delete(sessionName)
 
-  // Clean up activity tracking
-  sessionActivity.delete(sessionName)
-  const idleTimer = idleTimers.get(sessionName)
-  if (idleTimer?.timer) {
-    clearTimeout(idleTimer.timer)
-  }
-  idleTimers.delete(sessionName)
+  forgetActivity(sessionName)
 
   console.log(`[PTY] Session ${sessionName} cleaned up. Active sessions: ${terminalSessions.size}`)
 }
@@ -956,6 +968,21 @@ async function chatPolicyRefusal(sessionName, message, approved) {
  * no longer drift apart (chat:cycleMode existed in one only). Returns false for a frame that is not a chat frame.
  */
 async function handleChatFrame(ws, sessionName, sessionState, parsed) {
+  try {
+    return await runChatFrame(ws, sessionName, sessionState, parsed)
+  } catch (err) {
+    // The sender hears of it: an unanswered chat:send would show as sending for ever
+    console.error(`[Chat] ${sessionName}: '${parsed.type}' failed:`, err)
+    sendFrames(ws, chatFrameFailure(parsed, err.message))
+    return true
+  }
+}
+
+function sendFrames(ws, frames) {
+  if (ws.readyState === 1) for (const frame of frames) ws.send(JSON.stringify(frame))
+}
+
+async function runChatFrame(ws, sessionName, sessionState, parsed) {
   if (parsed.type === 'chat:search') {
     await sendChatSearch(ws, sessionName, parsed)
   } else if (parsed.type === 'chat:requestHistory' && parsed.before != null) {
@@ -987,6 +1014,8 @@ async function handleChatFrame(ws, sessionName, sessionState, parsed) {
     }
   } else if (parsed.type === 'chat:cycleMode') {
     // Shift+Tab, which a phone keyboard can't type: Claude Code cycles its permission mode. Fixed key, nothing from the client
+    const noTerminal = await noTerminalReason(sessionName)
+    if (noTerminal) throw new Error(noTerminal)
     exitCopyMode(sessionName)
     try {
       tmuxRt.sendKeySync(sessionName, 'BTab', { timeout: 3000 })
@@ -1107,6 +1136,21 @@ async function sendChatMessage(sessionName, message, approved, answering = false
   return withPaneLock(sessionName, () => sendChatMessageNow(sessionName, message, answering))
 }
 
+/** Why the chat cannot type into this agent, or null when its terminal is here */
+async function noTerminalReason(sessionName) {
+  if (tmuxRt.hasSessionSync(sessionName, { timeout: 2000 })) return null
+  const { getAgentByName } = await import('./lib/agent-registry.ts')
+  const agent = getAgentByName(sessionName)
+  if (agent?.deployment?.type === 'cloud') return noChatReason(agent)
+  return `${sessionName} has no terminal session on this host, so the message was not delivered. It may be running outside tmux: send it as a message (AMP) instead.`
+}
+
+function noChatReason(agent) {
+  return agent.deployment.cloud?.provider === 'remote'
+    ? `${agent.name} runs on another machine, and this cannot be done from here. Use its terminal instead.`
+    : `${agent.name} runs in a container, and the chat cannot type into it. Use its terminal instead.`
+}
+
 async function sendChatMessageNow(sessionName, message, answering = false) {
   // The paste buffer is not bracketed, so \r or ESC in it would act as keys
   message = paneSafeText(message)
@@ -1125,9 +1169,10 @@ async function sendChatMessageNow(sessionName, message, answering = false) {
   }
   // An agent that runs outside tmux (its own terminal or app) has no pane to type into. Say so:
   // tmux used to read the name as a prefix and typed the reply into another agent (2026-10-30).
-  if (!tmuxRt.hasSessionSync(sessionName, { timeout: 2000 })) {
+  const noTerminal = await noTerminalReason(sessionName)
+  if (noTerminal) {
     console.log(`[Chat] ${sessionName}: no terminal session on this host, message not delivered`)
-    return { ok: false, error: `${sessionName} has no terminal session on this host, so the message was not delivered. It may be running outside tmux: send it as a message (AMP) instead.` }
+    return { ok: false, error: noTerminal }
   }
   // 0. Ensure the pane isn't in copy-mode (scrolling leaves it there) — else
   // the paste shows but Enter never submits.
@@ -1269,6 +1314,8 @@ async function sendPermissionResponse(sessionName, key) {
     // Not a single menu key — treat as typed feedback via the normal path.
     return sendChatMessage(sessionName, key, undefined, true)
   }
+  const noTerminal = await noTerminalReason(sessionName)
+  if (noTerminal) return { ok: false, error: noTerminal }
   exitCopyMode(sessionName)
   try {
     // Raw keypress — what a human presses at the menu. Number selects+confirms.
@@ -1605,8 +1652,9 @@ async function startServer(handleRequest) {
   // With retry logic for flaky networks
   // trackActivity: only for cloud containers, which have no status of their own. A peer host
   // reports its agents' status over /mesh; counting relay traffic made them flicker Working.
-  // upstreamHeaders: sent on the upstream WebSocket only (an agent's bearer); never logged, never sent to the client
-  function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', trackActivity = false, upstreamHeaders = undefined) {
+  // noChat: why chat frames stop here, for a machine whose terminal does not know them (it would ignore them in silence)
+  // upstreamHeaders: sent on the upstream WebSocket only (an agent's bearer, a host's access token); never logged, never sent to the client
+  function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', trackActivity = false, upstreamHeaders = undefined, noChat = null) {
     const MAX_RETRIES = 5
     const RETRY_DELAYS = [500, 1000, 2000, 3000, 5000] // Exponential backoff
     let retryCount = 0
@@ -1633,6 +1681,11 @@ async function startServer(handleRequest) {
     // Register client message handler IMMEDIATELY so early messages
     // (e.g. chat:requestHistory sent on connect) are not lost
     clientWs.on('message', (data) => {
+      const frame = noChat ? protocolFrame(data.toString()) : null
+      if (frame && /^(chat|call):/.test(frame.type)) {
+        sendFrames(clientWs, chatFrameFailure(frame, noChat))
+        return
+      }
       if (workerWs && workerWs.readyState === WebSocket.OPEN) {
         workerWs.send(data)
       } else {
@@ -1773,7 +1826,7 @@ async function startServer(handleRequest) {
   // WebSocket server for AMP real-time delivery (/v1/ws)
   const ampWss = new WebSocketServer({ noServer: true })
 
-  ampWss.on('connection', async (ws) => {
+  ampWss.on('connection', readWhenReady(async (ws) => {
     try {
       // Dynamically import the AMP WebSocket handler (compiled from TypeScript)
       const { handleAMPWebSocket } = await import('./lib/amp-websocket.ts')
@@ -1782,7 +1835,7 @@ async function startServer(handleRequest) {
       console.error('[AMP-WS] Failed to load handler:', err)
       ws.close(1011, 'Internal error')
     }
-  })
+  }))
 
   // WebSocket server for status updates
   const statusWss = new WebSocketServer({ noServer: true })
@@ -1790,6 +1843,17 @@ async function startServer(handleRequest) {
   statusWss.on('connection', async (ws) => {
     console.log('[STATUS-WS] Client connected')
     statusSubscribers.add(ws)
+
+    // Before the fetch: a client can leave while it runs
+    ws.on('close', () => {
+      console.log('[STATUS-WS] Client disconnected')
+      statusSubscribers.delete(ws)
+    })
+
+    ws.on('error', (err) => {
+      console.error('[STATUS-WS] Error:', err)
+      statusSubscribers.delete(ws)
+    })
 
     // Send current status to new subscriber (including hook states)
     try {
@@ -1808,16 +1872,6 @@ async function startServer(handleRequest) {
       })
       ws.send(JSON.stringify({ type: 'initial_status', activity: currentStatus }))
     }
-
-    ws.on('close', () => {
-      console.log('[STATUS-WS] Client disconnected')
-      statusSubscribers.delete(ws)
-    })
-
-    ws.on('error', (err) => {
-      console.error('[STATUS-WS] Error:', err)
-      statusSubscribers.delete(ws)
-    })
   })
 
   // ─── Meeting Chat WebSocket (/meeting-chat?meetingId=X) ──────────────────
@@ -1953,8 +2007,8 @@ async function startServer(handleRequest) {
   // persistent per-agent SDK session (lib/streaming-runtime.mjs): resume-aware,
   // subscription auth, canUseTool permission cards. Isolated from /term.
   const streamChatWss = new WebSocketServer({ noServer: true })
-  streamChatWss.on('connection', async (ws, query) => {
-    const agentKey = (query.agentId || query.name || '').toString()
+  streamChatWss.on('connection', readWhenReady(async (ws, query) => {
+    let agentKey = (query.agentId || query.name || '').toString()
     let workingDir = null, agentName = null, agentId = null, resumeSessionId = null, refusal = null, agentRecord = null
     try {
       const { getAgent, getAgentByName } = await import('./lib/agent-registry.ts')
@@ -1963,6 +2017,8 @@ async function startServer(handleRequest) {
       agentName = agent?.name || agent?.alias || (query.name || null)
       agentId = agent?.id || null
       agentRecord = agent
+      // One session per agent, whether the client names it by id or by name
+      if (agentId) agentKey = agentId
       // Only one mode runs at a time: never a stream while the agent's terminal, or its own session
       // outside AI Maestro, is running (two processes on one conversation corrupt it, and both answer).
       // A name that is not a valid session name cannot be live (hasSessionSync returns false for it).
@@ -1970,6 +2026,9 @@ async function startServer(handleRequest) {
       const { cannotBeStarted } = await import('./types/agent.ts')
       if (agent && cannotBeStarted(agent)) {
         refusal = `${agentName} connects over AMP and has no stream.`
+      } else if (agent?.deployment?.type === 'cloud') {
+        // The session would run on this computer, not where the agent lives
+        refusal = `${agentName} runs in a container or on another machine and has no stream. Use its terminal instead.`
       } else if (!live || live.exited) {
         const tmuxLive = tmuxRt.hasSessionSync(agentName || agentKey, { timeout: 2000 })
         refusal = canStart(agent || { name: agentName }, 'streaming', { tmuxLive })
@@ -2055,7 +2114,7 @@ async function startServer(handleRequest) {
 
     ws.on('close', () => session.detach(ws))
     ws.on('error', () => session.detach(ws))
-  })
+  }))
 
   // One sync channel between hosts: each host publishes its own agents' status (docs/SPEC-MESH-SYNC.md)
   const { getSelfHostId, getPeerHosts } = await import('./lib/hosts-config.ts')
@@ -2198,7 +2257,7 @@ async function startServer(handleRequest) {
     }
   })
 
-  wss.on('connection', async (ws, request, query) => {
+  wss.on('connection', readWhenReady(async (ws, request, query) => {
     const sessionName = query.name
 
     if (!sessionName || typeof sessionName !== 'string') {
@@ -2235,7 +2294,7 @@ async function startServer(handleRequest) {
           }
           if (!isSelf(host.id)) {
             console.log(`[Chat] Proxying chat-only WS for ${sessionName} to remote host ${host.id}`)
-            handleRemoteWorker(ws, sessionName, host.url, '&chatOnly=1')
+            handleRemoteWorker(ws, sessionName, host.url, '&chatOnly=1', false, hostAuthHeaders(host))
             return
           }
           // isSelf — fall through to local chatOnly handling
@@ -2271,11 +2330,7 @@ async function startServer(handleRequest) {
         sessionState.chatClients = new Set()
       }
 
-      sessionState.chatClients.add(ws)
-
-      // Protocol-level heartbeat tracking
-      ws._isAlive = true; ws._missed = 0
-      ws.on('pong', () => { ws._isAlive = true; ws._missed = 0 })
+      addChatClient(sessionState.chatClients, ws)
 
       ws.on('message', async (data) => {
         try {
@@ -2333,7 +2388,7 @@ async function startServer(handleRequest) {
           if (query.socket) forwardParams.push(`socket=${encodeURIComponent(query.socket)}`)
           const extraParams = forwardParams.length > 0 ? `&${forwardParams.join('&')}` : ''
           console.log(`🌐 [REMOTE] Routing ${sessionName} to host ${host.id} (${host.url})`)
-          handleRemoteWorker(ws, sessionName, host.url, extraParams)
+          handleRemoteWorker(ws, sessionName, host.url, extraParams, false, hostAuthHeaders(host))
           return
         }
         // If isSelf(host.id) is true, fall through to local tmux handling
@@ -2398,7 +2453,8 @@ async function startServer(handleRequest) {
           if (agentToken) upstreamHeaders = { Authorization: `Bearer ${agentToken}` }
         }
         console.log(`☁️  [CLOUD] Routing ${sessionName} (resolved to ${containerSessionName}) to ${cloudAgent.deployment.cloud?.provider === 'remote' ? 'remote agent' : 'container'} at ${containerBaseUrl}`)
-        handleRemoteWorker(ws, containerSessionName, containerBaseUrl, cloudExtraParams, true, upstreamHeaders)
+        handleRemoteWorker(ws, containerSessionName, containerBaseUrl, cloudExtraParams, true, upstreamHeaders,
+          cloudAgent.deployment.cloud?.provider === 'remote' ? `${containerSessionName} runs on another machine, and its terminal does not carry the chat. Open its chat instead.` : noChatReason(cloudAgent))
         return
       }
     } catch (error) {
@@ -2443,6 +2499,9 @@ async function startServer(handleRequest) {
           }
 
           const { getRuntime: getRt } = await import('./lib/agent-runtime.ts')
+          // A chat or another terminal may have joined during the awaits above; from here to the map there are none
+          sessionState = terminalSessions.get(sessionName)
+          if (sessionState?.ptyProcess) break
           const { command: attachCmd, args: attachArgs } = getRt().getAttachCommand(sessionName, socketPath)
           // Use client-provided dimensions if available (passed via WebSocket URL query params)
           // This ensures PTY spawns at the correct terminal size, preventing history/output
@@ -2464,13 +2523,6 @@ async function startServer(handleRequest) {
           if (attempt < PTY_SPAWN_MAX_RETRIES) {
             // Wait before retrying -- tmux may still be detaching from previous PTY
             await new Promise(resolve => setTimeout(resolve, PTY_SPAWN_RETRY_DELAY_MS))
-
-            // Check if another client already created the session state while we waited
-            sessionState = terminalSessions.get(sessionName)
-            if (sessionState) {
-              console.log(`[PTY] Session ${sessionName} was created by another client during retry, reusing`)
-              break
-            }
           } else {
             // All retries exhausted
             try {
@@ -2486,74 +2538,26 @@ async function startServer(handleRequest) {
         }
       }
 
-      // If another client created session state during retry (with PTY), skip creation
-      if (sessionState && sessionState.ptyProcess) {
-        // Fall through to add client to existing session
-      } else if (sessionState && !sessionState.ptyProcess && ptyProcess) {
-        // chatOnly stub exists — attach PTY and set up streaming/exit handlers
-        sessionState.ptyProcess = ptyProcess
-        sessionState.loggingEnabled = true
-        if (globalLoggingEnabled && !sessionState.logStream) {
-          const logFilePath = path.join(logsDir, `${sessionName}.txt`)
-          sessionState.logStream = fs.createWriteStream(logFilePath, { flags: 'a' })
+      // Nothing to do when another client created the PTY meanwhile
+      if (!sessionState?.ptyProcess) {
+      // None yet, or a chat-only session with no PTY
+      if (!sessionState) {
+        sessionState = {
+          clients: new Set(),
+          chatClients: new Set(), // WebSocket clients subscribed to chat events
+          cleanupTimer: null, // Timer for cleaning up PTY when no clients connected
+          jsonlWatcher: null, // fs.watchFile cleanup handle for JSONL file watching
+          jsonlFileSize: 0,   // Track file size for incremental reads
+          jsonlFilePath: null, // Path to the watched JSONL file
         }
-
-        ptyProcess.onData((data) => {
-          try {
-            const cleanedData = data.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
-            const isStatusPattern =
-              /[✳·]\s*\w+ing[\.…]/.test(cleanedData) ||
-              cleanedData.includes('esc to interrupt') ||
-              cleanedData.includes('? for shortcuts') ||
-              /Tip:/.test(cleanedData) ||
-              /^[─>]+\s*$/.test(cleanedData.replace(/[\r\n]/g, '')) ||
-              /\[\d+\/\d+\]/.test(cleanedData) ||
-              /^\d{2}:\d{2}:\d{2}\s+\[\d+\/\d+\]/.test(cleanedData)
-            if (globalLoggingEnabled && sessionState.logStream && sessionState.loggingEnabled && !isStatusPattern) {
-              try { sessionState.logStream.write(data) } catch {}
-            }
-            const hasSubstantialContent = data.length >= 3 &&
-              !(data.startsWith('\x1b') && !/[\x20-\x7E]/.test(data))
-            if (hasSubstantialContent) trackSessionActivity(sessionName)
-            sessionState.clients.forEach((client) => {
-              if (client.readyState === 1) {
-                try { client.send(data) } catch {}
-              }
-            })
-          } catch (error) {
-            console.error(`[PTY] Error in onData handler for ${sessionName}:`, error)
-          }
-        })
-
-        ptyProcess.onExit(({ exitCode, signal }) => {
-          console.log(`[PTY] Process exited for ${sessionName} (code: ${exitCode}, signal: ${signal})`)
-          cleanupSession(sessionName, sessionState, `pty_exit_${exitCode || signal}`, true)
-        })
-      } else if (!ptyProcess) {
-        // Should not happen, but guard against it
-        ws.close(1011, 'PTY spawn failed unexpectedly')
-        return
-      } else {
-
-      // Create log file for this session (only if global logging is enabled)
-      let logStream = null
-      if (globalLoggingEnabled) {
-        const logFilePath = path.join(logsDir, `${sessionName}.txt`)
-        logStream = fs.createWriteStream(logFilePath, { flags: 'a' }) // 'a' for append mode
+        terminalSessions.set(sessionName, sessionState)
       }
-
-      sessionState = {
-        clients: new Set(),
-        chatClients: new Set(), // WebSocket clients subscribed to chat events
-        ptyProcess,
-        logStream,
-        loggingEnabled: true, // Default to enabled (but only works if globalLoggingEnabled is true)
-        cleanupTimer: null, // Timer for cleaning up PTY when no clients connected
-        jsonlWatcher: null, // fs.watchFile cleanup handle for JSONL file watching
-        jsonlFileSize: 0,   // Track file size for incremental reads
-        jsonlFilePath: null, // Path to the watched JSONL file
-      }
-      terminalSessions.set(sessionName, sessionState)
+      sessionState.ptyProcess = ptyProcess
+      sessionState.loggingEnabled = true // Default to enabled (but only works if globalLoggingEnabled is true)
+      // Log file for this session (only if global logging is enabled)
+      sessionState.logStream = globalLoggingEnabled
+        ? fs.createWriteStream(path.join(logsDir, `${sessionName}.txt`), { flags: 'a' }) // 'a' for append mode
+        : null
 
       // Stream PTY output to all clients
       // No server-side pause/resume: xterm.js batches writes via requestAnimationFrame,
@@ -2694,10 +2698,11 @@ async function startServer(handleRequest) {
       // 150ms is enough for the tmux attach redraw to fire and be ignored.
       // After this, the client receives all live PTY output going forward.
       setTimeout(() => {
+        // A socket that left in the meantime had its close handled already: added now, it would keep the PTY for ever
+        if (ws.readyState !== 1) return
+        if (sessionState.cleanedUp || !sessionState.ptyProcess) { ws.close(1000, 'Session cleaned up'); return }
         sessionState.clients.add(ws)
-        if (ws.readyState === 1) {
-          ws.send(JSON.stringify({ type: 'history-complete' }))
-        }
+        ws.send(JSON.stringify({ type: 'history-complete' }))
       }, 150)
     }
     tmuxRt.captureHistoryAsync(sessionName, 5000, { ...onSocket, timeout: 3000, maxBuffer: 32 * 1024 * 1024 })
@@ -2708,10 +2713,9 @@ async function startServer(handleRequest) {
       try {
         const message = data.toString()
 
-        // Check if it's a JSON message (for resize events, logging control, etc.)
-        try {
-          const parsed = JSON.parse(message)
-
+        // A JSON frame (resize, chat...) is handled or dropped; only other text is typed
+        const parsed = protocolFrame(message)
+        if (parsed) {
           // Heartbeat ping/pong — respond immediately to keep mobile connections alive
           if (parsed.type === 'ping') {
             if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'pong' }))
@@ -2751,7 +2755,7 @@ async function startServer(handleRequest) {
 
           // ── Chat protocol messages ────────────────────────────────
           if (parsed.type === 'chat:subscribe') {
-            sessionState.chatClients.add(ws)
+            addChatClient(sessionState.chatClients, ws)
             console.log(`[Chat] Client subscribed to chat for ${sessionName}`)
             return
           }
@@ -2761,12 +2765,8 @@ async function startServer(handleRequest) {
           // Unknown protocol frame (JSON with a type field we don't handle):
           // DROP it — never write it to the PTY. Old servers typed frames like
           // {"type":"tmux-scroll"} into the agent's prompt as literal text.
-          if (parsed && typeof parsed.type === 'string') {
-            console.warn(`[WS] Dropping unknown protocol frame '${parsed.type}' for ${sessionName}`)
-            return
-          }
-        } catch {
-          // Not JSON, treat as raw input
+          console.warn(`[WS] Dropping unknown protocol frame '${parsed.type}' for ${sessionName}`)
+          return
         }
 
         // Send input to PTY
@@ -2788,7 +2788,7 @@ async function startServer(handleRequest) {
       console.error(`[PTY] WebSocket error for ${sessionName}:`, error.message)
       handleClientDisconnect(ws, sessionName, sessionState, 'error')
     })
-  })
+  }))
 
   // Increase server timeout for long-running operations like doc indexing
   // Default is 120000 (2 min), we set to 15 minutes. Work that can take hours (memory
@@ -2798,21 +2798,9 @@ async function startServer(handleRequest) {
   server.headersTimeout = 15 * 60 * 1000 + 1000
 
   // ── Chat WebSocket heartbeat sweeper ────────────────────────────
-  // Every 30s, send a protocol-level ping to all chat clients.
-  // A client that missed two pings in a row (about 60 s) is dead — terminate it. One miss was too strict for a phone
-  // on a call: it dropped a voice call's chat socket three times in three minutes (2026-11-23), and text was lost.
   setInterval(() => {
     terminalSessions.forEach((sessionState, sessionName) => {
-      sessionState.chatClients?.forEach(ws => {
-        if (ws._isAlive === false && (ws._missed = (ws._missed || 0) + 1) >= 2) {
-          console.log(`[Chat] Terminating zombie chat client for ${sessionName}`)
-          ws.terminate()
-          sessionState.chatClients.delete(ws)
-          return
-        }
-        ws._isAlive = false
-        ws.ping() // RFC 6455 protocol ping — browser auto-responds with pong
-      })
+      if (sessionState.chatClients) sweepChatClients(sessionState.chatClients, () => console.log(`[Chat] Terminating zombie chat client for ${sessionName}`))
     })
   }, 30000)
 

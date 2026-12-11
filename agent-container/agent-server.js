@@ -38,6 +38,7 @@ const { execFile } = require('child_process')
 const { WebSocketServer } = require('ws')
 
 const HEARTBEAT_INTERVAL_MS = 60_000
+const FIRST_RETRY_MS = 1_000
 const JSON_BODY_LIMIT = 1024 * 1024            // 1 MB on JSON routes
 const TRANSCRIPT_FILE_LIMIT = 50 * 1024 * 1024 // 50 MB per transcript file
 const TRANSCRIPT_LIST_LIMIT = 5000
@@ -989,19 +990,29 @@ function startHeartbeat(cfg, server) {
   if (bearer) headers.Authorization = `Bearer ${bearer}`
   let lastErrorMessage = null
   let lastPullError = null
-  const beat = async () => {
-    if (url) {
-      try {
-        const res = await fetch(url, {
-          method: 'POST', headers, body: JSON.stringify({ status: 'active' }), signal: AbortSignal.timeout(10_000),
-        })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        if (lastErrorMessage) { console.log(`✓ Heartbeat recovered`); lastErrorMessage = null }
-      } catch (err) {
-        const msg = err.message || String(err)
-        if (msg !== lastErrorMessage) { console.error(`✗ Heartbeat failed: ${msg}`); lastErrorMessage = msg }
+  // After a failure, again in 1, 2, 4 ... 32 s: an agent often starts before its host does, and would show offline
+  // for a whole interval (B060). Then every interval again.
+  let retryMs = FIRST_RETRY_MS
+  const heartbeat = async () => {
+    if (!url) return
+    try {
+      const res = await fetch(url, {
+        method: 'POST', headers, body: JSON.stringify({ status: 'active' }), signal: AbortSignal.timeout(10_000),
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      retryMs = FIRST_RETRY_MS
+      if (lastErrorMessage) { console.log(`✓ Heartbeat recovered`); lastErrorMessage = null }
+    } catch (err) {
+      const msg = err.message || String(err)
+      if (msg !== lastErrorMessage) { console.error(`✗ Heartbeat failed: ${msg}`); lastErrorMessage = msg }
+      if (retryMs < HEARTBEAT_INTERVAL_MS) {
+        setTimeout(heartbeat, retryMs).unref()
+        retryMs *= 2
       }
     }
+  }
+  const beat = async () => {
+    await heartbeat()
     try {
       const r = await server.pullMessages()
       if (r.written) console.log(`✓ AMP: ${r.written} message(s) delivered to the inbox`)

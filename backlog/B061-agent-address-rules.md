@@ -6,7 +6,7 @@
 
 ## Description
 
-A message can reach an agent whose name only partly matches. Two computers can have agents with the same name. The extra AMP addresses in Settings do nothing. A recreated Docker agent keeps its old key record.
+A message can reach an agent whose name only partly matches, and the receiving computer chooses again. Two computers can have agents with the same name. A pending agent hides an approved one. The extra AMP addresses in Settings do nothing. A recreated Docker agent keeps its old key record.
 
 ## Why It's Needed
 

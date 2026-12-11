@@ -1,42 +1,65 @@
 # Agent address rules (B061)
 
-**Status: design for Juan's review. No code yet.** This changes how a message finds its agent, so it needs a review before any code.
+**Status: design for Juan's review, second version.** It has been checked by two independent reviews of the code and of the AMP spec (agentmessaging/protocol). No code yet.
 
-An agent's AMP address is `name@tenant.aimaestro.local`. Delivery uses only the `name` part. The rules for which agent owns a name are not the same everywhere. A message can reach the wrong agent.
+An AMP address is `name@tenant.aimaestro.local`. AMP says a short address is the **whole** agent name, that a provider expands it to a full address before it routes the message, and that addresses must be unique (spec 02, Short Addresses and Uniqueness; spec 06a). AI Maestro does more than the spec allows, and it can deliver a message to the wrong agent.
 
 ## What the code does today
 
-1. **A message can reach an agent whose name only partly matches** (`checkMeshAgentExists`, `lib/agent-registry.ts`). The host looks for the name in this order: exact name here, alias here, **last part of a name here** ("lola" finds `pas-lola`), and only then the exact name on other computers. So when `pas-lola` lives here and `lola` lives on another computer, a message to `lola` goes to `pas-lola`. When two agents here end in `-lola`, it goes to the first one.
-2. **Two computers can have an agent with the same name.** Creating, importing (`agents-transfer-service.ts`) and AMP registration (`registerAgent`) check only this computer. Then a message to that name goes to whichever agent the search finds first.
-3. **The extra AMP addresses do nothing.** Settings, AMP addresses (`POST /api/agents/{id}/amp/addresses`) stores any free address in `tools.amp.addresses`. Delivery, signature checks and the directory never read that list (`lib/agent-addresses.ts` does not include it). The "already claimed" check is on this computer only. A person who adds an address there thinks the agent can be reached at it. It cannot.
-4. **Recreating a Docker agent copies the old AMP record over the new one.** `recreateDockerAgent` makes a new key pair, then copies the old `metadata` back, including `metadata.amp` (the old key fingerprint and API key hash). The record then names a key the agent no longer has. A test must first show what breaks: probably the next registration, or a signature check.
+Each point was checked twice.
+
+1. **Partial name match.** In `checkMeshAgentExists` (`lib/agent-registry.ts`) the computer looks in this order: the exact name on this computer, then the alias, then the name and alias of any agent in its registry, then **the last part of a name** (`lola` finds `pas-lola`). Only after that does it look at the other computers, and there it also matches the last part. So with `pas-lola` here and `lola` on another computer, a message to `lola` goes to `pas-lola`. The off-mesh route `/api/agents/by-name` matches the last part too.
+2. **The receiving computer chooses again.** A forwarded message carries only the bare name (`forwardToHost`, `services/amp-service.ts`), not the agent that the sender chose. The receiver searches again, partial match included. So the two computers can choose different agents. An explicit `lola@mac-mini.aimaestro.local` is also matched partly when it arrives.
+3. **The same name on two computers.** Create, rename, import and AMP registration check only this computer, and they do not compare a new name with existing aliases. When two connected computers share a name, the first one in connection order gets the message. The directory lookup by address (`lookupAddress`) takes the first entry that matches. That bypasses the "a clash is shown, never guessed" rule that `lookupAgentName` already has.
+4. **A pending agent hides an approved one.** A pending local `lola` answers `recipient_pending` and stops the search. An approved `lola` on another computer never gets the message.
+5. **The tenant and scope are ignored.** For `name@tenant...` and `name@scope.tenant...` only the name is used.
+6. **The extra addresses in Settings do nothing.** `POST /api/agents/{id}/amp/addresses` stores the address in `tools.amp.addresses`. Delivery, signature checks and the directory never read that list (`lib/agent-addresses.ts`). AMP already allows one key with several addresses at different providers (spec 02), and AI Maestro already reads those addresses from `registrations/`. What AMP does not have is a second address on the same provider, which is what this list offers.
+7. **A recreated Docker agent keeps the old AMP record.** The agent gets a new id and a new key. Then `recreateDockerAgent` copies the old `metadata` back, so `metadata.amp` holds the old fingerprint, DID and API key hash. Signing still works, because the new key is on disk. But every message it sends carries the old `from_did`, the next registration is refused with `409 name_taken`, and the Doctor reports key drift.
+8. **Other places that find an agent by a loose name:**
+   - `sendFromUI` (`lib/message-send.ts`) matches the sender partly and marks it verified.
+   - `/api/v1/agents/resolve` returns the local agent's key for `lola@another-tenant`.
+   - The chat policy check reads `build_2` as a session of `build`.
+   - `resolveAgent` keeps its answer for 5 minutes, and only a registry change on this computer clears it.
 
 ## Proposed rules
 
-1. **A name is exact.** Delivery finds an agent by its exact name or alias, first here and then on the other computers. The directory covers a computer that sleeps. The last-part match is kept only when exactly one agent on all the computers matches. If more than one matches, the message is refused, and the error names the matches. No match at all: refused, as today.
-2. **A name is unique across the computers.** Creating, importing, registering or renaming an agent is refused when the directory shows the name on another computer. The error names that computer. Agents that already share a name are not renamed. The Doctor lists them, and the person who runs the computers picks new names.
-3. **The address list shows what is true.** `GET .../amp/addresses` lists the addresses delivery really uses (`agentAddresses`). `POST`, `PATCH` and `DELETE` answer `410` and say why. Settings shows the list without the add and remove buttons. More than one address per agent needs a change to the AMP spec first. It is not invented here.
-4. **A recreated agent keeps its new identity.** `recreateDockerAgent` copies `metadata` without `metadata.amp`.
+1. **Exact names only.** A message goes to the exact name, or to an alias, and nothing else. The last-part match is removed from every resolver: the local search, the mesh copies, `/api/agents/by-name`, the receive path and `sendFromUI`. A session name (`website_1`) finds its agent only by exact parse, and only after names. A name that is not found is answered with AMP's `404 not_found`, with close names suggested in the message (as `name_taken` does in spec 03).
+2. **The receiving computer does not choose again.** A forwarded message carries the agent id that the sender resolved. The receiver delivers to that id, or refuses.
+3. **A shared name is refused, never guessed.** If a name or full address matches agents on two computers, the message is refused with `404 not_found`. The refusal lists the addresses that are unique: `name@host.aimaestro.local` (spec 06a). The same holds for `lookupAddress`. Pending agents do not hide others: they count for "taken", not for delivery.
+4. **New names are checked on all computers.** Create, rename, import and registration answer `409 name_taken`, with suggestions (spec 03), when the directory has the name or an alias on another computer. Entries whose home is this computer are not counted, so recreate and overwrite still work. This is best effort: two computers that cannot see each other can both make `lola`. The directory finds such duplicates later, the Doctor shows them, and rule 3 refuses messages to that name until someone renames one. Nothing is renamed automatically.
+5. **A recreated agent keeps one identity.** It keeps its old key pair, so its address, key and DID stay the same. That is what AMP expects of an agent that keeps its name (spec 03: a new key for an existing name needs a key rotation).
+6. **The address list shows what is true.** `GET .../amp/addresses` lists `agentAddresses()`. `POST`, `PATCH` and `DELETE` answer `410`, on both the Next routes and the headless router. Addresses stored there before are shown read-only, with a note. A second address on the same provider waits for the AMP spec.
+7. **Every refusal is logged once**, with the sender, the `to` as given, the candidates and the resolver step. The Doctor counts these.
 
-## What this does not change
+## Not changed
 
-- The address format, how addresses are written, how a message moves between computers, and signatures.
-- An agent whose name is unique today (almost all of them) behaves the same.
+The address format, signatures, how a message moves between computers, and the 7-day retry. An agent whose name is unique behaves as before.
 
 ## Risk
 
-- A script or agent that sends to a short name ("crm") stops working when more than one agent ends in "-crm". The error says which names to use.
-- Rule 2 depends on the directory being up to date. A computer that has never connected to the others is not seen.
-- Rule 3 removes an API that some program could call. No caller is known.
+- A script or agent that sends to a short name such as `crm` stops working. Rollout step 1 shows who does this before anything is refused.
+- Rule 4 depends on the directory, so it cannot stop two computers that never meet from making the same name.
+- A rename leaves the old address unused. AMP holds a deleted name for 30 days (spec 03). Here, the directory tombstone does the same. That rule is unchanged.
+
+## Rollout, one PR each
+
+1. **Warn only:** log every delivery that a new rule would refuse, and every duplicate name. Release, then read the logs on our computers for a few days.
+2. Rules 1, 2 and 3, in every resolver together.
+3. Rule 5.
+4. Rule 4.
+5. Rules 6 and 7, finished.
 
 ## Tests
 
-- `lola` here and on another computer, and `pas-lola` here: the message goes to the exact `lola`.
-- Two agents end in `-crm`: a message to `crm` is refused, and the error names both.
-- Creating, importing or registering a name that a sleeping computer has (it is in the directory): refused.
-- `POST .../amp/addresses`: `410`. `GET` lists the real addresses.
-- Recreating a Docker agent: the new record has the new fingerprint, and the next registration and a signed message work.
+- `pas-lola` here and `lola` there: the message goes to `lola`. A message to `crm` with only `api-crm`: `404`, with `api-crm` suggested.
+- A forward to a computer whose own search would pick another agent: delivered to the id that was sent, or refused.
+- `lola` on two computers: refused, with both host addresses listed. A pending `lola` here does not hide an approved `lola` there.
+- `build` and `build_2` are two agents: chat and messages reach the right one.
+- Create, import, rename or register a name that a sleeping computer has: `409 name_taken`.
+- A recreated Docker agent: same fingerprint and DID, it can register again, and its next signed message is verified.
+- The address list: `GET` shows the real addresses. `POST` returns `410` on both route sets.
 
-## Order of work
+## Decisions for Juan
 
-Each rule is a separate PR, in this order: 1 (it can deliver to the wrong agent today), 4, 2, then 3.
+- Remove the last-part match completely (recommended, because AMP has no such rule), or keep it when only one agent on all the computers matches.
+- A recreated Docker agent keeps its old key (recommended), or gets a new key with a full key rotation.

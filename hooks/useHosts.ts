@@ -64,7 +64,10 @@ export function useHosts() {
       const delay = Math.min(1000 * Math.pow(2, attempt), MAX_RETRY_DELAY)
       retryAttemptsRef.current++
 
+      // One retry chain at a time: a failed refresh replaces the pending retry instead of starting another chain
+      clearTimeout(retryTimeoutRef.current)
       retryTimeoutRef.current = setTimeout(() => {
+        retryTimeoutRef.current = undefined
         fetchHosts()
       }, delay)
     } finally {
@@ -85,7 +88,7 @@ export function useHosts() {
   // Periodic refresh every 30s
   useEffect(() => {
     const interval = setInterval(() => {
-      fetchHosts()
+      if (!retryTimeoutRef.current) fetchHosts() // while a retry is pending, the retry chain does the fetching
     }, REFRESH_INTERVAL)
 
     return () => clearInterval(interval)

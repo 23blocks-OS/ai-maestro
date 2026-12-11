@@ -382,7 +382,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
           }).then(r => r.json()).catch(() => null)
           const failedPlugins = (picked?.results || []).filter((r: { installed: boolean }) => !r.installed)
           if (!picked || failedPlugins.length > 0) {
-            setCreationWarning(t('The agent was created, but {state} did not install. Add them from its profile.', { state: picked ? failedPlugins.map((r: { plugin: string; error?: string }) => `${r.plugin}${r.error ? ` (${r.error})` : ''}`).join(', ') : t('its skills') }))
+            setCreationWarning(t('The agent was created, but {skills} did not install. Add them from its profile.', { skills: picked ? failedPlugins.map((r: { plugin: string; error?: string }) => `${r.plugin}${r.error ? ` (${r.error})` : ''}`).join(', ') : t('its skills') }))
           }
         }
         if (data?.programStarted === false && data?.programError) {
@@ -817,7 +817,7 @@ function CreateForm({
           value={nameInput}
           onChange={(e) => onNameChange(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') onCreate() }}
-          placeholder={t('my-agent')}
+          placeholder="my-agent"
           autoFocus
           data-testid="create-name"
           className="w-full px-3 py-2 bg-gray-800 border border-gray-600 rounded-lg text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
@@ -850,7 +850,7 @@ function CreateForm({
         <FormSection title={t('Where it works')}>
           <div className="flex items-center justify-between gap-2 text-sm">
             <span className="text-gray-200 truncate" data-testid="create-folder">
-              {workingDirectory || t('~/agents/{name}', { name: name || '<name>' })}
+              {workingDirectory || `~/agents/${name || '<name>'}`}
               {!workingDirectory && <span className="text-gray-500">{' '}{t('(its own folder)')}</span>}
             </span>
             <button
@@ -933,12 +933,12 @@ function CreateFooter({ state, hosts, onCreate, skillPlugins }: { state: BubbleS
   const who = state.agentName || t('Your agent')
   const where = host?.isSelf ? t('this computer') : (host?.name || state.hostId || t('this computer'))
   const folder = state.workingDirectory || `~/agents/${state.agentName || '<name>'}`
-  const how = state.launch.modes.length > 0 && !isCloud ? `, ${MODE_SUMMARY[state.launch.permissionMode]}` : ''
+  const how = state.launch.modes.length > 0 && !isCloud ? `, ${t(MODE_SUMMARY[state.launch.permissionMode])}` : ''
   const reviewText = isCloud
-    ? t('{who} will run {name}, deployed to AWS ({RUNTIME_LABEL}).', { who, name: state.launch.selected.name, RUNTIME_LABEL: RUNTIME_LABEL[state.runtime] })
+    ? t('{who} will run {name}, deployed to AWS ({runtime}).', { who, name: state.launch.selected.name, runtime: t(RUNTIME_LABEL[state.runtime]) })
     : state.runtime === 'docker'
       ? t('{who} will run {name}{how}, in {folder}, in a Docker container on {where}.', { who, name: state.launch.selected.name, how, folder, where })
-      : t('{who} will run {name}{how}, in {folder} on {where}{state}.', { who, name: state.launch.selected.name, how, folder, where, state: skillPlugins.length > 0 ? t.n(skillPlugins.length, ', with the skill {map}', ', with the skills {map}', { map: skillPlugins.map(r => r.split('@')[0]).join(', ') }) : '' })
+      : t('{who} will run {name}{how}, in {folder} on {where}{skills}.', { who, name: state.launch.selected.name, how, folder, where, skills: skillPlugins.length > 0 ? t.n(skillPlugins.length, ', with the skill {names}', ', with the skills {names}', { names: skillPlugins.map(r => r.split('@')[0]).join(', ') }) : '' })
   const disabled = isEc2MissingRequired || !state.agentName
 
   return (
@@ -1032,9 +1032,9 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
                     <label className="text-xs text-gray-500 font-medium">{t('Bind Mounts')}</label>
                     {state.dockerMounts.map((mount, i) => (
                       <div key={i} className="flex gap-1 items-center">
-                        <input type="text" value={mount.hostPath} onChange={(e) => { const u = [...state.dockerMounts]; u[i] = { ...u[i], hostPath: e.target.value }; state.setDockerMounts(u) }} placeholder={t('/host/path')} className="flex-1 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                        <input type="text" value={mount.hostPath} onChange={(e) => { const u = [...state.dockerMounts]; u[i] = { ...u[i], hostPath: e.target.value }; state.setDockerMounts(u) }} placeholder="/host/path" className="flex-1 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                         <span className="text-gray-600 text-xs">:</span>
-                        <input type="text" value={mount.containerPath} onChange={(e) => { const u = [...state.dockerMounts]; u[i] = { ...u[i], containerPath: e.target.value }; state.setDockerMounts(u) }} placeholder={t('/container/path')} className="flex-1 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                        <input type="text" value={mount.containerPath} onChange={(e) => { const u = [...state.dockerMounts]; u[i] = { ...u[i], containerPath: e.target.value }; state.setDockerMounts(u) }} placeholder="/container/path" className="flex-1 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                         <button onClick={() => state.setDockerMounts(state.dockerMounts.filter((_, j) => j !== i))} className="text-gray-500 hover:text-red-400 text-xs px-1"><X className="w-3 h-3" /></button>
                       </div>
                     ))}
@@ -1046,7 +1046,7 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
                     <label className="text-xs text-gray-500 font-medium">{t('Environment Variables')}</label>
                     {state.dockerEnvVars.map((env, i) => (
                       <div key={i} className="flex gap-1 items-center">
-                        <input type="text" value={env.key} onChange={(e) => { const u = [...state.dockerEnvVars]; u[i] = { ...u[i], key: e.target.value }; state.setDockerEnvVars(u) }} placeholder={t('KEY')} className="w-28 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500 font-mono" />
+                        <input type="text" value={env.key} onChange={(e) => { const u = [...state.dockerEnvVars]; u[i] = { ...u[i], key: e.target.value }; state.setDockerEnvVars(u) }} placeholder="KEY" className="w-28 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500 font-mono" />
                         <span className="text-gray-600 text-xs">=</span>
                         <input type="text" value={env.value} onChange={(e) => { const u = [...state.dockerEnvVars]; u[i] = { ...u[i], value: e.target.value }; state.setDockerEnvVars(u) }} placeholder={t('value')} className="flex-1 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                         <button onClick={() => state.setDockerEnvVars(state.dockerEnvVars.filter((_, j) => j !== i))} className="text-gray-500 hover:text-red-400 text-xs px-1"><X className="w-3 h-3" /></button>
@@ -1074,16 +1074,16 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
                 <>
                   <div className="space-y-1">
                     <label className="text-xs text-gray-500 font-medium">{t('Domain *')}</label>
-                    <input type="text" value={state.cloudDomain} onChange={(e) => state.setCloudDomain(e.target.value)} placeholder={t('agent.example.com')} className="w-full px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                    <input type="text" value={state.cloudDomain} onChange={(e) => state.setCloudDomain(e.target.value)} placeholder="agent.example.com" className="w-full px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="text-xs text-gray-400">{t('SSL Email *')}</label>
-                      <input type="text" value={state.cloudSslEmail} onChange={(e) => state.setCloudSslEmail(e.target.value)} placeholder={t('admin@example.com')} className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                      <input type="text" value={state.cloudSslEmail} onChange={(e) => state.setCloudSslEmail(e.target.value)} placeholder="admin@example.com" className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     </div>
                     <div>
                       <label className="text-xs text-gray-400">{t('SSH Key Name *')}</label>
-                      <input type="text" value={state.cloudKeyName} onChange={(e) => state.setCloudKeyName(e.target.value)} placeholder={t('my-key')} className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                      <input type="text" value={state.cloudKeyName} onChange={(e) => state.setCloudKeyName(e.target.value)} placeholder="my-key" className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     </div>
                   </div>
                   <div>
@@ -1126,11 +1126,11 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
                     <label className="text-xs text-gray-500 font-medium">{t('API Keys (optional)')}</label>
                     {state.launch.selected.kind === 'claude' && <div>
                       <label className="text-xs text-gray-400">{t('Anthropic API Key')}</label>
-                      <input type="password" value={state.cloudAnthropicKey} onChange={(e) => state.setCloudAnthropicKey(e.target.value)} placeholder={t('sk-ant-...')} className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                      <input type="password" value={state.cloudAnthropicKey} onChange={(e) => state.setCloudAnthropicKey(e.target.value)} placeholder="sk-ant-..." className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     </div>}
                     <div>
                       <label className="text-xs text-gray-400">{t('GitHub Token')}</label>
-                      <input type="password" value={state.cloudGithubToken} onChange={(e) => state.setCloudGithubToken(e.target.value)} placeholder={t('ghp_...')} className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                      <input type="password" value={state.cloudGithubToken} onChange={(e) => state.setCloudGithubToken(e.target.value)} placeholder="ghp_..." className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     </div>
                   </div>
                 </>

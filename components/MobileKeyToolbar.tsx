@@ -131,7 +131,7 @@ export default function MobileKeyToolbar({ onSendKey, visible }: MobileKeyToolba
           onClick={() => sendKey(KEY_ESC, false)}
           className={`${keyClass} px-2.5 py-2 rounded-lg transition-all select-none touch-manipulation`}
         >
-          {t('Esc')}
+          Esc
         </button>
 
         {/* Tab */}
@@ -139,17 +139,17 @@ export default function MobileKeyToolbar({ onSendKey, visible }: MobileKeyToolba
           onClick={() => sendKey(KEY_TAB, false)}
           className={`${keyClass} px-2.5 py-2 rounded-lg transition-all select-none touch-manipulation`}
         >
-          {t('Tab')}
+          Tab
         </button>
 
         {/* Shift+Tab: a phone keyboard has no Shift+Tab */}
         <button
           onClick={() => sendKey(KEY_SHIFT_TAB, false)}
-          aria-label={t('Shift+Tab')}
+          aria-label="Shift+Tab"
           title={t('Shift+Tab: change mode')}
           className={`${keyClass} px-2.5 py-2 rounded-lg transition-all select-none touch-manipulation`}
         >
-          {t('⇧Tab')}
+          ⇧Tab
         </button>
 
         {/* Ctrl modifier */}
@@ -157,7 +157,7 @@ export default function MobileKeyToolbar({ onSendKey, visible }: MobileKeyToolba
           onClick={() => toggleModifier('ctrl', ctrlState, setCtrlState, ctrlLastTap)}
           className={`${modifierClass(ctrlState)} border px-2 py-2 rounded-lg transition-all select-none touch-manipulation`}
         >
-          {t('Ctrl{state}', { state: ctrlState === 'locked' ? ' *' : ctrlState === 'once' ? ' .' : '' })}
+          Ctrl{ctrlState === 'locked' ? ' *' : ctrlState === 'once' ? ' .' : ''}
         </button>
 
         {/* Alt modifier */}
@@ -165,7 +165,7 @@ export default function MobileKeyToolbar({ onSendKey, visible }: MobileKeyToolba
           onClick={() => toggleModifier('alt', altState, setAltState, altLastTap)}
           className={`${modifierClass(altState)} border px-2 py-2 rounded-lg transition-all select-none touch-manipulation`}
         >
-          {t('Alt{state}', { state: altState === 'locked' ? ' *' : altState === 'once' ? ' .' : '' })}
+          Alt{altState === 'locked' ? ' *' : altState === 'once' ? ' .' : ''}
         </button>
 
         {/* Spacer */}
@@ -181,8 +181,8 @@ export default function MobileKeyToolbar({ onSendKey, visible }: MobileKeyToolba
 
         {/* Page Up/Down */}
         <div className="flex flex-col gap-0.5 ml-1">
-          <RepeatKey label={t('PgU')} seq={KEY_PGUP} className="px-1.5 py-0.5 text-[10px]" />
-          <RepeatKey label={t('PgD')} seq={KEY_PGDN} className="px-1.5 py-0.5 text-[10px]" />
+          <RepeatKey label="PgU" seq={KEY_PGUP} className="px-1.5 py-0.5 text-[10px]" />
+          <RepeatKey label="PgD" seq={KEY_PGDN} className="px-1.5 py-0.5 text-[10px]" />
         </div>
       </div>
     </div>

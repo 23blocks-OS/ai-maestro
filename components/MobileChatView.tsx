@@ -1165,7 +1165,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
             title={t('Change mode (Shift+Tab)')}
             className="flex-shrink-0 px-2 py-2 rounded-xl text-xs font-medium text-gray-400 hover:text-gray-200 hover:bg-gray-800 disabled:opacity-30 transition-colors"
           >
-            {t('⇧Tab')}
+            ⇧Tab
           </button>
           <textarea
             ref={textareaRef}

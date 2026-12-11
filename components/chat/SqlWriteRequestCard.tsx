@@ -90,7 +90,7 @@ export default function SqlWriteRequestCard({ agentId, request, onDone }: Props)
           <div className="text-[11px] mb-2 space-y-1" aria-label={t('What changes')}>
             {request.diff.map((d, i) => (
               <div key={i} className="rounded-md bg-gray-950/60 border border-gray-700 px-2 py-1 font-mono break-words text-gray-200">
-                <span className="text-amber-300">{d.type}</span>{d.key ? t(' (key {key})', { key: d.key }) : ''}: {d.text}
+                <span className="text-amber-300">{d.type}</span>{d.key ? ` ${t('(key {key})', { key: d.key })}` : ''}: {d.text}
               </div>
             ))}
             {request.moreRows > 0 && <div className="text-amber-200/70">{t.n(request.moreRows, '… and {n} more row', '… and {n} more rows')}</div>}

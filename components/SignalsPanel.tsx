@@ -29,7 +29,7 @@ export default function SignalsPanel({ agents }: { agents: SignalsAgent[] }) {
     <div className="relative h-24 flex-shrink-0 border-b border-sidebar-border bg-[#05070b]">
       <iframe ref={frame} onLoad={send} src="/signals?embed=1&feed=parent" title={t('Agent signals')} className="w-full h-full border-0 pointer-events-none" tabIndex={-1} />
       <div className="absolute inset-x-0 bottom-1 text-center text-[11px] text-[#8fa3b8] pointer-events-none">
-        {working || needsYou ? t('{working} working{state}', { working, state: needsYou ? t.n(needsYou, ' · {n} needs you', ' · {n} need you') : '' }) : t('nothing working')}
+        {working || needsYou ? t('{n} working', { n: working }) + (needsYou ? ` · ${t.n(needsYou, '{n} needs you', '{n} need you')}` : '') : t('nothing working')}
       </div>
       <a href="/signals" target="_blank" rel="noopener" className="absolute inset-0" title={t('Agent signals: open full screen')} aria-label={t('Agent signals: open full screen')} />
     </div>

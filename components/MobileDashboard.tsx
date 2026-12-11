@@ -399,7 +399,7 @@ export default function MobileDashboard({
             }`}
           >
             <Server className="w-5 h-5 mb-0.5" />
-            <span className="text-xs font-medium">{t('Hosts')}</span>
+            <span className="text-xs font-medium">{t('Hosts||tab')}</span>
           </button>
         </div>
       </nav>

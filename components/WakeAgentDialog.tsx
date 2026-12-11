@@ -179,7 +179,7 @@ export default function WakeAgentDialog({
                   </p>
                 )}
                 <p className={`text-[11px] mb-3 ${modes.length > 0 && permissionMode === 'fullAutonomy' ? 'text-red-300' : 'text-zinc-500'}`} data-testid="wake-summary">
-                  {selectedId === 'current' ? t('{displayName} will keep running {defaultProgram}.', { displayName, defaultProgram }) : t('{displayName} will start {name}{state}.', { displayName, name: selected.name, state: modes.length > 0 ? `, ${MODE_SUMMARY[permissionMode]}` : '' })}
+                  {selectedId === 'current' ? t('{displayName} will keep running {defaultProgram}.', { displayName, defaultProgram }) : t('{displayName} will start {tool}.', { displayName, tool: selected.name + (modes.length > 0 ? `, ${t(MODE_SUMMARY[permissionMode])}` : '') })}
                 </p>
                 <div className="flex items-center justify-end gap-3">
                   <button onClick={onClose} className="px-4 py-2 text-sm font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-700 rounded-lg transition-colors">

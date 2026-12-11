@@ -221,7 +221,7 @@ function PreparingAnimation() {
     { icon: Terminal, label: t('Terminal'), delay: 0 },
     { icon: Code, label: t('Editor'), delay: 0.2 },
     { icon: Folder, label: t('Files'), delay: 0.4 },
-    { icon: GitBranch, label: t('Git'), delay: 0.6 },
+    { icon: GitBranch, label: 'Git', delay: 0.6 },
   ]
 
   return (

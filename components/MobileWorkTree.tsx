@@ -282,9 +282,9 @@ export default function MobileWorkTree({
     const diffHours = Math.floor(diffMs / 3600000)
     const diffDays = Math.floor(diffMs / 86400000)
 
-    if (diffMins < 60) return t('{diffMins}m ago', { diffMins })
-    if (diffHours < 24) return t('{diffHours}h ago', { diffHours })
-    if (diffDays < 7) return t('{diffDays}d ago', { diffDays })
+    if (diffMins < 60) return t('{n}m ago', { n: diffMins })
+    if (diffHours < 24) return t('{n}h ago', { n: diffHours })
+    if (diffDays < 7) return t('{n}d ago', { n: diffDays })
     return date.toLocaleDateString(getT().locale())
   }
 

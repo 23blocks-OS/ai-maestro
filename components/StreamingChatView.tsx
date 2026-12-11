@@ -308,7 +308,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
         status={!connected ? t('Connecting…') : undefined}
         actions={
           <span className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-amber-400/70 border border-amber-400/30 rounded px-1.5 py-0.5" title={t('Streaming mode is experimental')}>
-            <Zap className="w-3 h-3" />{' '}{t('PoC')}
+            <Zap className="w-3 h-3" />{' '}{'PoC'}
           </span>
         }
       />

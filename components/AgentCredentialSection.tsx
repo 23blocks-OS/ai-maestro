@@ -73,7 +73,7 @@ export default function AgentCredentialSection({ agentId, baseUrl, value, onChan
       )}
       {kind === 'config-dir' && (
         <label className="block text-xs text-gray-400">{t('Folder')}
-          <input className={`${input} mt-1 font-mono`} value={value?.dir || ''} placeholder={t('/Users/you/.claude-other')} onChange={e => set({ dir: e.target.value.trim() })} />
+          <input className={`${input} mt-1 font-mono`} value={value?.dir || ''} placeholder="/Users/you/.claude-other" onChange={e => set({ dir: e.target.value.trim() })} />
         </label>
       )}
       <label className="block text-xs text-gray-400">{t('Whose account or plan this is (shown to people, optional)')}

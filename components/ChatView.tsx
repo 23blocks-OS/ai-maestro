@@ -985,7 +985,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         return (
           <div className="px-3 pb-3">
             <div className="text-xs font-mono bg-gray-950/50 px-2 py-1.5 rounded text-yellow-300">
-              /{input.pattern || ''}/{input.path ? t(' in {path}', { path: input.path }) : ''}
+              /{input.pattern || ''}/{input.path ? ` ${t('in {path}', { path: input.path })}` : ''}
             </div>
           </div>
         )

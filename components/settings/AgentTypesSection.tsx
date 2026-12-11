@@ -173,7 +173,7 @@ export default function AgentTypesSection() {
       <section className="space-y-2">
         <h2 className="text-sm font-medium text-gray-300">{t('Add a type')}</h2>
         <div className="flex flex-col md:flex-row gap-2">
-          <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder={t('https://github.com/acme/acme-voice-type.git or git@github.com:acme/acme-voice-type.git')} className="flex-1 min-w-0 px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 placeholder-gray-500" />
+          <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/acme/acme-voice-type.git or git@github.com:acme/acme-voice-type.git" className="flex-1 min-w-0 px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 placeholder-gray-500" />
           <input value={ref} onChange={(e) => setRef(e.target.value)} placeholder={t('Branch, tag or commit (optional)')} className="md:w-56 px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-100 placeholder-gray-500" />
           <button type="button" onClick={add} disabled={!repo.trim() || !!busy} className="flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-blue-600 text-sm text-white disabled:opacity-50">
             <Plus className="w-4 h-4" /> {busy === 'add' ? t('Adding…') : t('Add type')}

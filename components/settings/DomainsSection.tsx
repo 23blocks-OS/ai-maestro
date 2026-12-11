@@ -310,7 +310,7 @@ export default function DomainsSection() {
                       setError(null)
                     }
                   }}
-                  placeholder={t('example.com')}
+                  placeholder="example.com"
                   className="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all font-mono"
                   autoFocus
                 />

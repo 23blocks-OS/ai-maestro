@@ -30,7 +30,7 @@ export default function HostCapabilitiesRow({ caps }: { caps: HostCapabilities |
         {Object.entries(caps.capabilities).map(([name, c]) => (
           <li
             key={name}
-            title={`${t(FULL[name] || name)}: ${c.can ? t('yes') : t('no')}, ${c.why}${c.byOperator ? t(' (set by the operator)') : ''}`}
+            title={`${t(FULL[name] || name)}: ${c.can ? t('yes') : t('no')}, ${c.why}${c.byOperator ? ` ${t('(set by the operator)')}` : ''}`}
             className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded border ${c.can ? 'bg-green-500/10 border-green-500/30 text-green-400' : 'bg-gray-500/10 border-gray-600/40 text-gray-500'}`}
           >
             {c.can ? <Check className="w-3 h-3" aria-hidden /> : <X className="w-3 h-3" aria-hidden />}

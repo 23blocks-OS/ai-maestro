@@ -132,12 +132,12 @@ export default function AboutSection() {
               <Cpu className="w-4 h-4 text-blue-400" />
               <span className="text-sm font-medium text-gray-400">{t('Platform')}</span>
             </div>
-            <p className="text-lg font-semibold text-white">{systemInfo.platform || t('macOS')}</p>
+            <p className="text-lg font-semibold text-white">{systemInfo.platform || 'macOS'}</p>
           </div>
           <div className="p-4 bg-gray-800/30 border border-gray-700 rounded-lg">
             <div className="flex items-center gap-2 mb-2">
               <Package className="w-4 h-4 text-blue-400" />
-              <span className="text-sm font-medium text-gray-400">{t('Node.js')}</span>
+              <span className="text-sm font-medium text-gray-400">Node.js</span>
             </div>
             <p className="text-lg font-semibold text-white">{systemInfo.nodeVersion || 'v20.x'}</p>
           </div>
@@ -192,7 +192,7 @@ export default function AboutSection() {
           className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
         >
           <Twitter className="w-5 h-5" />
-          <span className="text-sm font-medium">{t('Twitter')}</span>
+          <span className="text-sm font-medium">Twitter</span>
         </a>
         <a
           href="https://23blocks.com"

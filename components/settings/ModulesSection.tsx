@@ -53,7 +53,7 @@ export default function ModulesSection() {
     setBusy(true); setError(null); setAdded(null)
     try {
       const d = await call('/api/modules', { method: 'POST', body: JSON.stringify({ repo: repo.trim(), ...(ref.trim() ? { ref: ref.trim() } : {}) }) })
-      setAdded(t('{name} {version} added at {string}. Restart AI Maestro to load it.', { name: d.name, version: d.version, string: String(d.commit).slice(0, 7) }))
+      setAdded(t('{name} {version} added at {commit}. Restart AI Maestro to load it.', { name: d.name, version: d.version, commit: String(d.commit).slice(0, 7) }))
       setRepo(''); setRef('')
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
@@ -68,7 +68,7 @@ export default function ModulesSection() {
         : await fetch('/api/modules/package', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: pkgUrl.trim() }) })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(d.message || d.error || t('HTTP {status}', { status: r.status }))
-      setAdded(t('{name} {version} {state}, signed by {name2}. Restart AI Maestro to load it.', { name: d.name, version: d.version, state: d.updated ? t('updated') : t('added'), name2: d.publisher?.name || d.publisher?.id }))
+      setAdded(t(d.updated ? '{name} {version} updated, signed by {publisher}. Restart AI Maestro to load it.' : '{name} {version} added, signed by {publisher}. Restart AI Maestro to load it.', { name: d.name, version: d.version, publisher: d.publisher?.name || d.publisher?.id }))
       setPkgUrl('')
       await load()
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
@@ -120,7 +120,7 @@ export default function ModulesSection() {
             <div className="flex items-start gap-2">
               {m.loaded ? <CheckCircle2 className="w-4 h-4 mt-0.5 text-green-400 flex-shrink-0" aria-label={t('loaded')} /> : <XCircle className="w-4 h-4 mt-0.5 text-red-400 flex-shrink-0" aria-label={t('not loaded')} />}
               <div className="min-w-0">
-                <p className="text-sm text-gray-100">{m.label} <span className="text-gray-500">({m.name}{m.version ? ` ${m.version}` : ''}{m.commit ? t(' at {commit}', { commit: m.commit.slice(0, 7) }) : ''})</span></p>
+                <p className="text-sm text-gray-100">{m.label} <span className="text-gray-500">({m.name}{m.version ? ` ${m.version}` : ''}{m.commit ? ` ${t('at {commit}', { commit: m.commit.slice(0, 7) })}` : ''})</span></p>
                 {m.description && <p className="text-xs text-gray-400">{m.description}</p>}
                 {m.license && <p className="text-xs text-gray-500">{t('Licence: {license}', { license: m.license })}</p>}
                 {m.package && <p className="text-xs text-gray-500">{t('From a package signed by {publisher} (version {version}). A newer package updates it.', { publisher: m.package.publisher, version: m.package.version })}</p>}
@@ -183,7 +183,7 @@ export default function ModulesSection() {
 
       <section className="space-y-2">
         <h2 className="text-sm font-medium text-gray-300">{t('Add a module')}</h2>
-        <p className="text-xs text-gray-500">{rich(t('The public list of modules: {a} (listed is not a security review). From a git repo with aimaestro-module.json at its root. It is pinned to the commit it was added at (updating AI Maestro does not move it; Check for update does), its packages are installed without install scripts, and it loads when AI Maestro restarts.'), { a: <a href="https://github.com/23blocks-OS/aimaestro-modules" target="_blank" rel="noreferrer" className="text-blue-400 hover:underline">{t('23blocks-OS/aimaestro-modules')}</a> })}</p>
+        <p className="text-xs text-gray-500">{rich(t('The public list of modules: {a} (listed is not a security review). From a git repo with aimaestro-module.json at its root. It is pinned to the commit it was added at (updating AI Maestro does not move it; Check for update does), its packages are installed without install scripts, and it loads when AI Maestro restarts.'), { a: <a href="https://github.com/23blocks-OS/aimaestro-modules" target="_blank" rel="noreferrer" className="text-blue-400 hover:underline">23blocks-OS/aimaestro-modules</a> })}</p>
         <div className="flex flex-wrap gap-2">
           <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/acme/acme-module" aria-label={t('Module repo')} className="flex-1 min-w-[16rem] px-3 py-1.5 text-sm rounded bg-gray-950 border border-gray-700 text-gray-100" />
           <input value={ref} onChange={(e) => setRef(e.target.value)} placeholder={t('branch, tag or commit (optional)')} aria-label={t('Ref')} className="w-56 px-3 py-1.5 text-sm rounded bg-gray-950 border border-gray-700 text-gray-100" />

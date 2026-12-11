@@ -53,7 +53,7 @@ export default function AttentionPage() {
         <h1 className="text-sm font-medium">{t('Attention')}</h1>
         <span className="text-xs text-gray-500">{t('what needs you, longest waiting first')}</span>
         <div className="flex-1" />
-        <span className="text-[10px] text-gray-600 bg-gray-800 rounded-full px-2 py-0.5" data-testid="attention-count">{items.length} {items.length === 1 ? t('item') : t('items')}</span>
+        <span className="text-[10px] text-gray-600 bg-gray-800 rounded-full px-2 py-0.5" data-testid="attention-count">{t.n(items.length, '{n} item', '{n} items')}</span>
       </header>
 
       {down.length > 0 && (

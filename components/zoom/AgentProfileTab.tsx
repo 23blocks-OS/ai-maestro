@@ -507,7 +507,7 @@ export default function AgentProfileTab({ agent: initialAgent, hostUrl, onClose 
                       <div>
                         <div className="text-sm font-semibold text-gray-100">{t('Local Deployment')}</div>
                         <div className="text-xs text-gray-400 mt-0.5">
-                          {agent.deployment.local?.hostname || t('localhost')} • {agent.deployment.local?.platform || t('unknown')}
+                          {agent.deployment.local?.hostname || 'localhost'} • {agent.deployment.local?.platform || t('unknown')}
                         </div>
                       </div>
                     </>

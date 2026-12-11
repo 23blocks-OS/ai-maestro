@@ -136,7 +136,7 @@ export default function MemorySection() {
 
         <div>
           <label className="block text-sm font-medium text-gray-300 mb-1">{t('Model')}</label>
-          <input className={inputClass} value={model} onChange={e => setModel(e.target.value)} placeholder={t('jev-latest')} />
+          <input className={inputClass} value={model} onChange={e => setModel(e.target.value)} placeholder="jev-latest" />
         </div>
 
         <div>

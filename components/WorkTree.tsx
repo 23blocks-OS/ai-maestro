@@ -315,9 +315,9 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
     const hours = Math.floor(minutes / 60)
     const days = Math.floor(hours / 24)
 
-    if (days > 0) return t('{days}d ago', { days })
-    if (hours > 0) return t('{hours}h ago', { hours })
-    if (minutes > 0) return t('{minutes}m ago', { minutes })
+    if (days > 0) return t('{n}d ago', { n: days })
+    if (hours > 0) return t('{n}h ago', { n: hours })
+    if (minutes > 0) return t('{n}m ago', { n: minutes })
     return t('just now')
   }
 

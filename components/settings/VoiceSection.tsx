@@ -45,7 +45,7 @@ export default function VoiceSection() {
         <div className="bg-gray-900/50 border border-gray-800 rounded-lg p-4 space-y-3">
           <label className="block text-xs text-gray-400">{t('Host')}
             <select value={picked.hostId} onChange={e => setHostId(e.target.value)} className="ml-2 text-xs bg-gray-800 text-gray-100 rounded px-2 py-1">
-              {voiceHosts.map(h => <option key={h.hostId} value={h.hostId}>{h.hostName}{h.ready ? '' : t(' (speaker model not installed)')}</option>)}
+              {voiceHosts.map(h => <option key={h.hostId} value={h.hostId}>{h.hostName}{h.ready ? '' : ` ${t('(speaker model not installed)')}`}</option>)}
             </select>
           </label>
           {!picked.ready && <div className="text-xs text-amber-300">{t('This host cannot make voiceprints yet: run scripts/install-voice.sh there.')}</div>}

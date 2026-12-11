@@ -44,7 +44,7 @@ export default function ReactionBar({ reactions = [], onToggle }: {
         <button
           key={emoji}
           onClick={() => { setPicking(false); onToggle(emoji) }}
-          aria-label={t('React: {REACTIONS}', { REACTIONS: REACTIONS[emoji] })}
+          aria-label={t('React: {name}', { name: REACTIONS[emoji] })}
           title={REACTIONS[emoji]}
           className="px-1.5 py-0.5 rounded-full text-sm hover:bg-gray-700 transition-colors"
         >

@@ -34,7 +34,7 @@ const NAME_KEY = 'aimaestro.approvals.name'
 function minutesLeft(iso: string): string {
   const t = getT()
   const m = Math.round((Date.parse(iso) - Date.now()) / 60_000)
-  return m <= 0 ? 'expiring' : m < 60 ? t('{m} min left', { m }) : t('{round} h left', { round: Math.round(m / 60) })
+  return m <= 0 ? t('expiring') : m < 60 ? t('{n} min left', { n: m }) : t('{n} h left', { n: Math.round(m / 60) })
 }
 
 export default function ApprovalsSection() {

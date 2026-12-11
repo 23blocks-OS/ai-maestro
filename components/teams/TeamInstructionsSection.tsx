@@ -62,7 +62,7 @@ export default function TeamInstructionsSection({ instructions: initialInstructi
       <textarea
         value={instructions}
         onChange={e => handleChange(e.target.value)}
-        placeholder={t('# Team Instructions&#10;&#10;Write guidelines for how agents in this team should collaborate, communicate, and coordinate their work...&#10;&#10;## Coding Standards&#10;&#10;## Communication Protocol&#10;&#10;## Key Resources')}
+        placeholder={t('# Team Instructions\n\nWrite guidelines for how agents in this team should collaborate, communicate, and coordinate their work...\n\n## Coding Standards\n\n## Communication Protocol\n\n## Key Resources')}
         className="flex-1 bg-transparent text-gray-200 text-sm p-6 focus:outline-none resize-none font-mono leading-relaxed placeholder:text-gray-600"
       />
 

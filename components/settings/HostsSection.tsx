@@ -406,7 +406,7 @@ export default function HostsSection() {
               </div>
               <p className="text-xl font-mono text-blue-300 mb-2">{organizationInfo.organization}</p>
               <p className="text-xs text-gray-500">
-                {rich(t('Set by {span} on '), { span: <span className="text-gray-400">{organizationInfo.setBy}</span> })}
+                {rich(t('Set by {name} on '), { name: <span className="text-gray-400">{organizationInfo.setBy}</span> })}
                 <span className="text-gray-400">{formatDate(organizationInfo.setAt)}</span>
               </p>
               <p className="text-xs text-gray-600 mt-2">
@@ -566,7 +566,7 @@ export default function HostsSection() {
                     {typeof hostSessionCounts[host.id] === 'number' && (
                       <div className="flex items-center gap-1.5">
                         <Users className="w-3.5 h-3.5" />
-                        <span>{hostSessionCounts[host.id]} {hostSessionCounts[host.id] === 1 ? t('session') : t('sessions')}</span>
+                        <span>{t.n(hostSessionCounts[host.id], '{n} session', '{n} sessions')}</span>
                       </div>
                     )}
 
@@ -807,7 +807,7 @@ function AddHostWizard({
                   type="text"
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
-                  placeholder={t('http://100.80.12.6:23000 or 192.168.1.10:23000')}
+                  placeholder="http://100.80.12.6:23000 or 192.168.1.10:23000"
                   className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                   autoFocus
                   onKeyDown={(e) => {

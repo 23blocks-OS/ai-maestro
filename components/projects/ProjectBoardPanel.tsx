@@ -44,7 +44,7 @@ export default function ProjectBoardPanel({ project, agents, onChanged, onDelete
       <div className="flex items-center gap-3 px-4 py-2.5 border-b border-gray-800 flex-shrink-0 flex-wrap">
         <h2 className="text-sm font-medium text-white truncate">{project.name}</h2>
         <span className="text-[10px] text-gray-500 bg-gray-800 rounded-full px-2 py-0.5" title={t('The host that stores this project')}>{project.hostName}</span>
-        <span className="text-xs text-gray-500">{t('Owner: {state}', { state: owner ? (owner.label || owner.name) : project.ownerAgentId ? project.ownerAgentId.slice(0, 8) : t('nobody') })}</span>
+        <span className="text-xs text-gray-500">{t('Owner: {name}', { name: owner ? (owner.label || owner.name) : project.ownerAgentId ? project.ownerAgentId.slice(0, 8) : t('nobody') })}</span>
         <div className="flex-1" />
         <select
           value={project.status}

@@ -120,7 +120,7 @@ export function ManagerSection({ view, onGo, onSave }: {
           {view.reports.slice(0, 4).map((r, i) => (
             <span key={r.id}>{i > 0 ? ', ' : ''}<button onClick={() => onGo(r.id)} className="hover:text-teal-300">{r.name}</button></span>
           ))}
-          {view.reports.length > 4 ? t(' and {n} more', { n: view.reports.length - 4 }) : ''}
+          {view.reports.length > 4 ? ` ${t('and {n} more', { n: view.reports.length - 4 })}` : ''}
         </p>
       )}
     </div>

@@ -153,10 +153,10 @@ export function VersionChecker() {
               <div className="border-t border-gray-700 pt-4">
                 <h3 className="text-sm font-medium text-white mb-2">{t('How to update:')}</h3>
                 <div className="bg-gray-800 rounded p-3 font-mono text-sm text-gray-300">
-                  <p className="text-gray-500 mb-2">{t('# Navigate to AI Maestro directory')}</p>
-                  <p>{t('cd /path/to/ai-maestro')}</p>
-                  <p className="text-gray-500 mt-2 mb-2">{t('# Pull latest and update')}</p>
-                  <p>{t('./update-aimaestro.sh')}</p>
+                  <p className="text-gray-500 mb-2"># Navigate to AI Maestro directory</p>
+                  <p>cd /path/to/ai-maestro</p>
+                  <p className="text-gray-500 mt-2 mb-2"># Pull latest and update</p>
+                  <p>./update-aimaestro.sh</p>
                 </div>
               </div>
 

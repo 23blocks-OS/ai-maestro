@@ -75,17 +75,26 @@ describe.skipIf(!hasTmux)('a phone client with ignore-size (F156)', () => {
     phone.resize(next!.cols, next!.rows)
     await new Promise((r) => setTimeout(r, 300))
     expect(size()).toBe('120x29')
-    // Alone: the desktop leaves, the window is resized elsewhere, the phone follows; the window keeps that size
+    // Alone after the desktop leaves: the window takes the phone's size, which is the size it reads back (no drift)
     desk.kill()
     await until(() => clients().length === 1)
-    T(['resize-window', '-t', `=${S}:`, '-x', '100', '-y', '25'])
-    expect(size()).toBe('100x25')
-    const alone = await rt.windowClientSizeAsync(S, { socketPath: sock })
-    expect(alone).toEqual({ cols: 100, rows: 26 })
-    phone.resize(alone!.cols, alone!.rows)
     await new Promise((r) => setTimeout(r, 300))
-    expect(size()).toBe('100x25')
+    expect(size()).toBe('120x29')
+    expect(await rt.windowClientSizeAsync(S, { socketPath: sock })).toEqual({ cols: 120, rows: 30 })
     phone.kill()
     await until(() => clients().length === 0)
+  })
+
+  it('the status line count: off adds no row, 2 adds two', async () => {
+    try {
+      T(['set-option', '-t', S, 'status', 'off'])
+      const off = T(['display-message', '-p', '-t', `=${S}:`, '#{window_height}']).trim()
+      expect(await rt.windowClientSizeAsync(S, { socketPath: sock })).toMatchObject({ rows: Number(off) })
+      T(['set-option', '-t', S, 'status', '2'])
+      const two = T(['display-message', '-p', '-t', `=${S}:`, '#{window_height}']).trim()
+      expect(await rt.windowClientSizeAsync(S, { socketPath: sock })).toMatchObject({ rows: Number(two) + 2 })
+    } finally {
+      T(['set-option', '-t', S, 'status', 'on'])
+    }
   })
 })

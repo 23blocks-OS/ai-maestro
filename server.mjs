@@ -1694,7 +1694,7 @@ async function attachOwnTerminal(ws, sessionName, socketPath) {
     busy = false
     if (!next || ws.readyState !== 1 || (next.cols === current.cols && next.rows === current.rows)) return
     current = next
-    ws.send(JSON.stringify({ type: 'fixed-size', ...next })) // before the redraw, so the page is at the new size
+    try { ws.send(JSON.stringify({ type: 'fixed-size', ...next })) } catch { return } // before the redraw, so the page is at the new size
     try { ptyProcess.resize(next.cols, next.rows) } catch { /* exited */ }
   }, 2000)
   const detach = () => { clearInterval(follow); try { ptyProcess.kill() } catch { /* already gone */ } }

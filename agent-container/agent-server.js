@@ -867,7 +867,7 @@ async function createAgentServer(cfg) {
     // so it never changes the window for the others. It is told the size and its resize messages are dropped.
     // It follows the window: a viewer that resizes it resizes the phone's client too, with a new fixed-size.
     const windowSize = async () => {
-      const out = await tmux(['display-message', '-p', '-t', `=${sessionKey}:`, '#{window_width} #{window_height} #{status}']).catch(() => '')
+      const out = await tmux(['display-message', '-p', '-t', `=${sessionKey}:`, '#{window_width} #{window_height} #{status}'], { timeout: 2000 }).catch(() => '')
       const [w, h, status] = String(out).trim().split(/\s+/)
       // The client's rows are the window's plus the status line(s): status is off, on (1) or a number
       const bar = status === 'off' ? 0 : status === 'on' ? 1 : (Number(status) || 0)

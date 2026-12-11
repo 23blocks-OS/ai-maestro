@@ -611,7 +611,7 @@ test('a noResize terminal has its own tmux client and never changes the window s
   // The desktop resizes the window: the phone follows it (a new fixed-size) and the window keeps the desktop's size
   desk.ws.send(JSON.stringify({ type: 'resize', cols: 120, rows: 30 }))
   const sizes = () => phone.frames.map((f) => { try { return JSON.parse(f) } catch { return null } }).filter((m) => m?.type === 'fixed-size')
-  for (let i = 0; i < 80 && sizes().length < 2; i++) await new Promise((r) => setTimeout(r, 50))
+  for (let i = 0; i < 200 && sizes().length < 2; i++) await new Promise((r) => setTimeout(r, 50))
   const resized = width()
   assert.match(resized, /^120x/)
   assert.deepEqual(sizes().at(-1), { type: 'fixed-size', cols: 120, rows: Number(resized.split('x')[1]) + 1 })

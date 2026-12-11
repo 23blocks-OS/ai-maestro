@@ -159,12 +159,11 @@ export async function triggerSubconsciousAction(
     }
 
     case 'index': {
-      console.log(`[Agent ${agentId.substring(0, 8)}] Manual indexing triggered`)
       return {
         data: {
-          success: true,
+          success: false,
           action: 'index',
-          message: 'Indexing will run on next interval'
+          message: 'Nothing was started: indexing cannot be started by hand. It runs by itself while the agent\'s subconscious runs.'
         },
         status: 200
       }

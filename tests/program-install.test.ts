@@ -99,6 +99,17 @@ describe('startInstall', () => {
   })
 })
 
+describe('programInstallRequest on this host', () => {
+  it('busy: keeps the error and message, with the running job', async () => {
+    let end = () => {}
+    const r = await startInstall({ tool: 'codex' }, deps({ run: () => new Promise(done => { end = () => done({ ok: true, output: '' }) }) }))
+    const busy = await programInstallRequest('POST', null, { tool: 'gemini' })
+    expect(busy).toMatchObject({ status: 409, data: { error: 'busy', message: expect.stringContaining('codex is being installed'), job: { tool: 'codex' } } })
+    end()
+    await r.data!.wait
+  })
+})
+
 describe('programInstallRequest for another host', () => {
   it('refuses an address that is not a configured host', async () => {
     expect((await programInstallRequest('POST', 'http://evil.test', { tool: 'codex' })).status).toBe(400)

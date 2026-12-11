@@ -105,6 +105,7 @@ vi.mock('@/lib/types/amp', async () => {
 
 import {
   getHealthStatus,
+  sendReadReceipt,
   getProviderInfo,
   listPendingMessages,
   acknowledgePendingMessage,
@@ -159,6 +160,16 @@ function mockUnauthenticated() {
 // ============================================================================
 // GET /api/v1/health
 // ============================================================================
+
+describe('sendReadReceipt', () => {
+  it('receipt_sent is true only when the sender got it', async () => {
+    mockAmpAuth.authenticateRequest.mockReturnValue({ authenticated: true, agentId: 'a1', address: 'me@testorg.aimaestro.local' })
+    expect((await sendReadReceipt('Bearer k', 'msg_1', 'you@x')).data).toMatchObject({ receipt_sent: false, delivered_via: 'none' })
+    expect((await sendReadReceipt('Bearer k', 'msg_1')).data).toMatchObject({ receipt_sent: false })
+    mockAmpWebSocket.deliverViaWebSocket.mockReturnValueOnce(true)
+    expect((await sendReadReceipt('Bearer k', 'msg_1', 'you@x')).data).toMatchObject({ receipt_sent: true, delivered_via: 'websocket' })
+  })
+})
 
 describe('getHealthStatus', () => {
   it('returns healthy with agent count', () => {

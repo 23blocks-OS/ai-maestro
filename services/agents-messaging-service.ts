@@ -43,9 +43,6 @@ import type { Message } from '@/lib/messageQueue'
 import {
   getAgent,
   getAgentAMPAddresses,
-  addAMPAddress,
-  removeAMPAddress,
-  updateAMPAddress,
   getAgentEmailAddresses,
   addEmailAddress,
   removeEmailAddress,
@@ -54,10 +51,11 @@ import {
   findAgentByEmail,
 } from '@/lib/agent-registry'
 import { emitEmailChanged } from '@/lib/webhook-service'
-import { getHosts, getSelfHostId, isSelf } from '@/lib/hosts-config'
+import { getHosts, getSelfHostId, isSelf, getOrganization } from '@/lib/hosts-config'
+import { agentAddresses } from '@/lib/agent-addresses'
 import { getPublicUrl } from '@/lib/host-sync'
 import type { AddAMPAddressRequest, AddEmailAddressRequest, EmailConflictError, EmailIndexResponse, FederatedEmailIndexResponse } from '@/types/agent'
-import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed } from '@/services/service-errors'
+import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, serviceError } from '@/services/service-errors'
 import { queueFullRefusal } from '@/lib/amp-relay'
 import { connectedPeerItems } from '@/services/shared-state'
 import { type Caller, checkMailbox, checkSender, senderViaOf } from '@/lib/caller-identity'
@@ -412,11 +410,11 @@ export function listAMPAddresses(agentId: string): ServiceResult<any> {
     if (!agent) {
       return notFound('Agent', agentId)
     }
-
-    const addresses = getAgentAMPAddresses(agentId)
-
+    // What the agent answers to (B061 rule 6); addresses stored here before are shown, read-only, as `stored`
+    const addresses = agentAddresses(agent, getOrganization() ?? undefined).map((address, i) => ({ address, primary: i === 0 }))
+    const stored = getAgentAMPAddresses(agentId)
     return {
-      data: { agentId: agent.id, agentName: agent.name || agent.alias, addresses },
+      data: { agentId: agent.id, agentName: agent.name || agent.alias, addresses, ...(stored.length ? { stored, note: 'Stored addresses are kept for reference only: messages never reached them' } : {}) },
       status: 200
     }
   } catch (error) {
@@ -425,50 +423,10 @@ export function listAMPAddresses(agentId: string): ServiceResult<any> {
   }
 }
 
-export function addAMPAddressToAgent(
-  agentId: string,
-  body: AddAMPAddressRequest
-): ServiceResult<any> {
-  try {
-    if (!body.address) {
-      return missingField('address')
-    }
-    if (!body.provider) {
-      return missingField('provider')
-    }
-    if (!body.type || !['local', 'cloud'].includes(body.type)) {
-      return invalidField('type', 'Type must be "local" or "cloud"')
-    }
-
-    const agent = addAMPAddress(agentId, {
-      address: body.address,
-      provider: body.provider,
-      type: body.type,
-      tenant: body.tenant,
-      primary: body.primary,
-      displayName: body.displayName,
-      metadata: body.metadata,
-    })
-
-    const addresses = getAgentAMPAddresses(agentId)
-
-    return {
-      data: { agentId: agent.id, agentName: agent.name || agent.alias, addresses },
-      status: 201
-    }
-  } catch (error) {
-    const message = (error as Error).message || 'Failed to add AMP address'
-
-    if (message.includes('not found')) {
-      return notFound('Agent', agentId)
-    }
-    if (message.includes('Invalid AMP') || message.includes('Maximum of 10') || message.includes('already claimed')) {
-      return invalidRequest(message)
-    }
-
-    console.error('Failed to add AMP address:', error)
-    return operationFailed('add AMP address', message)
-  }
+export function addAMPAddressToAgent(agentId: string, _body: AddAMPAddressRequest): ServiceResult<never> {
+  void agentId
+  // B061 rule 6: an extra address was stored but never delivered to; AMP has no second address on one provider yet
+  return serviceError('gone', 'Agent addresses are read-only: an agent answers to the addresses of its AMP registrations (GET lists them). A second address on the same provider waits for the AMP spec.', 410)
 }
 
 // ===========================================================================
@@ -500,55 +458,16 @@ export function getAMPAddress(agentId: string, address: string): ServiceResult<a
   }
 }
 
-export function updateAMPAddressOnAgent(
-  agentId: string,
-  address: string,
-  body: { displayName?: string; primary?: boolean; metadata?: Record<string, string> }
-): ServiceResult<any> {
-  try {
-    const decodedAddress = decodeURIComponent(address)
-
-    const updates: { displayName?: string; primary?: boolean; metadata?: Record<string, string> } = {}
-    if ('displayName' in body) updates.displayName = body.displayName
-    if ('primary' in body) updates.primary = body.primary
-    if ('metadata' in body) updates.metadata = body.metadata
-
-    const agent = updateAMPAddress(agentId, decodedAddress, updates)
-    const addresses = getAgentAMPAddresses(agentId)
-
-    return {
-      data: { agentId: agent.id, agentName: agent.name || agent.alias, addresses },
-      status: 200
-    }
-  } catch (error) {
-    const message = (error as Error).message || 'Failed to update AMP address'
-    if (message.includes('not found') || message.startsWith('Agent has no ')) {
-      return notFound('AMP address', address)
-    }
-    console.error('Failed to update AMP address:', error)
-    return operationFailed('update AMP address', message)
-  }
+export function updateAMPAddressOnAgent(agentId: string, _address: string, _body: unknown): ServiceResult<never> {
+  void agentId
+  // B061 rule 6: an extra address was stored but never delivered to; AMP has no second address on one provider yet
+  return serviceError('gone', 'Agent addresses are read-only: an agent answers to the addresses of its AMP registrations (GET lists them). A second address on the same provider waits for the AMP spec.', 410)
 }
 
-export function removeAMPAddressFromAgent(agentId: string, address: string): ServiceResult<any> {
-  try {
-    const decodedAddress = decodeURIComponent(address)
-
-    const agent = removeAMPAddress(agentId, decodedAddress)
-    const addresses = getAgentAMPAddresses(agentId)
-
-    return {
-      data: { agentId: agent.id, agentName: agent.name || agent.alias, addresses },
-      status: 200
-    }
-  } catch (error) {
-    const message = (error as Error).message || 'Failed to remove AMP address'
-    if (message.includes('not found') || message.startsWith('Agent has no ')) {
-      return notFound('AMP address', address)
-    }
-    console.error('Failed to remove AMP address:', error)
-    return operationFailed('remove AMP address', message)
-  }
+export function removeAMPAddressFromAgent(agentId: string, _address: string): ServiceResult<never> {
+  void agentId
+  // B061 rule 6: an extra address was stored but never delivered to; AMP has no second address on one provider yet
+  return serviceError('gone', 'Agent addresses are read-only: an agent answers to the addresses of its AMP registrations (GET lists them). A second address on the same provider waits for the AMP spec.', 410)
 }
 
 // ===========================================================================

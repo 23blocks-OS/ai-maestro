@@ -113,7 +113,7 @@ curl -fsSL aimaestro.sh/install | bash
 This installs everything you need:
 - AI Maestro dashboard and service
 - Agent messaging system (AMP)
-- The AI Maestro plugin for Claude Code: [14 skills](#skills) and their CLI scripts, plus the `aim-secret` and `safe-psql` helpers
+- The AI Maestro plugin for Claude Code: [17 skills](#skills) and their CLI scripts, plus the `aim-secret` and `safe-psql` helpers
 
 **Time:** 5-10 minutes · **Requires:** Node.js 24, tmux, and **4 GB of RAM** to build (or 2 GB plus swap; once built it runs in a few hundred MB) · *Optional:* Claude Code 2.1.287+ for the [inbox mod](docs/CLAUDE-CODE-MODS.md)
 
@@ -265,7 +265,7 @@ One caveat worth stating plainly: **true lip-sync — mouth movement driven by t
 
 *One agent on my laptop. Another on EC2. A third on Fargate. All in the same dashboard.*
 
-Four ways to run agents, each for a different need:
+Four ways to run agents, each for a different need. The two AWS ways are off for now:
 
 | Mode | What | Best For |
 |------|------|----------|
@@ -330,7 +330,7 @@ AI Maestro is the stage. Pick personalities, give them skills, and run them from
 
 ## Skills
 
-The AI Maestro plugin (version 1.18.0) carries 14 skills in the open [Agent Skills Standard](https://agentskills.io/specification) format. An agent loads a skill when its description matches the task.
+The AI Maestro plugin carries 17 skills in the open [Agent Skills Standard](https://agentskills.io/specification) format. An agent loads a skill when its description matches the task.
 
 | Skill | What it does | Source |
 |---|---|---|
@@ -345,9 +345,12 @@ The AI Maestro plugin (version 1.18.0) carries 14 skills in the open [Agent Skil
 | `agent-identity` | Sign in with an Ed25519 identity and OAuth 2.0 tokens (AID) | [agentmessaging/agent-identity](https://github.com/agentmessaging/agent-identity) |
 | `agent-actions` | Interactive pages in the dashboard and their actions (AAP) | [agentmessaging/agent-actions](https://github.com/agentmessaging/agent-actions) |
 | `agent-files` | Share files across hosts through an AFP space | [agentmessaging/agent-files](https://github.com/agentmessaging/agent-files) |
+| `agent-devices` | Use the agent's own real devices: look, listen, show and speak through them (ADP) | [agentmessaging/agent-device-protocol](https://github.com/agentmessaging/agent-device-protocol) |
+| `call-a-person` | Ring a person's phone through the AI Maestro app when a person must act now | [plugin builder](https://github.com/23blocks-OS/ai-maestro-plugins) |
 | `agentic-sql` | Read-only SQL against real databases through `safe-psql`; changes data only through `safe-psql-write`, after a person approves each change | [23blocks-OS/agentic-sql](https://github.com/23blocks-OS/agentic-sql) |
 | `agentic-support` | Numbered support cases with a written trail, and runbooks | [23blocks-OS/agentic-support](https://github.com/23blocks-OS/agentic-support) |
 | `agentic-seo` | SEO audit and implementation for websites | [23blocks-OS/agentic-seo](https://github.com/23blocks-OS/agentic-seo) |
+| `agentic-verify` | Check that a finished task really meets its goal, with an independent checker | [23blocks-OS/agentic-verify](https://github.com/23blocks-OS/agentic-verify) |
 
 The installer and updater set up the helpers the skills need (`aim-secret`, `safe-psql`). To add only the plugin to Claude Code:
 

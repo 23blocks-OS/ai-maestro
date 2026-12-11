@@ -132,11 +132,31 @@ export function lookupEntity(type: EntityType, id: string): (Record<string, unkn
   return v.deleted === true ? null : { ...v, type, id }
 }
 
+/** Every live agent with this name, on any computer */
+export function agentsNamed(name: string): Array<Record<string, unknown> & { type: EntityType; id: string }> {
+  const n = name.trim().toLowerCase()
+  return Object.values(loadDirectory())
+    .filter((e) => e?.type === 'agent' && !!e.fields && e.fields.deleted?.value !== true && String(e.fields.name?.value ?? '').toLowerCase() === n)
+    .map((e) => ({ ...valuesOf(e), type: 'agent' as const, id: e.id }))
+}
+
 /** The one live agent with this name, or null (none, or a name clash, which is shown, never guessed) */
 export function lookupAgentName(name: string): (Record<string, unknown> & { type: EntityType; id: string }) | null {
-  const n = name.trim().toLowerCase()
-  const found = Object.values(loadDirectory()).filter((e) => e.type === 'agent' && e.fields.deleted?.value !== true && String(e.fields.name?.value ?? '').toLowerCase() === n)
-  return found.length === 1 ? { ...valuesOf(found[0]), type: 'agent', id: found[0].id } : null
+  const found = agentsNamed(name)
+  return found.length === 1 ? found[0] : null
+}
+
+/** Names that live agents on more than one computer have (B061), with the computers */
+export function sharedAgentNames(): Array<{ name: string; homes: string[] }> {
+  const byName = new Map<string, Set<string>>()
+  for (const e of Object.values(loadDirectory())) {
+    if (e?.type !== 'agent' || !e.fields || e.fields.deleted?.value === true) continue
+    const n = String(e.fields.name?.value ?? '').toLowerCase()
+    if (!n) continue
+    if (!byName.has(n)) byName.set(n, new Set())
+    byName.get(n)!.add(String(e.fields.home?.value ?? '?'))
+  }
+  return [...byName].filter(([, h]) => h.size > 1).map(([name, h]) => ({ name, homes: [...h].sort() })).sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /** The name to show for an address: an agent's label (else its name), a person's name; null when unknown */

@@ -1,0 +1,2 @@
+### Added
+- **The Doctor shows names that are about to stop working** (B061, step 1) — a new check, address-rules, lists agent names used on more than one computer. It also lists warnings from the last day about messages that a coming version will refuse: one found only by the last part of a name ("crm" for "api-crm"), one sent to a name that agents on several computers have, and one stopped by a pending agent while another computer has the name. Nothing is refused yet. Each case is in `~/.aimaestro/logs/address-warnings.jsonl`.

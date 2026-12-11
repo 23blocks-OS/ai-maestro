@@ -19,6 +19,8 @@ vi.mock('@/lib/hosts-config', () => ({
   getHosts: () => [],
 }))
 
+const addrWarn = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/address-warnings', () => ({ recordAddressWarning: addrWarn }))
 vi.mock('@/lib/amp-inbox-writer', () => ({
   renameInIndex: vi.fn(),
   removeFromIndex: vi.fn(),
@@ -1138,8 +1140,13 @@ describe('checkMeshAgentExists', () => {
   it('matches a session name and the last segment of a name in the copy, like the peer would', async () => {
     peerAgents.set('mac-mini', { items: { r1: { id: 'r1', name: 'website', hostId: 'mac-mini' }, r2: { id: 'r2', name: '23blocks-api-crm', hostId: 'mac-mini' } }, seq: 1, okAt: 1, connected: true })
     const f = vi.fn(); vi.stubGlobal('fetch', f)
+    addrWarn.mockClear()
     expect((await checkMeshAgentExists('website_1')).agent?.id).toBe('r1')
+    expect(addrWarn).not.toHaveBeenCalled() // a session name is exact, not a partial match
     expect((await checkMeshAgentExists('crm')).agent?.id).toBe('r2')
+    // B061 step 1: still found, and written down
+    expect(addrWarn).toHaveBeenCalledTimes(1)
+    expect(addrWarn).toHaveBeenCalledWith({ kind: 'partial-name', given: 'crm', matched: ['23blocks-api-crm@mac-mini'], where: 'mesh' })
     expect((await checkMeshAgentExists('r2')).agent?.id).toBe('r2')
     expect(f).not.toHaveBeenCalled()
   })

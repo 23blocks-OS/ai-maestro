@@ -15,6 +15,7 @@ import { sessionExistsSync, killSessionSync, renameSessionSync } from '@/lib/age
 import { pruneAgentBackups } from '@/lib/agent-backup-retention'
 import { computeHash, getGenderFromHash, getAvatarUrl } from '@/lib/hash-utils'
 import { writeFileAtomicSync } from '@/lib/atomic-write.mjs'
+import { recordAddressWarning } from '@/lib/address-warnings'
 import { emitAgentEvent } from '@/lib/webhook-service'
 
 const AIMAESTRO_DIR = path.join(os.homedir(), '.aimaestro')
@@ -2864,7 +2865,11 @@ export async function checkMeshAgentExists(
     || findInMesh(a => usable(a) && nameOf(a) === normalizedName)
     || findInMesh(a => usable(a) && (a.alias || '').toLowerCase() === normalizedName)
     || findInMesh(a => usable(a) && nameOf(a) === sessionBase)
-    || findInMesh(a => usable(a) && lastSegment(a) === normalizedName)
+    || (() => {
+      const h = findInMesh(a => usable(a) && lastSegment(a) === normalizedName)
+      if (h) recordAddressWarning({ kind: 'partial-name', given: name, matched: [`${h.agent.name || h.agent.alias}@${h.hostId}`], where: 'mesh' })
+      return h
+    })()
   if (hit) {
     result.exists = true
     result.host = hit.hostId

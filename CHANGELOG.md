@@ -3,6 +3,24 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.103] - 2026-12-11
+
+### Changed
+- **Plugin 1.19.59:** `amp-register` no longer posts the new address to AI Maestro's address list, which is read-only since 0.107.98. AI Maestro reads an agent's addresses from its identity and its saved provider registrations.
+- **CI runs the remote-agent server's tests** — the `agent-container/` suites (`node --test`, including the tmux tests
+  on a private tmux server) now run in CI on Node 22 and 24. Before, they ran only by hand.
+- **A phone's terminal follows the window's size (F156)** — a `noResize=1` terminal read the window's size once, so when a desktop resized the window the phone kept the old size until it reconnected. The server (and the agent server for remote agents) now checks the window's size every 2 seconds, resizes the phone's own tmux client to it and sends a new `fixed-size` frame. It never changes the window.
+
+### Fixed
+- **Flaky agent-container tmux test** — right after a session starts, tmux reports the pane's command as its own forked
+  process until the shell has started, so `/api/status` said `running: true` for a few milliseconds. The test read the
+  status at once and sometimes failed. It now waits for the shell. Other tmux polls that gave up after 1 to 3 s now wait
+  up to about 10 s, and still stop as soon as the condition is met.
+- **Agent-container terminal tests no longer hang** — when the server closed the socket (a `node-pty` built for another
+  Node version cannot start a terminal), the B058 and F156 tests waited until the 30 s timeout. They now fail at once
+  with the close reason.
+- **A remote agent woken into a new session starts its program.** The agent server checked "is a program already running?" right after creating the tmux session; for its first moments the pane does not show its shell yet, so the check could say yes and the program (Claude, Codex…) never started, leaving the agent at a bare shell. The check now runs only on a session that was already there.
+
 ## [0.107.102] - 2026-12-11
 
 ### Changed

@@ -24,6 +24,8 @@ Platforms that run many remote agents for people who are not developers; the per
 
 ## Implementation Plan
 
-1. Agent server: `desiredProgram` set by wake, cleared by hibernate; a watcher on the status report tick restarts with the back-off above; every typed start goes through `withPaneLock` as today.
+1. Agent server: `desiredProgram` (the program and its args) set by wake, cleared by hibernate, and saved to a file in the agent's home, so a restarted agent server (for example after a token rotation, F154) restarts the same command while the program keeps running in tmux; a watcher on the status report tick restarts with the back-off above; every typed start goes through `withPaneLock` as today.
 2. The signed-out state: show the line (for example `clear; printf` through the same typed path, or a small wrapper) and wait for the credential file to appear.
 3. Tests on a private tmux server: a program that exits is started again; back-off grows; signed-out shows the line and does not loop; hibernate stops it.
+
+**Any program, not only Claude:** the restart and the signed-out line hold for whatever program the agent was woken with (Claude Code, Codex, Gemini CLI or another); the line names that program.

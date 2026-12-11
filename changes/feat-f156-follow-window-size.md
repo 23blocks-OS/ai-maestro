@@ -1,2 +1,0 @@
-### Changed
-- **A phone's terminal follows the window's size (F156)** — a `noResize=1` terminal read the window's size once, so when a desktop resized the window the phone kept the old size until it reconnected. The server (and the agent server for remote agents) now checks the window's size every 2 seconds, resizes the phone's own tmux client to it and sends a new `fixed-size` frame. It never changes the window.

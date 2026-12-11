@@ -1333,6 +1333,19 @@ export async function createRemoteAgent(
 type RotationVault = RemoteVault & { getSecret: (name: string) => Promise<string | null> }
 
 // One rotation step at a time per agent: a rotation and the heartbeat that ends one never interleave
+/**
+ * The platform takes a remote agent out of service before it suspends the agent's machine (F158): its stored state
+ * becomes 'stopped', so it reads hibernated at once, with Wake. Nothing on the machine is touched or called; a wake
+ * puts it back in service.
+ */
+export function deregisterRemoteAgent(id: string): ServiceResult<{ agentId: string; status: 'stopped' }> {
+  const agent = getAgent(id)
+  if (!agent) return notFound('Agent', id)
+  if (!isRemoteAgent(agent)) return invalidRequest('Only a remote agent can be deregistered')
+  setRemoteCloudStatus(agent.id, 'stopped')
+  return { data: { agentId: agent.id, status: 'stopped' }, status: 200 }
+}
+
 const rotationLocks = new Map<string, Promise<unknown>>()
 function withRotationLock<T>(agentId: string, fn: () => Promise<T>): Promise<T> {
   const prev = rotationLocks.get(agentId) ?? Promise.resolve()

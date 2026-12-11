@@ -6664,6 +6664,37 @@
     }
    }
   },
+  "/api/agents/{id}/deregister": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Agent id",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Take a remote agent out of service (F158)",
+    "description": "For the platform that runs a remote agent's machine: call it before the machine is suspended. The agent's state becomes stopped, so it reads hibernated at once, with Wake, even while its heartbeat is still fresh. Nothing on the machine is touched or called. A wake puts it back in service.",
+    "responses": {
+     "200": {
+      "description": "agentId and status: stopped"
+     },
+     "400": {
+      "description": "Not a remote agent"
+     },
+     "404": {
+      "description": "No agent with this id"
+     }
+    }
+   }
+  },
   "/api/agents/{id}/devices": {
    "parameters": [
     {

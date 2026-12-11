@@ -23,6 +23,7 @@ import {
   createNewAgent,
   createRemoteAgent,
   rotateRemoteTokens,
+  deregisterRemoteAgent,
   getAgentById,
   updateAgentById,
   deleteAgentById,
@@ -1547,6 +1548,11 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/rotate-tokens$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req).catch(() => ({}))
     sendServiceResult(res, await rotateRemoteTokens(params.id, body))
+  }},
+
+  // A remote agent out of service before its platform suspends its machine (F158)
+  { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/deregister$/, paramNames: ['id'], handler: async (_req, res, params) => {
+    sendServiceResult(res, deregisterRemoteAgent(params.id))
   }},
 
   // Metadata (uses agents-core-service getAgentById/updateAgentById)

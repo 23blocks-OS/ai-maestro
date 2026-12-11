@@ -460,3 +460,41 @@ describe('F154: a remote agent gets new tokens without being re-created', () => 
     expect(again.remoteTokens.AIMAESTRO_HOST_TOKEN).toBeTruthy()
   })
 })
+
+describe('F158: deregister takes a remote agent out of service before its machine is suspended', () => {
+  const listed = async (id: string) => ((await core.listAgents()).data as any).agents.find((a: any) => a.id === id)
+
+  it('reads hibernated at once while it still beats, calls nothing on the machine, and a wake puts it back', async () => {
+    const d = await makeRemote('max-dereg')
+    const sessions = await import('@/services/sessions-service')
+    const beat = () => sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${d.remoteTokens.AIMAESTRO_HOST_TOKEN}`)
+    await beat()
+    expect((await listed(d.agent.id)).lifecycle).toBe('running')
+
+    const r = core.deregisterRemoteAgent(d.agent.id)
+    expect(r.status).toBe(200)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('stopped')
+    await beat()
+    const a = await listed(d.agent.id)
+    expect(a.session.status).toBe('offline')
+    expect(a.lifecycle).toBe('hibernated')
+
+    fetchMock.mockImplementation(async (url: string) => {
+      const p = new URL(url).pathname
+      if (p === '/api/status') return json({ session: 'max-dereg', program: 'claude', running: true })
+      if (p === '/api/wake') return json({ started: false, program: 'claude' })
+      return json({}, 404)
+    })
+    expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).toBe(200)
+    expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('running')
+    expect((await listed(d.agent.id)).lifecycle).toBe('running')
+  })
+
+  it('refuses an agent that is not remote, and an unknown id', () => {
+    const local = core.createNewAgent({ name: 'dereg-local', program: 'claude', taskDescription: 't', workingDirectory: fs.mkdtempSync(path.join(home, 'dereg-')) } as any)
+    expect(local.status, JSON.stringify(local.data)).toBe(201)
+    expect(core.deregisterRemoteAgent((local.data as any).agent.id).status).toBe(400)
+    expect(core.deregisterRemoteAgent('no-such-agent').status).toBe(404)
+  })
+})

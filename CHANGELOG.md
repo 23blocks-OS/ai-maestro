@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.96] - 2026-12-11
+
+### Added
+- **Phone notifications in Spanish** — a host writes each notification in the language the phone asks for (`language` in `PUT /api/people-devices/:deviceId`). They stay in English until the app's next version sends it.
+
+### Fixed
+- **Agents on another machine that was stopped** — `/api/v1/health` (`agents_online`) and the agent lists of `/api/v1` kept counting them as online. Now they read offline two minutes after their last heartbeat.
+
 ## [0.107.95] - 2026-12-11
 
 ### Added

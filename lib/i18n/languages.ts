@@ -12,7 +12,7 @@ export const LANGUAGES: Record<string, { name: string; draft?: boolean; load: ()
 
 export const LANGUAGE_KEY = 'aimaestro-language'
 const ALL = Object.keys(LANGUAGES)
-const FINISHED = ALL.filter(code => !LANGUAGES[code].draft)
+export const FINISHED = ALL.filter(code => !LANGUAGES[code].draft)
 
 /** The language to show: one of `available` if a person chose it, one of `finished` from the browser. Plain old JavaScript: it also runs as text, in the page's first script (LANGUAGE_SCRIPT). */
 export function pickLanguage(saved: string | null, browser: readonly string[], available: string[], finished: string[]): string {

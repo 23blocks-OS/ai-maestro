@@ -25,6 +25,8 @@ export interface PersonDevice {
   pushToken?: string
   /** What the person wants pushed to this device; empty means nothing */
   pushTypes?: PushType[]
+  /** The language its notifications are written in, a BCP 47 tag (es, es-CO); absent: English */
+  language?: string
   /** How a call rings this phone (F033); absent: the Expo alert push. Never returned by the API: whoever holds it can ring the phone. */
   ring?: DeviceRing
   /** Wakes this phone's widgets when the number of agents that need a person changes. Never returned by the API. */

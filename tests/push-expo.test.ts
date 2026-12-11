@@ -20,7 +20,7 @@ vi.mock('@/lib/agent-registry', () => ({
 
 import { pairDevice, listDevices } from '@/services/person-devices-service'
 import { getDevice } from '@/lib/person-devices-registry'
-import { pushNeedsYou, pushCall, pushMessage, pushUsageLimit, COOLDOWN_MS, agentHeading } from '@/lib/push-expo'
+import { pushNeedsYou, pushCall, pushMessage, pushUsageLimit, pushApproval, COOLDOWN_MS, agentHeading } from '@/lib/push-expo'
 
 const TOKEN = 'ExponentPushToken[abcdefghijklmnop]'
 const P1 = 'f3b1c2d4-0000-4000-8000-000000000001'
@@ -238,5 +238,54 @@ describe('how an agent is named in a push', () => {
     await pushNeedsYou('agent-g', 'ai-maestro')
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(sent[0]).toMatchObject({ title: 'George (AI Maestro product owner) needs you', body: 'Open AI Maestro to respond.' })
+  })
+})
+
+describe('the language of each phone', () => {
+  const sentTo = async (send: () => Promise<unknown>) => {
+    const f = vi.fn(async (_url: string, o: { body: string }) => ok(JSON.parse(o.body).length))
+    vi.stubGlobal('fetch', f)
+    await send()
+    const sent = JSON.parse((f.mock.calls[0] as unknown as [string, { body: string }])[1].body) as { to: string; title: string; body: string }[]
+    return (id: string) => sent.find(m => m.to === `ExponentPushToken[token-of-${id}]`)!
+  }
+  const phone = (id: string, language?: unknown) => pair(id, { pushToken: `ExponentPushToken[token-of-${id}]`, pushTypes: ['needs_you', 'message', 'call', 'approval'], ...(language !== undefined && { language }) })
+
+  it('is stored, kept by a heartbeat without it, cleared by null, and shown on the device', () => {
+    expect(phone('device-ana-1', 'es-CO').status).toBe(200)
+    pair('device-ana-1')
+    expect((listDevices() as any).data.devices[0].language).toBe('es-CO')
+    pair('device-ana-1', { language: null })
+    expect(getDevice('device-ana-1')).not.toHaveProperty('language')
+  })
+  it('refuses what is not a language tag', () => {
+    for (const bad of ['', 'español', '../es', 'e', 42, {}, 'es' + '-abcdefgh'.repeat(9)]) expect(phone('device-ana-1', bad).status, String(bad)).toBe(400)
+  })
+
+  it('one push, each phone in its own; English without one, in an unknown one and in a draft', async () => {
+    phone('device-esp', 'es-CO'); phone('device-none'); phone('device-klingon', 'tlh'); phone('device-jap', 'ja-JP')
+    const got = await sentTo(() => pushNeedsYou('agent-1'))
+    expect(got('device-esp')).toMatchObject({ title: 'titania requiere su atención', body: 'Abra AI Maestro para responder.', data: { type: 'needs_you', agentId: 'agent-1' } })
+    for (const id of ['device-none', 'device-klingon', 'device-jap']) expect(got(id)).toMatchObject({ title: 'titania needs you', body: 'Open AI Maestro to respond.' })
+  })
+  it('the other notifications too', async () => {
+    phone('device-esp', 'es')
+    expect((await sentTo(() => pushMessage({ personId: P1, messageId: 'm1', agentAddress: 'a@b', senderName: 'lola' })))('device-esp')).toMatchObject({ title: 'lola le envió un mensaje', body: 'Abra AI Maestro para leerlo.' })
+    const call = { callId: 'c1', caller: 'x', callee: `person:${P1}`, expiresAt: new Date(Date.now() + 30_000).toISOString() }
+    expect((await sentTo(() => pushCall(call)))('device-esp')).toMatchObject({ title: 'Alguien le está llamando', body: 'Abra AI Maestro para contestar.' })
+    const limit = (await sentTo(() => pushUsageLimit('agent-1', { percent: 96.4, resetsAt: Date.now() + 40 * 86_400_000 })))('device-esp')
+    expect(limit.title).toBe('titania: límite semanal al 96%')
+    expect(limit.body).toMatch(/^Se reinicia el \d+\/12\/2026, /)
+  })
+  it.each([
+    ['agent:bob wants to delete agent:pay roll', 'agent:bob quiere eliminar agent:pay roll'],
+    ['message from a@x to b@y', 'a@x quiere enviar un mensaje a b@y'],
+    ['raise the permission mode of agent:bob (asked by person:Ana)', 'person:Ana quiere dar más permisos a agent:bob'],
+    ['something new', 'something new'],
+  ])('an approval: %s', async (what, es) => {
+    phone('device-esp', 'es'); phone('device-none')
+    const got = await sentTo(() => pushApproval({ personIds: [P1], quarantineId: 'q1', what }))
+    expect(got('device-esp')).toMatchObject({ title: 'Se necesita su aprobación', body: `${es}. Abra AI Maestro para responder.` })
+    expect(got('device-none')).toMatchObject({ title: 'Approval needed', body: `${what}. Open AI Maestro to answer.` })
   })
 })

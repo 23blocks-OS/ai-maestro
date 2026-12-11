@@ -24,7 +24,7 @@ How it works, how to add a text or a language, and the Spanish words: [docs/SPEC
 
 **Still English** (texts, counted in the source):
 
-- Text from the server: phone notifications (the app must first send its language; the design is in the spec), and the rarer API errors
+- Text from the server: the rarer API errors. Phone notifications are done on the host; the app must still send its language
 
 **Japanese:** a draft, 日本語 in Settings, with every text Spanish had on 2026-12-11. It needs the texts added since, and a native speaker to read it; then remove `draft` in `lib/i18n/languages.ts`.
 

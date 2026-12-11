@@ -28,20 +28,16 @@ Text in a table outside a component: `msg('Ready')` there, `t(row.label)` where 
 
 An API error, a Doctor check or a status line arrives in English; where the screen shows it, `serverText(text)` (`lib/server-text.ts`) translates it. To add one, add `msg('…')` to the list in that file, with `{name}` for a value, `{n}` for a number and `{error}` or `{reason}` for a text that is translated too, and its translation to each `lib/i18n/*.json`. Show a new server text through `serverText()`. `tests/server-text.test.ts` fails when the English in the source changes and the list does not.
 
-### Phone notifications: the design, not built
+### Phone notifications
 
-The host writes the words (`lib/push-expo.ts`) and sends them through Expo to each paired phone, so the host must know the phone's language. The app does not send it yet.
+The host writes the words (`lib/push-expo.ts`) and sends them through Expo, each phone in its own language.
 
-1. **The app** adds one field to the pairing it already sends, `PUT /api/people-devices/:deviceId`: `"language": "es"`.
-2. The value is a BCP 47 tag (`es`, `es-CO`): the language chosen in the app, else the phone's (`Intl.DateTimeFormat().resolvedOptions().locale`, no new dependency). The app pairs again every 30 seconds or so, so a change arrives by itself.
-3. Absent leaves what is stored, `null` clears it. A host without this feature ignores the field, so the app can send it first.
-4. **The host** validates it (`/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/`), stores it in `PersonDevice.language` and documents it in `docs/api/paths/work.json`.
-5. `deliver()` in `lib/push-expo.ts` hands the device to `make`, not only its token, and each text becomes `t('{name} needs you', { name })`, with `t = await pushT(device.language)`.
-6. `pushT` uses `pickLanguage(null, [language], …)` and `makeT` with the JSON file: the same dictionary. The server's own `getT()` stays English.
-7. The date in the weekly limit push is written in that language too. The time zone stays the host's.
-8. Calls need nothing: the ring relay and the Android data push carry a name and no words. Only the fallback alert ("is calling") is text.
-9. The names of the Android notification channels are the app's own text.
-10. Not the `Accept-Language` header: only an iPhone may send it, and it ignores the language chosen in the app.
+- **The app** sends `"language": "es"` in its pairing, `PUT /api/people-devices/:deviceId`: a BCP 47 tag, the language chosen in the app, else the phone's. Absent leaves what is stored, `null` clears it. Not the `Accept-Language` header: only an iPhone may send it, and it ignores the language chosen in the app.
+- **The host** stores it in `PersonDevice.language`, and `pushT()` picks the dictionary. English when the phone sent none, or one that is not here or is a draft: the tag does not say if a person chose it.
+- The date in the weekly limit push is in that language; the time zone stays the host's. A language tag's region is not used.
+- A new push text: `t('…')` inside `deliver`'s function, then its translation as above.
+- What an approval is for can arrive in English from another host; `approvalText()` reads it. Change its patterns with the English in `lib/policy-check.ts` and `services/provider-notices.ts`.
+- The names of the Android notification channels are the app's own text.
 
 ## Add a language
 
@@ -52,7 +48,6 @@ Add `lib/i18n/fr.json` (copy `es.json` and translate the values) and one line in
 - Agent names, commands, code, logs, what programs print, the status line of a program, and all text sent to an agent.
 - Protocol words and API values. Never translate a string that code compares; translate only where it shows.
 - What the API answers: it is public, and always English. The screen translates it (next section). A text that is not in the list shows in English, and so do the names of the Doctor's checks, which are identifiers.
-- Notifications on a phone (see the design below).
 - Not done yet: see F152.
 
 Modules: a module's own page is not covered. It is on the same origin, so it can read `aimaestro-language` (or copy `<html lang>`) and bring its own texts.

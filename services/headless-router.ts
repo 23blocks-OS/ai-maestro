@@ -22,6 +22,7 @@ import {
   searchAgentsByQuery,
   createNewAgent,
   createRemoteAgent,
+  rotateRemoteTokens,
   getAgentById,
   updateAgentById,
   deleteAgentById,
@@ -1540,6 +1541,12 @@ const routes: Route[] = [
     if (tooLarge) return sendJson(res, 413, { error: 'payload_too_large', message: 'At most 10 files of 25 MB each' })
     const form = new Response(new Uint8Array(bytes), { headers: { 'content-type': getHeader(req, 'content-type') || '' } })
     sendServiceResult(res, await receiveUpload(params.id, form))
+  }},
+
+  // A remote agent's new tokens, given once (F154)
+  { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/rotate-tokens$/, paramNames: ['id'], handler: async (req, res, params) => {
+    const body = await readJsonBody(req).catch(() => ({}))
+    sendServiceResult(res, await rotateRemoteTokens(params.id, body))
   }},
 
   // Metadata (uses agents-core-service getAgentById/updateAgentById)

@@ -14569,6 +14569,61 @@
     }
    }
   },
+  "/api/agents/{id}/rotate-tokens": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Agent id",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "New tokens for a remote agent (F154)",
+    "description": "Makes a new AGENT_TOKEN and AIMAESTRO_HOST_TOKEN and gives them once, as create does. Place both on the agent's machine and restart it. Until the agent heartbeats with the new host token, or until the deadline, the host presents the old agent token and accepts the old host token too; then the old ones are deleted. While the rotation is pending, the old host token also passes the host's agent-token gate. Same gate as secret.grant.",
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "hours": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 720,
+          "description": "How long the old tokens keep working if the agent does not pick up the new ones. Default 168 (7 days). 0 stops them at once (after a leak)"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "remoteTokens {AGENT_TOKEN, AIMAESTRO_HOST_TOKEN}, shown once, and until: when the old tokens stop working"
+     },
+     "400": {
+      "description": "Not a remote agent, or hours out of range"
+     },
+     "403": {
+      "description": "Refused by a governance rule"
+     },
+     "404": {
+      "description": "No agent with this id"
+     },
+     "500": {
+      "description": "The vault could not be read or written"
+     }
+    }
+   }
+  },
   "/api/agents/{id}/runtime-mode": {
    "parameters": [
     {

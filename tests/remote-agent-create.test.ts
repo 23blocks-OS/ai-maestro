@@ -353,3 +353,110 @@ describe('hard delete', () => {
     expect([...store.keys()].filter(k => k.includes(d.agent.id.toUpperCase().replace(/-/g, '_')))).toHaveLength(0)
   })
 })
+
+describe('F154: a remote agent gets new tokens without being re-created', () => {
+  const bearerSent = async (agentId: string) => {
+    const { remoteClientFor } = await import('@/lib/remote-agent-client')
+    fetchMock.mockResolvedValueOnce(json({ session: null }))
+    await remoteClientFor(reg.getAgent(agentId)!).status()
+    return (fetchMock.mock.calls.at(-1)![1] as any).headers.Authorization
+  }
+
+  it('the old tokens work until the agent heartbeats with the new host token; then they are deleted', async () => {
+    const d = await makeRemote('rot-a')
+    const sessions = await import('@/services/sessions-service')
+    const beat = async (token: string) => (await sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${token}`)).status
+    const first = d.remoteTokens
+
+    const r = await core.rotateRemoteTokens(d.agent.id, {})
+    expect(r.status, JSON.stringify(r.data)).toBe(200)
+    const next = (r.data as any).remoteTokens
+    expect(next.AGENT_TOKEN).not.toBe(first.AGENT_TOKEN)
+    expect(next.AIMAESTRO_HOST_TOKEN).not.toBe(first.AIMAESTRO_HOST_TOKEN)
+
+    // The agent still runs with the old tokens: the host presents the old one and accepts the old one
+    expect(await bearerSent(d.agent.id)).toBe(`Bearer ${first.AGENT_TOKEN}`)
+    expect(await beat(first.AIMAESTRO_HOST_TOKEN)).toBe(200)
+    expect(await beat('neither')).toBe(401)
+
+    // Restarted with the new ones: the first heartbeat with the new host token ends the rotation
+    expect(await beat(next.AIMAESTRO_HOST_TOKEN)).toBe(200)
+    expect(await bearerSent(d.agent.id)).toBe(`Bearer ${next.AGENT_TOKEN}`)
+    expect(await beat(first.AIMAESTRO_HOST_TOKEN)).toBe(401)
+    expect([...store.keys()].some(k => k.endsWith('_OLD'))).toBe(false)
+    expect((reg.getAgent(d.agent.id)!.deployment.cloud as any).rotation).toBeUndefined()
+  })
+
+  it('a second rotation before the agent picked up the first keeps the tokens the agent has', async () => {
+    const d = await makeRemote('rot-b')
+    await core.rotateRemoteTokens(d.agent.id, {})
+    const again = (await core.rotateRemoteTokens(d.agent.id, {})).data as any
+    expect(await bearerSent(d.agent.id)).toBe(`Bearer ${d.remoteTokens.AGENT_TOKEN}`)
+    const sessions = await import('@/services/sessions-service')
+    expect((await sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${again.remoteTokens.AIMAESTRO_HOST_TOKEN}`)).status).toBe(200)
+  })
+
+  it('past the deadline the old tokens are refused; only a remote agent rotates; hours are checked', async () => {
+    const { pendingRotation } = await import('@/lib/remote-agent-client')
+    const rotation = { since: '2026-12-01T00:00:00Z', until: '2026-12-02T00:00:00Z' }
+    const agent = { deployment: { type: 'cloud', cloud: { provider: 'remote', rotation } } } as any
+    expect(pendingRotation(agent, Date.parse('2026-12-01T12:00:00Z'))).toEqual(rotation)
+    expect(pendingRotation(agent, Date.parse('2026-12-02T00:00:01Z'))).toBeNull()
+
+    const d = await makeRemote('rot-c')
+    expect((await core.rotateRemoteTokens(d.agent.id, { hours: -1 })).status).toBe(400)
+    expect((await core.rotateRemoteTokens(d.agent.id, { hours: 1.5 })).status).toBe(400)
+    expect((await core.rotateRemoteTokens(d.agent.id, { hours: 721 })).status).toBe(400)
+    const local = core.createNewAgent({ name: 'rot-local', program: 'claude', taskDescription: 't', workingDirectory: home } as any)
+    expect((await core.rotateRemoteTokens((local.data as any).agent.id, {})).status).toBe(400)
+    expect((await core.rotateRemoteTokens('no-such-agent', {})).status).toBe(404)
+  })
+
+  it('a hard delete removes the old tokens too', async () => {
+    const d = await makeRemote('rot-d')
+    await core.rotateRemoteTokens(d.agent.id, {})
+    expect([...store.keys()].some(k => k.endsWith('_OLD'))).toBe(true)
+    fetchMock.mockResolvedValue(json({}))
+    await core.deleteAgentById(d.agent.id, true)
+    expect([...store.keys()].filter(k => k.includes(d.agent.id.toUpperCase().replace(/-/g, '_')))).toEqual([])
+  })
+
+  it('a heartbeat before the new host token is written does not end the rotation', async () => {
+    const d = await makeRemote('rot-e')
+    await core.rotateRemoteTokens(d.agent.id, {})
+    const n = d.agent.id.toUpperCase().replace(/-/g, '_')
+    const fresh = store.get(`REMOTE_AGENT_${n}_HOST_TOKEN`)!
+    store.set(`REMOTE_AGENT_${n}_HOST_TOKEN`, d.remoteTokens.AIMAESTRO_HOST_TOKEN) // as between the record and the new value
+    const sessions = await import('@/services/sessions-service')
+    expect((await sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${d.remoteTokens.AIMAESTRO_HOST_TOKEN}`)).status).toBe(200)
+    expect((reg.getAgent(d.agent.id)!.deployment.cloud as any).rotation).toBeTruthy()
+    expect(store.has(`REMOTE_AGENT_${n}_HOST_OLD`)).toBe(true)
+    store.set(`REMOTE_AGENT_${n}_HOST_TOKEN`, fresh)
+  })
+
+  it('two rotations at once: the vault holds the pair the second one gave', async () => {
+    const d = await makeRemote('rot-f')
+    const [a, b] = await Promise.all([core.rotateRemoteTokens(d.agent.id, {}), core.rotateRemoteTokens(d.agent.id, {})])
+    const n = d.agent.id.toUpperCase().replace(/-/g, '_')
+    const last = (b.data as any).remoteTokens
+    expect(store.get(`REMOTE_AGENT_${n}_TOKEN`)).toBe(last.AGENT_TOKEN)
+    expect(store.get(`REMOTE_AGENT_${n}_HOST_TOKEN`)).toBe(last.AIMAESTRO_HOST_TOKEN)
+    expect((a.data as any).remoteTokens.AGENT_TOKEN).not.toBe(last.AGENT_TOKEN)
+    expect(store.get(`REMOTE_AGENT_${n}_TOKEN_OLD`)).toBe(d.remoteTokens.AGENT_TOKEN) // still the agent's
+  })
+
+  it('hours 0 stops the old tokens at once; an expired rotation does not bring them back', async () => {
+    const d = await makeRemote('rot-g')
+    const sessions = await import('@/services/sessions-service')
+    const beat = async (t: string) => (await sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${t}`)).status
+    const now0 = (await core.rotateRemoteTokens(d.agent.id, { hours: 0 })).data as any
+    expect(await beat(d.remoteTokens.AIMAESTRO_HOST_TOKEN)).toBe(401)
+    expect(await beat(now0.remoteTokens.AIMAESTRO_HOST_TOKEN)).toBe(200)
+
+    // A rotation whose deadline passed: rotating again keeps none of the pre-rotation tokens
+    await core.rotateRemoteTokens(d.agent.id, { hours: 1 }, undefined, undefined, Date.now() - 2 * 3_600_000)
+    const again = (await core.rotateRemoteTokens(d.agent.id, {})).data as any
+    expect(await beat(now0.remoteTokens.AIMAESTRO_HOST_TOKEN)).toBe(401) // the expired rotation's old pair
+    expect(again.remoteTokens.AIMAESTRO_HOST_TOKEN).toBeTruthy()
+  })
+})

@@ -1,6 +1,6 @@
 # F154 — Rotate a remote agent's tokens
 
-**Status:** Todo
+**Status:** Done
 **Type:** Feature
 **Created:** 2026-12-11
 

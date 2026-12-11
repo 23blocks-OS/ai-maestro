@@ -68,6 +68,34 @@ export function remoteTokenNames(agentId: string): { tokenSecret: string; hostTo
   return { tokenSecret: `REMOTE_AGENT_${id}_TOKEN`, hostTokenSecret: `REMOTE_AGENT_${id}_HOST_TOKEN` }
 }
 
+/**
+ * A token rotation in progress (F154), kept in the registry at deployment.cloud.rotation: times only, never a value.
+ * New tokens are in the two entries above; the ones the agent still has are in previousTokenNames. Until the agent
+ * heartbeats with the new host token (it was restarted with both new tokens), or until `until`, the host presents
+ * the old agent token and accepts the old host token too.
+ */
+export interface RemoteRotation { since: string; until: string }
+export const ROTATION_DEFAULT_HOURS = 168
+export const ROTATION_MAX_HOURS = 720
+
+/** The vault entries of the tokens a rotation replaces, derived from the id like remoteTokenNames */
+export function previousTokenNames(agentId: string): { tokenSecret: string; hostTokenSecret: string } {
+  const n = remoteTokenNames(agentId)
+  return { tokenSecret: `${n.tokenSecret}_OLD`, hostTokenSecret: n.hostTokenSecret.replace(/_HOST_TOKEN$/, '_HOST_OLD') }
+}
+
+/** The rotation the agent has not picked up yet, or null (none, or past its deadline) */
+export function pendingRotation(agent: Pick<Agent, 'deployment'> | null | undefined, now = Date.now()): RemoteRotation | null {
+  const r = (agent?.deployment?.cloud as { rotation?: Partial<RemoteRotation> } | undefined)?.rotation
+  const until = typeof r?.until === 'string' ? Date.parse(r.until) : NaN
+  return Number.isFinite(until) && now < until ? (r as RemoteRotation) : null
+}
+
+/** The entry of the bearer this host presents to the agent: the old one while a rotation is pending */
+function presentedTokenSecret(agent: Pick<Agent, 'deployment' | 'name' | 'id'>, cloud: RemoteCloudConfig): string {
+  return pendingRotation(agent) ? previousTokenNames(agent.id).tokenSecret : cloud.tokenSecret
+}
+
 // ---------- endpoint rules ----------
 
 const METADATA_HOSTS = new Set([
@@ -376,7 +404,7 @@ export type RemoteAgentClient = ReturnType<typeof createRemoteAgentClient>
 /** The client for a registry agent with provider 'remote'. Throws RemoteAgentError when it is not one or is misconfigured. */
 export function remoteClientFor(agent: Pick<Agent, 'deployment' | 'name' | 'id'>, deps: RemoteClientDeps = {}): RemoteAgentClient {
   const cloud = storedRemoteConfig(agent)
-  return createRemoteAgentClient({ apiUrl: cloud.apiUrl, tokenSecret: cloud.tokenSecret, label: agent.name || agent.id }, deps)
+  return createRemoteAgentClient({ apiUrl: cloud.apiUrl, tokenSecret: presentedTokenSecret(agent, cloud), label: agent.name || agent.id }, deps)
 }
 
 /**
@@ -399,7 +427,7 @@ export async function remoteUpstream(
   getSecret: RemoteClientDeps['getSecret'] = vaultGetSecret
 ): Promise<{ websocketUrl: string; headers: { Authorization: string } }> {
   const cloud = storedRemoteConfig(agent)
-  const token = await readRemoteSecret(cloud.tokenSecret, getSecret)
+  const token = await readRemoteSecret(presentedTokenSecret(agent, cloud), getSecret)
   return { websocketUrl: cloud.websocketUrl, headers: { Authorization: `Bearer ${token}` } }
 }
 
@@ -432,7 +460,12 @@ export function newRemoteToken(): string {
 export async function checkRemoteAgentBearer(
   agent: Pick<Agent, 'deployment' | 'name' | 'id'> | null | undefined,
   authorization: string | null | undefined,
-  getSecret: RemoteClientDeps['getSecret'] = vaultGetSecret
+  getSecret: RemoteClientDeps['getSecret'] = vaultGetSecret,
+  /**
+   * Called with the rotation's `since` when it ends (F154): the agent presented the new host token, or the
+   * rotation is past its deadline. Never for the old token, nor while the new one is not written yet.
+   */
+  onNewToken?: (since: string) => unknown
 ): Promise<{ status: number; error: string } | null> {
   if (!agent || !isRemoteAgent(agent)) return null
   let name: string
@@ -450,6 +483,16 @@ export async function checkRemoteAgentBearer(
     console.error(`[Remote agent] heartbeat for ${agent.name || agent.id} refused: ${(err as Error).message}`)
     return { status: 503, error: 'The host cannot read this agent\'s token from its vault' }
   }
+  const record = (agent.deployment.cloud as { rotation?: Partial<RemoteRotation> } | undefined)?.rotation
+  if (!record) return sameToken(presented, expected) ? null : { status: 401, error: 'Invalid bearer token' }
+  // A rotation: the old host token is compared first, so a token still in both entries (the new one not written
+  // yet) never ends it. Old is accepted only until the deadline.
+  const pending = !!pendingRotation(agent)
+  const old = await getSecret!(previousTokenNames(agent.id).hostTokenSecret).catch(() => null)
+  const since = typeof record.since === 'string' ? record.since : ''
+  if (!pending && onNewToken) await onNewToken(since) // past the deadline: the old entries go
+  if (old && sameToken(presented, old)) return pending ? null : { status: 401, error: 'Invalid bearer token' }
   if (!sameToken(presented, expected)) return { status: 401, error: 'Invalid bearer token' }
+  if (pending && onNewToken && !(old && sameToken(expected, old))) await onNewToken(since)
   return null
 }

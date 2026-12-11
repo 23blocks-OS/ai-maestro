@@ -70,6 +70,7 @@ import {
   trustProjectDirectory,
   folderOwner,
   setRemoteCloudStatus,
+  setRemoteRotation,
   nameTakenElsewhere,
 } from '@/lib/agent-registry'
 import { resolveAgentIdentifier } from '@/lib/messageQueue'
@@ -97,7 +98,7 @@ import {
   stopContainer,
   tmuxHasSessionInContainer,
 } from '@/lib/container-utils'
-import { isRemoteAgent, remoteClientFor, remoteProgramName, remoteSessionExists, remoteTokenNames, ampPublicKeyProblem, newRemoteToken, validateRemoteDeployment, REMOTE_PROVIDER, type RemoteAgentClient } from '@/lib/remote-agent-client'
+import { isRemoteAgent, remoteClientFor, remoteProgramName, remoteSessionExists, remoteTokenNames, previousTokenNames, pendingRotation, ampPublicKeyProblem, newRemoteToken, validateRemoteDeployment, REMOTE_PROVIDER, ROTATION_DEFAULT_HOURS, ROTATION_MAX_HOURS, type RemoteAgentClient } from '@/lib/remote-agent-client'
 import type { Host } from '@/types/host'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { resolveWorkingDirectory } from '@/lib/working-directory'
@@ -1326,6 +1327,102 @@ export async function createRemoteAgent(
 }
 
 // ---------------------------------------------------------------------------
+// POST /api/agents/[id]/rotate-tokens -- new tokens for a remote agent (F154)
+// ---------------------------------------------------------------------------
+
+type RotationVault = RemoteVault & { getSecret: (name: string) => Promise<string | null> }
+
+// One rotation step at a time per agent: a rotation and the heartbeat that ends one never interleave
+const rotationLocks = new Map<string, Promise<unknown>>()
+function withRotationLock<T>(agentId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = rotationLocks.get(agentId) ?? Promise.resolve()
+  const run = prev.catch(() => {}).then(fn)
+  const tail = run.catch(() => {})
+  rotationLocks.set(agentId, tail)
+  tail.then(() => { if (rotationLocks.get(agentId) === tail) rotationLocks.delete(agentId) })
+  return run
+}
+
+/**
+ * New tokens for a remote agent, given ONCE (as create gives them), without re-creating it. The agent keeps working
+ * with the tokens it has: until it heartbeats with the new host token (whoever runs its machine placed both new
+ * tokens and restarted it), or until the deadline, this host presents the old agent token and accepts the old host
+ * token too. Then the old ones are deleted (finishRemoteRotation). A second rotation before the agent picked up the
+ * first replaces the new tokens and keeps the old ones, which are still the agent's. `hours: 0` is a rotation after
+ * a leak: the old tokens stop at once, and the agent works again when it has the new ones.
+ */
+export function rotateRemoteTokens(
+  id: string, body: { hours?: unknown } | null | undefined, caller?: PolicyParty, vault?: RotationVault, now = Date.now()
+): Promise<ServiceResult<{ remoteTokens: { AGENT_TOKEN: string; AIMAESTRO_HOST_TOKEN: string }; until: string }>> {
+  const agent = getAgent(id)
+  if (!agent) return Promise.resolve(notFound('Agent', id))
+  if (!isRemoteAgent(agent)) return Promise.resolve(invalidRequest('Only a remote agent has tokens to rotate'))
+  const refused = governanceCheck('secret.grant', agentParty(agent), caller)
+  if (refused) return Promise.resolve(policyDeniedResult(refused))
+  const hours = body?.hours === undefined ? ROTATION_DEFAULT_HOURS : Number(body.hours)
+  if (!Number.isInteger(hours) || hours < 0 || hours > ROTATION_MAX_HOURS) return Promise.resolve(invalidField('hours', `a whole number of hours from 0 to ${ROTATION_MAX_HOURS}`))
+  return withRotationLock(agent.id, () => rotateLocked(agent.id, hours, vault, now))
+}
+
+async function rotateLocked(
+  agentId: string, hours: number, vault: RotationVault | undefined, now: number
+): Promise<ServiceResult<{ remoteTokens: { AGENT_TOKEN: string; AIMAESTRO_HOST_TOKEN: string }; until: string }>> {
+  const agent = getAgent(agentId)
+  if (!agent || !isRemoteAgent(agent)) return notFound('Agent', agentId)
+  const v: RotationVault = vault ?? (await import('@/lib/secret-vault.mjs'))
+  const names = remoteTokenNames(agent.id)
+  const old = previousTokenNames(agent.id)
+  const [token, hostToken] = await Promise.all([v.getSecret(names.tokenSecret), v.getSecret(names.hostTokenSecret)])
+  if (!token || !hostToken) return operationFailed('rotate the remote agent tokens', 'the vault has no current tokens for this agent')
+  // A pending rotation keeps the old tokens: they are still the agent's. One past its deadline is over
+  const keepOld = !!pendingRotation(agent) && hours > 0
+  const agentToken = newRemoteToken()
+  const newHostToken = newRemoteToken()
+  const until = new Date(now + hours * 3_600_000).toISOString()
+  try {
+    if (hours === 0) {
+      setRemoteRotation(agent.id, null)
+      for (const n of [old.tokenSecret, old.hostTokenSecret]) await v.deleteSecret(n).catch(() => {})
+    } else {
+      if (!keepOld) {
+        await v.setSecret(old.tokenSecret, token)
+        await v.setSecret(old.hostTokenSecret, hostToken)
+      }
+      // The record before the new values: from here the host presents the old token
+      setRemoteRotation(agent.id, { since: new Date(now).toISOString(), until })
+    }
+    await v.setSecret(names.hostTokenSecret, newHostToken)
+    await v.setSecret(names.tokenSecret, agentToken)
+  } catch (err) {
+    // Never half a pair: the values in force before this call come back
+    await v.setSecret(names.tokenSecret, token).catch(() => {})
+    await v.setSecret(names.hostTokenSecret, hostToken).catch(() => {})
+    if (!keepOld) {
+      setRemoteRotation(agent.id, null)
+      for (const n of [old.tokenSecret, old.hostTokenSecret]) await v.deleteSecret(n).catch(() => {})
+    }
+    return operationFailed('rotate the remote agent tokens', (err as Error).message)
+  }
+  console.log(`[Remote agent] tokens of ${agent.name || agent.id} rotated; ${hours ? `the old ones work until ${until} or until the agent uses the new ones` : 'the old ones stopped now'}`)
+  return { data: { remoteTokens: { AGENT_TOKEN: agentToken, AIMAESTRO_HOST_TOKEN: newHostToken }, until }, status: 200, headers: { 'Cache-Control': 'no-store' } }
+}
+
+/** A rotation ends (the agent uses its new tokens, or the deadline passed): its old tokens and record go (F154) */
+export function finishRemoteRotation(agentId: string, since: string, vault?: RemoteVault): Promise<void> {
+  return withRotationLock(agentId, async () => {
+    const agent = getAgent(agentId)
+    const rotation = (agent?.deployment?.cloud as { rotation?: { since?: string } } | undefined)?.rotation
+    // Only the rotation the caller saw: a newer one started since then is not ended by an older heartbeat
+    if (!agent || !rotation || rotation.since !== since) return
+    setRemoteRotation(agent.id, null)
+    const v: RemoteVault = vault ?? (await import('@/lib/secret-vault.mjs'))
+    const old = previousTokenNames(agent.id)
+    for (const n of [old.tokenSecret, old.hostTokenSecret]) await v.deleteSecret(n).catch(() => {})
+    console.log(`[Remote agent] ${agent.name || agent.id}: the rotation ended; the old tokens are deleted`)
+  })
+}
+
+// ---------------------------------------------------------------------------
 // GET /api/agents/[id] -- get agent by ID
 // ---------------------------------------------------------------------------
 
@@ -1508,7 +1605,9 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
       try {
         const vault = await import('@/lib/secret-vault.mjs')
         const names = remoteTokenNames(agent.id)
-        for (const n of [names.tokenSecret, names.hostTokenSecret]) {
+        const old = previousTokenNames(agent.id)
+        // With the old ones of a rotation the agent never picked up (a missing entry is not an error)
+        for (const n of [names.tokenSecret, names.hostTokenSecret, old.tokenSecret, old.hostTokenSecret]) {
           await vault.deleteSecret(n).catch((err: Error) => console.warn(`[Delete] vault entry ${n} not removed: ${err.message}`))
         }
       } catch (err) {

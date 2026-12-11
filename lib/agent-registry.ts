@@ -852,6 +852,18 @@ export function setRemoteCloudStatus(id: string, status: 'running' | 'stopped' |
   saveAgents(agents)
 }
 
+/** A remote agent's token rotation record (F154): times only; null clears it. updateAgent never writes deployment */
+export function setRemoteRotation(id: string, rotation: { since: string; until: string } | null): boolean {
+  const agents = loadAgents()
+  const a = agents.find(x => x.id === id)
+  if (!a || a.deployment?.type !== 'cloud' || a.deployment.cloud?.provider !== REMOTE_PROVIDER) return false
+  const cloud = a.deployment.cloud as unknown as Record<string, unknown>
+  if (rotation) cloud.rotation = rotation
+  else delete cloud.rotation
+  saveAgents(agents)
+  return true
+}
+
 /**
  * Update an agent
  */

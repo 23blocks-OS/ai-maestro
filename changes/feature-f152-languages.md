@@ -1,2 +1,0 @@
-### Added
-- **AI Maestro in Spanish** — the dashboard, on a desktop and on a phone, now speaks Spanish: the agent list, the chat, messages, boards, the matrix, Zoom, teams, agent profiles, Settings, and creating, waking and deleting agents. It follows your browser's language by itself; choose another in Settings, Language, or at the bottom of the screen on a phone. Some pages still show English, such as World, People, meetings and the first-run guide.

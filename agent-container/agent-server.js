@@ -622,13 +622,14 @@ async function createAgentServer(cfg) {
       const m = /^\s*(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(line)
       if (m) procs.set(Number(m[1]), { ppid: Number(m[2]), start: Date.parse(m[3]), words: m[4].split(' ') })
     }
-    // Claude itself, with only shells between it and the pane: a Claude that another one started does not speak for the agent
+    const isClaude = (pid) => !!procs.get(pid)?.words.slice(0, 2).some((w) => /(^|\/)claude(\.exe)?$|\/claude\/versions\/[^/]+$|\/claude-code\/[^/]+$/.test(w))
+    // Claude in this pane (a launcher such as aim-secret may be between), not one that another Claude started: that one
+    // does not speak for the agent
     const claudeInPane = (pid) => {
-      if (!procs.get(pid)?.words.slice(0, 2).some((w) => /(^|\/)claude(\.exe)?$|\/claude\/versions\/[^/]+$|\/claude-code\/[^/]+$/.test(w))) return false
-      while (pid !== panePid) {
-        pid = procs.get(pid).ppid
-        const up = procs.get(pid)
-        if (!up || !SHELLS.has(path.basename(up.words[0]).replace(/^-/, ''))) return false
+      if (!isClaude(pid)) return false
+      for (let seen = 0; pid !== panePid; seen++) {
+        pid = procs.get(pid)?.ppid
+        if (!procs.has(pid) || isClaude(pid) || seen > 50) return false
       }
       return true
     }

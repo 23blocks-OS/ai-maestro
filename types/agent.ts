@@ -901,13 +901,16 @@ export interface AMPAddressIndexEntry {
 // ============================================================================
 
 /**
- * Webhook event types for agent identity changes
+ * Webhook event types (docs/design/webhook-events.md)
  */
 export type WebhookEventType =
   | 'agent.email.changed'
   | 'agent.created'
   | 'agent.deleted'
   | 'agent.updated'
+  | 'agent.needs_you.started'
+  | 'agent.needs_you.ended'
+  | 'person.message.received'
 
 /**
  * Webhook subscription
@@ -966,6 +969,29 @@ export interface WebhookAgentPayload {
     hostId: string
   }
 }
+
+/** An agent waits for a person, or no longer does. Never why: no question, command or message text */
+export interface WebhookNeedsYouPayload {
+  event: 'agent.needs_you.started' | 'agent.needs_you.ended'
+  timestamp: string
+  /** Absent when a person, not an agent, sent what waits for approval */
+  agent?: { id: string; name: string; hostId: string }
+  /** id: the same at the start and the end; for an approval, the AMP quarantine_id. result: only when an approval ended */
+  need: { id: string; kind: 'agent' | 'approval'; result?: 'approved' | 'rejected' | 'expired' }
+}
+
+/** A message is in a person's mailbox on this host. Never its subject or text */
+export interface WebhookPersonMessagePayload {
+  event: 'person.message.received'
+  timestamp: string
+  personId: string
+  messageId: string
+  /** The sender's AMP address */
+  from: string
+  agent?: { id: string; name: string; hostId: string }
+}
+
+export type WebhookPayload = WebhookEmailChangedPayload | WebhookAgentPayload | WebhookNeedsYouPayload | WebhookPersonMessagePayload
 
 // ============================================================================
 // Email Domains

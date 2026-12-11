@@ -2198,7 +2198,16 @@ async function startServer(handleRequest) {
   })
   globalThis._meshNotify = mesh.notify
   // Phones' widgets refresh when the number of agents that need a person changes (lib/widget-push.ts)
-  globalThis._statusChanged = () => { import('./lib/widget-push.ts').then(m => m.statusChanged()).catch(() => {}) }
+  // and the webhooks hear that an agent needs a person (lib/webhook-needs.ts)
+  globalThis._statusChanged = () => {
+    import('./lib/widget-push.ts').then(m => m.statusChanged()).catch(() => {})
+    import('./lib/webhook-needs.ts').then(m => m.needsChanged()).catch(() => {})
+  }
+  // Not every end is announced (an agent put to sleep), and a restart leaves events in the queue
+  setInterval(() => {
+    import('./lib/webhook-needs.ts').then(m => m.needsChanged()).catch(() => {})
+    import('./lib/webhook-service.ts').then(m => m.sendAllQueued()).catch(() => {})
+  }, 60_000).unref?.()
 
   // Store and forward (F089 step 2, B034): messages for a host that did not answer are forwarded again until it does
   setInterval(async () => {

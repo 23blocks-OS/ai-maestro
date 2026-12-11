@@ -1,6 +1,6 @@
 # Events for a platform that runs AI Maestro (F153)
 
-**Status: design for Juan's review. No code yet.**
+**Status: built.** Code: `lib/webhook-needs.ts` (who needs a person), `lib/webhook-queue.ts` (the queue).
 
 A company can run AI Maestro for its customers and notify people with its own app, email or browser. AI Maestro then only says *what happened*. The platform decides who hears about it, in which language, and how. AI Maestro's own phone notifications (`lib/push-expo.ts`) stay as they are.
 
@@ -25,8 +25,8 @@ Three new events on the webhooks that exist (`POST /api/webhooks`), and nothing 
 | Event | What it adds |
 |---|---|
 | `started` | `need: { id, kind }`. `kind` is `agent` (a permission, a question, or blocked at startup) or `approval` (a rule holds a message or an action; the id is the AMP `quarantine_id`) |
-| `ended` | the same `need`, and for an approval its AMP state: `approved`, `rejected` or `expired` |
-| `message.received` | `personId`, `messageId`, and the sender's AMP address. `agent` only if an agent sent it |
+| `ended` | the same `need`, and for an approval `need.result`, its AMP state: `approved`, `rejected` or `expired` |
+| `message.received` | `personId`, `messageId`, and `from`, the sender's AMP address. `agent` only if an agent sent it |
 
 Never in an event: the text of a message, task, question or command, or a rule's reason. An agent's name is in it, as it is in our own notifications.
 
@@ -39,12 +39,12 @@ Never in an event: the text of a message, task, question or command, or a rule's
 
 ## Where the events come from
 
-**A wait: the one status source.** `_statusChanged` already runs after every status change; the widget push uses it. The new code asks `getActivity({ localOnly: true })` which agents wait, and compares that with the waits it has open. A new one starts a need, one that is gone ends it. So an event never disagrees with the dashboard.
+**A wait: the one status source.** `_statusChanged` already runs after every status change; the widget push uses it. A check every minute finds what is not announced, such as an agent put to sleep. The new code asks `getActivity({ localOnly: true })` which agents wait, and compares that with the waits it has open. A new one starts a need, one that is gone ends it. So an event never disagrees with the dashboard.
 
 - Open needs are kept in a file, so a restart neither repeats nor forgets one.
 - For two minutes after a start nothing is ended: agents on other machines have not reported yet.
 - An agent that is put to sleep, deleted or stopped ends its need.
-- A pending approval starts and ends with its quarantine entry, not with the status.
+- A pending approval starts and ends with its quarantine entry, not with the status. One that only agents can answer is not a need.
 
 **A message: after it is saved.** One call in `services/amp-service.ts`, after `savePersonMessage`, beside the push that is there now. It only reads: routing, addresses and delivery do not change. A message that *is* an approval request sends no `person.message.received`: the approval already has its event.
 
@@ -76,7 +76,7 @@ These are notices from a server to its own operator's platform, not messages bet
 
 About 200 lines and their tests, in one pull request. No new dependency, page or address. Without a webhook for these events nothing runs.
 
-- A wait shorter than the one-second settle is not seen.
+- A wait shorter than the two-second settle is not seen.
 - An agent whose program has no hooks for this (not Claude Code) may wait without an event, as on the dashboard.
 - Whoever runs the receiving server learns the agents' names and when they work.
 

@@ -15,6 +15,9 @@ const VALID_EVENTS: { id: WebhookEventType; label: string; description: string }
   { id: 'agent.created', label: msg('Agent Created'), description: msg('When a new agent is registered') },
   { id: 'agent.deleted', label: msg('Agent Deleted'), description: msg('When an agent is removed') },
   { id: 'agent.updated', label: msg('Agent Updated'), description: msg('When agent metadata is modified') },
+  { id: 'agent.needs_you.started', label: msg('Agent needs a person'), description: msg('When an agent starts to wait for a person') },
+  { id: 'agent.needs_you.ended', label: msg('Agent no longer needs a person'), description: msg('When an agent stops waiting for a person') },
+  { id: 'person.message.received', label: msg('Message for a person'), description: msg('When a message arrives for a person') },
 ]
 
 export default function WebhooksSection() {

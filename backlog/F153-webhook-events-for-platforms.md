@@ -1,6 +1,6 @@
 # F153 — Events for a platform that runs AI Maestro
 
-**Status:** Todo
+**Status:** Done
 **Type:** Feature
 **Created:** 2026-12-11
 

@@ -28,6 +28,8 @@ vi.mock('@/lib/message-delivery', () => ({ deliver: (...a: unknown[]) => deliver
 vi.mock('@/lib/person-keys', () => ({ personKeyFor: async (id: string) => keys.get(id) || null, personHostFor: async () => null }))
 vi.mock('@/lib/person-mailbox', () => ({ saveMessage: (personId: string, m: any) => saved.push({ personId, m }) }))
 const push = vi.hoisted(() => ({ message: vi.fn(async () => {}), approval: vi.fn(async (_a: any) => 1) }))
+const eventMock = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/webhook-service', async (orig) => ({ ...(await orig<Record<string, unknown>>()), emitPersonMessage: (m: unknown) => eventMock(m) }))
 vi.mock('@/lib/push-expo', () => ({ pushMessage: push.message, pushApproval: push.approval }))
 vi.mock('@/lib/people-registry', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -162,6 +164,7 @@ describe('provider notices and approval by signed message', () => {
     const ok = await (await route())(n as any, null, 'mac', null, n.signature!, null)
     expect(ok.status).toBe(200)
     expect(saved[0]).toMatchObject({ personId: ANA, m: { from: PROVIDER, verified: true, payload: { context: { amp_notice: 'approval_request' } } } })
+    expect(eventMock).not.toHaveBeenCalled() // an approval has its own webhook event
     expect((await (await route())(tampered as any, null, 'mac', null, n.signature!, null)).status).toBe(403)
     // The same notice forwarded by the peer 'mini' is checked with mini's published key, not ours and not one sent along
     const viaMini = await (await route())({ ...n, to: `p-${ANA}`, sender_public_key: info.public_key, _forwarded: { original_to: addr(ANA) } } as any, null, 'mini', null, n.signature!, null)

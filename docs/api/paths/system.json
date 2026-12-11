@@ -9059,7 +9059,10 @@
                "agent.email.changed",
                "agent.created",
                "agent.deleted",
-               "agent.updated"
+               "agent.updated",
+               "agent.needs_you.started",
+               "agent.needs_you.ended",
+               "person.message.received"
               ]
              }
             },
@@ -9088,6 +9091,10 @@
             },
             "failureCount": {
              "type": "integer"
+            },
+            "pending": {
+             "type": "integer",
+             "description": "Events that wait to be sent"
             }
            },
            "required": [
@@ -9115,7 +9122,7 @@
     "Webhooks"
    ],
    "summary": "Create a webhook",
-   "description": "An agent event carries the agent's id, name and host only. agent.updated is sent when its settings or name change, not for its running state.",
+   "description": "An agent event carries the agent's id, name and host only. agent.updated is sent when its settings or name change, not for its running state. Every event has an id, a sequence number for this webhook and a timestamp, and is sent again, in order, until it is taken or a day old. What each one carries: docs/design/webhook-events.md.",
    "requestBody": {
     "required": true,
     "content": {
@@ -9134,7 +9141,10 @@
            "agent.email.changed",
            "agent.created",
            "agent.deleted",
-           "agent.updated"
+           "agent.updated",
+           "agent.needs_you.started",
+           "agent.needs_you.ended",
+           "person.message.received"
           ]
          },
          "minItems": 1
@@ -9180,7 +9190,10 @@
               "agent.email.changed",
               "agent.created",
               "agent.deleted",
-              "agent.updated"
+              "agent.updated",
+              "agent.needs_you.started",
+              "agent.needs_you.ended",
+              "person.message.received"
              ]
             }
            },
@@ -9265,7 +9278,10 @@
             "agent.email.changed",
             "agent.created",
             "agent.deleted",
-            "agent.updated"
+            "agent.updated",
+            "agent.needs_you.started",
+            "agent.needs_you.ended",
+            "person.message.received"
            ]
           }
          },
@@ -9284,6 +9300,10 @@
          },
          "failureCount": {
           "type": "integer"
+         },
+         "pending": {
+          "type": "integer",
+          "description": "Events that wait to be sent"
          }
         },
         "required": [

@@ -137,6 +137,7 @@ function writeQuarantine(s: Store, now = Date.now()): void {
   s.entries = s.entries.filter(r => r.status === 'pending' || now - Date.parse(r.decided?.at || r.expires_at) < KEEP_DECIDED_MS)
   fs.mkdirSync(path.dirname(quarantineFile()), { recursive: true, mode: 0o700 })
   writeFileAtomicSync(quarantineFile(), JSON.stringify(s, null, 2) + '\n', { mode: 0o600 })
+  globalThis._statusChanged?.() // the needs-you webhooks (lib/webhook-needs.ts)
 }
 
 function record(line: Omit<PolicyLogLine, 'at'>): void {

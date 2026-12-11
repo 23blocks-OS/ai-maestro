@@ -61,6 +61,7 @@ import type { SignatureCheck, VerificationRecord } from '@/lib/amp-trust'
 import { canonicalStringify } from '@/lib/amp-canonical-json'
 import { queueMessage, getPendingMessages, acknowledgeMessage, acknowledgeMessages, cleanupAllExpiredMessages, queueFullRefusal, type QueueTrust } from '@/lib/amp-relay'
 import { deliver } from '@/lib/message-delivery'
+import { emitPersonMessage } from '@/lib/webhook-service'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 import { initAgentAMPHome, isSafeMessageId } from '@/lib/amp-inbox-writer'
 import { deliverViaWebSocket } from '@/lib/amp-websocket'
@@ -1574,8 +1575,14 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
         const agentId = senderAgent?.id || (personSender ? undefined : getAgentByNameAnyHost(senderName)?.id)
         const ctx = (body.payload as { context?: { amp_notice?: unknown; quarantine_id?: unknown } } | undefined)?.context
         // A verified approval request (AMP 07) gets the approval push alone; the message push only for a device that takes no approval push
-        const approval = isProviderAddress(envelope.from) && verification.state === 'verified' && ctx?.amp_notice === 'approval_request' && typeof ctx.quarantine_id === 'string'
-          ? pushApproval({ personIds: [personRecipient], quarantineId: ctx.quarantine_id as string, what: envelope.subject.replace(/^Approval needed: /, '') })
+        const isApproval = isProviderAddress(envelope.from) && verification.state === 'verified' && ctx?.amp_notice === 'approval_request' && typeof ctx.quarantine_id === 'string'
+        // For webhooks an approval has its own event (lib/webhook-needs.ts)
+        if (!isApproval) {
+          const agent = agentId ? getAgent(agentId) : null
+          emitPersonMessage({ personId: personRecipient, messageId, from: envelope.from, ...(agent && { agent: { id: agent.id, name: agent.label || agent.name, hostId: agent.hostId || getSelfHostId() } }) })
+        }
+        const approval = isApproval
+          ? pushApproval({ personIds: [personRecipient], quarantineId: ctx!.quarantine_id as string, what: envelope.subject.replace(/^Approval needed: /, '') })
           : Promise.resolve(0)
         approval.then(n => { if (n === 0) return pushMessage({ personId: personRecipient, messageId, agentAddress: envelope.from, agentId, senderName }) }).catch(() => {})
         return { data: { id: messageId, status: 'delivered', method: 'local', delivered_at: now } as AMPRouteResponse, status: 200, headers: rateLimitHeaders }

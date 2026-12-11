@@ -60,4 +60,41 @@ describe.skipIf(!hasTmux)('a phone client with ignore-size (F156)', () => {
     await until(() => clients().length === 0)
     expect(T(['has-session', '-t', `=${S}`])).toBe('') // the session stays
   })
+
+  it('following the window: resizing the phone to the new window size never changes the window', async () => {
+    // Next to a desktop: the desktop resizes the window, the phone follows it
+    const desk = await attach(150, 40, false)
+    await until(() => clients().length === 1)
+    const phone = await attach(150, 40, true)
+    await until(() => clients().length === 2)
+    desk.resize(120, 30)
+    await until(() => size() === '120x29')
+    expect(size()).toBe('120x29')
+    const next = await rt.windowClientSizeAsync(S, { socketPath: sock })
+    expect(next).toEqual({ cols: 120, rows: 30 })
+    phone.resize(next!.cols, next!.rows)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(size()).toBe('120x29')
+    // Alone after the desktop leaves: the window takes the phone's size, which is the size it reads back (no drift)
+    desk.kill()
+    await until(() => clients().length === 1)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(size()).toBe('120x29')
+    expect(await rt.windowClientSizeAsync(S, { socketPath: sock })).toEqual({ cols: 120, rows: 30 })
+    phone.kill()
+    await until(() => clients().length === 0)
+  })
+
+  it('the status line count: off adds no row, 2 adds two', async () => {
+    try {
+      T(['set-option', '-t', S, 'status', 'off'])
+      const off = T(['display-message', '-p', '-t', `=${S}:`, '#{window_height}']).trim()
+      expect(await rt.windowClientSizeAsync(S, { socketPath: sock })).toMatchObject({ rows: Number(off) })
+      T(['set-option', '-t', S, 'status', '2'])
+      const two = T(['display-message', '-p', '-t', `=${S}:`, '#{window_height}']).trim()
+      expect(await rt.windowClientSizeAsync(S, { socketPath: sock })).toMatchObject({ rows: Number(two) + 2 })
+    } finally {
+      T(['set-option', '-t', S, 'status', 'on'])
+    }
+  })
 })

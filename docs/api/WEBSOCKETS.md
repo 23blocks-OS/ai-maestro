@@ -52,7 +52,7 @@ There is no other authentication, except on `/v1/ws` (the agent's AMP key). `/v1
 
 All open terminals of one agent share one tmux screen: the last `resize` sets the size for all of them. When the last terminal or chat socket of a session closes, the server detaches after 30 seconds; the agent keeps running.
 
-**`noResize=1`** (F156): the socket gets a tmux client of its own, attached with `ignore-size` at the window's size, and never shares the one above. The server sends `fixed-size` before the scrollback. Show the terminal at that size and scroll or zoom on your side. The server drops this socket's `resize` frames, and its chat frames too (use a `chatOnly` socket for the chat). Closing it detaches only its own client. The size is read once: if a desktop resizes the window later, reconnect to get the new size. It works for agents on other hosts and for remote and container agents (the flag is passed on). Needs tmux 3.2 or later.
+**`noResize=1`** (F156): the socket gets a tmux client of its own, attached with `ignore-size` at the window's size, and never shares the one above. The server sends `fixed-size` before the scrollback. Show the terminal at that size and scroll or zoom on your side. The server drops this socket's `resize` frames, and its chat frames too (use a `chatOnly` socket for the chat). Closing it detaches only its own client. The terminal follows the window: when a desktop resizes the window, the server resizes this client to the new size within about 2 seconds and sends a new `fixed-size` frame, then the redraw at that size. This never changes the window. It works for agents on other hosts and for remote and container agents (the flag is passed on). Needs tmux 3.2 or later.
 
 ### Server to client
 
@@ -61,7 +61,7 @@ All open terminals of one agent share one tmux screen: the last `resize` sets th
 | (plain text) | Terminal output, UTF-8 with ANSI codes | All the time |
 | `server-caps` | `tmuxScroll`: true | Once, first. Send `tmux-scroll` only after it |
 | `history-complete` | none | The scrollback is sent |
-| `fixed-size` | `cols`: number, `rows`: number | Only with `noResize=1`, first: the terminal's size, which this socket cannot change |
+| `fixed-size` | `cols`: number, `rows`: number | Only with `noResize=1`: first, the terminal's size, which this socket cannot change; again each time the window's size changes |
 | `pong` | none | Answer to `ping` |
 | `error` | `message`: string, `details`: string | The session could not be opened; a close follows |
 | `status` | `message`: string, `statusType`: `info`, `success`, `warning` or `error` | Only through a proxy: progress of the connection to the other host or machine |

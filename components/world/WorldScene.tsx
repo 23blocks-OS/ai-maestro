@@ -25,6 +25,7 @@ import Character from '@/components/world/Character'
 import Label from '@/components/world/Label'
 import type { AgentPresence } from '@/lib/agent-presence'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
+import { useT } from '@/lib/i18n'
 
 /**
  * Orbit controls from three's own examples (no extra dep): orbit/pan/zoom, no roll.
@@ -233,6 +234,7 @@ function Building({ b, box, dim, islandSelected, onClick, asks, open }: {
   asks: number
   open: number | null
 }) {
+  const t = useT()
   const off = b.offline || dim
   return (
     <group
@@ -270,7 +272,7 @@ function Building({ b, box, dim, islandSelected, onClick, asks, open }: {
       )}
       {islandSelected && (
         <Label
-          text={`${b.label} · ${b.counts.total}${open !== null ? ` · ${open} open` : ''}${asks > 0 ? ` · ${asks} for you` : ''}`}
+          text={`${b.label} · ${b.counts.total}${open !== null ? t(' · {open} open', { open }) : ''}${asks > 0 ? t(' · {n} for you', { n: asks }) : ''}`}
           y={box.h + (b.counts.needsYou > 0 || asks > 0 ? 1.45 : 0.9)} scale={0.5} dim={dim}
         />
       )}
@@ -295,6 +297,7 @@ function Room({ building, half, figures, animate, selectedAgentId, onSelectAgent
   manages?: Map<string, number>
   zones?: Zone[]
 }) {
+  const t = useT()
   const room = useMemo(() => stageRoom(figures, half, zones), [figures, half, zones])
   const staged = room.figures
   const dimById = useMemo(() => new Set(figures.filter(f => f.dim).map(f => f.id)), [figures])
@@ -333,15 +336,15 @@ function Room({ building, half, figures, animate, selectedAgentId, onSelectAgent
           {/* a couch just outside the front of the room (not in it, where rooms inside the room stand), and a plate to show or hide who is away */}
           <mesh position={[0, 0.18, 0]}><boxGeometry args={[1.3, 0.36, 0.55]} /><meshStandardMaterial color="#374151" /></mesh>
           <mesh position={[0, 0.5, 0.2]}><boxGeometry args={[1.3, 0.34, 0.14]} /><meshStandardMaterial color="#4b5563" /></mesh>
-          <Label text={away.expanded ? `Away · ${away.count} · hide` : `Away · ${away.count} · show`} y={1.2} scale={0.36} onClick={away.onToggle} />
+          <Label text={away.expanded ? t('Away · {n} · hide', { n: away.count }) : t('Away · {n} · show', { n: away.count })} y={1.2} scale={0.36} onClick={away.onToggle} />
         </group>
       )}
       {staged.map(f => {
         const w = work?.get(f.id)
-        const say = w?.ask ? clip(w.ask.subject, 34) : f.presence === 'needs-you' ? 'needs you' : undefined
-        const badge = lens === 'work' && w && w.open > 0 ? { text: `${w.open}${w.overdue > 0 ? ` · ${w.overdue} late` : ''}`, late: w.overdue > 0 } : undefined
+        const say = w?.ask ? clip(w.ask.subject, 34) : f.presence === 'needs-you' ? t('needs you') : undefined
+        const badge = lens === 'work' && w && w.open > 0 ? { text: `${w.open}${w.overdue > 0 ? t.n(w.overdue, ' · {n} late', ' · {n} late') : ''}`, late: w.overdue > 0 } : undefined
         const mg = lens === 'reports' ? manages?.get(f.id) : undefined
-        const badgeOrManager = mg ? { text: `manages ${mg}`, late: false } : badge
+        const badgeOrManager = mg ? { text: t('manages {n}', { n: mg }), late: false } : badge
         return (
         <Character
           key={f.id}
@@ -582,6 +585,7 @@ function Ties({ ties, groups, positions, selectedIndex, selectedBuildingKey, fig
 }
 
 export default function WorldScene({ groups, selectedKey, selectedBuildingKey = null, onSelect, onSelectBuilding, figures, dimmed, dimmedBuildings, lens = 'status', work, ties, away, manages, zones, pulses = [], selectedAgentId = null, onSelectAgent, names, onBack }: WorldSceneProps) {
+  const t = useT()
   const { positions, extent } = useMemo(() => layoutIslands(groups), [groups])
   const selectedIndex = groups.findIndex(g => g.key === selectedKey)
   // Where the camera goes: the whole island, or (inside a building) its room
@@ -644,7 +648,7 @@ export default function WorldScene({ groups, selectedKey, selectedBuildingKey = 
         return <Pulse key={p.id} pulse={p} from={positions[a]} to={positions[b]} />
       })}
       {presenting && focus && onBack && (
-        <Label text={selectedBuildingKey ? "← back to the island" : "← all islands"} y={2.2} scale={0.3} onClick={onBack} position={[focus.x, 0, focus.z + focus.radius * 0.95]} />
+        <Label text={selectedBuildingKey ? t('← back to the island') : t('← all islands')} y={2.2} scale={0.3} onClick={onBack} position={[focus.x, 0, focus.z + focus.radius * 0.95]} />
       )}
       </VRRig>
       </XR>
@@ -654,9 +658,9 @@ export default function WorldScene({ groups, selectedKey, selectedBuildingKey = 
       <button
         onClick={() => (presenting ? store.getState().session?.end() : store.enterVR())}
         className="absolute bottom-3 right-3 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-medium text-white shadow-lg transition-colors hover:bg-violet-700"
-        title={XR_EMULATE ? 'Emulated headset (no real device needed)' : 'Walk into the map with a VR headset'}
+        title={XR_EMULATE ? t('Emulated headset (no real device needed)') : t('Walk into the map with a VR headset')}
       >
-        {presenting ? 'Exit VR' : XR_EMULATE ? 'Enter VR (emulated)' : 'Enter VR'}
+        {presenting ? t('Exit VR') : XR_EMULATE ? t('Enter VR (emulated)') : t('Enter VR')}
       </button>
     )}
     </>

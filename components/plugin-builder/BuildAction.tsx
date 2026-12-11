@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Hammer, Loader2, Check, X, Copy, GitBranch, ChevronDown, ChevronUp } from 'lucide-react'
 import type { PluginBuildConfig, PluginBuildResult } from '@/types/plugin-builder'
+import { useT } from '@/lib/i18n'
 
 interface BuildActionProps {
   config: PluginBuildConfig
@@ -17,6 +18,7 @@ function stripAnsi(str: string): string {
 }
 
 export default function BuildAction({ config, disabled, disabledReason }: BuildActionProps) {
+  const t = useT()
   const [building, setBuilding] = useState(false)
   const [result, setResult] = useState<PluginBuildResult | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -65,7 +67,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
 
       if (!res.ok) {
         const data = await res.json()
-        setError(data.message || data.error || 'Build failed')
+        setError(data.message || data.error || t('Build failed'))
         setBuilding(false)
         return
       }
@@ -92,7 +94,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
               pollFailures.current++
               if (pollFailures.current >= 5) {
                 clearPoll()
-                setError('Lost connection to build server')
+                setError(t('Lost connection to build server'))
                 setBuilding(false)
               }
             }
@@ -100,7 +102,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
             pollFailures.current++
             if (pollFailures.current >= 5) {
               clearPoll()
-              setError('Lost connection to build server')
+              setError(t('Lost connection to build server'))
               setBuilding(false)
             }
           }
@@ -110,7 +112,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
         setShowLogs(true)
       }
     } catch {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
       setBuilding(false)
     }
   }
@@ -120,7 +122,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
 
     // Client-side URL validation
     if (!forkUrl.trim().match(/^https:\/\/github\.com\/.+\/.+/)) {
-      setPushResult({ ok: false, message: 'URL must be an HTTPS GitHub repository URL' })
+      setPushResult({ ok: false, message: t('URL must be an HTTPS GitHub repository URL') })
       return
     }
 
@@ -140,10 +142,10 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
       const data = await res.json()
       setPushResult({
         ok: res.ok,
-        message: res.ok ? (data.message || 'Pushed successfully') : (data.message || data.error || 'Push failed'),
+        message: res.ok ? (data.message || t('Pushed successfully')) : (data.message || data.error || t('Push failed')),
       })
     } catch {
-      setPushResult({ ok: false, message: 'Failed to connect to server' })
+      setPushResult({ ok: false, message: t('Failed to connect to server') })
     } finally {
       setPushing(false)
     }
@@ -170,14 +172,14 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
           onClick={handleBuild}
           disabled={disabled || building}
           className="flex items-center gap-2 px-5 py-2.5 bg-cyan-600 hover:bg-cyan-500 disabled:bg-gray-700 disabled:text-gray-500 text-white font-medium rounded-lg transition-colors"
-          aria-label={disabledReason || 'Start plugin build'}
+          aria-label={disabledReason || t('Start plugin build')}
         >
           {building ? (
             <Loader2 className="w-4 h-4 animate-spin" />
           ) : (
             <Hammer className="w-4 h-4" />
           )}
-          {building ? 'Building...' : 'Quick Build'}
+          {building ? t('Building...') : t('Quick Build')}
         </button>
 
         {/* Push to GitHub button */}
@@ -187,22 +189,22 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
           className="flex items-center gap-2 px-4 py-2.5 bg-gray-800 hover:bg-gray-700 disabled:bg-gray-800/50 disabled:text-gray-600 text-gray-300 font-medium rounded-lg border border-gray-700 transition-colors"
         >
           <GitBranch className="w-4 h-4" />
-          Push to GitHub
+          {t('Push to GitHub')}
         </button>
 
         {/* Status indicator */}
         {result && (
           <div className="flex items-center gap-2 ml-auto">
             {building && (
-              <span className="text-sm text-yellow-400">Building...</span>
+              <span className="text-sm text-yellow-400">{t('Building...')}</span>
             )}
             {isComplete && (
               <>
                 <Check className="w-4 h-4 text-emerald-400" />
-                <span className="text-sm text-emerald-400">Build complete</span>
+                <span className="text-sm text-emerald-400">{t('Build complete')}</span>
                 {result.stats && (
                   <span className="text-xs text-gray-500 ml-2">
-                    {result.stats.skills} skills, {result.stats.scripts} scripts, {result.stats.hooks} hooks
+                    {t('{skills} skills, {scripts} scripts, {hooks} hooks', { skills: result.stats.skills, scripts: result.stats.scripts, hooks: result.stats.hooks })}
                   </span>
                 )}
               </>
@@ -210,7 +212,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
             {isFailed && (
               <>
                 <X className="w-4 h-4 text-red-400" />
-                <span className="text-sm text-red-400">Build failed</span>
+                <span className="text-sm text-red-400">{t('Build failed')}</span>
               </>
             )}
           </div>
@@ -230,7 +232,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
         <div className="px-4 pb-4 border-t border-gray-800 pt-3">
           <div className="flex gap-2 items-end">
             <div className="flex-1">
-              <label htmlFor="fork-url" className="block text-xs text-gray-400 mb-1">Your fork URL</label>
+              <label htmlFor="fork-url" className="block text-xs text-gray-400 mb-1">{t('Your fork URL')}</label>
               <input
                 id="fork-url"
                 type="text"
@@ -246,7 +248,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
               className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:bg-gray-700 disabled:text-gray-500 text-white text-sm font-medium rounded-lg transition-colors"
             >
               {pushing ? <Loader2 className="w-4 h-4 animate-spin" /> : <GitBranch className="w-4 h-4" />}
-              Push
+              {t('Push||git')}
             </button>
           </div>
           {pushResult && (
@@ -267,7 +269,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
             <button
               onClick={copyInstallCommand}
               className="p-1.5 rounded-md text-gray-400 hover:text-white hover:bg-gray-700 transition-colors flex-shrink-0"
-              aria-label="Copy install command"
+              aria-label={t('Copy install command')}
             >
               {copied ? (
                 <Check className="w-4 h-4 text-emerald-400" />
@@ -287,7 +289,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
             className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-400 transition-colors mb-2"
           >
             {showLogs ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            Build Logs ({result.logs.length} lines)
+            {t('Build Logs ({n} lines)', { n: result.logs.length })}
           </button>
           {showLogs && (
             <div className="bg-gray-950 rounded-lg p-3 max-h-48 overflow-y-auto border border-gray-800">

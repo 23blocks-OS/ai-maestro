@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { X, Check, AlertCircle, Terminal, AlertTriangle } from 'lucide-react'
 import CreateAgentAnimation from '../CreateAgentAnimation'
 import DirectoryPicker from '../DirectoryPicker'
+import { useT, rich } from '@/lib/i18n'
 
 interface FirstAgentWizardProps {
   onComplete: () => void
@@ -11,6 +12,7 @@ interface FirstAgentWizardProps {
 }
 
 export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWizardProps) {
+  const t = useT()
   const [step, setStep] = useState<'name' | 'directory' | 'creating' | 'success'>('name')
   const [programWarning, setProgramWarning] = useState('')
   // Where the agent's folder ended up, and anything to know about it (WSL)
@@ -26,14 +28,14 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
     // Must be alphanumeric with hyphens/underscores
     const isValid = /^[a-zA-Z0-9_-]+$/.test(name)
     if (!isValid) {
-      setError('Agent name can only contain letters, numbers, dashes, and underscores')
+      setError(t('Agent name can only contain letters, numbers, dashes, and underscores'))
       return false
     }
 
     // Should have at least 2 hyphens for proper hierarchy
     const parts = name.split('-')
     if (parts.length < 3) {
-      setError('For best organization, use format: level1-level2-name (e.g., apps-todo-frontend)')
+      setError(t('For best organization, use format: level1-level2-name (e.g., apps-todo-frontend)'))
       // Warning but allow
     }
 
@@ -43,7 +45,7 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
 
   const handleNameNext = () => {
     if (!agentName.trim()) {
-      setError('Please enter an agent name')
+      setError(t('Please enter an agent name'))
       return
     }
 
@@ -87,7 +89,7 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
 
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        throw new Error(data.message || data.error || 'Failed to create agent')
+        throw new Error(data.message || data.error || t('Failed to create agent'))
       }
       // The agent was created but its program did not start — the pane is a
       // bare shell. This is the first agent someone ever makes, so it is the
@@ -112,7 +114,7 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
     } catch (err) {
       clearInterval(prepareInterval)
       setAnimationPhase('error')
-      setError(err instanceof Error ? err.message : 'Failed to create agent')
+      setError(err instanceof Error ? err.message : t('Failed to create agent'))
       // Return to directory step after showing error animation
       setTimeout(() => {
         setStep('directory')
@@ -132,16 +134,16 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
               {/* Logo */}
               <img
                 src="/logo-constellation.svg"
-                alt="AI Maestro Logo"
+                alt={t('AI Maestro Logo')}
                 className="w-12 h-12"
               />
               <div>
-                <h2 className="text-2xl font-bold text-white mb-1">Create Your First AI Agent</h2>
+                <h2 className="text-2xl font-bold text-white mb-1">{t('Create Your First AI Agent')}</h2>
                 <p className="text-sm text-gray-400">
-                  {step === 'name' && 'Step 1: Choose a name'}
-                  {step === 'directory' && 'Step 2: Set working directory (optional)'}
-                  {step === 'creating' && 'Creating your agent...'}
-                  {step === 'success' && 'Success!'}
+                  {step === 'name' && t('Step 1: Choose a name')}
+                  {step === 'directory' && t('Step 2: Set working directory (optional)')}
+                  {step === 'creating' && t('Creating your agent...')}
+                  {step === 'success' && t('Success!')}
                 </p>
               </div>
             </div>
@@ -160,7 +162,7 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
             <div className="space-y-6">
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Agent Name <span className="text-red-400">*</span>
+                  {t('Agent Name')}{' '}<span className="text-red-400">*</span>
                 </label>
                 <input
                   type="text"
@@ -176,12 +178,12 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
                   autoFocus
                 />
                 <p className="mt-2 text-xs text-gray-400">
-                  Use format: <code className="bg-gray-800 px-2 py-0.5 rounded">level1-level2-name</code>
+                  {rich(t('Use format: {code}'), { code: <code className="bg-gray-800 px-2 py-0.5 rounded">level1-level2-name</code> })}
                 </p>
               </div>
 
               <div className="p-4 bg-blue-500/5 border border-blue-500/20 rounded-lg">
-                <h3 className="text-sm font-medium text-blue-400 mb-2">Examples of good names:</h3>
+                <h3 className="text-sm font-medium text-blue-400 mb-2">{t('Examples of good names:')}</h3>
                 <ul className="space-y-1 text-sm text-gray-300">
                   <li><code className="bg-gray-800 px-2 py-0.5 rounded">clients-acme-frontend</code></li>
                   <li><code className="bg-gray-800 px-2 py-0.5 rounded">personal-blog-writer</code></li>
@@ -202,33 +204,32 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
             <div className="space-y-6">
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-2">
-                  Working Directory (optional)
+                  {t('Working Directory (optional)')}
                 </label>
                 <DirectoryPicker value={workingDirectory} onChange={setWorkingDirectory} />
                 <p className="mt-2 text-xs text-gray-400">
-                  This is where the AI agent will work. Pick nothing and it gets its own folder,{' '}
-                  <code className="text-gray-300">~/agents/{agentName}</code>.
+                  {rich(t('This is where the AI agent will work. Pick nothing and it gets its own folder, {code}.'), { code: <code className="text-gray-300">~/agents/{agentName}</code> })}
                   {workingDirectory && (
-                    <button onClick={() => setWorkingDirectory('')} className="ml-2 underline text-gray-300 hover:text-white">Use its own folder instead</button>
+                    <button onClick={() => setWorkingDirectory('')} className="ml-2 underline text-gray-300 hover:text-white">{t('Use its own folder instead')}</button>
                   )}
                 </p>
               </div>
 
               <div className="p-4 bg-gray-800/30 border border-gray-700 rounded-lg">
-                <h3 className="text-sm font-medium text-white mb-2">Your agent will be created:</h3>
+                <h3 className="text-sm font-medium text-white mb-2">{t('Your agent will be created:')}</h3>
                 <div className="space-y-2 text-sm">
                   <div className="flex items-center gap-2">
                     <Check className="w-4 h-4 text-green-400" />
                     <span className="text-gray-300">
-                      Name: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">{agentName}</code>
+                      {rich(t('Name: {code}'), { code: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">{agentName}</code> })}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Check className="w-4 h-4 text-green-400" />
                     <span className="text-gray-300">
-                      Directory: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">
+                      {rich(t('Directory: {code}'), { code: <code className="bg-gray-900 px-2 py-0.5 rounded text-blue-400">
                         {workingDirectory || `~/agents/${agentName}`}
-                      </code>
+                      </code> })}
                     </span>
                   </div>
                 </div>
@@ -257,12 +258,10 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
               <div className="text-center mb-6">
                 <div className="text-6xl mb-4">🤖</div>
                 <h3 className="text-2xl font-bold text-white mb-2">
-                  Welcome to the team, <span className="text-green-400">{agentName}</span>!
+                  {rich(t('Welcome to the team, {name}!'), { name: <span className="text-green-400">{agentName}</span> })}
                 </h3>
                 <p className="text-gray-400">
-                  {programWarning
-                    ? 'Your agent was created, but its AI program did not start'
-                    : 'Your new AI companion is ready to help you build amazing things'}
+                  {programWarning ? t('Your agent was created, but its AI program did not start') : t('Your new AI companion is ready to help you build amazing things')}
                 </p>
               </div>
 
@@ -273,20 +272,20 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
               {folderNotes?.workingDirectory && (
                 <div className="w-full mb-5 rounded-xl border border-gray-700 bg-gray-800/40 p-4 text-left space-y-2">
                   <p className="text-xs text-gray-400">
-                    It works in <code className="text-gray-200">{folderNotes.workingDirectory}</code>
+                    {rich(t('It works in {code}'), { code: <code className="text-gray-200">{folderNotes.workingDirectory}</code> })}
                   </p>
                   {folderNotes.warnings?.map((w, i) => (
                     <p key={i} className="text-xs text-amber-200/90 leading-relaxed">{w}</p>
                   ))}
                   {folderNotes.windowsPath && (
                     <div className="text-xs">
-                      <p className="text-gray-400 mb-1">To open its files from Windows, paste this into File Explorer&apos;s address bar:</p>
+                      <p className="text-gray-400 mb-1">{t("To open its files from Windows, paste this into File Explorer's address bar:")}</p>
                       <div className="flex items-center gap-2">
                         <code className="font-mono text-gray-200 bg-gray-900/70 rounded px-2 py-1 truncate">{folderNotes.windowsPath}</code>
                         <button
                           onClick={() => navigator.clipboard?.writeText(folderNotes.windowsPath || '').catch(() => {})}
                           className="px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-gray-200 flex-shrink-0"
-                        >Copy</button>
+                        >{t('Copy')}</button>
                       </div>
                     </div>
                   )}
@@ -296,13 +295,11 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
                 <div className="w-full mb-5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
                   <h4 className="text-sm font-semibold text-amber-300 mb-2 flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4" />
-                    The AI program did not start
+                    {t('The AI program did not start')}
                   </h4>
                   <p className="text-xs text-amber-200/80 leading-relaxed mb-2">{programWarning}</p>
                   <p className="text-xs text-amber-200/60 leading-relaxed">
-                    The agent&apos;s terminal is at a shell prompt. Anything you send it now
-                    would be run as a shell command instead of read — open the terminal and
-                    start the program there first.
+                    {t("The agent's terminal is at a shell prompt. Anything you send it now would be run as a shell command instead of read — open the terminal and start the program there first.")}
                   </p>
                 </div>
               )}
@@ -310,24 +307,24 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
               <div className="w-full p-5 bg-gradient-to-br from-green-500/10 to-blue-500/10 border border-green-500/20 rounded-xl">
                 <h4 className="text-sm font-medium text-green-400 mb-4 flex items-center gap-2">
                   <Check className="w-4 h-4" />
-                  Quick Start Guide
+                  {t('Quick Start Guide')}
                 </h4>
                 <ol className="space-y-3 text-sm text-gray-300">
                   <li className="flex items-start gap-3">
                     <span className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center text-xs font-bold">1</span>
-                    <span>Find <code className="bg-gray-800 px-2 py-0.5 rounded text-blue-400">{agentName}</code> in the sidebar</span>
+                    <span>{rich(t('Find {code} in the sidebar'), { code: <code className="bg-gray-800 px-2 py-0.5 rounded text-blue-400">{agentName}</code> })}</span>
                   </li>
                   <li className="flex items-start gap-3">
                     <span className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center text-xs font-bold">2</span>
-                    <span>Click to open the terminal</span>
+                    <span>{t('Click to open the terminal')}</span>
                   </li>
                   <li className="flex items-start gap-3">
                     <span className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center text-xs font-bold">3</span>
-                    <span>Run <code className="bg-gray-800 px-2 py-0.5 rounded">claude</code> or your favorite AI tool</span>
+                    <span>{rich(t('Run {code} or your favorite AI tool'), { code: <code className="bg-gray-800 px-2 py-0.5 rounded">claude</code> })}</span>
                   </li>
                   <li className="flex items-start gap-3">
                     <span className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center text-xs font-bold">4</span>
-                    <span>Start building something awesome! 🚀</span>
+                    <span>{t('Start building something awesome! 🚀')}</span>
                   </li>
                 </ol>
               </div>
@@ -343,14 +340,14 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
                 onClick={onCancel}
                 className="px-4 py-2 text-sm font-medium text-gray-300 hover:text-white transition-colors"
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 onClick={handleNameNext}
                 disabled={!agentName.trim()}
                 className="px-6 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg transition-colors text-sm font-medium"
               >
-                Next
+                {t('Next')}
               </button>
             </>
           )}
@@ -361,14 +358,14 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
                 onClick={() => setStep('name')}
                 className="px-4 py-2 text-sm font-medium text-gray-300 hover:text-white transition-colors"
               >
-                Back
+                {t('Back')}
               </button>
               <button
                 onClick={handleDirectoryNext}
                 disabled={creating}
                 className="px-6 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg transition-colors text-sm font-medium"
               >
-                Create Agent
+                {t('Create Agent')}
               </button>
             </>
           )}
@@ -378,7 +375,7 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
               onClick={onComplete}
               className="ml-auto px-6 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors text-sm font-medium"
             >
-              Done
+              {t('Done')}
             </button>
           )}
         </div>

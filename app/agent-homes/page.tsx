@@ -10,6 +10,7 @@ import { useHosts } from '@/hooks/useHosts'
 import { isSelfHost } from '@/lib/host-kind'
 import { homeState, type AgentHome } from '@/components/AgentHomesSection'
 import type { Host } from '@/types/host'
+import { useT, rich } from '@/lib/i18n'
 
 interface HostHomes {
   agents?: { agentId: string; name?: string; devices: AgentHome[]; error?: string }[]
@@ -19,6 +20,7 @@ interface HostHomes {
 const baseOf = (h: Host) => (isSelfHost(h) ? '' : h.url)
 
 export default function AgentHomesPage() {
+  const t = useT()
   const { hosts } = useHosts()
   const enabled = useMemo(() => hosts.filter((h) => h.enabled !== false), [hosts])
   const hostKey = enabled.map((h) => `${h.id}|${h.url}`).join(',')
@@ -56,20 +58,20 @@ export default function AgentHomesPage() {
       <div className="max-w-4xl mx-auto space-y-6">
         <Link href="/" className="text-sm text-blue-300">← AI Maestro</Link>
         <div>
-          <h1 className="text-2xl font-semibold">Agent devices</h1>
+          <h1 className="text-2xl font-semibold">{t('Agent devices')}</h1>
           <p className="mt-1 text-sm text-gray-400">
-            The real devices your agents own. An agent can have many and is active on one at a time. Add one from the agent&apos;s profile.
+            {t("The real devices your agents own. An agent can have many and is active on one at a time. Add one from the agent's profile.")}
           </p>
         </div>
         {noHomes && (
           <p className="text-sm text-gray-500" data-testid="no-homes">
-            No devices yet. Most agents do not need one. See <a className="text-blue-300" href="https://agentdevices.org" target="_blank" rel="noopener noreferrer">agentdevices.org</a>.
+            {rich(t('No devices yet. Most agents do not need one. See {a}.'), { a: <a className="text-blue-300" href="https://agentdevices.org" target="_blank" rel="noopener noreferrer">agentdevices.org</a> })}
           </p>
         )}
         {enabled.map((host) => {
           const homes = state[host.id]
           if (!homes) return null
-          if (homes.error) return <p key={host.id} className="text-sm text-amber-300">{host.name || host.id} did not answer: {homes.error}</p>
+          if (homes.error) return <p key={host.id} className="text-sm text-amber-300">{t('{name} did not answer: {error}', { name: host.name || host.id, error: homes.error })}</p>
           if (!homes.agents?.length) return null
           return (
             <section key={host.id}>
@@ -81,11 +83,11 @@ export default function AgentHomesPage() {
                     <article key={`${agent.agentId}:${home.key}`} className="border border-gray-700 rounded-lg p-4">
                       <div className="flex justify-between gap-3">
                         <h3 className="font-medium truncate">{home.name}</h3>
-                        <span className={`text-xs ${homeState(home).tone}`}>{homeState(home).label}</span>
+                        <span className={`text-xs ${homeState(home).tone}`}>{t(homeState(home).label)}</span>
                       </div>
-                      <p className="mt-1 text-sm text-blue-200">{agent.name}{home.active && <span className="ml-2 text-xs text-green-400">Active</span>}</p>
-                      <p className="mt-1 text-xs text-gray-500 break-words">{home.capabilities.join(' · ') || 'No capabilities yet'}</p>
-                      <p className="mt-1 text-xs text-gray-500">Last seen {home.lastSeen ? new Date(home.lastSeen).toLocaleString() : 'never'}</p>
+                      <p className="mt-1 text-sm text-blue-200">{agent.name}{home.active && <span className="ml-2 text-xs text-green-400">{t('Active')}</span>}</p>
+                      <p className="mt-1 text-xs text-gray-500 break-words">{home.capabilities.join(' · ') || t('No capabilities yet')}</p>
+                      <p className="mt-1 text-xs text-gray-500">{home.lastSeen ? t('Last seen {when}', { when: new Date(home.lastSeen).toLocaleString(t.locale()) }) : t('Last seen never')}</p>
                     </article>
                   )),
                 ])}

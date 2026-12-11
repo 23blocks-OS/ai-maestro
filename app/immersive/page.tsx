@@ -10,8 +10,10 @@ import type { UnifiedAgent } from '@/types/agent'
 import ChatView from '@/components/ChatView'
 import ChatTerminalSwitch, { useChatOrTerminal } from '@/components/ChatTerminalSwitch'
 import '@xterm/xterm/css/xterm.css'
+import { useT } from '@/lib/i18n'
 
 export default function ImmersivePage() {
+  const t = useT()
   const terminalRef = useRef<HTMLDivElement>(null)
   const { agents, onlineAgents, loading } = useAgents()
   const [paneMode, setPaneMode] = useChatOrTerminal('immersive', 'terminal')
@@ -256,14 +258,14 @@ export default function ImmersivePage() {
             href="/"
             className="text-sm text-gray-400 hover:text-white transition-colors"
           >
-            ← Back to Dashboard
+            {t('← Back to Dashboard')}
           </Link>
           <span className="text-sm text-gray-500">|</span>
           <span className="text-sm text-white">
-            {activeAgent ? `Agent: ${getAgentDisplayName(activeAgent)}` : 'No Agent'}
+            {activeAgent ? t('Agent: {agentDisplayName}', { agentDisplayName: getAgentDisplayName(activeAgent) }) : t('No Agent')}
           </span>
           {activeAgent?.session?.status === 'online' && (
-            <span className="w-2 h-2 rounded-full bg-green-500" title="Online" />
+            <span className="w-2 h-2 rounded-full bg-green-500" title={t('Online')} />
           )}
         </div>
         <div className="flex items-center gap-3">
@@ -272,7 +274,7 @@ export default function ImmersivePage() {
             onClick={() => setShowAgentDialog(true)}
             className="text-sm px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors"
           >
-            Switch Agent
+            {t('Switch Agent')}
           </button>
         </div>
       </header>
@@ -294,8 +296,8 @@ export default function ImmersivePage() {
         {!tmuxSessionName && activeAgentId && paneMode === 'terminal' && (
           <div className="absolute inset-0 flex items-center justify-center bg-gray-900/80">
             <div className="text-center text-gray-400">
-              <p className="text-lg mb-2">Agent is offline</p>
-              <p className="text-sm">Start the agent&apos;s tmux session to connect</p>
+              <p className="text-lg mb-2">{t('Agent is offline')}</p>
+              <p className="text-sm">{t("Start the agent's tmux session to connect")}</p>
             </div>
           </div>
         )}
@@ -311,17 +313,17 @@ export default function ImmersivePage() {
             className="bg-gray-900 rounded-lg p-6 max-w-md w-full mx-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="text-xl font-semibold text-white mb-4">Select Agent</h2>
+            <h2 className="text-xl font-semibold text-white mb-4">{t('Select Agent')}</h2>
 
             {loading ? (
               <div className="text-center py-8">
-                <p className="text-gray-400">Loading agents...</p>
+                <p className="text-gray-400">{t('Loading agents...')}</p>
               </div>
             ) : onlineAgents.length === 0 ? (
               <div className="text-center py-8">
-                <p className="text-gray-400 mb-4">No online agents found</p>
+                <p className="text-gray-400 mb-4">{t('No online agents found')}</p>
                 <p className="text-sm text-gray-500">
-                  Start an agent&apos;s tmux session to connect
+                  {t("Start an agent's tmux session to connect")}
                 </p>
               </div>
             ) : (
@@ -357,7 +359,7 @@ export default function ImmersivePage() {
               onClick={() => setShowAgentDialog(false)}
               className="mt-4 w-full px-4 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded transition-colors"
             >
-              Cancel
+              {t('Cancel')}
             </button>
           </div>
         </div>

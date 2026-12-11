@@ -44,7 +44,7 @@ The address format, signatures, how a message moves between computers, and the 7
 ## Rollout, one PR each
 
 1. **Warn only:** log every delivery that a new rule would refuse, and every duplicate name. Release, then read the logs on our computers for a few days.
-2. Rules 1, 2 and 3, in every resolver together.
+2. Rules 1, 2 and 3, in every resolver together. The directory lookups also skip a damaged entry: today a hand-damaged `~/.aimaestro/directory/entries.json` makes `lookupAddress` throw, so a message to an unknown name gets `500` instead of `404`.
 3. Rule 5.
 4. Rule 4.
 5. Rules 6 and 7, finished.
@@ -53,6 +53,7 @@ The address format, signatures, how a message moves between computers, and the 7
 
 - `pas-lola` here and `lola` there: the message goes to `lola`. A message to `crm` with only `api-crm`: `404`, with `api-crm` suggested.
 - A forward to a computer whose own search would pick another agent: delivered to the id that was sent, or refused.
+- A damaged directory entry: a message to an unknown name gets `404`, not `500`.
 - `lola` on two computers: refused, with both host addresses listed. A pending `lola` here does not hide an approved `lola` there.
 - `build` and `build_2` are two agents: chat and messages reach the right one.
 - Create, import, rename or register a name that a sleeping computer has: `409 name_taken`.

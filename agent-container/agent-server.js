@@ -255,11 +255,21 @@ async function createAgentServer(cfg) {
    * createAccessGate's check() without its transport rule: the host reaches a container through Docker's port
    * mapping, so its requests arrive from the bridge gateway over plain HTTP, and that check would refuse them.
    */
+  const wrongTokens = createWrongTokenLimit({ max: access.FAILS_BEFORE_DELAY, windowMs: access.FAIL_WINDOW_MS })
+
+  /**
+   * 'ok', 'missing', 'wrong', or a number: the seconds a source that sent too many wrong tokens waits (B062).
+   * Counted per socket address, never a forwarded header a client can change. A request with no token is not
+   * counted, and the right token always passes, so strangers behind the same proxy cannot lock the host out.
+   */
   function authorized(req) {
     const fromLoopback = access.isLoopback(req.socket.remoteAddress) && !FORWARDED.some((h) => req.headers[h])
-    if (fromLoopback) return true
-    if (!token) return false
-    return access.sameToken(access.bearerOf(req.headers) || '', token)
+    if (fromLoopback) return 'ok'
+    const bearer = access.bearerOf(req.headers) || ''
+    if (!bearer) return 'missing'
+    if (token && access.sameToken(bearer, token)) return 'ok'
+    const address = req.socket.remoteAddress || 'unknown'
+    return wrongTokens.fail(address) || 'wrong'
   }
 
   // ── tmux ──
@@ -744,7 +754,12 @@ async function createAgentServer(cfg) {
     const url = new URL(req.url, 'http://agent.invalid')
     if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, 200, { status: 'ok' })
     if (!originGuard.check(req).allow) return sendJson(res, 403, { error: 'cross-origin request refused' })
-    if (!authorized(req)) return sendJson(res, 401, { error: 'Unauthorized' })
+    const auth = authorized(req)
+    if (typeof auth === 'number') {
+      res.setHeader('Retry-After', String(auth))
+      return sendJson(res, 429, { error: 'Too many wrong tokens' })
+    }
+    if (auth !== 'ok') return sendJson(res, 401, { error: 'Unauthorized' })
     api(req, res, url).catch((err) => {
       const status = err instanceof HttpError ? err.status : 500
       if (status === 500) console.error(`✗ ${req.method} ${url.pathname}: ${err.message}`)
@@ -762,7 +777,9 @@ async function createAgentServer(cfg) {
     const { pathname } = new URL(req.url, 'http://agent.invalid')
     if (pathname !== '/term') return refuse(socket, '404 Not Found')
     if (!originGuard.check(req, { upgrade: true }).allow) return refuse(socket, '403 Forbidden')
-    if (!authorized(req)) return refuse(socket, '401 Unauthorized')
+    const auth = authorized(req)
+    if (typeof auth === 'number') return socket.end(`HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${auth}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+    if (auth !== 'ok') return refuse(socket, '401 Unauthorized')
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req))
   })
 
@@ -1130,4 +1147,31 @@ if (require.main === module) {
   })
 }
 
-module.exports = { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName }
+/**
+ * Wrong tokens per source address (B062). fail(address) records one and returns the seconds to wait (Retry-After)
+ * once `max` came within `windowMs`, else 0. One log line per address and window; the map is bounded.
+ */
+function createWrongTokenLimit({ max = 5, windowMs = 60_000, now = Date.now, log = (m) => console.warn(m), maxAddresses = 2000 } = {}) {
+  const fails = new Map() // address -> { times: number[], loggedAt: number }
+  return {
+    fail(address) {
+      const t = now()
+      let f = fails.get(address)
+      if (!f) {
+        if (fails.size >= maxAddresses) fails.clear()
+        f = { times: [], loggedAt: -Infinity }
+        fails.set(address, f)
+      }
+      f.times = f.times.filter((x) => t - x < windowMs)
+      f.times.push(t)
+      if (f.times.length <= max) return 0
+      if (t - f.loggedAt >= windowMs) {
+        f.loggedAt = t
+        log(`[agent-server] ${f.times.length} wrong tokens from ${address} in ${Math.round(windowMs / 1000)} s: answering 429`)
+      }
+      return Math.max(1, Math.ceil((f.times[0] + windowMs - t) / 1000))
+    },
+  }
+}
+
+module.exports = { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName, createWrongTokenLimit }

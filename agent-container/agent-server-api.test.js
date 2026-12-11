@@ -709,3 +709,31 @@ setInterval(() => {}, 1000)
   assert.deepEqual(await beat(), { state: 'unknown' }, 'no session')
   await srv.close()
 })
+
+// ── B062: a limit on wrong tokens ──
+
+test('the wrong-token limit counts per address and window, then gives the seconds to wait', () => {
+  const { createWrongTokenLimit } = require('./agent-server')
+  let t = 0
+  const logs = []
+  const limit = createWrongTokenLimit({ max: 3, windowMs: 60_000, now: () => t, log: (m) => logs.push(m) })
+  assert.deepEqual([limit.fail('a'), limit.fail('a'), limit.fail('a')], [0, 0, 0])
+  t = 10_000
+  assert.equal(limit.fail('a'), 50) // the first failure leaves the window at 60 s
+  assert.equal(limit.fail('b'), 0) // another address has its own count
+  assert.equal(logs.length, 1)
+  t = 70_001
+  assert.equal(limit.fail('a'), 0) // the old failures left the window
+})
+
+test('wrong tokens from one address get 429 with Retry-After; no token is not counted; the right token passes', async () => {
+  const wrong = { Authorization: 'Bearer not-the-token', 'X-Forwarded-For': '203.0.113.7' }
+  const none = { 'X-Forwarded-For': '203.0.113.7' }
+  for (let i = 0; i < 10; i++) assert.equal((await get('/api/status', none)).status, 401)
+  for (let i = 0; i < 5; i++) assert.equal((await get('/api/status', wrong)).status, 401, `wrong token ${i + 1}`)
+  const limited = await get('/api/status', wrong)
+  assert.equal(limited.status, 429)
+  assert.ok(Number(limited.headers.get('retry-after')) > 0)
+  assert.notEqual((await get('/api/status', auth)).status, 401)
+  assert.notEqual((await get('/api/status', auth)).status, 429)
+})

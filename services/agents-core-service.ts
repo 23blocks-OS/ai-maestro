@@ -1326,13 +1326,6 @@ export async function createRemoteAgent(
   }
 }
 
-// ---------------------------------------------------------------------------
-// POST /api/agents/[id]/rotate-tokens -- new tokens for a remote agent (F154)
-// ---------------------------------------------------------------------------
-
-type RotationVault = RemoteVault & { getSecret: (name: string) => Promise<string | null> }
-
-// One rotation step at a time per agent: a rotation and the heartbeat that ends one never interleave
 /**
  * The platform takes a remote agent out of service before it suspends the agent's machine (F158): its stored state
  * becomes 'stopped', so it reads hibernated at once, with Wake. Nothing on the machine is touched or called; a wake
@@ -1346,6 +1339,13 @@ export function deregisterRemoteAgent(id: string): ServiceResult<{ agentId: stri
   return { data: { agentId: agent.id, status: 'stopped' }, status: 200 }
 }
 
+// ---------------------------------------------------------------------------
+// POST /api/agents/[id]/rotate-tokens -- new tokens for a remote agent (F154)
+// ---------------------------------------------------------------------------
+
+type RotationVault = RemoteVault & { getSecret: (name: string) => Promise<string | null> }
+
+// One rotation step at a time per agent: a rotation and the heartbeat that ends one never interleave
 const rotationLocks = new Map<string, Promise<unknown>>()
 function withRotationLock<T>(agentId: string, fn: () => Promise<T>): Promise<T> {
   const prev = rotationLocks.get(agentId) ?? Promise.resolve()
@@ -2401,7 +2401,8 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
         }
       } catch (err) {
         console.error(`[Wake] Remote agent ${agentName} (${agentId}) could not be woken: ${(err as Error).message}`)
-        setRemoteCloudStatus(agentId, 'error')
+        // A deregistered (suspended) machine stays out of service: 'error' would let its next beat read it running (F158)
+        if (agent.deployment?.cloud?.status !== 'stopped') setRemoteCloudStatus(agentId, 'error')
         return operationFailed(`wake remote agent ${agentName}`, (err as Error).message)
       }
     }

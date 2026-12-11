@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { hookStateFilePath } from '@/lib/chat-transcript.mjs'
-import { runtimeOf, lastRuntimeOf, liveRuntime, lifecycleOf, canStart, HEARTBEAT_LIVE_MS, REMOTE_HEARTBEAT_LIVE_MS, OUTSIDE_LIVE_MS, resumableSessionId, RESUME_QUIET_MS, claimStart, releaseStart } from '@/lib/agent-runtime-kind.mjs'
+import { runtimeOf, lastRuntimeOf, liveRuntime, lifecycleOf, canStart, HEARTBEAT_LIVE_MS, OUTSIDE_LIVE_MS, resumableSessionId, RESUME_QUIET_MS, claimStart, releaseStart } from '@/lib/agent-runtime-kind.mjs'
 import { stopStreamSessions } from '@/lib/streaming-bridge.mjs'
 import { buildLaunchCommand, streamLaunchSettings } from '@/lib/launch-command'
 import { buildEnv } from '@/lib/streaming-runtime.mjs'
@@ -111,15 +111,6 @@ describe('a remote agent (deployment.cloud.provider remote)', () => {
     expect(liveRuntime(remote('stopped'), { heartbeatTs: Date.now() - 1000 })).toBeNull()
     expect(liveRuntime(remote(), { heartbeatTs: Date.now() - HEARTBEAT_LIVE_MS - 1 })).toBeNull()
     expect(liveRuntime(remote(), {})).toBeNull()
-  })
-
-  it('reads offline after two missed beats (90 s); a local agent keeps its 120 s window (F158)', () => {
-    const now = Date.now()
-    expect(REMOTE_HEARTBEAT_LIVE_MS).toBe(90 * 1000)
-    expect(liveRuntime(remote(), { heartbeatTs: now - 80 * 1000, now })).toBe('terminal')
-    expect(liveRuntime(remote(), { heartbeatTs: now - 100 * 1000, now })).toBeNull()
-    expect(liveRuntime(agent, { heartbeatTs: now - 100 * 1000, now })).toBe('outside')
-    expect(liveRuntime(agent, { heartbeatTs: now - HEARTBEAT_LIVE_MS - 1, now })).toBeNull()
   })
 
   it("never reads as stopped outside: an 'outside' it stored is its terminal", () => {

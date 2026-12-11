@@ -486,9 +486,21 @@ describe('F158: deregister takes a remote agent out of service before its machin
       if (p === '/api/wake') return json({ started: false, program: 'claude' })
       return json({}, 404)
     })
-    expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).toBe(200)
+    const woke = await core.wakeAgent(d.agent.id, { startProgram: true })
+    expect(woke.status).toBe(200)
+    expect((woke.data as any).alreadyRunning).toBe(true)
+    // The program still runs in the resumed machine: no second one is typed
+    expect(fetchMock.mock.calls.some(([u]) => new URL(String(u)).pathname === '/api/wake')).toBe(false)
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('running')
     expect((await listed(d.agent.id)).lifecycle).toBe('running')
+  })
+
+  it('a wake that fails while deregistered keeps the agent stopped', async () => {
+    const d = await makeRemote('max-dereg-fail')
+    expect(core.deregisterRemoteAgent(d.agent.id).status).toBe(200)
+    fetchMock.mockImplementation(async () => { throw new Error('machine suspended') })
+    expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).not.toBe(200)
+    expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('stopped')
   })
 
   it('refuses an agent that is not remote, and an unknown id', () => {

@@ -1,6 +1,6 @@
 # Agent address rules (B061)
 
-**Status: design for Juan's review, second version.** It has been checked by two independent reviews of the code and of the AMP spec (agentmessaging/protocol). No code yet.
+**Status: approved by Juan on 2026-12-11, second version.** It has been checked by two independent reviews of the code and of the AMP spec (agentmessaging/protocol). No code yet.
 
 An AMP address is `name@tenant.aimaestro.local`. AMP says a short address is the **whole** agent name, that a provider expands it to a full address before it routes the message, and that addresses must be unique (spec 02, Short Addresses and Uniqueness; spec 06a). AI Maestro does more than the spec allows, and it can deliver a message to the wrong agent.
 
@@ -23,7 +23,7 @@ Each point was checked twice.
 
 ## Proposed rules
 
-1. **Exact names only.** A message goes to the exact name, or to an alias, and nothing else. The last-part match is removed from every resolver: the local search, the mesh copies, `/api/agents/by-name`, the receive path and `sendFromUI`. A session name (`website_1`) finds its agent only by exact parse, and only after names. A name that is not found is answered with AMP's `404 not_found`, with close names suggested in the message (as `name_taken` does in spec 03).
+1. **Exact names only.** A message goes to the exact name, or to an alias, and nothing else. The last-part match is removed completely, from every resolver: the local search, the mesh copies, `/api/agents/by-name`, the receive path and `sendFromUI`. A session name (`website_1`) finds its agent only by exact parse, and only after names. A name that is not found is answered with AMP's `404 not_found`, with close names suggested in the message (as `name_taken` does in spec 03).
 2. **The receiving computer does not choose again.** A forwarded message carries the agent id that the sender resolved. The receiver delivers to that id, or refuses.
 3. **A shared name is refused, never guessed.** If a name or full address matches agents on two computers, the message is refused with `404 not_found`. The refusal lists the addresses that are unique: `name@host.aimaestro.local` (spec 06a). The same holds for `lookupAddress`. Pending agents do not hide others: they count for "taken", not for delivery.
 4. **New names are checked on all computers.** Create, rename, import and registration answer `409 name_taken`, with suggestions (spec 03), when the directory has the name or an alias on another computer. Entries whose home is this computer are not counted, so recreate and overwrite still work. This is best effort: two computers that cannot see each other can both make `lola`. The directory finds such duplicates later, the Doctor shows them, and rule 3 refuses messages to that name until someone renames one. Nothing is renamed automatically.
@@ -59,7 +59,9 @@ The address format, signatures, how a message moves between computers, and the 7
 - A recreated Docker agent: same fingerprint and DID, it can register again, and its next signed message is verified.
 - The address list: `GET` shows the real addresses. `POST` returns `410` on both route sets.
 
-## Decisions for Juan
+## Decided (Juan, 2026-12-11)
 
-- Remove the last-part match completely (recommended, because AMP has no such rule), or keep it when only one agent on all the computers matches.
-- A recreated Docker agent keeps its old key (recommended), or gets a new key with a full key rotation.
+- The last-part match is removed completely, not kept for a single match.
+- A recreated Docker agent keeps its old key pair.
+
+Step 1 (warn only) is #1078.

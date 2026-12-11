@@ -22,8 +22,8 @@ vi.mock('@/lib/secret-vault.mjs', async (orig) => ({
 
 import { POST } from '@/app/api/agents/[id]/heartbeat/route'
 import { createHeadlessRouter } from '@/services/headless-router'
-import { isAgentBearer } from '@/services/sessions-service'
-import { agentActivity } from '@/services/shared-state'
+import { getActivity, heartbeat, isAgentBearer } from '@/services/sessions-service'
+import { agentActivity, hookStatus } from '@/services/shared-state'
 
 function next(id: string, authorization?: string) {
   const headers = new Headers({ 'Content-Type': 'application/json' })
@@ -89,5 +89,37 @@ describe('isAgentBearer', () => {
     expect(await isAgentBearer('local', 'anything')).toBe(false)
     expect(await isAgentBearer('local', '')).toBe(false)
     expect(await isAgentBearer('unknown', 'host-bearer-value-456')).toBe(false)
+  })
+})
+
+/** B059: the hook of a remote agent reports its state in the heartbeat, the one route its token opens. */
+describe('the status of a remote agent', () => {
+  const beat = (report: object, token = 'host-bearer-value-456') =>
+    heartbeat(ID, 'active', undefined, undefined, `Bearer ${token}`, report)
+  const status = async () => (await getActivity({ localOnly: true }))[agents[ID].name]?.status
+
+  beforeEach(() => hookStatus.clear())
+
+  it('is what its hook says', async () => {
+    await beat({ hookStatus: 'active' })
+    expect(await status()).toBe('active')
+    await beat({ hookStatus: 'permission_request' })
+    expect(await status()).toBe('waiting')
+    await beat({ hookStatus: 'idle' })
+    expect(await status()).toBe('idle')
+  })
+
+  it('does not change with the heartbeat of its agent server, which always says active', async () => {
+    await beat({ status: 'active' })
+    expect(await status()).toBeUndefined()
+    await beat({ hookStatus: 'idle' })
+    await beat({ status: 'active' })
+    expect(await status()).toBe('idle')
+  })
+
+  it('is not taken with a wrong token, or a word that is not a status', async () => {
+    expect((await beat({ hookStatus: 'active' }, 'wrong')).status).not.toBe(200)
+    await beat({ hookStatus: 'sleeping' })
+    expect(await status()).toBeUndefined()
   })
 })

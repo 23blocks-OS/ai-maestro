@@ -8034,7 +8034,7 @@
     "Agents"
    ],
    "summary": "Report that an agent is alive",
-   "description": "The hook calls it. An agent with its own token sends it as Authorization: Bearer.",
+   "description": "The hook calls it. An agent with its own token sends it as Authorization: Bearer. For a remote agent, hookStatus also sets the status that /api/sessions/activity lists; a heartbeat without it says only that the machine is up.",
    "requestBody": {
     "required": false,
     "content": {
@@ -8044,6 +8044,26 @@
        "properties": {
         "status": {
          "type": "string"
+        },
+        "hookStatus": {
+         "type": "string",
+         "enum": [
+          "active",
+          "idle",
+          "waiting_for_input",
+          "permission_request",
+          "started",
+          "ended"
+         ],
+         "description": "Remote agents only: what the agent does now"
+        },
+        "notificationType": {
+         "type": "string",
+         "description": "Remote agents only: why it waits"
+        },
+        "background": {
+         "type": "integer",
+         "description": "Remote agents only: background work that still runs after its turn"
         },
         "claudeSessionId": {
          "type": "string"

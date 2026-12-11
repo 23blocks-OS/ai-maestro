@@ -182,6 +182,7 @@ export function createTask(data: {
   assigneeAgentId?: string | null
   blockedBy?: string[]
   priority?: number
+  org?: string | null
   due?: string | null
   owners?: string[] | null
   kind?: TaskKind

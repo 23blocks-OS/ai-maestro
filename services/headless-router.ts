@@ -155,6 +155,7 @@ import {
 import { getAgentSignals } from '@/services/agent-signals-service'
 import { getWorldEvents } from '@/services/world-events-service'
 import { getSelfHostId } from '@/lib/hosts-config'
+import { clearAgentMetadata } from '@/lib/agent-registry'
 import { listDevices, pairDevice, unpairDevice, setDeviceKey } from '@/services/person-devices-service'
 import { sendAsPerson, listPersonMessages, getPersonMessage, updatePersonMessage } from '@/services/person-messages-service'
 import { getCalls, getCallById, startCallFromRequest, sendCallEvent } from '@/services/calls-service'
@@ -181,6 +182,7 @@ import {
   controlPlayback,
 } from '@/services/agents-playback-service'
 
+import { receiveUpload } from '@/services/agents-upload-service'
 import { wakeAgentRequest, hibernateAgentRequest, runtimeModeRequest } from '@/services/agents-wake-service'
 import { getOwnSchedule, setOwnSchedule } from '@/services/agent-own-schedule-service'
 import { createSecretRequest, listSecretRequests, answerSecretRequest } from '@/services/agent-secret-requests-service'
@@ -1372,17 +1374,17 @@ const routes: Route[] = [
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/schedules\/([^/]+)$/, paramNames: ['id', 'scheduleId'], handler: async (_req, res, params, query) => {
     if (query.executions === 'true') {
       const limit = parseInt(query.limit || '20', 10)
-      sendServiceResult(res, getScheduleExecutions(params.scheduleId, limit))
+      sendServiceResult(res, getScheduleExecutions(params.scheduleId, limit, params.id))
     } else {
-      sendServiceResult(res, getScheduleById(params.scheduleId))
+      sendServiceResult(res, getScheduleById(params.scheduleId, params.id))
     }
   }},
   { method: 'PATCH', pattern: /^\/api\/agents\/([^/]+)\/schedules\/([^/]+)$/, paramNames: ['id', 'scheduleId'], handler: async (req, res, params) => {
     const body = await readJsonBody(req)
-    sendServiceResult(res, updateAgentSchedule(params.scheduleId, body))
+    sendServiceResult(res, updateAgentSchedule(params.scheduleId, body, params.id))
   }},
   { method: 'DELETE', pattern: /^\/api\/agents\/([^/]+)\/schedules\/([^/]+)$/, paramNames: ['id', 'scheduleId'], handler: async (_req, res, params) => {
-    sendServiceResult(res, deleteAgentSchedule(params.scheduleId))
+    sendServiceResult(res, deleteAgentSchedule(params.scheduleId, params.id))
   }},
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/schedules$/, paramNames: ['id'], handler: async (_req, res, params) => {
     sendServiceResult(res, getAgentSchedules(params.id))
@@ -1532,6 +1534,14 @@ const routes: Route[] = [
     sendServiceResult(res, await sendAgentMessage(params.id, body, callerFromHeaders(req.headers)))
   }},
 
+  // Files handed to the agent: multipart, 10 files of 25 MB at most (checked by the service)
+  { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/files$/, paramNames: ['id'], handler: async (req, res, params) => {
+    const { bytes, tooLarge } = await readBoundedBuffer(req, 10 * MAX_ATTACHMENT_SIZE + 1024 * 1024)
+    if (tooLarge) return sendJson(res, 413, { error: 'payload_too_large', message: 'At most 10 files of 25 MB each' })
+    const form = new Response(new Uint8Array(bytes), { headers: { 'content-type': getHeader(req, 'content-type') || '' } })
+    sendServiceResult(res, await receiveUpload(params.id, form))
+  }},
+
   // Metadata (uses agents-core-service getAgentById/updateAgentById)
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/metadata$/, paramNames: ['id'], handler: async (_req, res, params) => {
     const result = getAgentById(params.id)
@@ -1551,12 +1561,8 @@ const routes: Route[] = [
     }
   }},
   { method: 'DELETE', pattern: /^\/api\/agents\/([^/]+)\/metadata$/, paramNames: ['id'], handler: async (_req, res, params) => {
-    const result = updateAgentById(params.id, { metadata: {} })
-    if (!result.data || 'error' in result.data) {
-      sendServiceResult(res, result)
-    } else {
-      sendJson(res, 200, { success: true })
-    }
+    if (clearAgentMetadata(params.id)) sendJson(res, 200, { success: true })
+    else sendServiceResult(res, notFound('Agent', params.id))
   }},
 
   // Agent heartbeat (standalone presence)

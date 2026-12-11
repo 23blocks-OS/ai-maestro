@@ -969,6 +969,18 @@ export function updateAgent(id: string, updates: UpdateAgentRequest): Agent | nu
   return agents[index]
 }
 
+/** Removes an agent's metadata, except `amp`: the server alone writes that. False when there is no such agent. */
+export function clearAgentMetadata(id: string): boolean {
+  const agents = loadAgents()
+  const agent = agents.find(a => a.id === id)
+  if (!agent) return false
+  agent.metadata = agent.metadata?.amp ? { amp: agent.metadata.amp } : {}
+  agent.lastActive = new Date().toISOString()
+  saveAgents(agents)
+  invalidateAgentCache()
+  return true
+}
+
 /** Remembers how each agent was just seen running: one write for a whole listing, and lastActive stays as it was. */
 export function recordLastRuntimes(seen: Map<string, NonNullable<Agent['lastRuntime']>>): void {
   const agents = loadAgents()

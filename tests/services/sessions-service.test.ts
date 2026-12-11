@@ -5,7 +5,7 @@
  * Mocks all lib/ dependencies and runtime integration points.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { resetFixtureCounter } from '../test-utils/fixtures'
 import { type ServiceError } from '@/services/service-errors'
 
@@ -53,6 +53,7 @@ const {
       getSelfHostId: vi.fn().mockReturnValue('test-host'),
       isSelf: vi.fn().mockReturnValue(true),
       getHostById: vi.fn().mockReturnValue(null),
+      findHostByAnyIdentifier: vi.fn().mockReturnValue(undefined),
     },
     mockSessionPersistence: {
       persistSession: vi.fn(),
@@ -302,6 +303,62 @@ describe('listLocalSessions', () => {
 // ============================================================================
 
 describe('createSession', () => {
+  describe('on another host', () => {
+    const self = { id: 'test-host', name: 'Test Host', url: 'http://localhost:23000' }
+    const far = { id: 'far', name: 'Far Away', url: 'http://far:23000' }
+    const fetchMock = vi.fn()
+    const answer = (status: number, body: unknown) => fetchMock.mockImplementation(async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }))
+    beforeEach(() => {
+      vi.stubGlobal('fetch', fetchMock)
+      fetchMock.mockReset()
+      mockRuntime.createSession.mockClear()
+      mockHostsConfig.getHosts.mockReturnValue([self, far])
+      mockHostsConfig.isSelf.mockImplementation((id: string) => id === 'test-host' || id === 'local')
+      mockHostsConfig.getHostById.mockImplementation((id: string) => [self, far].find(h => h.id === id.toLowerCase()))
+      mockHostsConfig.findHostByAnyIdentifier.mockImplementation((id: string) => (id === '10.0.0.9' ? far : undefined))
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      mockHostsConfig.getHosts.mockReturnValue([self])
+      mockHostsConfig.isSelf.mockReset().mockReturnValue(true)
+      mockHostsConfig.getHostById.mockReset().mockReturnValue(null)
+      mockHostsConfig.findHostByAnyIdentifier.mockReset()
+    })
+
+    it('refuses an unknown host instead of creating the agent here', async () => {
+      const result = await createSession({ name: 'my-agent', hostId: 'nowhere' })
+      expect(result).toMatchObject({ status: 400, data: { error: 'invalid_field', field: 'hostId' } })
+      expect(mockRuntime.createSession).not.toHaveBeenCalled()
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it.each(['far', 'FAR', 'far away', '10.0.0.9'])('knows the host as %s', async (hostId) => {
+      answer(200, { success: true, name: 'my-agent' })
+      expect((await createSession({ name: 'my-agent', hostId })).status).toBe(200)
+      expect(fetchMock.mock.calls[0][0]).toBe('http://far:23000/api/sessions/create')
+    })
+
+    it.each(['local', 'test-host', ''])('knows this host as "%s"', async (hostId) => {
+      mockRuntime.sessionExists.mockResolvedValue(false)
+      mockAgentRegistry.getAgentByName.mockReturnValue(null)
+      mockAgentRegistry.createAgent.mockReturnValue({ id: 'new-agent-id', name: 'my-agent' })
+      expect((await createSession({ name: 'my-agent', hostId })).status).toBe(200)
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(mockRuntime.createSession).toHaveBeenCalled()
+    })
+
+    it.each([400, 403, 409])('passes its %i through', async (status) => {
+      const body = { error: 'invalid_field', message: 'because' }
+      answer(status, body)
+      expect(await createSession({ name: 'my-agent', hostId: 'far' })).toEqual({ data: body, status })
+    })
+
+    it.each([[401, { error: 'unauthorized' }], [500, { error: 'x' }], [404, '<html>']])('a %i that is not about the request is still a 500', async (status, body) => {
+      answer(status, body)
+      expect((await createSession({ name: 'my-agent', hostId: 'far' })).status).toBe(500)
+    })
+  })
+
   it('creates a local session successfully', async () => {
     mockRuntime.sessionExists.mockResolvedValue(false)
     mockAgentRegistry.getAgentByName.mockReturnValue(null)

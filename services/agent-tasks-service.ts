@@ -326,6 +326,7 @@ export function updateInScope(scope: TaskScope, taskId: string, params: TaskPara
   if (!isSafeScopeId(scope.id)) return invalidField('id', 'Invalid id')
   const existing = getScopeTask(scope, taskId)
   if (!existing) return notFound('Task', taskId)
+  if (params.subject !== undefined && (typeof params.subject !== 'string' || !params.subject.trim())) return invalidField('subject', 'subject must be text, not empty')
   if (params.status !== undefined && !STATUSES.includes(params.status as TaskStatus)) return invalidField('status', `status must be one of ${STATUSES.join(', ')}`)
   if (params.assigneeAgentId && !assigneeOk(scope, params.assigneeAgentId)) return invalidField('assigneeAgentId', scope.kind === 'project' ? 'assigneeAgentId must be an agent id or name' : 'Unknown agent')
   if (params.blockedBy !== undefined) {

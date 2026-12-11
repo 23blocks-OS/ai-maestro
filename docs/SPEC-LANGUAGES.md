@@ -170,6 +170,9 @@ A first draft by a machine: `lib/i18n/ko.json`. No Korean speaker has read it. K
 | approve, reject, deny | 승인, 거절, 거부 | |
 | Do first, Schedule, Delegate, Delete | 먼저 하기, 일정 잡기, 위임, 삭제 | matrix |
 | Doctor, Pop Out, X-Ray, Companion | 진단, 새 창으로 열기, 엑스레이, 컴패니언 | |
+| transfer (an agent to another host) | 이전 | **proofread**: also means "previous"; 옮기기 is the other choice |
+| quarantine, ghost agent | 격리, 유령 에이전트 | |
+| World, island; away; replay | 월드, 섬; 자리 비움; 다시 보기 | |
 
 Loanwords: 스킬, 프롬프트, 플러그인, 토큰, 커밋, 풀 리퀘스트, 웹훅, 훅, 게이트웨이, 칸반, 백로그, 캔버스, 마켓플레이스. In Latin letters: Zoom, Docker, tmux and product names.
 

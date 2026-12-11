@@ -15,11 +15,11 @@ import path from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { v4 as uuidv4 } from 'uuid'
-import { createAgent, deleteAgent, getAgent, loadAgents, saveAgents, updateAgent } from '@/lib/agent-registry'
+import { createAgent, deleteAgent, getAgent, loadAgents, saveAgents, updateAgent, nameTakenElsewhere } from '@/lib/agent-registry'
 import { getHosts, isSelfHost, getOrganization } from '@/lib/hosts-config'
 import { generateKeyPair, loadKeyPair, saveKeyPair } from '@/lib/amp-keys'
 import { registerAgent } from '@/services/amp-service'
-import { type ServiceResult, missingField, operationFailed, invalidRequest, invalidField, invalidState, notFound, gone, serviceError } from '@/services/service-errors'
+import { type ServiceResult, missingField, operationFailed, invalidRequest, invalidField, invalidState, notFound, gone, serviceError, nameTakenOn } from '@/services/service-errors'
 import type { Agent, RequestedAgentType, SandboxMount } from '@/types/agent'
 import { containerTypeProblem } from '@/lib/agent-brain.mjs'
 import { installedBases } from '@/lib/agent-types.mjs'
@@ -1239,6 +1239,10 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
       }
     }
   }
+
+  // A name is unique across the computers (B061 rule 4); the predecessor of a recreate lives here, so it does not count
+  const takenOn = nameTakenElsewhere(name)
+  if (takenOn) return nameTakenOn(name, takenOn, n => !nameTakenElsewhere(n))
 
   // Verify Docker is available
   try {

@@ -167,6 +167,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F152** — [The interface in several languages, Spanish first](./backlog/F152-languages-spanish-first.md) — `In Progress`
 - **F153** — [Events for a platform that runs AI Maestro](./backlog/F153-webhook-events-for-platforms.md) — `Done` (PR #1073)
 - **F154** — [Rotate a remote agent's tokens](./backlog/F154-rotate-remote-agent-tokens.md) — `Done`
+- **F155** — [A "no terminal here" mode for the page](./backlog/F155-no-terminal-mode.md) — `Todo`
 
 ## Bugs
 

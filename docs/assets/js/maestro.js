@@ -18,6 +18,14 @@
     targets.forEach((t) => t.classList.add('in'));
   }
 
+  /* Wide code and tables scroll sideways: make each one that overflows reachable by keyboard. */
+  const wide = document.querySelectorAll('pre, .cmd code, .table-wrap, table');
+  const reach = () => wide.forEach((el) => {
+    if (el.scrollWidth > el.clientWidth + 1) el.tabIndex = 0; else el.removeAttribute('tabindex');
+  });
+  reach(); document.fonts?.ready.then(reach); addEventListener('load', reach);
+  addEventListener('resize', () => { clearTimeout(reach._t); reach._t = setTimeout(reach, 200); });
+
   /* Navigation: a hairline once the page scrolls, and the phone menu. */
   const nav = document.getElementById('nav');
   if (nav) {
@@ -27,7 +35,10 @@
     const setOpen = (open) => { nav.classList.toggle('open', open); toggle.setAttribute('aria-expanded', open); };
     toggle?.addEventListener('click', () => setOpen(!nav.classList.contains('open')));
     nav.querySelectorAll('.nav-links a').forEach((a) => a.addEventListener('click', () => setOpen(false)));
-    addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+    addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !nav.classList.contains('open')) return;
+      setOpen(false); toggle.focus();  /* the links are hidden now: focus goes back to the button */
+    });
   }
 
   /* Copy: the command goes to the clipboard; the button says so for 1.6 s.

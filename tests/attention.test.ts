@@ -21,7 +21,7 @@ describe('buildAttention: what is listed', () => {
         agent({ id: 'a4', name: 'delta', presence: 'offline' }),
       ],
       cards: [
-        card({ id: 'c1', status: 'waiting', waitingOn: 'juan', waitingNote: 'copy please', agentId: 'a2', updatedAt: ago(30) }),
+        card({ id: 'c1', status: 'waiting', waitingOn: 'operator', waitingNote: 'copy please', agentId: 'a2', updatedAt: ago(30) }),
         card({ id: 'c2', status: 'waiting', waitingOn: 'outside', agentId: 'a2', updatedAt: ago(30) }),
         card({ id: 'c3', status: 'waiting', waitingOn: 'hold', agentId: 'a2', updatedAt: ago(30) }),
         card({ id: 'c4', status: 'review', agentId: 'a3', updatedAt: ago(10) }),
@@ -51,7 +51,7 @@ describe('buildAttention: order, names and time', () => {
         agent({ id: 'a2', name: 'beta', presence: 'needs-you' }),
       ],
       cards: [
-        card({ id: 'old', status: 'waiting', waitingOn: 'juan', agentId: 'a1', updatedAt: ago(26 * 60) }),
+        card({ id: 'old', status: 'waiting', waitingOn: 'operator', agentId: 'a1', updatedAt: ago(26 * 60) }),
         card({ id: 'mid', status: 'review', agentId: 'a1', updatedAt: ago(90) }),
       ],
     }, NOW)
@@ -93,7 +93,7 @@ describe('buildAttention: several hosts', () => {
   it('lists an agent and a card that live on another host, with the host named', () => {
     const items = buildAttention({
       agents: [agent({ id: 'r1', name: 'remote', presence: 'needs-you', hostId: 'mac-mini', hostName: 'Mac mini', lastActivity: ago(7) })],
-      cards: [card({ id: 'c1', status: 'waiting', waitingOn: 'juan', agentId: 'r1', hostId: 'mac-mini', hostName: 'Mac mini', updatedAt: ago(20) })],
+      cards: [card({ id: 'c1', status: 'waiting', waitingOn: 'operator', agentId: 'r1', hostId: 'mac-mini', hostName: 'Mac mini', updatedAt: ago(20) })],
     }, NOW)
     expect(items).toHaveLength(2)
     expect(items.every(i => i.hostName === 'Mac mini')).toBe(true)
@@ -132,7 +132,7 @@ describe('buildAttention: several hosts', () => {
 describe('AttentionList', () => {
   const items = buildAttention({
     agents: [agent({ id: 'a 1', name: 'alpha', presence: 'needs-you', lastActivity: ago(3), hostName: 'Mac mini' })],
-    cards: [card({ id: 'c1', subject: 'Final copy', status: 'waiting', waitingOn: 'juan', waitingNote: 'by Friday', agentId: 'a 1', updatedAt: ago(26 * 60) })],
+    cards: [card({ id: 'c1', subject: 'Final copy', status: 'waiting', waitingOn: 'operator', waitingNote: 'by Friday', agentId: 'a 1', updatedAt: ago(26 * 60) })],
   }, NOW)
 
   it('renders a row per item as a link to the agent, longest first, with how long it waited', () => {

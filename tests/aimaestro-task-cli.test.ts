@@ -17,7 +17,7 @@ let base = ''
 const AGENT = 'agent-1'
 const cards = [
   { id: 'aaaaaaaa-1111', scope: 'agent', subject: 'Ship the banner', status: 'pending', quadrant: 'q1', comments: [] },
-  { id: 'aaaaaaaa-2222', scope: 'agent', subject: 'Fix the footer', status: 'waiting', waitingOn: 'juan', waitingNote: 'copy', quadrant: null, comments: [{ author: { kind: 'operator' }, text: 'hi', createdAt: '2026-10-19T10:00:00Z' }] },
+  { id: 'aaaaaaaa-2222', scope: 'agent', subject: 'Fix the footer', status: 'waiting', waitingOn: 'operator', waitingNote: 'copy', quadrant: null, comments: [{ author: { kind: 'operator' }, text: 'hi', createdAt: '2026-10-19T10:00:00Z' }] },
   { id: 'bbbbbbbb-3333', scope: 'team', teamId: 't1', teamName: 'Team One', subject: 'Team job', status: 'in_progress', quadrant: 'q3', comments: [] },
 ]
 
@@ -126,8 +126,8 @@ describe.skipIf(!haveTools)('aimaestro-task.sh', () => {
 
   it('wait needs --on and sends waitingOn and the note', async () => {
     expect((await run(['wait', 'aaaaaaaa-1'])).code).toBe(1)
-    await run(['wait', 'aaaaaaaa-1', '--on', 'juan', '--note', 'needs the final copy'])
-    expect(writes()[0].body).toEqual({ status: 'waiting', waitingOn: 'juan', waitingNote: 'needs the final copy' })
+    await run(['wait', 'aaaaaaaa-1', '--on', 'operator', '--note', 'needs the final copy'])
+    expect(writes()[0].body).toEqual({ status: 'waiting', waitingOn: 'operator', waitingNote: 'needs the final copy' })
   })
 
   it('move refuses waiting (it needs a waiting-on) and unknown statuses', async () => {
@@ -144,10 +144,10 @@ describe.skipIf(!haveTools)('aimaestro-task.sh', () => {
   it('list shows waiting-on, scope and comment counts, and filters', async () => {
     const all = await run(['list'])
     expect(all.out).toContain('aaaaaaaa  pending')
-    expect(all.out).toContain('[waiting on juan: copy]')
+    expect(all.out).toContain('[waiting on operator: copy]')
     expect(all.out).toContain('(team: Team One)')
     expect(all.out).toContain('(1 comments)')
-    const f = await run(['list', '--waiting-on', 'juan'])
+    const f = await run(['list', '--waiting-on', 'operator'])
     expect(f.out).toContain('Fix the footer')
     expect(f.out).not.toContain('Ship the banner')
     expect((await run(['list', '--waiting-on', 'outside'])).out).toContain('No cards.')
@@ -156,7 +156,7 @@ describe.skipIf(!haveTools)('aimaestro-task.sh', () => {
   it('show prints one card with its comments', async () => {
     const r = await run(['show', 'aaaaaaaa-2'])
     expect(r.out).toContain('Subject:  Fix the footer')
-    expect(r.out).toContain('Status:   waiting (on juan: copy)')
+    expect(r.out).toContain('Status:   waiting (on operator: copy)')
     expect(r.out).toContain('operator: hi')
   })
 
@@ -293,7 +293,7 @@ describe.skipIf(!haveTools)('aimaestro-task.sh import', () => {
     const f = file([
       { subject: 'T1 Already here', quadrant: 'q1' },
       { subject: 'T2 Fix the banner', quadrant: 'q1', status: 'in_progress', description: 'copy' },
-      { subject: 'T3 Wait for copy', quadrant: 'q2', status: 'waiting', waitingOn: 'juan', waitingNote: 'final text' },
+      { subject: 'T3 Wait for copy', quadrant: 'q2', status: 'waiting', waitingOn: 'operator', waitingNote: 'final text' },
       { subject: 'T4 Plain' },
     ])
     const r = await run(['import', f])
@@ -302,7 +302,7 @@ describe.skipIf(!haveTools)('aimaestro-task.sh import', () => {
     const w = writes()
     expect(w).toHaveLength(3)
     expect(w[0].body).toMatchObject({ subject: 'T2 Fix the banner', status: 'in_progress', description: 'copy', urgent: true, important: true, origin: { agentId: AGENT } })
-    expect(w[1].body).toMatchObject({ subject: 'T3 Wait for copy', status: 'waiting', waitingOn: 'juan', waitingNote: 'final text', urgent: false, important: true })
+    expect(w[1].body).toMatchObject({ subject: 'T3 Wait for copy', status: 'waiting', waitingOn: 'operator', waitingNote: 'final text', urgent: false, important: true })
     expect(w[2].body.status).toBeUndefined()
     expect(w[2].body.urgent).toBeUndefined()
   })

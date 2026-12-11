@@ -25,7 +25,7 @@ const projectCards = [
 ]
 const allCards = [
   ...projectCards,
-  { id: 'dddddddd-8888', scope: 'project', projectId: PID, projectName: 'Outreach', subject: 'Call the vendor', status: 'waiting', waitingOn: 'juan', quadrant: null, assigneeAgentId: 'someone-else-id', assigneeName: 'Bea', comments: [] },
+  { id: 'dddddddd-8888', scope: 'project', projectId: PID, projectName: 'Outreach', subject: 'Call the vendor', status: 'waiting', waitingOn: 'operator', quadrant: null, assigneeAgentId: 'someone-else-id', assigneeName: 'Bea', comments: [] },
 ]
 
 function makeServer(host: 'self' | 'peer', handler: (req: http.IncomingMessage, body: any, send: (c: number, o: unknown) => void) => boolean) {
@@ -112,8 +112,8 @@ describe.skipIf(!haveTools)('aimaestro-task.sh projects', () => {
   })
 
   it('wait, place and comment work on a project card too, each on the project\'s host', async () => {
-    await run(['wait', 'cccccccc', '--on', 'juan', '--note', 'needs the list'])
-    expect(writes()[0]).toMatchObject({ host: 'peer', method: 'PUT', url: `/api/projects/${PID}/tasks/cccccccc-9999`, body: { status: 'waiting', waitingOn: 'juan', waitingNote: 'needs the list' } })
+    await run(['wait', 'cccccccc', '--on', 'operator', '--note', 'needs the list'])
+    expect(writes()[0]).toMatchObject({ host: 'peer', method: 'PUT', url: `/api/projects/${PID}/tasks/cccccccc-9999`, body: { status: 'waiting', waitingOn: 'operator', waitingNote: 'needs the list' } })
     await run(['place', 'cccccccc', 'q2'])
     expect(writes()[0]).toMatchObject({ host: 'peer', body: { urgent: false, important: true } })
     await run(['comment', 'cccccccc', 'sent half of them'])
@@ -165,7 +165,7 @@ describe.skipIf(!haveTools)('aimaestro-task.sh projects', () => {
     expect(r.out).toContain('-> agent-1'.slice(0, 5)) // assignee shown (id start)
     expect(r.out).toContain('Call the vendor')
     expect(r.out).toContain('-> Bea')
-    expect(r.out).toContain('[waiting on juan]')
+    expect(r.out).toContain('[waiting on operator]')
   })
 
   it('project show prints the header and the cards', async () => {

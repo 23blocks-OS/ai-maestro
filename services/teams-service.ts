@@ -23,6 +23,7 @@
  *   POST   /api/teams/notify                    -> notifyTeamAgents
  */
 
+import { normalWaitingOn } from '@/types/task'
 import { loadTeams, createTeam, getTeam, updateTeam, deleteTeam } from '@/lib/team-registry'
 import { parseKindAndOrigin } from '@/lib/task-origin'
 import { parseDueInput, parseOwnersInput, parseResult } from '@/lib/task-due'
@@ -303,9 +304,9 @@ export function updateTeamTask(
     return invalidField('status', 'Invalid status. Must be backlog, pending, in_progress, review, waiting, or completed')
   }
 
-  // A waiting card says what it waits on: juan, outside, hold, or an agent id
+  // A waiting card says what it waits on: operator, outside, hold, or an agent id
   if ((status ?? existing.status) === 'waiting' && !(waitingOn ?? existing.waitingOn)) {
-    return invalidField('waitingOn', 'A waiting card needs waitingOn: juan, outside, hold, or an agent id or name')
+    return invalidField('waitingOn', 'A waiting card needs waitingOn: operator, outside, hold, or an agent id or name')
   }
 
   try {
@@ -316,7 +317,7 @@ export function updateTeamTask(
       assigneeAgentId,
       blockedBy,
       priority,
-      waitingOn,
+      waitingOn: normalWaitingOn(waitingOn),
       waitingNote,
       urgent,
       important,

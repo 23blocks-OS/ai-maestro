@@ -38,7 +38,7 @@ describe('buildOrganizations', () => {
     const cards = [
       card('c1', 'gm'),
       card('c1', 'gm'),
-      card('c2', 'web', { status: 'waiting', waitingOn: 'juan' }),
+      card('c2', 'web', { status: 'waiting', waitingOn: 'operator' }),
       card('c3', 'web', { isBlocked: true }),
     ]
     const m = buildOrganizations(agents, cards, []).find(o => o.id === '3metas')!
@@ -74,7 +74,7 @@ describe('buildOrganizations', () => {
 
   it('ignores a wait on the operator or an unknown agent, and a dependency that is done', () => {
     const cards = [
-      card('c1', 'web', { status: 'waiting', waitingOn: 'juan' }),
+      card('c1', 'web', { status: 'waiting', waitingOn: 'operator' }),
       card('c2', 'web', { status: 'waiting', waitingOn: 'ghost' }),
       card('c3', 'gm', { status: 'completed' }),
       card('c4', 'web', { blockedBy: ['c3'] }),

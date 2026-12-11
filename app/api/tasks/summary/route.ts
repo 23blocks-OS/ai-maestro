@@ -1,5 +1,5 @@
 /**
- * GET /api/tasks/summary — open, waiting and waiting-on-juan card counts per agent on this host
+ * GET /api/tasks/summary — open, waiting and waiting-on-operator card counts per agent on this host
  */
 
 import { getTaskSummary } from '@/services/agent-tasks-service'

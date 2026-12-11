@@ -1,7 +1,7 @@
 'use client'
 
 import { Archive, Circle, PlayCircle, Eye, CheckCircle2, Hourglass, Lock, User, MessageSquare, AlertCircle, ClipboardCheck } from 'lucide-react'
-import type { TaskWithDeps, TaskStatus } from '@/types/task'
+import { isWaitingOnOperator, type TaskWithDeps, type TaskStatus } from '@/types/task'
 import { kindLabel } from './TaskOriginBlock'
 import { DueBadge, OwnersLine, ownerLabels } from './DueAndOwners'
 
@@ -19,11 +19,11 @@ const statusIcon: Record<TaskStatus, typeof Circle> = {
   completed: CheckCircle2,
 }
 
-/** What a waiting card waits on, in words: juan, outside, hold, or an agent's name */
+/** What a waiting card waits on, in words: operator, outside, hold, or an agent's name */
 export function waitingLabel(task: TaskWithDeps, agentName?: (id: string) => string | undefined): string {
   const on = task.waitingOn
   if (!on) return 'waiting'
-  if (on === 'juan') return 'Waiting on you'
+  if (isWaitingOnOperator(on)) return 'Waiting on you'
   if (on === 'outside') return 'Waiting on someone outside'
   if (on === 'hold') return 'On hold'
   // An id is shown as the agent's name when this dashboard knows it; a name is shown as given

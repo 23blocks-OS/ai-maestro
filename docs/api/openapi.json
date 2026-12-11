@@ -5051,7 +5051,7 @@
              },
              "waitingOn": {
               "type": "string",
-              "description": "juan (the operator), outside, hold, or an agent"
+              "description": "operator, outside, hold, or an agent"
              },
              "waitingNote": {
               "type": "string"
@@ -18320,7 +18320,7 @@
              },
              "waitingOn": {
               "type": "string",
-              "description": "juan (the operator), outside, hold, or an agent"
+              "description": "operator, outside, hold, or an agent"
              },
              "waitingNote": {
               "type": "string"
@@ -18589,7 +18589,7 @@
          },
          "waitingOn": {
           "type": "string",
-          "description": "Required while status is waiting: juan (the operator), outside, hold, or an agent id or name"
+          "description": "Required while status is waiting: operator, outside, hold, or an agent id or name"
          },
          "waitingNote": {
           "type": "string"
@@ -18739,7 +18739,7 @@
             },
             "waitingOn": {
              "type": "string",
-             "description": "juan (the operator), outside, hold, or an agent"
+             "description": "operator, outside, hold, or an agent"
             },
             "waitingNote": {
              "type": "string"
@@ -19022,7 +19022,7 @@
          },
          "waitingOn": {
           "type": "string",
-          "description": "Required while status is waiting: juan (the operator), outside, hold, or an agent id or name"
+          "description": "Required while status is waiting: operator, outside, hold, or an agent id or name"
          },
          "waitingNote": {
           "type": "string"
@@ -19143,7 +19143,7 @@
             },
             "waitingOn": {
              "type": "string",
-             "description": "juan (the operator), outside, hold, or an agent"
+             "description": "operator, outside, hold, or an agent"
             },
             "waitingNote": {
              "type": "string"
@@ -19329,7 +19329,7 @@
              },
              "waitingOn": {
               "type": "string",
-              "description": "juan (the operator), outside, hold, or an agent"
+              "description": "operator, outside, hold, or an agent"
              },
              "waitingNote": {
               "type": "string"
@@ -19592,7 +19592,7 @@
          },
          "waitingOn": {
           "type": "string",
-          "description": "Required while status is waiting: juan (the operator), outside, hold, or an agent id or name"
+          "description": "Required while status is waiting: operator, outside, hold, or an agent id or name"
          },
          "waitingNote": {
           "type": "string"
@@ -19713,7 +19713,7 @@
             },
             "waitingOn": {
              "type": "string",
-             "description": "juan (the operator), outside, hold, or an agent"
+             "description": "operator, outside, hold, or an agent"
             },
             "waitingNote": {
              "type": "string"
@@ -19899,7 +19899,7 @@
              },
              "waitingOn": {
               "type": "string",
-              "description": "juan (the operator), outside, hold, or an agent"
+              "description": "operator, outside, hold, or an agent"
              },
              "waitingNote": {
               "type": "string"
@@ -31518,7 +31518,7 @@
                 },
                 "waitingOn": {
                  "type": "string",
-                 "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+                 "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
                 },
                 "waitingNote": {
                  "type": "string"
@@ -32590,7 +32590,7 @@
              },
              "waitingOn": {
               "type": "string",
-              "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+              "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
              },
              "waitingNote": {
               "type": "string"
@@ -32816,7 +32816,7 @@
          },
          "waitingOn": {
           "type": "string",
-          "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name. Required when status becomes waiting"
+          "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name. Required when status becomes waiting"
          },
          "waitingNote": {
           "type": "string"
@@ -33019,7 +33019,7 @@
             },
             "waitingOn": {
              "type": "string",
-             "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+             "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
             },
             "waitingNote": {
              "type": "string"
@@ -33273,7 +33273,7 @@
          },
          "waitingOn": {
           "type": "string",
-          "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name. Required when status becomes waiting"
+          "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name. Required when status becomes waiting"
          },
          "waitingNote": {
           "type": "string"
@@ -33436,7 +33436,7 @@
             },
             "waitingOn": {
              "type": "string",
-             "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+             "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
             },
             "waitingNote": {
              "type": "string"
@@ -33649,7 +33649,7 @@
              },
              "waitingOn": {
               "type": "string",
-              "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+              "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
              },
              "waitingNote": {
               "type": "string"
@@ -33882,7 +33882,7 @@
          },
          "waitingOn": {
           "type": "string",
-          "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name. Required when status becomes waiting"
+          "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name. Required when status becomes waiting"
          },
          "waitingNote": {
           "type": "string"
@@ -34045,7 +34045,7 @@
             },
             "waitingOn": {
              "type": "string",
-             "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+             "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
             },
             "waitingNote": {
              "type": "string"
@@ -34258,7 +34258,7 @@
              },
              "waitingOn": {
               "type": "string",
-              "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+              "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
              },
              "waitingNote": {
               "type": "string"
@@ -37424,7 +37424,7 @@
              },
              "waitingOn": {
               "type": "string",
-              "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+              "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
              },
              "waitingNote": {
               "type": "string"
@@ -37765,7 +37765,7 @@
              },
              "waitingOn": {
               "type": "string",
-              "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+              "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
              },
              "waitingNote": {
               "type": "string"
@@ -37947,7 +37947,7 @@
              "waiting": {
               "type": "integer"
              },
-             "waitingOnJuan": {
+             "waitingOnOperator": {
               "type": "integer",
               "description": "Cards that wait on the operator"
              }
@@ -39340,7 +39340,7 @@
              },
              "waitingOn": {
               "type": "string",
-              "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+              "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
              },
              "waitingNote": {
               "type": "string"
@@ -39725,7 +39725,7 @@
             },
             "waitingOn": {
              "type": "string",
-             "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+             "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
             },
             "waitingNote": {
              "type": "string"
@@ -39979,7 +39979,7 @@
          },
          "waitingOn": {
           "type": "string",
-          "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name. Required when status becomes waiting"
+          "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name. Required when status becomes waiting"
          },
          "waitingNote": {
           "type": "string"
@@ -40134,7 +40134,7 @@
             },
             "waitingOn": {
              "type": "string",
-             "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+             "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
             },
             "waitingNote": {
              "type": "string"
@@ -40347,7 +40347,7 @@
              },
              "waitingOn": {
               "type": "string",
-              "description": "Who a waiting card waits on: `juan` (the operator), `outside`, `hold`, or an agent id or name"
+              "description": "Who a waiting card waits on: `operator`, `outside`, `hold`, or an agent id or name"
              },
              "waitingNote": {
               "type": "string"

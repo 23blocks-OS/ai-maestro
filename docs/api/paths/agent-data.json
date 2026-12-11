@@ -9863,7 +9863,7 @@
                         },
                         "waitingOn": {
                           "type": "string",
-                          "description": "juan (the operator), outside, hold, or an agent"
+                          "description": "operator, outside, hold, or an agent"
                         },
                         "waitingNote": {
                           "type": "string"
@@ -10207,7 +10207,7 @@
                         },
                         "waitingOn": {
                           "type": "string",
-                          "description": "juan (the operator), outside, hold, or an agent"
+                          "description": "operator, outside, hold, or an agent"
                         },
                         "waitingNote": {
                           "type": "string"
@@ -10476,7 +10476,7 @@
                 },
                 "waitingOn": {
                   "type": "string",
-                  "description": "Required while status is waiting: juan (the operator), outside, hold, or an agent id or name"
+                  "description": "Required while status is waiting: operator, outside, hold, or an agent id or name"
                 },
                 "waitingNote": {
                   "type": "string"
@@ -10626,7 +10626,7 @@
                       },
                       "waitingOn": {
                         "type": "string",
-                        "description": "juan (the operator), outside, hold, or an agent"
+                        "description": "operator, outside, hold, or an agent"
                       },
                       "waitingNote": {
                         "type": "string"
@@ -11212,7 +11212,7 @@
                 },
                 "waitingOn": {
                   "type": "string",
-                  "description": "Required while status is waiting: juan (the operator), outside, hold, or an agent id or name"
+                  "description": "Required while status is waiting: operator, outside, hold, or an agent id or name"
                 },
                 "waitingNote": {
                   "type": "string"
@@ -11333,7 +11333,7 @@
                       },
                       "waitingOn": {
                         "type": "string",
-                        "description": "juan (the operator), outside, hold, or an agent"
+                        "description": "operator, outside, hold, or an agent"
                       },
                       "waitingNote": {
                         "type": "string"
@@ -11519,7 +11519,7 @@
                         },
                         "waitingOn": {
                           "type": "string",
-                          "description": "juan (the operator), outside, hold, or an agent"
+                          "description": "operator, outside, hold, or an agent"
                         },
                         "waitingNote": {
                           "type": "string"
@@ -11782,7 +11782,7 @@
                 },
                 "waitingOn": {
                   "type": "string",
-                  "description": "Required while status is waiting: juan (the operator), outside, hold, or an agent id or name"
+                  "description": "Required while status is waiting: operator, outside, hold, or an agent id or name"
                 },
                 "waitingNote": {
                   "type": "string"
@@ -11903,7 +11903,7 @@
                       },
                       "waitingOn": {
                         "type": "string",
-                        "description": "juan (the operator), outside, hold, or an agent"
+                        "description": "operator, outside, hold, or an agent"
                       },
                       "waitingNote": {
                         "type": "string"
@@ -12089,7 +12089,7 @@
                         },
                         "waitingOn": {
                           "type": "string",
-                          "description": "juan (the operator), outside, hold, or an agent"
+                          "description": "operator, outside, hold, or an agent"
                         },
                         "waitingNote": {
                           "type": "string"

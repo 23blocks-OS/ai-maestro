@@ -1376,9 +1376,9 @@ export default function AgentList({
                                                 {taskCounts[agent.id]?.open > 0 && (
                                                   <span
                                                     className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full flex-shrink-0 ${
-                                                      taskCounts[agent.id].waitingOnJuan > 0 ? 'bg-red-500/80 text-white' : 'bg-gray-700 text-gray-300'
+                                                      taskCounts[agent.id].waitingOnOperator > 0 ? 'bg-red-500/80 text-white' : 'bg-gray-700 text-gray-300'
                                                     }`}
-                                                    title={`${taskCounts[agent.id].open} open on its board` + (taskCounts[agent.id].waitingOnJuan > 0 ? `, ${taskCounts[agent.id].waitingOnJuan} waiting on you` : '')}
+                                                    title={`${taskCounts[agent.id].open} open on its board` + (taskCounts[agent.id].waitingOnOperator > 0 ? `, ${taskCounts[agent.id].waitingOnOperator} waiting on you` : '')}
                                                     data-testid="board-count"
                                                   >
                                                     {taskCounts[agent.id].open}

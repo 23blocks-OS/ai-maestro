@@ -36,7 +36,7 @@ describe('taskTies', () => {
   })
   it('ignores waiting on you / outside / hold, finished cards, and unknown owners', () => {
     expect(taskTies([
-      card({ status: 'waiting', waitingOn: 'juan' }),
+      card({ status: 'waiting', waitingOn: 'operator' }),
       card({ id: 'k2', status: 'waiting', waitingOn: 'outside' }),
       card({ id: 'k3', status: 'completed', origin: { agentId: 'b2' } }),
       card({ id: 'k4', owners: ['nobody'] }),
@@ -74,8 +74,8 @@ describe('workByAgent', () => {
   it('counts open cards, overdue ones and those waiting on you, and names the most urgent ask', () => {
     const w = workByAgent([
       card({ id: 'k1', due: '2026-10-01' }),
-      card({ id: 'k2', status: 'waiting', waitingOn: 'juan', subject: 'late one', due: '2026-10-20', updatedAt: '2026-10-01' }),
-      card({ id: 'k3', status: 'waiting', waitingOn: 'juan', subject: 'sooner', due: '2026-10-10', waitingNote: 'ok to ship?' }),
+      card({ id: 'k2', status: 'waiting', waitingOn: 'operator', subject: 'late one', due: '2026-10-20', updatedAt: '2026-10-01' }),
+      card({ id: 'k3', status: 'waiting', waitingOn: 'operator', subject: 'sooner', due: '2026-10-10', waitingNote: 'ok to ship?' }),
       card({ id: 'k4', status: 'completed' }),
       card({ id: 'k5', assigneeAgentId: 'b2', agentId: 'a1' }),
     ], '2026-10-23')
@@ -87,10 +87,10 @@ describe('workByAgent', () => {
 describe('waitingOnYou', () => {
   it('lists only cards waiting on you, soonest due first', () => {
     const l = waitingOnYou([
-      card({ id: 'x', status: 'waiting', waitingOn: 'juan', due: '2026-11-01' }),
-      card({ id: 'y', status: 'waiting', waitingOn: 'juan' }),
+      card({ id: 'x', status: 'waiting', waitingOn: 'operator', due: '2026-11-01' }),
+      card({ id: 'y', status: 'waiting', waitingOn: 'operator' }),
       card({ id: 'z', status: 'waiting', waitingOn: 'hold' }),
-      card({ id: 'w', status: 'waiting', waitingOn: 'juan', due: '2026-10-25' }),
+      card({ id: 'w', status: 'waiting', waitingOn: 'operator', due: '2026-10-25' }),
     ])
     expect(l.map(c => c.id)).toEqual(['w', 'x', 'y'])
   })

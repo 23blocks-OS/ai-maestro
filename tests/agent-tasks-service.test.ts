@@ -61,24 +61,35 @@ describe('agent board', () => {
     expect(createAgentTask('a1', { subject: '   ' }).status).toBe(400)
   })
 
-  it('waiting needs waitingOn: juan, outside, hold, or an agent id or name (any host)', () => {
+  it('waiting needs waitingOn: operator, outside, hold, or an agent id or name (any host)', () => {
     const id = ((createAgentTask('a1', { subject: 'x' }).data as any).task as { id: string }).id
     expect(updateAgentTask('a1', id, { status: 'waiting' }).status).toBe(400)
     // not an agent name or id at all
     for (const bad of ['has space', '../x', '-lead', 'a/b', '', 'x'.repeat(200)]) {
       expect(updateAgentTask('a1', id, { status: 'waiting', waitingOn: bad }).status, bad).toBe(400)
     }
-    // juan/outside/hold, a local agent, an agent this host has never heard of (it lives on another host), a name
-    for (const on of ['juan', 'outside', 'hold', 'a2', '343aef8a-b788-4cb6-b961-a51a9dc775b4', '23b-hr']) {
+    // operator/outside/hold, a local agent, an agent this host has never heard of (it lives on another host), a name
+    for (const on of ['operator', 'outside', 'hold', 'a2', '343aef8a-b788-4cb6-b961-a51a9dc775b4', '23b-hr']) {
       const r = updateAgentTask('a1', id, { status: 'waiting', waitingOn: on })
       expect(r.status, on).toBe(200)
       expect(((r.data as any).task as { waitingOn: string }).waitingOn).toBe(on)
     }
   })
 
+  it('the old value juan is taken and read as operator', () => {
+    const id = ((createAgentTask('a1', { subject: 'x' }).data as any).task as { id: string }).id
+    const r = updateAgentTask('a1', id, { status: 'waiting', waitingOn: 'juan' })
+    expect((r.data as any).task.waitingOn).toBe('operator')
+    expect((listAgentTasks('a1', { waitingOn: 'juan' }).data as any).tasks).toHaveLength(1)
+    // a card an older version saved
+    for (const k of Object.keys(fsStore)) fsStore[k] = fsStore[k].replace('"operator"', '"juan"')
+    expect((listAgentTasks('a1').data as any).tasks[0].waitingOn).toBe('operator')
+    expect((getTaskSummary().data as any).agents.a1.waitingOnOperator).toBe(1)
+  })
+
   it('a card that stops waiting forgets what it waited on', () => {
     const id = ((createAgentTask('a1', { subject: 'x' }).data as any).task as { id: string }).id
-    updateAgentTask('a1', id, { status: 'waiting', waitingOn: 'juan', waitingNote: 'copy' })
+    updateAgentTask('a1', id, { status: 'waiting', waitingOn: 'operator', waitingNote: 'copy' })
     updateAgentTask('a1', id, { status: 'in_progress' })
     const t = (listAgentTasks('a1').data as any).tasks[0]
     expect(t.waitingOn).toBeUndefined()
@@ -88,8 +99,8 @@ describe('agent board', () => {
   it('filters by waitingOn', () => {
     const a = ((createAgentTask('a1', { subject: 'a' }).data as any).task as { id: string }).id
     createAgentTask('a1', { subject: 'b' })
-    updateAgentTask('a1', a, { status: 'waiting', waitingOn: 'juan' })
-    expect((listAgentTasks('a1', { waitingOn: 'juan' }).data as any).tasks).toHaveLength(1)
+    updateAgentTask('a1', a, { status: 'waiting', waitingOn: 'operator' })
+    expect((listAgentTasks('a1', { waitingOn: 'operator' }).data as any).tasks).toHaveLength(1)
     expect((listAgentTasks('a1', { waitingOn: 'outside' }).data as any).tasks).toHaveLength(0)
   })
 
@@ -112,11 +123,11 @@ describe('agent board', () => {
     const a = ((createAgentTask('a1', { subject: 'a' }).data as any).task as { id: string }).id
     const b = ((createAgentTask('a1', { subject: 'b' }).data as any).task as { id: string }).id
     const c = ((createAgentTask('a1', { subject: 'c' }).data as any).task as { id: string }).id
-    updateAgentTask('a1', a, { status: 'waiting', waitingOn: 'juan' })
+    updateAgentTask('a1', a, { status: 'waiting', waitingOn: 'operator' })
     updateAgentTask('a1', b, { status: 'completed' })
     updateAgentTask('a1', c, { status: 'backlog' })
     createAgentTask('a1', { subject: 'd' })
-    expect((getTaskSummary().data as any).agents.a1).toEqual({ open: 2, waiting: 1, waitingOnJuan: 1 })
+    expect((getTaskSummary().data as any).agents.a1).toEqual({ open: 2, waiting: 1, waitingOnOperator: 1 })
   })
 
   it('deleting a card removes it', () => {
@@ -279,9 +290,9 @@ describe('the Eisenhower matrix: urgent and important are true, false or null', 
 
   it('the placement does not touch the kanban status', () => {
     const id = add('s').id
-    updateAgentTask('a1', id, { status: 'waiting', waitingOn: 'juan' })
+    updateAgentTask('a1', id, { status: 'waiting', waitingOn: 'operator' })
     updateAgentTask('a1', id, { urgent: true, important: true })
-    expect(card(id)).toMatchObject({ status: 'waiting', waitingOn: 'juan', quadrant: 'q1' })
+    expect(card(id)).toMatchObject({ status: 'waiting', waitingOn: 'operator', quadrant: 'q1' })
   })
 
   it('list filters by quadrant and by unplaced; an unknown quadrant is a 400', () => {
@@ -321,12 +332,12 @@ describe('the Eisenhower matrix: urgent and important are true, false or null', 
 
   it('GET /api/tasks filters by quadrant, waitingOn and agent', () => {
     const a = add('one').id
-    updateAgentTask('a1', a, { urgent: true, important: true, status: 'waiting', waitingOn: 'juan' } as any)
+    updateAgentTask('a1', a, { urgent: true, important: true, status: 'waiting', waitingOn: 'operator' } as any)
     createAgentTask('a2', { subject: 'two' })
     const subjects = (f: Record<string, string>) => ((getOpenTasks(f).data as any).cards as any[]).map(c => c.subject)
     expect(subjects({ quadrant: 'q1' })).toEqual(['one'])
     expect(subjects({ quadrant: 'unplaced' })).toEqual(['two'])
-    expect(subjects({ waitingOn: 'juan' })).toEqual(['one'])
+    expect(subjects({ waitingOn: 'operator' })).toEqual(['one'])
     expect(subjects({ agent: 'a2' })).toEqual(['two'])
     expect(subjects({ agent: 'beta' })).toEqual(['two'])
     expect(getOpenTasks({ quadrant: 'nope' }).status).toBe(400)

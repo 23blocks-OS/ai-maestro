@@ -1,6 +1,6 @@
 # F158 — Remote agents follow the load balancer model: registered, healthy, draining
 
-**Status:** Todo
+**Status:** In Progress
 **Type:** Feature
 **Created:** 2026-12-11
 
@@ -35,17 +35,13 @@ Status stays one fact on the server (`services/sessions-service.ts` `getActivity
    - `POST /api/agents/<id>/deregister` sets `cloud.status` to `stopped` without touching the machine. The platform calls it before it suspends the machine, and the page shows the agent hibernating, with Wake.
    - Wake registers it again, as today.
    - A route and a headless-router entry, through `setRemoteCloudStatus`, for remote agents only. Document it in `docs/api`.
-2. **Health (our own data, push not pull):**
-   - The heartbeat stays the health check. AI Maestro never probes the machine, because on some platforms an incoming request starts a sleeping machine.
-   - Unhealthy after two missed beats: lower `HEARTBEAT_LIVE_MS` from 120 s to about 90 s, and show such an agent as unreachable, not running.
-   - Check first what else reads `HEARTBEAT_LIVE_MS`.
+2. **Health:** unchanged. The heartbeat stays the health check (AI Maestro never probes the machine: on some platforms an incoming request starts a sleeping machine), with the 120 s window. A 90 s window was tried and dropped in review: with beats every 60 s it is one missed beat plus 30 s, so one slow beat flaps a running agent offline. Deregister covers the suspend case.
 3. **`initial` after a wake:**
    - Show the agent as starting until the first beat after the wake whose status report shows a program in the pane.
    - The beat alone cannot be the signal, because a hibernated agent's server beats too.
 4. **Draining:** suspend only on F151 `idle` (the platform's rule already), so no turn is cut. Nothing to build here; document it for platforms.
 5. **Tests:**
    - Deregister shows hibernating at once, and wake clears it.
-   - Two missed beats show unreachable.
    - A wake shows starting, then running after a beat with a program.
    - A local agent is unchanged.
    - An agent on another host is unchanged.

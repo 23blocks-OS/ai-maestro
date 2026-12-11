@@ -1350,6 +1350,10 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
       return gone('Agent')
     }
 
+    // Where an agent lives is not an edit: requests for the agent are sent to that address
+    const { hostId: _hostId, hostUrl: _hostUrl, hostName: _hostName, ...edits } = body as UpdateAgentRequest & Record<'hostId' | 'hostUrl' | 'hostName', unknown>
+    body = edits
+
     const copilotProblem = checkCopilotFields(body)
     if (copilotProblem) return invalidRequest(copilotProblem)
     if (raisesMode(existing.permissionMode, body.permissionMode)) {

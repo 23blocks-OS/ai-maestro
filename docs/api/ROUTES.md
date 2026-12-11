@@ -2,7 +2,7 @@
 
 Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are in `openapi.json`. What public and internal mean: [README](README.md).
 
-## Public (270)
+## Public (271)
 
 | Route | What it does |
 |---|---|
@@ -81,6 +81,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `GET /api/agents/{id}/repos` | List the agent's git repositories |
 | `POST /api/agents/{id}/repos` | Replace or detect the agent's repositories |
 | `DELETE /api/agents/{id}/repos` | Remove a repository from the agent's list |
+| `POST /api/agents/{id}/rotate-tokens` | New tokens for a remote agent (F154) |
 | `POST /api/agents/{id}/runtime-mode` | Switch the agent between terminal and streaming |
 | `GET /api/agents/{id}/schedule` | Get the agent's own recurring tasks |
 | `POST /api/agents/{id}/schedule` | Replace or run the agent's own tasks |

@@ -488,7 +488,12 @@ test("another provider's key is never sent to the host", async () => {
 test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !hasTmux && 'tmux not installed' }, async () => {
   let res = await post('/api/wake', { program: 'none' })
   assert.deepEqual(await res.json(), { started: true, program: 'none' })
-  const status = await (await get('/api/status')).json()
+  // Until the pane's child has exec'd the shell, pane_current_command is not a shell and reads as a running program
+  let status
+  for (let i = 0; i < 100 && (!status || status.running); i++) {
+    if (status) await new Promise((r) => setTimeout(r, 100))
+    status = await (await get('/api/status')).json()
+  }
   assert.equal(status.session, true)
   assert.equal(status.running, false)
 

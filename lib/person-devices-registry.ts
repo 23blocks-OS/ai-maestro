@@ -70,6 +70,8 @@ export type DeviceFields = Partial<Pick<PersonDevice, 'personName' | 'deviceName
   pushToken?: string | null
   pushTypes?: PushType[]
   /** null clears it */
+  language?: string | null
+  /** null clears it */
   ring?: DeviceRing | null
   /** null clears it */
   widgetPush?: WidgetPush | null
@@ -97,6 +99,7 @@ export function upsertDevice(id: string, data: DeviceFields, now = new Date()): 
   const clean = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== ''))
   const d: PersonDevice = { ...(existing || {}), ...clean, deviceId: id, personId: data.personId, firstSeenAt: existing?.firstSeenAt || iso, lastSeenAt: iso } as PersonDevice
   if (data.pushToken === null) { delete d.pushToken; delete d.pushTypes }
+  if (data.language === null) delete d.language
   if (data.ring === null) delete d.ring
   if (data.widgetPush === null) delete d.widgetPush
   const key = keyAfterPairing(existing, data.personId, publicKey, iso)

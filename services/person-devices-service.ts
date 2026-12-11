@@ -18,6 +18,9 @@ const MAX_TEXT = 80
 /** What Expo issues: ExponentPushToken[...] or ExpoPushToken[...] */
 const EXPO_TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,128}\]$/
 
+/** A BCP 47 language tag: es, es-CO, zh-Hans-CN */
+const LANGUAGE_TAG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/
+
 const record = (d: PersonDevice, now = Date.now()): PersonDeviceRecord => ({
   ...(({ pushToken: _t, ring: _r, widgetPush: _w, ...rest }) => rest)(d),
   ...(d.ring && { ringKind: d.ring.kind }),
@@ -53,6 +56,11 @@ export function pairDevice(deviceId: string, params: Record<string, unknown>): S
     push.pushTypes = [...new Set(params.pushTypes as PushType[])]
   }
   if (push.pushTypes && !push.pushTypes.length) push.pushToken = null
+  // The language of its notifications: absent leaves what is stored, null clears
+  const { language } = params
+  if (language !== undefined && language !== null && (typeof language !== 'string' || language.length > 35 || !LANGUAGE_TAG.test(language))) {
+    return invalidField('language', 'language must be null or a language tag such as es or es-CO')
+  }
   // How a call rings this phone (F033): absent leaves what is stored, null clears
   let ring: DeviceRing | null | undefined
   if (params.ring !== undefined) {
@@ -70,7 +78,7 @@ export function pairDevice(deviceId: string, params: Record<string, unknown>): S
     return invalidField('publicKey', 'publicKey must be a raw 32-byte Ed25519 public key, base64')
   }
   try {
-    return { data: { device: record(upsertDevice(deviceId, { personId: params.personId, ...text, ...push, ring, widgetPush, publicKey: params.publicKey as string | undefined })) }, status: 200 }
+    return { data: { device: record(upsertDevice(deviceId, { personId: params.personId, ...text, ...push, language: language as string | null | undefined, ring, widgetPush, publicKey: params.publicKey as string | undefined })) }, status: 200 }
   } catch (error) {
     return operationFailed('pair device', (error as Error).message)
   }

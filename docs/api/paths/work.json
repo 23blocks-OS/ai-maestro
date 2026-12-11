@@ -12849,6 +12849,9 @@
               ]
              }
             },
+            "language": {
+             "type": "string"
+            },
             "pushEnabled": {
              "type": "boolean"
             },
@@ -12996,6 +12999,14 @@
          },
          "description": "What to push; an empty list turns push off"
         },
+        "language": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "maxLength": 35,
+         "description": "Language of its notifications, such as es or es-CO; null clears it. Without it, or in a language that is not ready: English"
+        },
         "ring": {
          "type": [
           "object",
@@ -13098,6 +13109,9 @@
               "approval"
              ]
             }
+           },
+           "language": {
+            "type": "string"
            },
            "pushEnabled": {
             "type": "boolean"

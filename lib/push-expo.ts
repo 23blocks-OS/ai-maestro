@@ -8,12 +8,15 @@
  *
  * What is sent is deliberately thin: the agent's name and a fixed sentence. Never command text,
  * file paths, message bodies or card text. The app opens the right screen from `data`.
+ *
+ * Each phone gets its own language (PersonDevice.language, docs/SPEC-LANGUAGES.md).
  */
 
 import { loadDevices, clearPushToken, clearRing } from '@/lib/person-devices-registry'
 import { getAgent, getAgentBySession } from '@/lib/agent-registry'
 import { getSelfHostId } from '@/lib/hosts-config'
 import { getPerson } from '@/lib/people-registry'
+import { ENGLISH, FINISHED, LANGUAGES, makeT, msg, pickLanguage, type T } from '@/lib/i18n/languages'
 import { USAGE_ALERT_PERCENT } from '@/lib/status-format'
 import type { PersonDevice, PushType } from '@/types/person-device'
 
@@ -102,11 +105,18 @@ function checkReceiptsLater(ids: PendingReceipt[]) {
   receipts.timer.unref()
 }
 
+/** The texts in a phone's language; English when it has none, or when the language is not finished */
+export async function pushT(language?: string): Promise<T> {
+  const lang = pickLanguage(null, language ? [language] : [], [], FINISHED)
+  if (lang === 'en') return ENGLISH
+  try { return makeT(lang, (await LANGUAGES[lang].load()).default) } catch { return ENGLISH }
+}
+
 /** Send one message per device to Expo, drop dead tokens. No retries. */
-async function deliver(targets: PersonDevice[], make: (to: string) => ExpoMessage): Promise<void> {
+async function deliver(targets: PersonDevice[], make: (to: string, t: T) => ExpoMessage): Promise<void> {
   for (let i = 0; i < targets.length; i += BATCH) {
     const chunk = targets.slice(i, i + BATCH)
-    const res = await post(SEND_URL, chunk.map(d => make(d.pushToken!)))
+    const res = await post(SEND_URL, await Promise.all(chunk.map(async d => make(d.pushToken!, await pushT(d.language)))))
     const tickets = Array.isArray(res?.data) ? (res!.data as Ticket[]) : []
     const pending: PendingReceipt[] = []
     tickets.forEach((t, n) => {
@@ -127,12 +137,12 @@ export async function pushNeedsYou(agentId?: string, sessionName?: string): Prom
   if (!agent) return
   const targets = loadDevices().filter(d => d.pushToken && d.pushTypes?.includes('needs_you'))
   if (!targets.length) return
-  const name = agentHeading(agent) || sessionName || 'An agent'
+  const name = agentHeading(agent) || sessionName
   const hostId = getSelfHostId()
-  await deliver(targets, to => ({
+  await deliver(targets, (to, t) => ({
     to,
-    title: `${name} needs you`,
-    body: 'Open AI Maestro to respond.',
+    title: t('{name} needs you', { name: name || t('An agent') }),
+    body: t('Open AI Maestro to respond.'),
     data: { type: 'needs_you', agentId: agent.id, hostId },
     channelId: 'needs_you',
     priority: 'high',
@@ -160,12 +170,12 @@ export async function pushUsageLimit(agentId: string, week: { percent: number; r
   for (const [k, r] of usageAlerted) if (r <= now) usageAlerted.delete(k)
   const targets = loadDevices().filter(d => d.pushToken && d.pushTypes?.includes('needs_you'))
   if (!targets.length) return
-  const name = agentHeading(agent) || agent.name || 'An agent'
+  const name = agentHeading(agent) || agent.name
   const hostId = getSelfHostId()
-  await deliver(targets, to => ({
+  await deliver(targets, (to, t) => ({
     to,
-    title: `${name}: weekly limit at ${Math.floor(week.percent)}%`,
-    body: `Resets ${new Date(week.resetsAt).toLocaleString()}. Switch its model or account before it stops.`,
+    title: t('{name}: weekly limit at {n}%', { name: name || t('An agent'), n: Math.floor(week.percent) }),
+    body: t('Resets {date}. Switch its model or account before it stops.', { date: new Date(week.resetsAt).toLocaleString(t.locale()) }),
     data: { type: 'needs_you', agentId: agent.id, hostId },
     channelId: 'needs_you',
     priority: 'high',
@@ -183,10 +193,10 @@ export async function pushMessage(m: { personId: string; messageId: string; agen
   if (!targets.length) return
   const name = agentHeading(m.agentId ? getAgent(m.agentId) : null) || m.senderName
   const hostId = getSelfHostId()
-  await deliver(targets, to => ({
+  await deliver(targets, (to, t) => ({
     to,
-    title: `${name} sent you a message`,
-    body: 'Open AI Maestro to read it.',
+    title: t('{name} sent you a message', { name }),
+    body: t('Open AI Maestro to read it.'),
     data: { type: 'message', personId: m.personId, messageId: m.messageId, agentAddress: m.agentAddress, hostId, ...(m.agentId && { agentId: m.agentId }) },
     channelId: 'message',
     priority: 'high',
@@ -220,8 +230,9 @@ export async function pushCall(call: { callId: string; caller: string; callee: s
   if (ttl < 1) return
   // Only names this host knows: the caller string is chosen by whoever starts the call
   const callerAgent = call.caller.startsWith('agent:') ? getAgent(call.caller.slice(6)) : null
-  const callerName = (agentHeading(callerAgent) ||
-    (call.caller.startsWith('person:') && getPerson(call.caller.slice(7))?.displayName) || 'Someone').slice(0, 79)
+  const known = agentHeading(callerAgent) ||
+    (call.caller.startsWith('person:') && getPerson(call.caller.slice(7))?.displayName)
+  const callerName = (t: T) => (known || t('Someone')).slice(0, 79)
   const video = call.video === true
   const hostId = getSelfHostId()
 
@@ -232,7 +243,7 @@ export async function pushCall(call: { callId: string; caller: string; callee: s
     if (d.ring?.kind === 'apns-voip') {
       const status = await ringRelay(d.ring.url, {
         ring: d.ring.ring,
-        call: { id: call.callId, from: callerName, ...(callerAgent && { agentId: callerAgent.id }), video, expiresAt: call.expiresAt },
+        call: { id: call.callId, from: callerName(await pushT(d.language)), ...(callerAgent && { agentId: callerAgent.id }), video, expiresAt: call.expiresAt },
       })
       console.log(`[Push] call ${call.callId}: ring relay for ${d.deviceId} answered ${status ?? 'nothing'}`)
       if (status === 200) continue
@@ -241,16 +252,16 @@ export async function pushCall(call: { callId: string; caller: string; callee: s
     if (d.pushToken && d.pushTypes?.includes('call')) alerts.push(d)
   }
   // Android: data only, the app posts its own ringing notification
-  if (dataOnly.length) await deliver(dataOnly, to => ({
+  if (dataOnly.length) await deliver(dataOnly, (to, t) => ({
     to,
-    data: { type: 'call', callId: call.callId, ...(callerAgent && { callerAgentId: callerAgent.id }), from: callerName, video, expiresAt: call.expiresAt, hostId },
+    data: { type: 'call', callId: call.callId, ...(callerAgent && { callerAgentId: callerAgent.id }), from: callerName(t), video, expiresAt: call.expiresAt, hostId },
     priority: 'high',
     ttl,
   }))
-  if (alerts.length) await deliver(alerts, to => ({
+  if (alerts.length) await deliver(alerts, (to, t) => ({
     to,
-    title: `${callerName} is calling`,
-    body: 'Open AI Maestro to answer.',
+    title: t('{name} is calling', { name: callerName(t) }),
+    body: t('Open AI Maestro to answer.'),
     data: { type: 'call', callId: call.callId, hostId, ...(callerAgent && { callerAgentId: callerAgent.id }) },
     channelId: 'call',
     priority: 'high',
@@ -270,6 +281,30 @@ async function ringRelay(url: string, body: unknown): Promise<number | null> {
   }
 }
 
+/** What an approval can be for, by the words `ACTION_WORDS` (lib/policy.ts) gives it */
+const ACTIONS: Record<string, string> = {
+  message: msg('{name} wants to message {name2}'),
+  call: msg('{name} wants to call {name2}'),
+  create: msg('{name} wants to create {name2}'),
+  delete: msg('{name} wants to delete {name2}'),
+  move: msg('{name} wants to move {name2}'),
+  'raise the permission mode of': msg('{name} wants to raise the permission mode of {name2}'),
+  'give a new credential to': msg('{name} wants to give a new credential to {name2}'),
+}
+const words = Object.keys(ACTIONS).join('|')
+/** The English of lib/policy-check.ts and services/provider-notices.ts. It can come from another host, so it is read, not passed as fields. */
+const APPROVALS = [
+  new RegExp(`^(?<from>.+) wants to (?<action>${words}) (?<to>.+)$`),
+  /^(?<action>message|call) from (?<from>.+) to (?<to>.+)$/,
+  new RegExp(`^(?<action>${words}) (?<to>.+) \\(asked by (?<from>.+)\\)$`),
+]
+
+/** Words it does not know stay in English */
+function approvalText(what: string, t: T): string {
+  const found = t.lang === 'en' ? undefined : APPROVALS.map(re => re.exec(what)?.groups).find(Boolean)
+  return found ? t(ACTIONS[found.action], { name: found.from, name2: found.to }) : what
+}
+
 /**
  * A quarantine entry (F118 step 2, AMP 07) names these people as approvers: notify their devices paired here that opted in to
  * `approval`, or to `needs_you` (an app that predates `approval`). Only the parties' labels, never message text.
@@ -281,10 +316,10 @@ export async function pushApproval(a: { personIds: string[]; quarantineId: strin
   const targets = loadDevices().filter(d => (anyone || a.personIds.includes(d.personId)) && d.pushToken && (d.pushTypes?.includes('approval') || d.pushTypes?.includes('needs_you')))
   if (!targets.length) return 0
   const hostId = getSelfHostId()
-  await deliver(targets, to => ({
+  await deliver(targets, (to, t) => ({
     to,
-    title: 'Approval needed',
-    body: `${a.what}. Open AI Maestro to answer.`,
+    title: t('Approval needed'),
+    body: t('{what}. Open AI Maestro to answer.', { what: approvalText(a.what, t) }),
     data: { type: 'approval', quarantine_id: a.quarantineId, hostId },
     channelId: 'needs_you',
     priority: 'high',

@@ -104,6 +104,7 @@ import { createAgentFolder, expandHome } from '@/lib/agent-folder'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { raisesMode } from '@/lib/freedom'
+import { withoutAmp } from '@/lib/request-metadata'
 import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict } from '@/services/service-errors'
 import { parseCredential, settingsWarnings, describeCredential, credentialCheck, forgetCredentialSeen, grantedNames, credentialLauncherPath } from '@/lib/agent-credential'
 import { loginFor } from '@/lib/claude-login'
@@ -1195,7 +1196,7 @@ export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): 
       body = { ...body, workingDirectory: made.dir }
     }
     const { createFolder: _cf, permissions: _p, ...record } = body
-    const agent = createAgent(record)
+    const agent = createAgent({ ...record, metadata: withoutAmp(record.metadata) })
     return { data: { agent }, status: 201 }
   } catch (error) {
     console.error('Failed to create agent:', error)
@@ -1245,7 +1246,7 @@ export async function createRemoteAgent(
   // The same checks as any creation, before anything is written
   const { deployment: _d, ...rest } = body
   void _d
-  let dry = { ...rest, id } as CreateAgentRequest
+  let dry = { ...rest, id, metadata: withoutAmp(rest.metadata) } as CreateAgentRequest
   const copilotProblem = checkCopilotFields(dry)
   if (copilotProblem) return invalidRequest(copilotProblem)
   if (dry.humanManager !== undefined || dry.managerAgentId !== undefined) {
@@ -1352,7 +1353,9 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
 
     // Where an agent lives is not an edit: requests for the agent are sent to that address
     const { hostId: _hostId, hostUrl: _hostUrl, hostName: _hostName, ...edits } = body as UpdateAgentRequest & Record<'hostId' | 'hostUrl' | 'hostName', unknown>
-    body = edits
+    // Nor who it is: registration and the address routes write the AMP record and the addresses
+    for (const key of ['tools', 'ampRegistered', 'ampIdentity']) delete (edits as Record<string, unknown>)[key]
+    body = { ...edits, metadata: withoutAmp(edits.metadata) }
 
     const copilotProblem = checkCopilotFields(body)
     if (copilotProblem) return invalidRequest(copilotProblem)

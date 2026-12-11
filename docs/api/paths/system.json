@@ -5511,7 +5511,7 @@
     "AMP"
    ],
    "summary": "Register an agent and get its API key",
-   "description": "No API key needed for a new name. An existing name needs its own session or API key, or proof signed with its registered key. A user key (Bearer uk_...) may give the tenant. Creates an agent on this host.",
+   "description": "No API key needed for a new name. An existing name needs its own session or API key, or proof signed with its registered key. A user key (Bearer uk_...) may give the tenant. Creates an agent on this host. metadata.amp is set by the server and ignored here.",
    "requestBody": {
     "required": true,
     "content": {
@@ -6124,7 +6124,7 @@
     "AMP"
    ],
    "summary": "Change the registration of this agent",
-   "description": "Needs the agent API key: Authorization: Bearer <api_key>. delivery and metadata are merged into what is there.",
+   "description": "Needs the agent API key: Authorization: Bearer <api_key>. delivery and metadata are merged into what is there. metadata.amp is set by the server and ignored here.",
    "parameters": [
     {
      "name": "Authorization",

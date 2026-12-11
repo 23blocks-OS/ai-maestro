@@ -13,7 +13,7 @@
 
 ```bash
 # Build the container
-docker build -t aimaestro-agent .
+docker build -t ai-maestro-agent .
 
 # Run it locally (one random token per agent)
 export AGENT_TOKEN="$(openssl rand -hex 32)"
@@ -24,7 +24,7 @@ docker run -d \
   -e AGENT_ID=test-agent \
   -e TMUX_SESSION_NAME=test-session \
   -e AGENT_TOKEN \
-  aimaestro-agent
+  ai-maestro-agent
 
 # Check it's running
 curl http://localhost:23000/health
@@ -74,7 +74,7 @@ docker run -d \
   --name my-agent \
   -p 23000:23000 \
   --env-file .env \
-  aimaestro-agent
+  ai-maestro-agent
 ```
 
 Agent can now:
@@ -141,22 +141,24 @@ Messages arrive through AMP, not through a route of this server. Every 60 s, aft
 
 ## Deploy to AWS
 
+> **Off for now.** Since 0.107.84, AWS deploys (EC2, ECS) are disabled until a follow-up gives each agent its own token. The steps below stay for when they return. See the [changelog](../CHANGELOG.md).
+
 ### Option 1: EC2
 
 ```bash
 # Build and push to Docker Hub
-docker build -t yourusername/aimaestro-agent .
-docker push yourusername/aimaestro-agent
+docker build -t yourusername/ai-maestro-agent .
+docker push yourusername/ai-maestro-agent
 
 # On EC2 instance:
-docker pull yourusername/aimaestro-agent
+docker pull yourusername/ai-maestro-agent
 docker run -d \
   --name agent-1 \
   -p 23000:23000 \
   -v /opt/workspace:/workspace \
   -e AGENT_ID=aws-agent-1 \
   -e ANTHROPIC_API_KEY=your-key \
-  yourusername/aimaestro-agent
+  yourusername/ai-maestro-agent
 
 # Connect from dashboard
 # WebSocket URL: wss://your-ec2-ip:23000/term
@@ -166,9 +168,9 @@ docker run -d \
 
 ```bash
 # Push to ECR
-aws ecr create-repository --repository-name aimaestro-agent
-docker tag aimaestro-agent:latest 123456789.dkr.ecr.us-east-1.amazonaws.com/aimaestro-agent:latest
-docker push 123456789.dkr.ecr.us-east-1.amazonaws.com/aimaestro-agent:latest
+aws ecr create-repository --repository-name ai-maestro-agent
+docker tag ai-maestro-agent:latest 123456789.dkr.ecr.us-east-1.amazonaws.com/ai-maestro-agent:latest
+docker push 123456789.dkr.ecr.us-east-1.amazonaws.com/ai-maestro-agent:latest
 
 # Create ECS task definition (see ecs-task-definition.json)
 # Deploy via ECS service
@@ -202,7 +204,7 @@ docker run -it --rm \
   -p 23000:23000 \
   -v $(pwd)/agent-server.js:/app/agent-server.js \
   -v $(pwd)/workspace:/workspace \
-  aimaestro-agent
+  ai-maestro-agent
 
 # View logs
 docker logs -f my-agent

@@ -172,7 +172,7 @@ Every feature was born from running a real AI-first organization. We built them 
 
 *I had 35 terminals and couldn't tell which was which.*
 
-See and manage all your AI agents in one place. Create agents from the UI with a guided wizard, organize them with smart naming (`project-backend-api` becomes a 3-level tree with auto-coloring), and switch between any agent with a click. Four deployment modes: **tmux** (local), **Docker** (containerized), **AWS EC2** (dedicated instance), and **AWS ECS Fargate** (serverless). Auto-discovers tmux sessions, Docker containers, cloud deployments, and standalone agents.
+See and manage all your AI agents in one place. Create agents from the UI with a guided wizard, organize them with smart naming (`project-backend-api` becomes a 3-level tree with auto-coloring), and switch between any agent with a click. Deployment modes: **tmux** (local) and **Docker** (containerized). **AWS EC2** and **AWS ECS Fargate** are off for now (see below). Auto-discovers tmux sessions, Docker containers, cloud deployments, and standalone agents.
 
 ### Any Machine
 
@@ -273,6 +273,8 @@ Four ways to run agents, each for a different need:
 | **Docker** | Containerized agents with resource limits | Isolation, reproducibility, multi-project |
 | **AWS EC2** | Dedicated Graviton instance with native install, Nginx + SSL | Always-on agents, SSH access, persistent workloads |
 | **AWS ECS Fargate** | Serverless containers, auto-built Docker image | Burst scaling, zero maintenance, pay-per-use |
+
+> **AWS is off for now.** Since 0.107.84, EC2 and ECS deploys are disabled until a follow-up gives each agent its own token. The API still accepts a request, but the agent it makes cannot work. The AWS text below stays for when they return. See the [changelog](CHANGELOG.md).
 
 Cloud agents are Terraform-managed. EC2 installs Node.js, tmux, and AI CLIs directly on ARM64 hardware (no Docker overhead). ECS auto-builds your Docker image, pushes to ECR, and runs on Fargate. Both deploy with one command from the dashboard or CLI.
 
@@ -418,7 +420,7 @@ The documentation site is **[aimaestro.sh](https://aimaestro.sh)** (install and 
 
 **Going deeper:**
 - [Multi-Machine Setup](./docs/SETUP-TUTORIAL.md) · [Network Access](./docs/NETWORK-ACCESS.md) · [Access modes](./docs/ACCESS-MODES.md) — private network, access token, company sign-in
-- [Cloud Deployment (AWS)](https://aimaestro.sh/cloud-aws.html) · [Docker Agents](https://aimaestro.sh/docker-local.html)
+- [Cloud Deployment (AWS, off for now)](https://aimaestro.sh/cloud-aws.html) · [Docker Agents](https://aimaestro.sh/docker-local.html)
 - [Agent Messaging Guide](./docs/AGENT-MESSAGING-GUIDE.md) · [Architecture](./docs/AGENT-COMMUNICATION-ARCHITECTURE.md)
 - [Chat Architecture](./docs/CHAT-ARCHITECTURE.md) — how messages reach an agent, and how questions come back
 - [Intelligence Guide](./docs/AGENT-INTELLIGENCE.md) · [Code Graph](./docs/images/code_graph01.png) · [Long-term memory](./docs/LONG-TERM-MEMORY.md)

@@ -40,6 +40,7 @@ import { type ServiceResult, invalidRequest, runtimeConflict, serviceError } fro
 import { getPolicy, type PolicyReport } from '@/services/policy-service'
 import { quarantineHealth } from '@/lib/policy-approvals'
 import { sharedAgentNames } from '@/lib/mesh-directory'
+import { isRemoteAgent } from '@/lib/remote-agent-client'
 import {
   type DiagnosticStatus, type DiagnosticCheck, type DiagnosticCategory,
   checkAgentFolders, checkNameHints, checkAmpMailboxes, checkGhostAgents, checkOutsideAgents,
@@ -121,7 +122,8 @@ export function checkSharedFolders(agents = loadAgents()): DiagnosticCheck {
   const byFolder = new Map<string, string[]>()
   for (const a of agents) {
     const dir = a.workingDirectory || a.sessions?.[0]?.workingDirectory
-    if (a.deletedAt || !dir || (a.hostId != null && !isSelf(a.hostId))) continue
+    // A remote agent's folder is on its own machine (as create checks it, agent-registry assertFolderFree)
+    if (a.deletedAt || !dir || (a.hostId != null && !isSelf(a.hostId)) || isRemoteAgent(a)) continue
     const key = path.resolve(dir)
     byFolder.set(key, [...(byFolder.get(key) || []), a.name])
   }

@@ -31,4 +31,6 @@ How it works, how to add a text or a language, and the Spanish words: [docs/SPEC
 - Pages: World (174), People (72), Marketplace and Plugin Builder (145), Companion and Immersive (36), Help (23, plus its tutorials)
 - Text from the server: phone notifications, API errors, the Doctor's checks. The server must send a code, not words, first.
 
+**Korean:** a first draft of every text is in `lib/i18n/ko.json`. Still to do: a native speaker proofreads it, and the Hangul IME, fonts and line breaks are checked in real browsers ([evaluation](../docs/SPEC-LANGUAGES.md#korean)).
+
 Add each area in its own pull request. Keep a page in English until all of it can be translated.

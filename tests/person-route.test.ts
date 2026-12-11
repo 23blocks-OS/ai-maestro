@@ -279,6 +279,35 @@ describe('B061: exact names; a shared name is refused; the receiving host never 
     expect(fetchMock.mock.calls.some(c => String(c[0]).includes('/api/v1/route'))).toBe(false)
   })
 
+  it('a computer no host config names does not make a name shared (its entries stay after it retires)', async () => {
+    ;(globalThis as any).__aimDirectory = { a: entry('bob-uuid', 'bob', 'mac'), b: entry('old', 'bob', 'retired-host') }
+    const r = await route('bob@acme.aimaestro.local')
+    expect(String((r.data as any).message || '')).not.toContain('More than one computer')
+    expect(addrWarn).not.toHaveBeenCalled()
+  })
+
+  it('a pending agent here does not make the name shared: the agent elsewhere is not refused because of it', async () => {
+    ;(globalThis as any).__aimDirectory = { a: entry('bob-uuid', 'bob', 'mac'), b: entry('other', 'bob', 'mini') }
+    ;(bob as any).registrationStatus = 'pending'
+    try {
+      const r = await route('bob@acme.aimaestro.local')
+      expect(String((r.data as any).message || '')).not.toContain('More than one computer')
+    } finally { delete (bob as any).registrationStatus }
+  })
+
+  it('an older host that forwards the agent id as the recipient still reaches it', async () => {
+    expect((await route('bob-uuid', 'mini')).status).toBe(200)
+  })
+
+  it('when the other host refuses the recipient, the sender says so: never "queued"', async () => {
+    enqueueMock.mockClear()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'not_found', message: "Recipient 'carol' not found" }), { status: 404 })))
+    const r = await route('carol@acme.aimaestro.local')
+    expect(r.status).toBe(404)
+    expect((r.data as any).error).toBe('not_found')
+    expect(enqueueMock).not.toHaveBeenCalled()
+  })
+
   it('a damaged directory file answers 404 for an unknown name, not 500', async () => {
     ;(globalThis as any).__aimDirectory = { broken: null, 'agent:x': { type: 'agent', id: 'x' } }
     expect((await route('nobody@acme.aimaestro.local')).status).toBe(404)

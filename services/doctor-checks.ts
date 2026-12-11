@@ -574,7 +574,8 @@ const WHAT: Record<string, string> = {
 
 export function checkAddressRules(shared: Array<{ name: string; homes: string[] }>, now = Date.now(), file = addressWarningsFile()): DiagnosticCheck {
   const hint = 'Send to the full agent name, and give agents on different computers different names (docs/design/agent-address-rules.md). A computer whose id changed can leave its old names behind. Every refusal is in ~/.aimaestro/logs/address-warnings.jsonl.'
-  const recent = readAddressWarnings(now - 24 * 60 * 60 * 1000, file)
+  // Step-1 lines of a kind no longer written ('pending-hides') were warnings, not refusals
+  const recent = readAddressWarnings(now - 24 * 60 * 60 * 1000, file).filter(w => w.kind in WHAT)
   const groups = new Map<string, { kind: string; given: string; matched: string[]; from?: string; n: number }>()
   for (const w of recent) {
     const k = `${w.kind}|${w.given}|${w.from ?? ''}`

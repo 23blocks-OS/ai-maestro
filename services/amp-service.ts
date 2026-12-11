@@ -330,7 +330,14 @@ function decodeUserKey(token: string): { ownerId: string; tenantId: string } | n
 /** An agent of this host by its exact name, alias or session name ("website_1"); never part of a name (B061) */
 function exactLocalAgent(name: string): Agent | null {
   const self = getSelfHostId()
-  return getAgentByName(name, self) || getAgentByAlias(name, self) || getAgentByName(parseSessionName(name).agentName, self) || null
+  const byId = getAgent(name)
+  return getAgentByName(name, self) || getAgentByAlias(name, self) || (byId && livesHere(byId) ? byId : null)
+    || getAgentByName(parseSessionName(name).agentName, self) || null
+}
+
+/** An agent of this computer: its host is empty, this one, or an old id of this one that no host config names */
+function livesHere(agent: Agent): boolean {
+  return !agent.hostId || isSelf(agent.hostId) || !getHostById(agent.hostId)
 }
 
 /** Agents whose name ends with this one ("crm" for "api-crm"), for a not-found answer: never delivered to */
@@ -1510,10 +1517,10 @@ async function routeMessageUnrecorded(
 
     // The sending host chose the agent; this host delivers to that one, or refuses. It never chooses again (B061)
     const sentAgentId = typeof (fwdMeta as { agent_id?: unknown } | undefined)?.agent_id === 'string' ? (fwdMeta as { agent_id: string }).agent_id : undefined
-    if ((isMeshForwarded && !fromThisHost) || (targetTenant && isSelf(targetTenant))) {
+    if ((isMeshForwarded && !fromThisHost) || (targetTenant && targetTenant !== organization && isSelf(targetTenant))) {
       // From another host, or an address that names this computer: an agent of this host, by its exact name
       const localAgent = isMeshForwarded && !fromThisHost && sentAgentId ? getAgent(sentAgentId) : exactLocalAgent(recipientName)
-      if (localAgent && (!localAgent.hostId || isSelf(localAgent.hostId))) {
+      if (localAgent && livesHere(localAgent)) {
         resolvedHostId = selfHostIdValue
         resolvedAgentId = localAgent.id
       }
@@ -1521,7 +1528,12 @@ async function routeMessageUnrecorded(
       resolvedHostId = targetTenant
     } else {
       // A name agents on several computers have is refused, never guessed: the answer names each one (B061, AMP 06a)
-      const homes = [...new Set(agentsNamed(recipientName).map(a => a.home).filter((h): h is string => typeof h === 'string'))]
+      // Only computers this one knows count (a retired host's entries stay), and a pending agent here does not
+      const pendingHere = exactLocalAgent(recipientName)?.registrationStatus === 'pending'
+      const homes = [...new Set(agentsNamed(recipientName).map(a => a.home)
+        .filter((h): h is string => typeof h === 'string')
+        .map(h => isSelf(h) ? selfHostIdValue : h)
+        .filter(h => h === selfHostIdValue ? !pendingHere : !!getHostById(h)))]
       if (homes.length > 1) {
         recordAddressWarning({ kind: 'shared-name', given: body.to, matched: homes.map(h => `${recipientName}@${h}`), where: 'route', from: envelope.from })
         return {
@@ -1690,6 +1702,10 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
       console.error(`[AMP Route] Mesh delivery to ${resolvedHostId} failed: ${fwd.error}`)
       // The host is there but did not answer: keep the signed message and forward it when it does (B034).
       // The relay queue is pull-only, so a remote agent would never get it from there.
+      // The other host refused the recipient (B061: it delivers only to the agent this host chose): say so, never "queued"
+      if (fwd.status === 404) {
+        return { data: { error: 'not_found', message: `${resolvedHostId}: ${fwd.error || `recipient '${recipientName}' not found`}` }, status: 404 }
+      }
       if (!fwd.status || fwd.status >= 500) {
         enqueueOutbox({ id: messageId, hostId: remoteHost.id, recipient: recipientName, ...(resolvedAgentId ? { agentId: resolvedAgentId } : {}), envelope: envelope as any, body: body as any, senderPublicPem: senderKeyPair?.publicPem })
         return {

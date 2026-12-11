@@ -1663,8 +1663,7 @@ async function startServer(handleRequest) {
  * F156: a terminal that never changes the size of the agent's tmux window (a phone). Its own tmux client, attached
  * with ignore-size at the window's size, which the page is told (fixed-size); its resize messages are dropped, other
  * protocol frames too (never typed), and closing the socket detaches only this client, never the session.
- * shortcut: the size is read once at attach; a desktop that resizes the window later leaves this client at the old
- * size until it reconnects. Upgrade: follow the window with a tmux client-resized hook.
+ * It follows the window: a desktop that resizes it resizes this client too, and the page gets a new fixed-size.
  */
 async function attachOwnTerminal(ws, sessionName, socketPath) {
   const onSocket = socketPath ? { socketPath } : {}
@@ -1685,7 +1684,20 @@ async function attachOwnTerminal(ws, sessionName, socketPath) {
     return
   }
   // At once: a phone's connection that drops (reset) during the history read below must not leave its client running
-  const detach = () => { try { ptyProcess.kill() } catch { /* already gone */ } }
+  // Follow the window: a poll every 2 s, not a tmux hook (hooks are global server state, shared with the user's
+  // config and every agent). An ignore-size client at exactly the window's size never changes the window.
+  let current = size, busy = false
+  const follow = setInterval(async () => {
+    if (busy) return
+    busy = true
+    const next = await tmuxRt.windowClientSizeAsync(sessionName, onSocket).catch(() => null)
+    busy = false
+    if (!next || ws.readyState !== 1 || (next.cols === current.cols && next.rows === current.rows)) return
+    current = next
+    ws.send(JSON.stringify({ type: 'fixed-size', ...next })) // before the redraw, so the page is at the new size
+    try { ptyProcess.resize(next.cols, next.rows) } catch { /* exited */ }
+  }, 2000)
+  const detach = () => { clearInterval(follow); try { ptyProcess.kill() } catch { /* already gone */ } }
   ws.on('close', detach)
   ws.on('error', detach)
   if (ws.readyState !== 1) { detach(); return }

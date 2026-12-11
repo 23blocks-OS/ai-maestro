@@ -60,4 +60,32 @@ describe.skipIf(!hasTmux)('a phone client with ignore-size (F156)', () => {
     await until(() => clients().length === 0)
     expect(T(['has-session', '-t', `=${S}`])).toBe('') // the session stays
   })
+
+  it('following the window: resizing the phone to the new window size never changes the window', async () => {
+    // Next to a desktop: the desktop resizes the window, the phone follows it
+    const desk = await attach(150, 40, false)
+    await until(() => clients().length === 1)
+    const phone = await attach(150, 40, true)
+    await until(() => clients().length === 2)
+    desk.resize(120, 30)
+    await until(() => size() === '120x29')
+    expect(size()).toBe('120x29')
+    const next = await rt.windowClientSizeAsync(S, { socketPath: sock })
+    expect(next).toEqual({ cols: 120, rows: 30 })
+    phone.resize(next!.cols, next!.rows)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(size()).toBe('120x29')
+    // Alone: the desktop leaves, the window is resized elsewhere, the phone follows; the window keeps that size
+    desk.kill()
+    await until(() => clients().length === 1)
+    T(['resize-window', '-t', `=${S}:`, '-x', '100', '-y', '25'])
+    expect(size()).toBe('100x25')
+    const alone = await rt.windowClientSizeAsync(S, { socketPath: sock })
+    expect(alone).toEqual({ cols: 100, rows: 26 })
+    phone.resize(alone!.cols, alone!.rows)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(size()).toBe('100x25')
+    phone.kill()
+    await until(() => clients().length === 0)
+  })
 })

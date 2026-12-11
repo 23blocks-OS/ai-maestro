@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { AlertCircle, ArrowRight, CheckCircle, Loader2, X } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 interface MigrationStatus {
   needsMigration: boolean
@@ -11,6 +12,7 @@ interface MigrationStatus {
 }
 
 export default function MigrationBanner() {
+  const t = useT()
   const [status, setStatus] = useState<MigrationStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [migrating, setMigrating] = useState(false)
@@ -57,10 +59,10 @@ export default function MigrationBanner() {
           window.location.reload()
         }, 2000)
       } else {
-        setError(data.message || data.error || 'Migration failed')
+        setError(data.message || data.error || t('Migration failed'))
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Migration failed')
+      setError(err instanceof Error ? err.message : t('Migration failed'))
     } finally {
       setMigrating(false)
     }
@@ -89,10 +91,10 @@ export default function MigrationBanner() {
         <CheckCircle className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
         <div className="flex-1">
           <h3 className="text-sm font-semibold text-green-300 mb-1">
-            Migration Complete! 🎉
+            {t('Migration Complete! 🎉')}
           </h3>
           <p className="text-sm text-green-200/80">
-            Successfully migrated {status.sessionCount} sessions to agents. Refreshing page...
+            {t('Successfully migrated {sessionCount} sessions to agents. Refreshing page...', { sessionCount: status.sessionCount })}
           </p>
         </div>
       </div>
@@ -106,14 +108,14 @@ export default function MigrationBanner() {
         <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
         <div className="flex-1">
           <h3 className="text-sm font-semibold text-red-300 mb-1">
-            Migration Failed
+            {t('Migration Failed')}
           </h3>
           <p className="text-sm text-red-200/80 mb-3">{error}</p>
           <button
             onClick={() => setError(null)}
             className="text-sm text-red-300 hover:text-red-200 underline"
           >
-            Try Again
+            {t('Try Again')}
           </button>
         </div>
         <button
@@ -132,23 +134,23 @@ export default function MigrationBanner() {
       <AlertCircle className="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5" />
       <div className="flex-1">
         <h3 className="text-sm font-semibold text-blue-300 mb-1">
-          Upgrade to Agent-Centric Architecture
+          {t('Upgrade to Agent-Centric Architecture')}
         </h3>
         <p className="text-sm text-blue-200/80 mb-3">
-          AI Maestro v0.7.0 introduces agents as first-class citizens! Migrate your {status.sessionCount} session{status.sessionCount !== 1 ? 's' : ''} to unlock:
+          {t.n(status.sessionCount, 'AI Maestro v0.7.0 introduces agents as first-class citizens! Migrate your {n} session to unlock:', 'AI Maestro v0.7.0 introduces agents as first-class citizens! Migrate your {n} sessions to unlock:')}
         </p>
         <ul className="text-sm text-blue-200/80 space-y-1 mb-4 ml-4">
           <li className="flex items-center gap-2">
             <span className="w-1 h-1 rounded-full bg-blue-400" />
-            Agent profiles with metadata & metrics
+            {t('Agent profiles with metadata & metrics')}
           </li>
           <li className="flex items-center gap-2">
             <span className="w-1 h-1 rounded-full bg-blue-400" />
-            Deployment tracking (local/cloud)
+            {t('Deployment tracking (local/cloud)')}
           </li>
           <li className="flex items-center gap-2">
             <span className="w-1 h-1 rounded-full bg-blue-400" />
-            Enhanced message system
+            {t('Enhanced message system')}
           </li>
         </ul>
         <div className="flex items-center gap-3">
@@ -160,11 +162,11 @@ export default function MigrationBanner() {
             {migrating ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Migrating...
+                {t('Migrating...')}
               </>
             ) : (
               <>
-                Migrate Now
+                {t('Migrate Now')}
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
@@ -174,11 +176,11 @@ export default function MigrationBanner() {
             disabled={migrating}
             className="text-sm text-blue-300 hover:text-blue-200 transition-colors disabled:opacity-50"
           >
-            Remind me later
+            {t('Remind me later')}
           </button>
         </div>
         <p className="text-xs text-blue-300/60 mt-3">
-          Migration is safe and non-destructive. Your sessions will continue to work as before.
+          {t('Migration is safe and non-destructive. Your sessions will continue to work as before.')}
         </p>
       </div>
       <button

@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { ArrowUpCircle, X, ExternalLink } from 'lucide-react'
 import localVersion from '../version.json'
+import { useT } from '@/lib/i18n'
 
 // URL to fetch latest version from GitHub raw content
 const REMOTE_VERSION_URL = 'https://raw.githubusercontent.com/23blocks-OS/ai-maestro/main/version.json'
@@ -31,6 +32,7 @@ function compareVersions(a: string, b: string): number {
 }
 
 export function VersionChecker() {
+  const t = useT()
   const [remoteVersion, setRemoteVersion] = useState<VersionInfo | null>(null)
   const [updateAvailable, setUpdateAvailable] = useState(false)
   const [dismissed, setDismissed] = useState(false)
@@ -95,13 +97,13 @@ export function VersionChecker() {
     <>
       {/* Version display with optional update badge */}
       <span className="inline-flex items-center gap-2">
-        <span>Version {currentVersion}</span>
+        <span>{t('Version {currentVersion}', { currentVersion })}</span>
 
         {updateAvailable && !dismissed && (
           <button
             onClick={handleShowUpdate}
             className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-600 hover:bg-green-500 text-white text-xs rounded-full transition-colors animate-pulse"
-            title={`Update available: v${remoteVersion?.version}`}
+            title={t('Update available: v{version}', { version: remoteVersion?.version })}
           >
             <ArrowUpCircle className="w-3 h-3" />
             <span>v{remoteVersion?.version}</span>
@@ -122,7 +124,7 @@ export function VersionChecker() {
             <div className="flex justify-between items-start mb-4">
               <div className="flex items-center gap-2">
                 <ArrowUpCircle className="w-6 h-6 text-green-500" />
-                <h2 className="text-xl font-semibold text-white">Update Available</h2>
+                <h2 className="text-xl font-semibold text-white">{t('Update Available')}</h2>
               </div>
               <button
                 onClick={() => setShowUpdateModal(false)}
@@ -134,27 +136,27 @@ export function VersionChecker() {
 
             <div className="space-y-4">
               <div className="flex justify-between items-center text-sm">
-                <span className="text-gray-400">Current version:</span>
+                <span className="text-gray-400">{t('Current version:')}</span>
                 <span className="text-white font-mono">{currentVersion}</span>
               </div>
               <div className="flex justify-between items-center text-sm">
-                <span className="text-gray-400">Latest version:</span>
+                <span className="text-gray-400">{t('Latest version:')}</span>
                 <span className="text-green-400 font-mono">{remoteVersion.version}</span>
               </div>
               {remoteVersion.releaseDate && (
                 <div className="flex justify-between items-center text-sm">
-                  <span className="text-gray-400">Released:</span>
+                  <span className="text-gray-400">{t('Released:')}</span>
                   <span className="text-white">{remoteVersion.releaseDate}</span>
                 </div>
               )}
 
               <div className="border-t border-gray-700 pt-4">
-                <h3 className="text-sm font-medium text-white mb-2">How to update:</h3>
+                <h3 className="text-sm font-medium text-white mb-2">{t('How to update:')}</h3>
                 <div className="bg-gray-800 rounded p-3 font-mono text-sm text-gray-300">
-                  <p className="text-gray-500 mb-2"># Navigate to AI Maestro directory</p>
-                  <p>cd /path/to/ai-maestro</p>
-                  <p className="text-gray-500 mt-2 mb-2"># Pull latest and update</p>
-                  <p>./update-aimaestro.sh</p>
+                  <p className="text-gray-500 mb-2">{t('# Navigate to AI Maestro directory')}</p>
+                  <p>{t('cd /path/to/ai-maestro')}</p>
+                  <p className="text-gray-500 mt-2 mb-2">{t('# Pull latest and update')}</p>
+                  <p>{t('./update-aimaestro.sh')}</p>
                 </div>
               </div>
 
@@ -167,7 +169,7 @@ export function VersionChecker() {
                     className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded transition-colors text-sm"
                   >
                     <ExternalLink className="w-4 h-4" />
-                    View Changelog
+                    {t('View Changelog')}
                   </a>
                 )}
                 <button
@@ -177,7 +179,7 @@ export function VersionChecker() {
                   }}
                   className="flex-1 px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded transition-colors text-sm"
                 >
-                  Remind Later
+                  {t('Remind Later')}
                 </button>
               </div>
             </div>

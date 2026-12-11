@@ -1,6 +1,7 @@
 'use client'
 
 import { ShieldCheck, Server, KeyRound, Stethoscope, HelpCircle, Info, Compass, FlaskConical, Webhook, Globe, Store, Brain, SquareTerminal, AudioLines, Shapes, Puzzle } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 interface SettingsSidebarProps {
   activeSection: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules'
@@ -8,109 +9,110 @@ interface SettingsSidebarProps {
 }
 
 export default function SettingsSidebar({ activeSection, onSectionChange }: SettingsSidebarProps) {
+  const t = useT()
   const sections = [
     {
       id: 'hosts' as const,
-      label: 'Hosts',
+      label: t('Hosts'),
       icon: Server,
-      description: 'Manage remote workers',
+      description: t('Manage remote workers'),
     },
     {
       id: 'accounts' as const,
-      label: 'Accounts',
+      label: t('Accounts'),
       icon: KeyRound,
-      description: 'Which account each agent uses',
+      description: t('Which account each agent uses'),
     },
     {
       id: 'doctor' as const,
-      label: 'Doctor',
+      label: t('Doctor'),
       icon: Stethoscope,
-      description: 'Check agents and hosts',
+      description: t('Check agents and hosts'),
     },
     {
       id: 'approvals' as const,
-      label: 'Approvals',
+      label: t('Approvals'),
       icon: ShieldCheck,
-      description: 'Messages and calls waiting',
+      description: t('Messages and calls waiting'),
     },
     {
       id: 'domains' as const,
-      label: 'Domains',
+      label: t('Domains'),
       icon: Globe,
-      description: 'Email domains',
+      description: t('Email domains'),
     },
     {
       id: 'webhooks' as const,
-      label: 'Webhooks',
+      label: t('Webhooks'),
       icon: Webhook,
-      description: 'Event subscriptions',
+      description: t('Event subscriptions'),
     },
     {
       id: 'memory' as const,
-      label: 'Memory',
+      label: t('Memory'),
       icon: Brain,
-      description: 'Memory classifier',
+      description: t('Memory classifier'),
     },
     {
       id: 'terminal' as const,
-      label: 'Terminal',
+      label: t('Terminal'),
       icon: SquareTerminal,
-      description: 'Copy on select, scrolling',
+      description: t('Copy on select, scrolling'),
     },
     {
       id: 'voice' as const,
-      label: 'Voice',
+      label: t('Voice'),
       icon: AudioLines,
-      description: 'Voiceprint consent text',
+      description: t('Voiceprint consent text'),
     },
     {
       id: 'agent-types' as const,
-      label: 'Agent types',
+      label: t('Agent types'),
       icon: Shapes,
-      description: 'Add types from a repo',
+      description: t('Add types from a repo'),
     },
     {
       id: 'modules' as const,
-      label: 'Modules',
+      label: t('Modules'),
       icon: Puzzle,
-      description: 'Features that plug in',
+      description: t('Features that plug in'),
     },
     {
       id: 'marketplace' as const,
-      label: 'Marketplace',
+      label: t('Marketplace'),
       icon: Store,
-      description: 'Browse skills',
+      description: t('Browse skills'),
     },
     {
       id: 'experiments' as const,
-      label: 'Experiments',
+      label: t('Experiments'),
       icon: FlaskConical,
-      description: 'Try new features',
+      description: t('Try new features'),
     },
     {
       id: 'onboarding' as const,
-      label: 'Onboarding',
+      label: t('Onboarding'),
       icon: Compass,
-      description: 'Getting started guide',
+      description: t('Getting started guide'),
     },
     {
       id: 'help' as const,
-      label: 'Help',
+      label: t('Help'),
       icon: HelpCircle,
-      description: 'Documentation & guides',
+      description: t('Documentation & guides'),
     },
     {
       id: 'about' as const,
-      label: 'About',
+      label: t('About'),
       icon: Info,
-      description: 'Version & info',
+      description: t('Version & info'),
     },
   ]
 
   return (
     <div className="relative w-64 flex-shrink-0 min-h-0 overflow-y-auto border-r border-gray-800 bg-gray-900/50 p-4 flex flex-col">
-      <h2 className="text-lg font-semibold text-white mb-1 px-2">Settings</h2>
-      <p className="text-xs text-gray-400 mb-6 px-2">Configure AI Maestro</p>
+      <h2 className="text-lg font-semibold text-white mb-1 px-2">{t('Settings')}</h2>
+      <p className="text-xs text-gray-400 mb-6 px-2">{t('Configure AI Maestro')}</p>
 
       <nav className="space-y-1">
         {sections.map((section) => {

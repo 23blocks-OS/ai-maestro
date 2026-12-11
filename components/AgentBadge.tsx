@@ -25,6 +25,7 @@ import SharedFolderAlarm from './SharedFolderAlarm'
 import ActiveDeviceChip from './ActiveDeviceChip'
 import UsageLimitBadge from './UsageLimitBadge'
 import { SessionActivityStatus } from '@/hooks/useSessionActivity'
+import { useT, getT } from '@/lib/i18n'
 
 interface AgentBadgeProps {
   agent: Agent
@@ -79,6 +80,7 @@ function getStatusInfo(
   isHibernated: boolean,
   presence: AgentPresence
 ): { color: string; bgColor: string; label: string; pulse?: boolean } {
+  const t = getT()
   // Hibernated is grey: yellow now means "ready", and a hibernated agent is not.
   if (running) {
     const s = PRESENCE_STYLE[presence]
@@ -86,14 +88,14 @@ function getStatusInfo(
     const [color, bgColor] = presence === 'working' ? ['bg-emerald-500', 'bg-emerald-500/20']
       : presence === 'needs-you' ? ['bg-orange-500', 'bg-orange-500/20']
       : ['bg-yellow-400', 'bg-yellow-400/20']
-    return { color, bgColor, label: s.label, pulse: presence !== 'ready' }
+    return { color, bgColor, label: t(s.label), pulse: presence !== 'ready' }
   }
 
   if (isHibernated) {
-    return { color: 'bg-gray-500', bgColor: 'bg-gray-500/20', label: 'Hibernated' }
+    return { color: 'bg-gray-500', bgColor: 'bg-gray-500/20', label: t('Hibernated') }
   }
 
-  return { color: 'bg-slate-500', bgColor: 'bg-slate-500/20', label: 'Offline' }
+  return { color: 'bg-slate-500', bgColor: 'bg-slate-500/20', label: t('Offline') }
 }
 
 export default function AgentBadge({
@@ -112,6 +114,7 @@ export default function AgentBadge({
   onToggleFavorite,
   showActions = true,
 }: AgentBadgeProps) {
+  const t = useT()
   const [showMenu, setShowMenu] = React.useState(false)
   const menuRef = React.useRef<HTMLDivElement>(null)
 
@@ -166,7 +169,7 @@ export default function AgentBadge({
       <div className="absolute top-2 right-2 flex items-center gap-1.5">
         {/* Unread messages counter */}
         {unreadCount && unreadCount > 0 && (
-          <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-600/50" title={`${unreadCount} unread message${unreadCount > 1 ? 's' : ''}`}>
+          <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-600/50" title={t.n(unreadCount, '{n} unread message', '{n} unread messages')}>
             <Mail className="w-3 h-3 text-slate-200" />
             <span className="text-[10px] font-bold text-slate-200">{unreadCount}</span>
           </div>
@@ -178,7 +181,7 @@ export default function AgentBadge({
 
         {/* Status indicator - dot for online/offline, Power icon for hibernated */}
         {isHibernated ? (
-          <div className="flex items-center" title="Hibernated - Click to wake">
+          <div className="flex items-center" title={t('Hibernated - Click to wake')}>
             <Power className="w-4 h-4 text-slate-500" />
           </div>
         ) : (
@@ -223,7 +226,7 @@ export default function AgentBadge({
                   className="w-full px-3 py-1.5 text-left text-sm text-slate-300 hover:bg-slate-700 flex items-center gap-2"
                 >
                   <Terminal className="w-3.5 h-3.5" />
-                  Open Terminal
+                  {t('Open Terminal')}
                 </button>
               )}
 
@@ -236,7 +239,7 @@ export default function AgentBadge({
                   className="w-full px-3 py-1.5 text-left text-sm text-slate-300 hover:bg-slate-700 flex items-center gap-2"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
-                  Send Message
+                  {t('Send Message')}
                 </button>
               )}
 
@@ -249,7 +252,7 @@ export default function AgentBadge({
                   className="w-full px-3 py-1.5 text-left text-sm text-slate-300 hover:bg-slate-700 flex items-center gap-2"
                 >
                   <Star className={`w-3.5 h-3.5 ${isFavorite ? 'fill-yellow-400 text-yellow-400' : ''}`} />
-                  {isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+                  {isFavorite ? t('Remove from Favorites') : t('Add to Favorites')}
                 </button>
               )}
 
@@ -262,7 +265,7 @@ export default function AgentBadge({
                   className="w-full px-3 py-1.5 text-left text-sm text-slate-300 hover:bg-slate-700 flex items-center gap-2"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
-                  Rename
+                  {t('Rename')}
                 </button>
               )}
 
@@ -275,7 +278,7 @@ export default function AgentBadge({
                   className="w-full px-3 py-1.5 text-left text-sm text-slate-300 hover:bg-green-500/10 hover:text-green-400 flex items-center gap-2"
                 >
                   <Power className="w-3.5 h-3.5" />
-                  Wake with…
+                  {t('Wake with…')}
                 </button>
               )}
 
@@ -288,7 +291,7 @@ export default function AgentBadge({
                   className="w-full px-3 py-1.5 text-left text-sm text-slate-300 hover:bg-slate-700 flex items-center gap-2"
                 >
                   <Moon className="w-3.5 h-3.5" />
-                  Hibernate
+                  {t('Hibernate')}
                 </button>
               )}
 
@@ -301,7 +304,7 @@ export default function AgentBadge({
                   className="w-full px-3 py-1.5 text-left text-sm text-slate-300 hover:bg-slate-700 flex items-center gap-2"
                 >
                   <Copy className="w-3.5 h-3.5" />
-                  Copy ID
+                  {t('Copy ID')}
                 </button>
               )}
 
@@ -316,7 +319,7 @@ export default function AgentBadge({
                     className="w-full px-3 py-1.5 text-left text-sm text-red-400 hover:bg-red-500/10 flex items-center gap-2"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    Delete
+                    {t('Delete')}
                   </button>
                 </>
               )}

@@ -18,6 +18,7 @@ import type { AgentView as Agent } from '@/types/agent'
 import { useHosts } from '@/hooks/useHosts'
 import { autoPickAgent, loadLastAgent, saveLastAgent } from '@/lib/last-agent'
 import versionInfo from '@/version.json'
+import { useT } from '@/lib/i18n'
 
 interface TabletDashboardProps {
   agents: Agent[]
@@ -34,6 +35,7 @@ export default function TabletDashboard({
   onRefresh,
   onSwitchLayout
 }: TabletDashboardProps) {
+  const t = useT()
   const { hosts } = useHosts()
   const [activeAgentId, setActiveAgentId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'agent' | 'messages' | 'work' | 'board'>('agent')
@@ -64,7 +66,7 @@ export default function TabletDashboard({
   }
 
   const getAgentHostDisplay = () => {
-    if (!activeAgent) return 'No Agent Selected'
+    if (!activeAgent) return t('No Agent Selected')
     const agentName = getAgentDisplayName(activeAgent)
     const hostName = hosts.find(h => h.id === activeAgent.hostId)?.name || activeAgent.hostId || 'unknown-host'
     return `${agentName}@${hostName}`
@@ -109,8 +111,8 @@ export default function TabletDashboard({
               <button
                 onClick={onSwitchLayout}
                 className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 transition-colors"
-                aria-label="Switch to desktop layout"
-                title="Switch to desktop layout"
+                aria-label={t('Switch to desktop layout')}
+                title={t('Switch to desktop layout')}
               >
                 <Monitor className="w-5 h-5 text-gray-400" />
               </button>
@@ -118,8 +120,8 @@ export default function TabletDashboard({
             <a
               href="/settings"
               className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 transition-colors"
-              aria-label="Settings"
-              title="Settings"
+              aria-label={t('Settings')}
+              title={t('Settings')}
             >
               <Settings className="w-5 h-5 text-gray-400" />
             </a>
@@ -127,7 +129,7 @@ export default function TabletDashboard({
               onClick={onRefresh}
               disabled={loading}
               className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 transition-colors disabled:opacity-50"
-              aria-label="Refresh agents"
+              aria-label={t('Refresh agents')}
             >
               <RefreshCw className={`w-5 h-5 text-gray-400 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -146,12 +148,12 @@ export default function TabletDashboard({
         {/* Left: Agent sidebar */}
         <aside className="w-60 flex-shrink-0 border-r border-gray-800 bg-gray-950 overflow-y-auto">
           <div className="px-3 py-2 border-b border-gray-800 flex items-center justify-between">
-            <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Agents</p>
+            <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">{t('Agents')}</p>
             <a
               href="/zoom"
               className="p-1 rounded hover:bg-gray-800 transition-colors"
-              aria-label="Create agent"
-              title="Create agent"
+              aria-label={t('Create agent')}
+              title={t('Create agent')}
             >
               <Plus className="w-4 h-4 text-gray-500 hover:text-gray-300" />
             </a>
@@ -159,7 +161,7 @@ export default function TabletDashboard({
           {onlineAgents.length === 0 && (
             <div className="px-4 py-8 text-center">
               <Terminal className="w-8 h-8 text-gray-700 mx-auto mb-2" />
-              <p className="text-xs text-gray-500">No online agents</p>
+              <p className="text-xs text-gray-500">{t('No online agents')}</p>
             </div>
           )}
           {onlineAgents.map(agent => {
@@ -196,7 +198,7 @@ export default function TabletDashboard({
                     <InfraIcon agent={agent} size={12} />
                   </p>
                   <p className="text-xs text-gray-500 truncate">
-                    {agent.session?.status === 'online' ? 'Online' : 'Offline'}
+                    {agent.session?.status === 'online' ? t('Online') : t('Offline')}
                   </p>
                 </div>
 
@@ -289,8 +291,8 @@ export default function TabletDashboard({
           {activeTab === 'agent' && onlineAgents.length === 0 && (
             <div className="flex flex-col items-center justify-center h-full text-gray-500">
               <MessageSquare className="w-12 h-12 mb-3 text-gray-700" />
-              <p className="text-sm">No online agents</p>
-              <p className="text-xs mt-1 text-gray-600">Start an agent session to chat</p>
+              <p className="text-sm">{t('No online agents')}</p>
+              <p className="text-xs mt-1 text-gray-600">{t('Start an agent session to chat')}</p>
             </div>
           )}
 
@@ -348,7 +350,7 @@ export default function TabletDashboard({
             }`}
           >
             <MessageSquare className="w-5 h-5 mb-0.5" />
-            <span className="text-xs font-medium">Agent</span>
+            <span className="text-xs font-medium">{t('Agent')}</span>
           </button>
 
           {/* Central Call Button */}
@@ -375,7 +377,7 @@ export default function TabletDashboard({
             }`}
           >
             <Mail className="w-5 h-5 mb-0.5" />
-            <span className="text-xs font-medium">Messages</span>
+            <span className="text-xs font-medium">{t('Messages')}</span>
           </button>
 
           <button
@@ -387,7 +389,7 @@ export default function TabletDashboard({
             }`}
           >
             <KanbanSquare className="w-5 h-5 mb-0.5" />
-            <span className="text-xs font-medium">Board</span>
+            <span className="text-xs font-medium">{t('Board')}</span>
           </button>
 
           <button
@@ -399,7 +401,7 @@ export default function TabletDashboard({
             }`}
           >
             <Activity className="w-5 h-5 mb-0.5" />
-            <span className="text-xs font-medium">Work</span>
+            <span className="text-xs font-medium">{t('Work')}</span>
           </button>
         </div>
       </nav>

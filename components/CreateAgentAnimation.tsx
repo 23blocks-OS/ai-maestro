@@ -3,6 +3,7 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import { Sparkles, Star, Cpu, Terminal, Zap, Heart, Code, Folder, GitBranch, FolderOpen, Play, MessageSquare, Server } from 'lucide-react'
 import { getAvatarUrl } from '@/lib/hash-utils'
+import { useT, msg } from '@/lib/i18n'
 
 interface CreateAgentAnimationProps {
   phase: 'naming' | 'preparing' | 'creating' | 'ready' | 'error'
@@ -21,47 +22,47 @@ const PHASE_CONFIG = {
     color: 'text-blue-400',
     bgGlow: 'bg-blue-500/20',
     messages: [
-      "Choosing the perfect name... ✨",
-      "Names have power...",
-      "A star is born...",
+      msg('Choosing the perfect name... ✨'),
+      msg('Names have power...'),
+      msg('A star is born...'),
     ]
   },
   preparing: {
     color: 'text-purple-400',
     bgGlow: 'bg-purple-500/20',
     messages: [
-      "Preparing the workspace... 🏗️",
-      "Setting up the tools...",
-      "Making everything cozy...",
-      "Almost ready for move-in...",
+      msg('Preparing the workspace... 🏗️'),
+      msg('Setting up the tools...'),
+      msg('Making everything cozy...'),
+      msg('Almost ready for move-in...'),
     ]
   },
   creating: {
     color: 'text-cyan-400',
     bgGlow: 'bg-cyan-500/20',
     messages: [
-      "Bringing your agent to life... ⚡",
-      "Assembling neural pathways...",
-      "Loading creativity modules...",
-      "Installing curiosity...",
-      "Adding a dash of personality...",
+      msg('Bringing your agent to life... ⚡'),
+      msg('Assembling neural pathways...'),
+      msg('Loading creativity modules...'),
+      msg('Installing curiosity...'),
+      msg('Adding a dash of personality...'),
     ]
   },
   ready: {
     color: 'text-green-400',
     bgGlow: 'bg-green-500/20',
     messages: [
-      "Hello, World! 👋",
-      "Ready to help!",
-      "Let's build something amazing!",
+      msg('Hello, World! 👋'),
+      msg('Ready to help!'),
+      msg("Let's build something amazing!"),
     ]
   },
   error: {
     color: 'text-red-400',
     bgGlow: 'bg-red-500/20',
     messages: [
-      "Oops, something went wrong...",
-      "Don't worry, we can try again!",
+      msg('Oops, something went wrong...'),
+      msg("Don't worry, we can try again!"),
     ]
   }
 }
@@ -74,9 +75,10 @@ export default function CreateAgentAnimation({
   progress = 0,
   showNextSteps = false,
 }: CreateAgentAnimationProps) {
+  const t = useT()
   const config = PHASE_CONFIG[phase]
   const messageIndex = Math.floor((progress / 100) * config.messages.length)
-  const currentMessage = config.messages[Math.min(messageIndex, config.messages.length - 1)]
+  const currentMessage = t(config.messages[Math.min(messageIndex, config.messages.length - 1)])
 
   return (
     <div className="relative flex flex-col items-center justify-center py-8">
@@ -214,11 +216,12 @@ function NamingAnimation({ agentName }: { agentName: string }) {
 
 // Preparing Animation - Workspace and tools materializing
 function PreparingAnimation() {
+  const t = useT()
   const tools = [
-    { icon: Terminal, label: 'Terminal', delay: 0 },
-    { icon: Code, label: 'Editor', delay: 0.2 },
-    { icon: Folder, label: 'Files', delay: 0.4 },
-    { icon: GitBranch, label: 'Git', delay: 0.6 },
+    { icon: Terminal, label: t('Terminal'), delay: 0 },
+    { icon: Code, label: t('Editor'), delay: 0.2 },
+    { icon: Folder, label: t('Files'), delay: 0.4 },
+    { icon: GitBranch, label: t('Git'), delay: 0.6 },
   ]
 
   return (
@@ -306,6 +309,7 @@ function PreparingAnimation() {
 
 // Creating Animation - Energy coalescing, the "birth"
 function CreatingAnimation({ avatarUrl }: { avatarUrl?: string }) {
+  const t = useT()
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -349,7 +353,7 @@ function CreatingAnimation({ avatarUrl }: { avatarUrl?: string }) {
         {avatarUrl ? (
           <img
             src={avatarUrl}
-            alt="Agent avatar"
+            alt={t('Agent avatar')}
             className="w-20 h-20 rounded-full object-cover ring-4 ring-cyan-400/50"
           />
         ) : (
@@ -410,27 +414,28 @@ function CreatingAnimation({ avatarUrl }: { avatarUrl?: string }) {
 
 // Ready Animation - Agent comes to life!
 function ReadyAnimation({ agentName, agentAlias, avatarUrl, showNextSteps }: { agentName: string; agentAlias?: string; avatarUrl?: string; showNextSteps?: boolean }) {
+  const t = useT()
   const nextSteps = [
     {
       icon: FolderOpen,
-      title: 'Set Working Directory',
-      description: 'Choose a repo or folder as your agent\'s home',
+      title: t('Set Working Directory'),
+      description: t("Choose a repo or folder as your agent's home"),
       color: 'text-blue-400',
       bgColor: 'bg-blue-500/10',
       borderColor: 'border-blue-500/30',
     },
     {
       icon: Play,
-      title: 'Launch Your Agent',
-      description: 'Start with Claude, Codex, or other AI tools',
+      title: t('Launch Your Agent'),
+      description: t('Start with Claude, Codex, or other AI tools'),
       color: 'text-green-400',
       bgColor: 'bg-green-500/10',
       borderColor: 'border-green-500/30',
     },
     {
       icon: MessageSquare,
-      title: 'Explore Skills',
-      description: 'Send messages, register hosts, and more',
+      title: t('Explore Skills'),
+      description: t('Send messages, register hosts, and more'),
       color: 'text-purple-400',
       bgColor: 'bg-purple-500/10',
       borderColor: 'border-purple-500/30',
@@ -456,7 +461,7 @@ function ReadyAnimation({ agentName, agentAlias, avatarUrl, showNextSteps }: { a
           {avatarUrl ? (
             <img
               src={avatarUrl}
-              alt="Agent avatar"
+              alt={t('Agent avatar')}
               className="w-16 h-16 rounded-full object-cover ring-2 ring-green-400/50"
             />
           ) : (
@@ -483,7 +488,7 @@ function ReadyAnimation({ agentName, agentAlias, avatarUrl, showNextSteps }: { a
           {agentAlias && (
             <div className="text-gray-500 text-xs">{agentName}</div>
           )}
-          <div className="text-gray-400 text-xs mt-0.5">is ready! 👋</div>
+          <div className="text-gray-400 text-xs mt-0.5">{t('is ready! 👋')}</div>
         </motion.div>
       </div>
 
@@ -496,7 +501,7 @@ function ReadyAnimation({ agentName, agentAlias, avatarUrl, showNextSteps }: { a
           className="w-full max-w-sm"
         >
           <div className="text-center mb-3">
-            <span className="text-gray-400 text-sm font-medium">Next Steps</span>
+            <span className="text-gray-400 text-sm font-medium">{t('Next Steps')}</span>
           </div>
 
           <div className="space-y-2">

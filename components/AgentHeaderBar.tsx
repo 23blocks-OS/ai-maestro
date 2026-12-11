@@ -18,6 +18,7 @@ import type { StatusSnapshot } from '@/lib/transcript-snapshot'
 import AgentStatusRow from './AgentStatusRow'
 import type { accountOf } from '@/lib/credential-words'
 import type { AgentView } from '@/types/agent'
+import { useT } from '@/lib/i18n'
 
 export interface AgentHeaderBarProps {
   hostId?: string | null
@@ -65,6 +66,7 @@ export function shortenPath(p: string): string {
  * unknown agent keeps the compact two-line header.
  */
 export default function AgentHeaderBar({ hostId, remote = false, name, roleLine, workingDirectory, address, snapshot, presence, status, actions, avatar, account, activeDevice }: AgentHeaderBarProps) {
+  const t = useT()
   const style = PRESENCE_STYLE[presence]
   const showHost = remote && hostId && hostId !== 'local'
   return (
@@ -78,9 +80,9 @@ export default function AgentHeaderBar({ hostId, remote = false, name, roleLine,
             <div className="flex items-center gap-2 min-w-0 leading-tight">
               <h3 className="font-semibold text-gray-50 text-[15px] leading-tight truncate min-w-0">{name}</h3>
               {roleLine && <span className="text-xs leading-tight text-gray-400 truncate min-w-0 flex-shrink" title={roleLine}>{roleLine}</span>}
-              <span className="flex items-center gap-1.5 flex-shrink min-w-0" title={style.title}>
+              <span className="flex items-center gap-1.5 flex-shrink min-w-0" title={t(style.title)}>
                 <span className={`w-2 h-2 rounded-full flex-shrink-0 ${style.dot}`} />
-                <span className={`text-xs leading-tight truncate min-w-0 ${style.text}`}>{status ?? style.label}</span>
+                <span className={`text-xs leading-tight truncate min-w-0 ${style.text}`}>{status ?? t(style.label)}</span>
               </span>
             </div>
             {(showHost || workingDirectory || address || account || activeDevice) && (

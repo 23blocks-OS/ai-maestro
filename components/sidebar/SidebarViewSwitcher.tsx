@@ -1,6 +1,7 @@
 'use client'
 
 import { Users, UsersRound, Video } from 'lucide-react'
+import { msg, useT } from '@/lib/i18n'
 
 export type SidebarView = 'agents' | 'teams' | 'meetings'
 
@@ -10,12 +11,13 @@ interface SidebarViewSwitcherProps {
 }
 
 const views: { key: SidebarView; label: string; Icon: typeof Users }[] = [
-  { key: 'agents', label: 'Agents', Icon: Users },
-  { key: 'teams', label: 'Teams', Icon: UsersRound },
-  { key: 'meetings', label: 'Meetings', Icon: Video },
+  { key: 'agents', label: msg('Agents'), Icon: Users },
+  { key: 'teams', label: msg('Teams'), Icon: UsersRound },
+  { key: 'meetings', label: msg('Meetings'), Icon: Video },
 ]
 
 export default function SidebarViewSwitcher({ activeView, onViewChange }: SidebarViewSwitcherProps) {
+  const t = useT()
   return (
     <div className="flex items-center bg-gray-800/60 rounded-lg p-0.5 mx-2 mt-3">
       {views.map(({ key, label, Icon }) => {
@@ -31,7 +33,7 @@ export default function SidebarViewSwitcher({ activeView, onViewChange }: Sideba
             }`}
           >
             <Icon className="w-3.5 h-3.5" />
-            <span>{label}</span>
+            <span>{t(label)}</span>
           </button>
         )
       })}

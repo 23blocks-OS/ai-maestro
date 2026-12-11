@@ -14,25 +14,26 @@
 import type { AgentPermissionMode } from '@/types/agent'
 import { permissionModesFor } from '@/lib/program-choices'
 import type { ProgramKind } from '@/lib/program-names'
+import { msg } from '@/lib/i18n/languages'
 
 export type FreedomStop = 'careful' | 'balanced' | 'handsOff'
 
-export const STOP_LABEL: Record<FreedomStop, string> = { careful: 'Careful', balanced: 'Balanced', handsOff: 'Hands-off' }
+export const STOP_LABEL: Record<FreedomStop, string> = { careful: msg('Careful'), balanced: msg('Balanced'), handsOff: msg('Hands-off') }
 
 /** One line per stop, shown under the control. */
 export const STOP_HELP: Record<FreedomStop, string> = {
-  careful: 'Asks before it changes a file or runs a command.',
-  balanced: 'Edits files freely; still asks before running commands.',
-  handsOff: 'Asks for nothing.',
+  careful: msg('Asks before it changes a file or runs a command.'),
+  balanced: msg('Edits files freely; still asks before running commands.'),
+  handsOff: msg('Asks for nothing.'),
 }
 
 /** How a person finishes "<agent> will start <tool>, ...". */
 export const MODE_SUMMARY: Record<AgentPermissionMode, string> = {
-  supervised: 'asks before every change',
-  planOnly: 'read-only',
-  trustEdits: 'edits freely, asks before commands',
-  smartAuto: 'asks only for risky actions',
-  fullAutonomy: 'asks for nothing',
+  supervised: msg('asks before every change'),
+  planOnly: msg('read-only'),
+  trustEdits: msg('edits freely, asks before commands'),
+  smartAuto: msg('asks only for risky actions'),
+  fullAutonomy: msg('asks for nothing'),
 }
 
 const STOP_MODES: Record<FreedomStop, AgentPermissionMode[]> = {

@@ -13,6 +13,7 @@ import WakeAgentDialog from './WakeAgentDialog'
 import { buildWakeBody, type WakeChoiceOptions } from '@/lib/wake-request'
 import { canWakeInOneClick, oneClickWakeOptions, wakeSummary } from '@/lib/wake-flow'
 import type { Agent } from '@/types/agent'
+import { useT } from '@/lib/i18n'
 
 export default function MobileWakePanel({ agent, name, hostName, onWoken }: {
   agent: Agent
@@ -21,6 +22,7 @@ export default function MobileWakePanel({ agent, name, hostName, onWoken }: {
   /** Called once the wake request is accepted, so the list refreshes and the terminal can open. */
   onWoken: () => void
 }) {
+  const t = useT()
   const [waking, setWaking] = useState(false)
   const [message, setMessage] = useState<{ text: string; bad: boolean } | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -36,13 +38,13 @@ export default function MobileWakePanel({ agent, name, hostName, onWoken }: {
         body: JSON.stringify(buildWakeBody(program, options, agent.hostUrl)),
       })
       const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.message || data.error || 'Failed to wake agent')
+      if (!response.ok) throw new Error(data.message || data.error || t('Failed to wake agent'))
       // The session can come up while its program does not start; say so instead of looking healthy.
-      if (data?.programStarted === false && data?.programError) setMessage({ text: `${name} woke, but its program did not start: ${data.programError}`, bad: true })
+      if (data?.programStarted === false && data?.programError) setMessage({ text: t('{name} woke, but its program did not start: {programError}', { name, programError: data.programError }), bad: true })
       onWoken()
     } catch (error) {
-      const text = error instanceof Error ? error.message : 'Unknown error'
-      setMessage({ text: agent.hostUrl ? `Could not wake ${name}. The host may be unreachable: ${text}` : `Could not wake ${name}: ${text}`, bad: true })
+      const text = error instanceof Error ? error.message : t('Unknown error')
+      setMessage({ text: agent.hostUrl ? t('Could not wake {name}. The host may be unreachable: {text}', { name, text }) : t('Could not wake {name}: {text}', { name, text }), bad: true })
     } finally {
       setWaking(false)
       setDialogOpen(false)
@@ -56,7 +58,7 @@ export default function MobileWakePanel({ agent, name, hostName, onWoken }: {
       </div>
       <p className="text-lg font-medium text-gray-200 break-words max-w-full">{name}</p>
       <p className="text-sm text-gray-500 mb-5">
-        is asleep{hostName ? ` on ${hostName}` : ''}.{oneClick ? ` Waking it starts ${wakeSummary(agent)}.` : ' It has not been started before, so choose how.'}
+        {hostName ? t('is asleep on {hostName}.', { hostName }) : t('is asleep.')}{' '}{oneClick ? t('Waking it starts {wakeSummary}.', { wakeSummary: wakeSummary(agent) }) : t('It has not been started before, so choose how.')}
       </p>
       {oneClick ? (
         <button
@@ -65,7 +67,7 @@ export default function MobileWakePanel({ agent, name, hostName, onWoken }: {
           data-testid="mobile-wake"
           className="w-full max-w-xs min-h-[48px] px-6 py-3 bg-green-600 text-white rounded-lg active:bg-green-500 disabled:opacity-50 flex items-center justify-center gap-2"
         >
-          {waking ? <><Loader2 className="w-5 h-5 animate-spin" />Waking…</> : <><Power className="w-5 h-5" />Wake {name}</>}
+          {waking ? <><Loader2 className="w-5 h-5 animate-spin" />{t('Waking…')}</> : <><Power className="w-5 h-5" />{t('Wake {name}', { name })}</>}
         </button>
       ) : null}
       <button
@@ -77,7 +79,7 @@ export default function MobileWakePanel({ agent, name, hostName, onWoken }: {
           : 'w-full max-w-xs min-h-[48px] px-6 py-3 bg-green-600 text-white rounded-lg active:bg-green-500 disabled:opacity-50 flex items-center justify-center gap-2'}
       >
         <SlidersHorizontal className="w-4 h-4" />
-        {oneClick ? 'Wake with… (choose the tool and how freely)' : 'Choose how to wake it'}
+        {oneClick ? t('Wake with… (choose the tool and how freely)') : t('Choose how to wake it')}
       </button>
       {message && <p className={`mt-4 text-sm max-w-xs break-words ${message.bad ? 'text-red-400' : 'text-gray-400'}`} role="status">{message.text}</p>}
 

@@ -13,6 +13,7 @@ import { getAgentBaseUrl } from '@/lib/agent-utils'
 import type { WakeChoiceOptions } from '@/lib/wake-request'
 import { MODE_SUMMARY } from '@/lib/freedom'
 import type { LaunchOptions } from '@/lib/launch-options'
+import { useT, rich } from '@/lib/i18n'
 
 interface WakeAgentDialogProps {
   isOpen: boolean
@@ -48,6 +49,7 @@ export default function WakeAgentDialog({
   hostUrl,
   agent,
 }: WakeAgentDialogProps) {
+  const t = useT()
   const c = useLaunchChoice({ defaultProgram, defaultPermissionMode, defaultLaunchOptions, resetKey: isOpen })
   const [remember, setRemember] = useState(true)
   const [isWaking, setIsWaking] = useState(false)
@@ -82,9 +84,9 @@ export default function WakeAgentDialog({
         const r = await fetch(`${getAgentBaseUrl(agent)}/api/agents/${agent.id}`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential: cred }),
         })
-        if (!r.ok) throw new Error((await r.json().catch(() => null))?.message || `HTTP ${r.status}`)
+        if (!r.ok) throw new Error((await r.json().catch(() => null))?.message || t('HTTP {status}', { status: r.status }))
       } catch (e) {
-        setCredError(`Model access not saved: ${(e as Error).message}`)
+        setCredError(t('Model access not saved: {message}', { message: (e as Error).message }))
         setIsWaking(false)
         return
       }
@@ -133,11 +135,11 @@ export default function WakeAgentDialog({
                     <Play className="w-5 h-5 text-emerald-400" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-semibold text-zinc-100">Wake Agent</h2>
+                    <h2 className="text-lg font-semibold text-zinc-100">{t('Wake Agent')}</h2>
                     <p className="text-sm text-zinc-400">{displayName}</p>
                   </div>
                 </div>
-                <button onClick={onClose} className="p-2 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 rounded-lg transition-colors" aria-label="Close">
+                <button onClick={onClose} className="p-2 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 rounded-lg transition-colors" aria-label={t('Close')}>
                   <X className="w-5 h-5" />
                 </button>
               </div>
@@ -152,8 +154,8 @@ export default function WakeAgentDialog({
                       <AgentCredentialSection agentId={agent.id} baseUrl={getAgentBaseUrl(agent)} value={cred} onChange={setCred} />
                     ) : (
                       <p className="text-xs text-zinc-400 flex items-center gap-2">
-                        <KeyRound className="w-3.5 h-3.5" /> Model access: {describeCredential(agent.credential)}
-                        <button type="button" onClick={() => setCredOpen(true)} disabled={isWaking} className="text-emerald-400 hover:underline">Change</button>
+                        <KeyRound className="w-3.5 h-3.5" />{' '}{t('Model access: {describeCredential}', { describeCredential: describeCredential(agent.credential) })}
+                        <button type="button" onClick={() => setCredOpen(true)} disabled={isWaking} className="text-emerald-400 hover:underline">{t('Change')}</button>
                       </p>
                     )}
                     {credError && <p role="alert" className="mt-2 text-xs text-red-300">{credError}</p>}
@@ -164,7 +166,7 @@ export default function WakeAgentDialog({
                 {selectedId !== 'current' && (
                   <label className="px-6 pb-3 flex items-center gap-2 text-xs text-zinc-400 cursor-pointer">
                     <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="rounded border-zinc-600" />
-                    Remember this for {displayName}
+                    {t('Remember this for {displayName}', { displayName })}
                   </label>
                 )}
               </div>
@@ -173,17 +175,15 @@ export default function WakeAgentDialog({
               <div className="px-6 py-4 border-t border-zinc-700 bg-zinc-800/50">
                 {preview && (
                   <p className="text-[11px] mb-1.5 text-zinc-500 break-all max-h-16 overflow-y-auto" data-testid="wake-preview">
-                    Will run: <code className="text-zinc-300 font-mono">{preview}</code>
+                    {rich(t('Will run: {code}'), { code: <code className="text-zinc-300 font-mono">{preview}</code> })}
                   </p>
                 )}
                 <p className={`text-[11px] mb-3 ${modes.length > 0 && permissionMode === 'fullAutonomy' ? 'text-red-300' : 'text-zinc-500'}`} data-testid="wake-summary">
-                  {selectedId === 'current'
-                    ? `${displayName} will keep running ${defaultProgram}.`
-                    : `${displayName} will start ${selected.name}${modes.length > 0 ? `, ${MODE_SUMMARY[permissionMode]}` : ''}.`}
+                  {selectedId === 'current' ? t('{displayName} will keep running {defaultProgram}.', { displayName, defaultProgram }) : t('{displayName} will start {name}{state}.', { displayName, name: selected.name, state: modes.length > 0 ? `, ${MODE_SUMMARY[permissionMode]}` : '' })}
                 </p>
                 <div className="flex items-center justify-end gap-3">
                   <button onClick={onClose} className="px-4 py-2 text-sm font-medium text-zinc-300 hover:text-zinc-100 hover:bg-zinc-700 rounded-lg transition-colors">
-                    Cancel
+                    {t('Cancel')}
                   </button>
                   <button
                     onClick={handleConfirm}
@@ -193,12 +193,12 @@ export default function WakeAgentDialog({
                     {isWaking ? (
                       <>
                         <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        Waking...
+                        {t('Waking...')}
                       </>
                     ) : (
                       <>
                         <Play className="w-4 h-4" />
-                        Wake Agent
+                        {t('Wake Agent')}
                       </>
                     )}
                   </button>

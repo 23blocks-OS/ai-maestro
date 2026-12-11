@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { StatusSnapshot } from '@/lib/transcript-snapshot'
 import { statusRowSegments, type RowSegment, type RowTone } from '@/lib/status-format'
+import { useT } from '@/lib/i18n'
 
 /** Re-render now and then so "cache warm 12m" counts down and "last turn" ages */
 function useNow(everyMs = 30_000): number {
@@ -52,6 +53,7 @@ function Segments({ segments }: { segments: RowSegment[] }) {
 }
 
 export default function AgentStatusRow({ snapshot }: { snapshot: StatusSnapshot }) {
+  const t = useT()
   const now = useNow()
   const [open, setOpen] = useState(false)
   // The header shows the permission mode too; the terminal bar has no source for it
@@ -74,7 +76,7 @@ export default function AgentStatusRow({ snapshot }: { snapshot: StatusSnapshot 
             className="flex-shrink-0 text-gray-500 hover:text-gray-300"
             onClick={() => setOpen(o => !o)}
             aria-expanded={open}
-            aria-label={open ? 'Hide status details' : 'Show status details'}
+            aria-label={open ? t('Hide status details') : t('Show status details')}
           >
             {open ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           </button>

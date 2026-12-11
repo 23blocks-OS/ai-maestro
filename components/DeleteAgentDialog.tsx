@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useDeviceCount } from '@/hooks/useDeviceCount'
 import { motion, AnimatePresence } from 'framer-motion'
 import { AlertTriangle, Download, Trash2, X, Zap } from 'lucide-react'
+import { useT, rich } from '@/lib/i18n'
 
 interface DeleteAgentDialogProps {
   isOpen: boolean
@@ -24,6 +25,7 @@ export default function DeleteAgentDialog({
   agentDisplayName,
   hostUrl = '',
 }: DeleteAgentDialogProps) {
+  const t = useT()
   const deviceCount = useDeviceCount(isOpen, hostUrl, agentId)
   const [deleting, setDeleting] = useState(false)
   const [confirmText, setConfirmText] = useState('')
@@ -73,12 +75,12 @@ export default function DeleteAgentDialog({
       const res = await fetch(`${hostUrl}/api/agents/${agentId}/export`)
       if (!res.ok) {
         const errBody = await res.text()
-        throw new Error(errBody || `Export failed (${res.status})`)
+        throw new Error(errBody || t('Export failed ({status})', { status: res.status }))
       }
       // Trigger browser download from the response blob
       const blob = await res.blob()
       if (blob.size === 0) {
-        setExportError('Export returned empty file')
+        setExportError(t('Export returned empty file'))
         return
       }
       const url = URL.createObjectURL(blob)
@@ -95,7 +97,7 @@ export default function DeleteAgentDialog({
       URL.revokeObjectURL(url)
     } catch (err) {
       console.error('Agent export failed:', err)
-      setExportError(err instanceof Error ? err.message : 'Export failed')
+      setExportError(err instanceof Error ? err.message : t('Export failed'))
     } finally {
       setExporting(false)
     }
@@ -127,8 +129,8 @@ export default function DeleteAgentDialog({
                       <AlertTriangle className="w-5 h-5 text-red-400" />
                     </div>
                     <div>
-                      <h3 className="text-lg font-semibold text-red-300">Delete Agent</h3>
-                      <p className="text-sm text-gray-400">This action cannot be undone</p>
+                      <h3 className="text-lg font-semibold text-red-300">{t('Delete Agent')}</h3>
+                      <p className="text-sm text-gray-400">{t('This action cannot be undone')}</p>
                     </div>
                   </div>
                   <button
@@ -144,7 +146,7 @@ export default function DeleteAgentDialog({
               <div className="p-6 space-y-4">
                 <div className="bg-red-500/5 border border-red-500/20 rounded-lg p-4">
                   <p className="text-sm text-gray-300 mb-3">
-                    You are about to permanently delete:
+                    {t('You are about to permanently delete:')}
                   </p>
                   <div className="flex items-center gap-3 p-3 bg-gray-800/50 rounded-lg">
                     <span className="text-2xl">🤖</span>
@@ -156,25 +158,25 @@ export default function DeleteAgentDialog({
 
                 <div className="space-y-3">
                   <p className="text-sm text-gray-400">
-                    This will delete:
+                    {t('This will delete:')}
                   </p>
                   <ul className="space-y-2 text-sm">
                     <li className="flex items-center gap-2 text-gray-300">
                       <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
-                      All agent configuration and metadata
+                      {t('All agent configuration and metadata')}
                     </li>
                     <li className="flex items-center gap-2 text-gray-300">
                       <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
-                      Session history and logs
+                      {t('Session history and logs')}
                     </li>
                     <li className="flex items-center gap-2 text-gray-300">
                       <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
-                      Associated tmux session (if running)
+                      {t('Associated tmux session (if running)')}
                     </li>
                     {deviceCount > 0 && (
                       <li className="flex items-center gap-2 text-gray-300">
                         <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
-                        {deviceCount === 1 ? 'Its device stops working' : `Its ${deviceCount} devices stop working`}
+                        {deviceCount === 1 ? t('Its device stops working') : t('Its {deviceCount} devices stop working', { deviceCount })}
                       </li>
                     )}
                   </ul>
@@ -184,9 +186,9 @@ export default function DeleteAgentDialog({
                 <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm text-blue-400 font-medium">Want to keep a backup?</p>
+                      <p className="text-sm text-blue-400 font-medium">{t('Want to keep a backup?')}</p>
                       <p className="text-xs text-zinc-400 mt-1">
-                        Export this agent as a ZIP file before deleting.
+                        {t('Export this agent as a ZIP file before deleting.')}
                       </p>
                     </div>
                     <button
@@ -195,17 +197,17 @@ export default function DeleteAgentDialog({
                       className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded transition-colors flex items-center gap-1.5"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      {exporting ? 'Exporting...' : 'Export'}
+                      {exporting ? t('Exporting...') : t('Export')}
                     </button>
                   </div>
                   {exportError && (
-                    <p className="text-xs text-red-400 mt-2">Export failed: {exportError}</p>
+                    <p className="text-xs text-red-400 mt-2">{t('Export failed: {exportError}', { exportError })}</p>
                   )}
                 </div>
 
                 <div className="pt-2">
                   <label className="block text-sm font-medium text-gray-300 mb-2">
-                    Type <span className="font-mono text-red-400">{agentAlias}</span> to confirm:
+                    {rich(t('Type {span} to confirm:'), { span: <span className="font-mono text-red-400">{agentAlias}</span> })}
                   </label>
                   <input
                     type="text"
@@ -224,7 +226,7 @@ export default function DeleteAgentDialog({
                   onClick={handleClose}
                   className="px-4 py-2 text-sm font-medium text-gray-300 hover:text-white transition-colors"
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button
                   onClick={handleDelete}
@@ -232,7 +234,7 @@ export default function DeleteAgentDialog({
                   className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg transition-colors text-sm font-medium flex items-center gap-2"
                 >
                   <Trash2 className="w-4 h-4" />
-                  Delete Forever
+                  {t('Delete Forever')}
                 </button>
               </div>
             </motion.div>
@@ -269,6 +271,7 @@ export default function DeleteAgentDialog({
 
 // Deleting Animation
 function DeletingAnimation({ agentName }: { agentName: string }) {
+  const t = useT()
   return (
     <div className="flex flex-col items-center justify-center py-4">
       {/* Pulsing danger zone */}
@@ -353,8 +356,8 @@ function DeletingAnimation({ agentName }: { agentName: string }) {
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <span className="text-lg font-medium text-red-400">Deleting {agentName}...</span>
-        <p className="text-sm text-gray-500 mt-1">Please wait</p>
+        <span className="text-lg font-medium text-red-400">{t('Deleting {agentName}...', { agentName })}</span>
+        <p className="text-sm text-gray-500 mt-1">{t('Please wait')}</p>
       </motion.div>
     </div>
   )
@@ -362,6 +365,7 @@ function DeletingAnimation({ agentName }: { agentName: string }) {
 
 // Deleted Animation
 function DeletedAnimation({ agentName }: { agentName: string }) {
+  const t = useT()
   return (
     <div className="flex flex-col items-center justify-center py-4">
       {/* Puff of smoke effect */}
@@ -417,8 +421,8 @@ function DeletedAnimation({ agentName }: { agentName: string }) {
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.5 }}
       >
-        <span className="text-lg font-medium text-gray-300">{agentName} has been deleted</span>
-        <p className="text-sm text-gray-500 mt-1">Goodbye, friend</p>
+        <span className="text-lg font-medium text-gray-300">{t('{agentName} has been deleted', { agentName })}</span>
+        <p className="text-sm text-gray-500 mt-1">{t('Goodbye, friend')}</p>
       </motion.div>
     </div>
   )

@@ -8,6 +8,7 @@
  */
 import type { AgentPermissionMode } from '@/types/agent'
 import { matchProgramName, isNoProgramName, looksLikeProgramPath, storedProgramName, type ProgramKind } from '@/lib/program-names'
+import { msg } from '@/lib/i18n/languages'
 
 export const ALL_PERMISSION_MODES: AgentPermissionMode[] = ['supervised', 'planOnly', 'trustEdits', 'smartAuto', 'fullAutonomy']
 
@@ -30,8 +31,8 @@ export function permissionModesFor(kind: ProgramKind | null | undefined): AgentP
 export function noPermissionChoiceNote(kind: ProgramKind | null | undefined): string | null {
   if (!kind || permissionModesFor(kind).length > 0) return null
   switch (kind) {
-    case 'pi': return 'Pi never asks before it acts, so there is nothing to choose. Run it where you are happy for it to change things.'
-    default: return 'This tool has no permission setting that AI Maestro can apply.'
+    case 'pi': return msg('Pi never asks before it acts, so there is nothing to choose. Run it where you are happy for it to change things.')
+    default: return msg('This tool has no permission setting that AI Maestro can apply.')
   }
 }
 
@@ -49,16 +50,16 @@ export interface ProgramChoice {
 }
 
 export const PROGRAM_CHOICES: ProgramChoice[] = [
-  { id: 'claude', name: 'Claude Code', description: "Anthropic's coding assistant", command: 'claude', kind: 'claude', group: 'main' },
-  { id: 'codex', name: 'Codex CLI', description: "OpenAI's Codex command line tool", command: 'codex', kind: 'codex', group: 'main' },
-  { id: 'grok', name: 'Grok Build', description: "xAI's terminal coding agent", command: 'grok', kind: 'grok', group: 'main' },
-  { id: 'copilot', name: 'GitHub Copilot CLI', description: "GitHub's terminal coding agent; asks to trust each new folder once", command: 'copilot', kind: 'copilot', group: 'main' },
-  { id: 'pi', name: 'Pi', description: 'Minimal terminal coding agent (pi.dev), needs a recent Node', command: 'pi', kind: 'pi', group: 'main' },
+  { id: 'claude', name: 'Claude Code', description: msg("Anthropic's coding assistant"), command: 'claude', kind: 'claude', group: 'main' },
+  { id: 'codex', name: 'Codex CLI', description: msg("OpenAI's Codex command line tool"), command: 'codex', kind: 'codex', group: 'main' },
+  { id: 'grok', name: 'Grok Build', description: msg("xAI's terminal coding agent"), command: 'grok', kind: 'grok', group: 'main' },
+  { id: 'copilot', name: 'GitHub Copilot CLI', description: msg("GitHub's terminal coding agent; asks to trust each new folder once"), command: 'copilot', kind: 'copilot', group: 'main' },
+  { id: 'pi', name: 'Pi', description: msg('Minimal terminal coding agent (pi.dev), needs a recent Node'), command: 'pi', kind: 'pi', group: 'main' },
   // Recognised, but they only run in the terminal tab: no chat view, status or approval cards yet.
-  { id: 'gemini', name: 'Gemini CLI', description: 'Runs in the terminal tab; no chat view yet', command: 'gemini', kind: 'gemini', group: 'more' },
-  { id: 'opencode', name: 'OpenCode', description: 'Runs in the terminal tab; no chat view yet', command: 'opencode', kind: 'opencode', group: 'more' },
-  { id: 'openclaw', name: 'OpenClaw', description: 'Runs in the terminal tab; no chat view yet', command: 'openclaw', kind: 'openclaw', group: 'more' },
-  { id: 'terminal', name: 'Terminal Only', description: 'Plain shell without an AI assistant', command: 'none', kind: null, group: 'shell' },
+  { id: 'gemini', name: 'Gemini CLI', description: msg('Runs in the terminal tab; no chat view yet'), command: 'gemini', kind: 'gemini', group: 'more' },
+  { id: 'opencode', name: 'OpenCode', description: msg('Runs in the terminal tab; no chat view yet'), command: 'opencode', kind: 'opencode', group: 'more' },
+  { id: 'openclaw', name: 'OpenClaw', description: msg('Runs in the terminal tab; no chat view yet'), command: 'openclaw', kind: 'openclaw', group: 'more' },
+  { id: 'terminal', name: 'Terminal Only', description: msg('Plain shell without an AI assistant'), command: 'none', kind: null, group: 'shell' },
 ]
 
 /**

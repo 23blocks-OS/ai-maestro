@@ -35,6 +35,13 @@ describe('native Windows PowerShell scripts (F041)', () => {
     }
   })
 
+  it('ai-maestro status waits for a busy server; the start loop keeps the short check', () => {
+    const cli = fs.readFileSync(path.join(root, 'scripts/windows/ai-maestro.ps1'), 'utf8')
+    expect(cli).toMatch(/function Test-Up\(\[int\]\$TimeoutSec = 3\)/)
+    expect(cli).toMatch(/'status' \{ if \(Test-Up -TimeoutSec 30\)/)
+    expect(cli).toContain('while (-not (Test-Up))')
+  })
+
   const ps = powershell()
   it.skipIf(!ps)('parse without errors', () => {
     for (const f of scripts) {

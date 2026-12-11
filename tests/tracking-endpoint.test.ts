@@ -121,7 +121,7 @@ describe('GET tracking after initializeTracking with sample data', () => {
     expect(result.data.projects).toEqual([
       expect.objectContaining({
         project_id: 'example-project-id',
-        project_path: '/Users/juanpelaez/projects/example-project',
+        project_path: '~/projects/example-project',
       }),
     ])
   })
@@ -132,7 +132,7 @@ describe('GET tracking after initializeTracking with sample data', () => {
         project_path, project_name, started_at, ended_at, last_active_at,
         duration_seconds, total_claude_sessions, total_messages, total_tokens] <- [
         ['s2', '${AGENT}', 'second', 'ended', null, null,
-         '/Users/juanpelaez/projects/example-project', null, 9999999999999, null, 0, 0, 0, 0, 0]
+         '~/projects/example-project', null, 9999999999999, null, 0, 0, 0, 0, 0]
       ]
       :put sessions
     `)

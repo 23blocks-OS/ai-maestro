@@ -14,6 +14,7 @@ import { buildWakeBody, type WakeChoiceOptions } from '@/lib/wake-request'
 import { canWakeInOneClick, oneClickWakeOptions, wakeSummary } from '@/lib/wake-flow'
 import type { Agent } from '@/types/agent'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 export default function MobileWakePanel({ agent, name, hostName, onWoken }: {
   agent: Agent
@@ -40,10 +41,10 @@ export default function MobileWakePanel({ agent, name, hostName, onWoken }: {
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data.message || data.error || t('Failed to wake agent'))
       // The session can come up while its program does not start; say so instead of looking healthy.
-      if (data?.programStarted === false && data?.programError) setMessage({ text: t('{name} woke, but its program did not start: {programError}', { name, programError: data.programError }), bad: true })
+      if (data?.programStarted === false && data?.programError) setMessage({ text: t('{name} woke, but its program did not start: {programError}', { name, programError: serverText(data.programError) }), bad: true })
       onWoken()
     } catch (error) {
-      const text = error instanceof Error ? error.message : t('Unknown error')
+      const text = error instanceof Error ? serverText(error.message) : t('Unknown error')
       setMessage({ text: agent.hostUrl ? t('Could not wake {name}. The host may be unreachable: {text}', { name, text }) : t('Could not wake {name}: {text}', { name, text }), bad: true })
     } finally {
       setWaking(false)

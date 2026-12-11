@@ -18,6 +18,7 @@ import { useHosts } from '@/hooks/useHosts'
 import versionInfo from '@/version.json'
 import { loadLastAgent, saveLastAgent } from '@/lib/last-agent'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 import LanguageSelect from '@/components/LanguageSelect'
 
 interface MobileDashboardProps {
@@ -153,7 +154,7 @@ export default function MobileDashboard({
         {/* Error Banner */}
         {error && (
           <div className="px-4 py-2 bg-red-900/20 border-t border-red-900/50">
-            <p className="text-xs text-red-400">{error}</p>
+            <p className="text-xs text-red-400">{serverText(error)}</p>
           </div>
         )}
       </header>

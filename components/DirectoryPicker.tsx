@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Folder, FolderOpen, Home, ChevronRight, Monitor, FileText, Code2, GitBranch, ArrowUp, Loader2, FolderPlus, Copy, Check, AlertTriangle, CornerDownLeft } from 'lucide-react'
 import { getT, rich, useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface DirectoryEntry {
   name: string
@@ -288,7 +289,7 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
             <Loader2 className="w-5 h-5 text-gray-400 animate-spin" />
           </div>
         ) : error ? (
-          <div className="px-3 py-4 text-center text-sm text-red-400">{error}</div>
+          <div className="px-3 py-4 text-center text-sm text-red-400">{serverText(error)}</div>
         ) : entries.length === 0 ? (
           <div className="px-3 py-4 text-center text-xs text-gray-500 leading-relaxed">
             {isWsl && currentPath === homeDir

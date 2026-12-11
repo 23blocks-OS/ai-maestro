@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import type { AgentCommitsResult, TraceCommit, TraceMatch, TracePr, TraceResult } from '@/services/commit-trace-service'
 import { useT, getT, msg } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 const short = (sha?: string) => (sha ? sha.slice(0, 8) : getT()('no sha'))
 const when = (ts: string) => (ts ? ts.slice(0, 16).replace('T', ' ') : '')
@@ -152,13 +153,13 @@ export default function AgentCommitsSection({ agentId, hostUrl }: { agentId: str
             {busy ? t('Looking…') : t('Find')}
           </button>
         </div>
-        {traceError ? <p className="mt-1.5 text-xs text-red-400" data-testid="trace-error">{traceError}</p> : null}
+        {traceError ? <p className="mt-1.5 text-xs text-red-400" data-testid="trace-error">{serverText(traceError)}</p> : null}
         {trace ? <div className="mt-3"><TraceMatches result={trace} /></div> : null}
       </div>
 
       <div>
         <p className="text-[11px] uppercase tracking-wider text-gray-500 mb-1.5">{t("This agent's recent commits")}</p>
-        {error ? <p className="text-xs text-amber-300">{error}</p> : list ? (
+        {error ? <p className="text-xs text-amber-300">{serverText(error)}</p> : list ? (
           <>
             <CommitRows commits={list.commits} />
             {list.partial ? <p className="mt-2 text-xs text-amber-300">{t('Older sessions are still being read; open this again in a moment.')}</p> : null}

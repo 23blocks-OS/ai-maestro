@@ -18,7 +18,7 @@ import type { AgentPresence } from '@/lib/agent-presence'
 import { dueLabel, dueState, localToday } from '@/lib/task-due'
 import { isWaitingOnOperator } from '@/types/task'
 import { USAGE_ALERT_PERCENT } from '@/lib/status-format'
-import { msg } from '@/lib/i18n/languages'
+import { getT, msg } from '@/lib/i18n/languages'
 
 export type AttentionKind = 'needs-you' | 'waiting-on-you' | 'in-review' | 'overdue' | 'usage-limit' | 'messages-held'
 
@@ -95,6 +95,7 @@ export function buildAttention(
   input: { agents: AttentionAgentInput[]; cards: AttentionCardInput[] },
   now: number = Date.now(),
 ): AttentionItem[] {
+  const t = getT()
   const items: AttentionItem[] = []
   const byId = new Map<string, AttentionAgentInput>()
   for (const a of input.agents) if (!byId.has(a.id)) byId.set(a.id, a)
@@ -105,7 +106,7 @@ export function buildAttention(
     items.push({
       key: `agent:${a.id}`, kind: 'needs-you', agentId: a.id, agentName: display(a), roleLine: agentRoleLine(a.tags),
       hostId: a.hostId, hostName: a.hostName,
-      title: 'Is waiting for you', since: since === null ? null : new Date(since).toISOString(), waitedMs: since === null ? null : Math.max(0, now - since),
+      title: t('Is waiting for you'), since: since === null ? null : new Date(since).toISOString(), waitedMs: since === null ? null : Math.max(0, now - since),
     })
   }
 
@@ -116,8 +117,8 @@ export function buildAttention(
     items.push({
       key: `held:${a.id}`, kind: 'messages-held', agentId: a.id, agentName: display(a), roleLine: agentRoleLine(a.tags),
       hostId: a.hostId, hostName: a.hostName,
-      title: 'Messages are waiting: there is unsent text or a question in its terminal',
-      detail: 'Send the text, delete it, or answer the question.',
+      title: t('Messages are waiting: there is unsent text or a question in its terminal'),
+      detail: t('Send the text, delete it, or answer the question.'),
       since: new Date(since).toISOString(), waitedMs: now - since,
     })
   }
@@ -129,8 +130,8 @@ export function buildAttention(
     items.push({
       key: `limit:${a.id}`, kind: 'usage-limit', agentId: a.id, agentName: display(a), roleLine: agentRoleLine(a.tags),
       hostId: a.hostId, hostName: a.hostName,
-      title: `Weekly model limit at ${Math.floor(w.percent)}%`,
-      detail: `Resets ${new Date(w.resetsAt).toLocaleString()}. Switch its model or account before it stops.`,
+      title: t('Weekly model limit at {percent}%', { percent: Math.floor(w.percent) }),
+      detail: t('Resets {date}. Switch its model or account before it stops.', { date: new Date(w.resetsAt).toLocaleString(t.locale()) }),
       since: null, waitedMs: null,
     })
   }
@@ -156,7 +157,7 @@ export function buildAttention(
     // A card listed only because it is late has waited since it became overdue, not since it was last edited
     const lateOnly = !waitingOnYou && c.status !== 'review'
     const start = lateOnly ? lateSince : [updated, lateSince].filter((t): t is number => t !== null).reduce<number | null>((a, t) => (a === null || t < a ? t : a), null)
-    const detail = [waitingOnYou ? c.waitingNote : undefined, overdue && c.due ? `${dueLabel(c.due, today)} (was due ${c.due})` : undefined].filter(Boolean).join(' · ')
+    const detail = [waitingOnYou ? c.waitingNote : undefined, overdue && c.due ? t('{overdue} (was due {date})', { overdue: dueLabel(c.due, today), date: c.due }) : undefined].filter(Boolean).join(' · ')
     items.push({
       key: `card:${c.id}`,
       kind: waitingOnYou ? 'waiting-on-you' : c.status === 'review' ? 'in-review' : 'overdue',

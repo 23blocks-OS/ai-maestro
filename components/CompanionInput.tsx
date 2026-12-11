@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Send } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 /**
  * CompanionInput - Text input for voice-to-text (WhisperFlow) capture & send
@@ -16,6 +17,7 @@ export default function CompanionInput({
   agentId: string | null
   disabled: boolean
 }) {
+  const t = useT()
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
@@ -45,7 +47,7 @@ export default function CompanionInput({
         // 202: a policy rule holds it for an approver (F118); the approver's answer delivers it, so do not resend
         if (res.status === 202) {
           if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current)
-          setFeedback('Held for approval')
+          setFeedback(t('Held for approval'))
           feedbackTimerRef.current = setTimeout(() => setFeedback(null), 4000)
         }
         // Re-focus for next WhisperFlow input
@@ -95,7 +97,7 @@ export default function CompanionInput({
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
           disabled={isDisabled}
-          placeholder={isDisabled ? 'Agent offline' : 'Speak or type a message...'}
+          placeholder={isDisabled ? t('Agent offline') : t('Speak or type a message...')}
           rows={1}
           className="flex-1 bg-transparent text-white text-sm resize-none outline-none placeholder-white/30 px-2 py-1.5 max-h-24 scrollbar-thin disabled:text-white/20 disabled:placeholder-white/15"
           style={{ minHeight: '36px' }}
@@ -108,7 +110,7 @@ export default function CompanionInput({
               ? 'bg-teal-500/80 text-white hover:bg-teal-500'
               : 'bg-white/5 text-white/20 cursor-not-allowed'
           }`}
-          title="Send message"
+          title={t('Send message')}
         >
           <Send className="w-4 h-4" />
         </button>

@@ -24,6 +24,25 @@ date.toLocaleDateString(t.locale())                  // dates and numbers
 
 Text in a table outside a component: `msg('Ready')` there, `t(row.label)` where it shows. Two meanings of one word: `t('Open||verb')`; what follows `||` is never shown. Then add the translation to each `lib/i18n/*.json`; the test prints what is missing. If you do not speak the language, translate it as well as you can and say so in the pull request.
 
+## Text the server writes
+
+An API error, a Doctor check or a status line arrives in English; where the screen shows it, `serverText(text)` (`lib/server-text.ts`) translates it. To add one, add `msg('…')` to the list in that file, with `{name}` for a value, `{n}` for a number and `{error}` or `{reason}` for a text that is translated too, and its translation to each `lib/i18n/*.json`. Show a new server text through `serverText()`. `tests/server-text.test.ts` fails when the English in the source changes and the list does not.
+
+### Phone notifications: the design, not built
+
+The host writes the words (`lib/push-expo.ts`) and sends them through Expo to each paired phone, so the host must know the phone's language. The app does not send it yet.
+
+1. **The app** adds one field to the pairing it already sends, `PUT /api/people-devices/:deviceId`: `"language": "es"`.
+2. The value is a BCP 47 tag (`es`, `es-CO`): the language chosen in the app, else the phone's (`Intl.DateTimeFormat().resolvedOptions().locale`, no new dependency). The app pairs again every 30 seconds or so, so a change arrives by itself.
+3. Absent leaves what is stored, `null` clears it. A host without this feature ignores the field, so the app can send it first.
+4. **The host** validates it (`/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/`), stores it in `PersonDevice.language` and documents it in `docs/api/paths/work.json`.
+5. `deliver()` in `lib/push-expo.ts` hands the device to `make`, not only its token, and each text becomes `t('{name} needs you', { name })`, with `t = await pushT(device.language)`.
+6. `pushT` uses `pickLanguage(null, [language], …)` and `makeT` with the JSON file: the same dictionary. The server's own `getT()` stays English.
+7. The date in the weekly limit push is written in that language too. The time zone stays the host's.
+8. Calls need nothing: the ring relay and the Android data push carry a name and no words. Only the fallback alert ("is calling") is text.
+9. The names of the Android notification channels are the app's own text.
+10. Not the `Accept-Language` header: only an iPhone may send it, and it ignores the language chosen in the app.
+
 ## Add a language
 
 Add `lib/i18n/fr.json` (copy `es.json` and translate the values) and one line in `LANGUAGES` in `lib/i18n/languages.ts`. Add `draft: true` to that line until it is finished and a native speaker has read it: the test then reports missing or unused texts without failing, they show in English, and the browser's language never chooses it (a person must pick it). Right-to-left languages need layout work first.
@@ -32,7 +51,8 @@ Add `lib/i18n/fr.json` (copy `es.json` and translate the values) and one line in
 
 - Agent names, commands, code, logs, what programs print, the status line of a program, and all text sent to an agent.
 - Protocol words and API values. Never translate a string that code compares; translate only where it shows.
-- Text the server writes: phone notifications, error messages from the API, the Doctor's checks. The server does not know who reads it. To translate it later, the server sends a code and the screen finds the words.
+- What the API answers: it is public, and always English. The screen translates it (next section). A text that is not in the list shows in English, and so do the names of the Doctor's checks, which are identifiers.
+- Notifications on a phone (see the design below).
 - Not done yet: see F152.
 
 Modules: a module's own page is not covered. It is on the same origin, so it can read `aimaestro-language` (or copy `<html lang>`) and bring its own texts.

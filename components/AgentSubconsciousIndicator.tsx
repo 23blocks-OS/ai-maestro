@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Brain, Clock, Database, MessageSquare, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { getT, useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 interface ExtendedAgentSubconsciousStatus {
   success: boolean
   exists: boolean
@@ -174,7 +175,7 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
             {error ? (
               <div className="flex items-center gap-2 text-red-400 text-xs">
                 <AlertCircle className="w-3 h-3" />
-                <span>{t('Error: {error}', { error })}</span>
+                <span>{t('Error: {error}', { error: serverText(error) })}</span>
               </div>
             ) : loading ? (
               <div className="flex items-center gap-2 text-gray-400 text-xs">

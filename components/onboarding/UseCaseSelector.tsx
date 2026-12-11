@@ -2,6 +2,7 @@
 
 import { Terminal, Server, Package, Cloud, Zap, X } from 'lucide-react'
 import type { UseCase } from './OnboardingFlow'
+import { useT, rich } from '@/lib/i18n'
 
 interface UseCaseSelectorProps {
   onSelect: (useCase: UseCase) => void
@@ -9,61 +10,62 @@ interface UseCaseSelectorProps {
 }
 
 export default function UseCaseSelector({ onSelect, onSkip }: UseCaseSelectorProps) {
+  const t = useT()
   const useCases = [
     {
       id: 'single-computer' as UseCase,
       icon: Terminal,
-      title: 'Single Computer',
-      subtitle: 'Multiple AI agents on one machine',
-      description: 'Run all your AI coding agents (Claude Code, Codex, etc.) on this computer with organized sessions',
-      difficulty: 'Beginner',
+      title: t('Single Computer'),
+      subtitle: t('Multiple AI agents on one machine'),
+      description: t('Run all your AI coding agents (Claude Code, Codex, etc.) on this computer with organized sessions'),
+      difficulty: t('Beginner'),
       difficultyColor: 'text-green-400',
-      time: '5 minutes',
-      ideal: ['Solo developers', 'Getting started', 'Simple workflows'],
+      time: t('5 minutes'),
+      ideal: [t('Solo developers'), t('Getting started'), t('Simple workflows')],
     },
     {
       id: 'multi-computer' as UseCase,
       icon: Server,
-      title: 'Multiple Computers',
-      subtitle: 'Manager/Worker architecture',
-      description: 'Control AI agents across your laptop, desktop, and cloud servers from one dashboard',
-      difficulty: 'Intermediate',
+      title: t('Multiple Computers'),
+      subtitle: t('Manager/Worker architecture'),
+      description: t('Control AI agents across your laptop, desktop, and cloud servers from one dashboard'),
+      difficulty: t('Intermediate'),
       difficultyColor: 'text-yellow-400',
-      time: '15 minutes',
-      ideal: ['Resource distribution', 'Remote work', 'Team collaboration'],
+      time: t('15 minutes'),
+      ideal: [t('Resource distribution'), t('Remote work'), t('Team collaboration')],
     },
     {
       id: 'docker-local' as UseCase,
       icon: Package,
-      title: 'Docker Agents (Local)',
-      subtitle: 'Containerized AI agents on this machine',
-      description: 'Run AI agents in Docker containers for isolation and consistent environments',
-      difficulty: 'Intermediate',
+      title: t('Docker Agents (Local)'),
+      subtitle: t('Containerized AI agents on this machine'),
+      description: t('Run AI agents in Docker containers for isolation and consistent environments'),
+      difficulty: t('Intermediate'),
       difficultyColor: 'text-yellow-400',
-      time: '10 minutes',
-      ideal: ['Environment isolation', 'Dependency management', 'Reproducible builds'],
+      time: t('10 minutes'),
+      ideal: [t('Environment isolation'), t('Dependency management'), t('Reproducible builds')],
     },
     {
       id: 'docker-hybrid' as UseCase,
       icon: Cloud,
-      title: 'Docker Hybrid',
-      subtitle: 'Local + cloud containerized agents',
-      description: 'Some agents in local Docker containers, others on cloud infrastructure',
-      difficulty: 'Advanced',
+      title: t('Docker Hybrid'),
+      subtitle: t('Local + cloud containerized agents'),
+      description: t('Some agents in local Docker containers, others on cloud infrastructure'),
+      difficulty: t('Advanced'),
       difficultyColor: 'text-orange-400',
-      time: '20 minutes',
-      ideal: ['Scalable workloads', 'Platform testing', 'Cost optimization'],
+      time: t('20 minutes'),
+      ideal: [t('Scalable workloads'), t('Platform testing'), t('Cost optimization')],
     },
     {
       id: 'advanced' as UseCase,
       icon: Zap,
-      title: 'Advanced Setup',
-      subtitle: 'All features combined',
-      description: 'Mix of local sessions, remote workers, Docker containers, and cloud deployments',
-      difficulty: 'Expert',
+      title: t('Advanced Setup'),
+      subtitle: t('All features combined'),
+      description: t('Mix of local sessions, remote workers, Docker containers, and cloud deployments'),
+      difficulty: t('Expert'),
       difficultyColor: 'text-red-400',
-      time: '30+ minutes',
-      ideal: ['Large teams', 'Complex workflows', 'Maximum flexibility'],
+      time: t('30+ minutes'),
+      ideal: [t('Large teams'), t('Complex workflows'), t('Maximum flexibility')],
     },
   ]
 
@@ -78,26 +80,26 @@ export default function UseCaseSelector({ onSelect, onSkip }: UseCaseSelectorPro
               <div className="flex-shrink-0">
                 <img
                   src="/logo-constellation.svg"
-                  alt="AI Maestro Logo"
+                  alt={t('AI Maestro Logo')}
                   className="w-20 h-20"
                 />
               </div>
 
               {/* Welcome Text */}
               <div>
-                <h1 className="text-3xl font-bold text-white mb-2">Welcome to AI Maestro! 👋</h1>
+                <h1 className="text-3xl font-bold text-white mb-2">{t('Welcome to AI Maestro! 👋')}</h1>
                 <p className="text-lg text-gray-300">
-                  Let&apos;s set up your AI coding workspace in just a few minutes
+                  {t("Let's set up your AI coding workspace in just a few minutes")}
                 </p>
                 <p className="text-sm text-gray-400 mt-2">
-                  Choose the setup that best matches your needs. You can always change this later.
+                  {t('Choose the setup that best matches your needs. You can always change this later.')}
                 </p>
               </div>
             </div>
             <button
               onClick={onSkip}
               className="text-gray-400 hover:text-gray-300 transition-colors p-2"
-              title="Skip onboarding"
+              title={t('Skip onboarding')}
             >
               <X className="w-5 h-5" />
             </button>
@@ -108,7 +110,7 @@ export default function UseCaseSelector({ onSelect, onSkip }: UseCaseSelectorPro
       {/* Use Cases Grid */}
       <div className="flex-1 overflow-auto">
         <div className="max-w-6xl mx-auto px-6 py-12">
-          <h2 className="text-xl font-semibold text-white mb-6">Choose Your Setup</h2>
+          <h2 className="text-xl font-semibold text-white mb-6">{t('Choose Your Setup')}</h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {useCases.map((useCase) => {
@@ -137,20 +139,20 @@ export default function UseCaseSelector({ onSelect, onSkip }: UseCaseSelectorPro
                   {/* Metadata */}
                   <div className="space-y-2 mb-4">
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="text-gray-500">Difficulty:</span>
+                      <span className="text-gray-500">{t('Difficulty:')}</span>
                       <span className={`font-medium ${useCase.difficultyColor}`}>
                         {useCase.difficulty}
                       </span>
                     </div>
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="text-gray-500">Setup time:</span>
+                      <span className="text-gray-500">{t('Setup time:')}</span>
                       <span className="font-medium text-gray-300">{useCase.time}</span>
                     </div>
                   </div>
 
                   {/* Ideal For */}
                   <div className="border-t border-gray-700 pt-3">
-                    <p className="text-xs text-gray-500 mb-2">Ideal for:</p>
+                    <p className="text-xs text-gray-500 mb-2">{t('Ideal for:')}</p>
                     <div className="flex flex-wrap gap-1.5">
                       {useCase.ideal.map((tag, index) => (
                         <span
@@ -189,14 +191,17 @@ export default function UseCaseSelector({ onSelect, onSkip }: UseCaseSelectorPro
           {/* Help Text */}
           <div className="mt-8 p-4 bg-blue-500/5 border border-blue-500/20 rounded-lg">
             <p className="text-sm text-gray-300">
-              <strong className="text-blue-400">Not sure which to choose?</strong> Start with{' '}
-              <button
-                onClick={() => onSelect('single-computer')}
-                className="text-blue-400 hover:text-blue-300 underline"
-              >
-                Single Computer
-              </button>{' '}
-              - it&apos;s the easiest way to get started. You can always expand to multiple computers or Docker later.
+              {rich(t("{strong} Start with {button} - it's the easiest way to get started. You can always expand to multiple computers or Docker later."), {
+                strong: <strong className="text-blue-400">{t('Not sure which to choose?')}</strong>,
+                button: (
+                  <button
+                    onClick={() => onSelect('single-computer')}
+                    className="text-blue-400 hover:text-blue-300 underline"
+                  >
+                    {t('Single Computer')}
+                  </button>
+                ),
+              })}
             </p>
           </div>
         </div>

@@ -1,8 +1,10 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useState, useRef } from 'react'
 import { GitBranch, Search, Loader2, AlertCircle, Plus } from 'lucide-react'
 import type { RepoScanResult, RepoSkillInfo, PluginSkillSelection } from '@/types/plugin-builder'
+import { useT } from '@/lib/i18n'
 
 interface RepoScannerProps {
   onSkillsFound: (skills: RepoSkillInfo[], url: string, ref: string) => void
@@ -11,6 +13,7 @@ interface RepoScannerProps {
 }
 
 export default function RepoScanner({ onSkillsFound, onAddSkill, selectedSkillKeys }: RepoScannerProps) {
+  const t = useT()
   const [url, setUrl] = useState('')
   const [ref, setRef] = useState('main')
   const [scanning, setScanning] = useState(false)
@@ -40,7 +43,7 @@ export default function RepoScanner({ onSkillsFound, onAddSkill, selectedSkillKe
 
       if (!res.ok) {
         const data = await res.json()
-        if (!signal.aborted) setError(data.message || data.error || 'Failed to scan repository')
+        if (!signal.aborted) setError(data.message || data.error || t('Failed to scan repository'))
         return
       }
 
@@ -51,7 +54,7 @@ export default function RepoScanner({ onSkillsFound, onAddSkill, selectedSkillKe
       }
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === 'AbortError') return
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     } finally {
       if (!signal.aborted) setScanning(false)
     }
@@ -70,7 +73,7 @@ export default function RepoScanner({ onSkillsFound, onAddSkill, selectedSkillKe
   return (
     <div className="space-y-3">
       <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">
-        Add from GitHub
+        {t('Add from GitHub')}
       </h3>
 
       <div className="space-y-2">
@@ -91,7 +94,7 @@ export default function RepoScanner({ onSkillsFound, onAddSkill, selectedSkillKe
         <div className="flex gap-2">
           <input
             type="text"
-            placeholder="Branch (main)"
+            placeholder={t('Branch (main)')}
             value={ref}
             onChange={(e) => setRef(e.target.value || 'main')}
             className="w-32 bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/30"
@@ -106,7 +109,7 @@ export default function RepoScanner({ onSkillsFound, onAddSkill, selectedSkillKe
             ) : (
               <Search className="w-4 h-4" />
             )}
-            Scan
+            {t('Scan')}
           </button>
         </div>
       </div>
@@ -114,14 +117,14 @@ export default function RepoScanner({ onSkillsFound, onAddSkill, selectedSkillKe
       {error && (
         <div className="flex items-start gap-2 p-3 bg-red-900/20 border border-red-800/30 rounded-lg">
           <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-red-400">{error}</p>
+          <p className="text-sm text-red-400">{serverText(error)}</p>
         </div>
       )}
 
       {scanResult && scanResult.skills.length > 0 && (
         <div className="space-y-2">
           <p className="text-xs text-gray-500">
-            Found {scanResult.skills.length} skill{scanResult.skills.length !== 1 ? 's' : ''}
+            {t.n(scanResult.skills.length, 'Found {n} skill', 'Found {n} skills')}
           </p>
           {scanResult.skills.map((skill) => {
             const key = `repo:${url}:${skill.path}`
@@ -141,7 +144,7 @@ export default function RepoScanner({ onSkillsFound, onAddSkill, selectedSkillKe
                   onClick={() => handleAddSkill(skill)}
                   disabled={isSelected}
                   className="ml-2 p-1.5 rounded-md text-cyan-400 hover:bg-cyan-500/10 disabled:text-gray-600 disabled:hover:bg-transparent transition-colors flex-shrink-0"
-                  title={isSelected ? 'Already added' : 'Add skill'}
+                  title={isSelected ? t('Already added') : t('Add skill')}
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -153,7 +156,7 @@ export default function RepoScanner({ onSkillsFound, onAddSkill, selectedSkillKe
 
       {scanResult && scanResult.skills.length === 0 && (
         <p className="text-sm text-gray-500 text-center py-2">
-          No skills found in this repository.
+          {t('No skills found in this repository.')}
         </p>
       )}
     </div>

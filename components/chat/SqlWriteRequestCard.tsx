@@ -5,6 +5,7 @@ import { Database } from 'lucide-react'
 import type { SqlWriteRequestItem } from '@/hooks/useSqlWriteRequests'
 import { answerSqlWriteRequestApi, type SqlWriteAnswer } from '@/lib/sql-write-request-api'
 import { useT, rich } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface Props {
   agentId: string
@@ -110,7 +111,7 @@ export default function SqlWriteRequestCard({ agentId, request, onDone }: Props)
             autoCapitalize="off"
             autoCorrect="off"
           />
-          {error && <p className="text-[11px] text-red-300 mb-2">{error}</p>}
+          {error && <p className="text-[11px] text-red-300 mb-2">{serverText(error)}</p>}
           <div className="flex gap-2 mb-2">
             <button type="submit" disabled={!canApprove} className="px-3 py-1.5 rounded-md text-xs font-medium bg-amber-600 text-white disabled:opacity-40">
               {busy ? t('Saving…') : t('Approve')}

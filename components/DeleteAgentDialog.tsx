@@ -5,6 +5,7 @@ import { useDeviceCount } from '@/hooks/useDeviceCount'
 import { motion, AnimatePresence } from 'framer-motion'
 import { AlertTriangle, Download, Trash2, X, Zap } from 'lucide-react'
 import { useT, rich } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface DeleteAgentDialogProps {
   isOpen: boolean
@@ -201,7 +202,7 @@ export default function DeleteAgentDialog({
                     </button>
                   </div>
                   {exportError && (
-                    <p className="text-xs text-red-400 mt-2">{t('Export failed: {exportError}', { exportError })}</p>
+                    <p className="text-xs text-red-400 mt-2">{t('Export failed: {exportError}', { exportError: serverText(exportError) })}</p>
                   )}
                 </div>
 

@@ -6,6 +6,7 @@ import { Send, Inbox, Archive, Trash2, AlertCircle, Clock, CheckCircle, Forward,
 import type { Message, MessageSummary } from '@/lib/messageQueue'
 import type { AgentRecipient } from './MessageCenter'
 import { useT, getT, rich } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 // Timeout for message API calls - 15 seconds for remote hosts
 const MESSAGE_API_TIMEOUT = 15000
@@ -189,7 +190,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
           fetchUnreadCount()
         } else {
           const error = await response.json()
-          showToast(t('Failed to forward: {error}', { error: error.error }), 'error')
+          showToast(t('Failed to forward: {error}', { error: serverText(error.error) }), 'error')
         }
       } else {
         const response = await fetchWithTimeout(`${apiBaseUrl}/api/messages`, {
@@ -218,7 +219,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
         } else {
           // A refusal (F042 policy) carries its reason: show it, not a bare failure
           const err = await response.json().catch(() => ({}))
-          showToast(err.message || t('Failed to send message'), 'error')
+          showToast(serverText(err.message) || t('Failed to send message'), 'error')
         }
       }
     } catch (error) {

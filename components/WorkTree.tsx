@@ -6,6 +6,7 @@ import ConversationDetailPanel from './ConversationDetailPanel'
 import { useHosts } from '@/hooks/useHosts'
 import { isRemoteHost } from '@/lib/host-kind'
 import { useT, getT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface WorkTreeProps {
   sessionName: string
@@ -339,7 +340,7 @@ export default function WorkTree({ sessionName, agentId, agentAlias, hostId, isA
         <div className="text-center max-w-md">
           <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-3" />
           <p className="text-gray-300 font-medium mb-2">{t('Failed to load work tree')}</p>
-          <p className="text-gray-500 text-sm mb-4">{error}</p>
+          <p className="text-gray-500 text-sm mb-4">{serverText(error)}</p>
           <button
             onClick={() => fetchWorkTree(true)}
             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"

@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Mail, Send, Inbox, Archive, Trash2, AlertCircle, Clock, CheckCircle, Forward, Copy, ChevronDown, Server, ShieldCheck, Globe, HelpCircle } from 'lucide-react'
 import type { Message, MessageSummary } from '@/lib/messageQueue'
 import { useT, rich, getT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 /**
  * Agent recipient info for messaging
@@ -208,7 +209,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
           fetchUnreadCount()
         } else {
           const error = await response.json()
-          showToast(t('Failed to forward: {error}', { error: error.error }), 'error')
+          showToast(t('Failed to forward: {error}', { error: serverText(error.error) }), 'error')
         }
       } else {
         // Regular message send
@@ -239,7 +240,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
         } else {
           // A refusal (F042 policy) carries its reason: show it, not a bare failure
           const err = await response.json().catch(() => ({}))
-          showToast(err.message || t('Failed to send message'), 'error')
+          showToast(serverText(err.message) || t('Failed to send message'), 'error')
         }
       }
     } catch (error) {

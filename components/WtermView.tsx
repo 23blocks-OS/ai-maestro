@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useRef, useState, useCallback, useEffect } from 'react'
 import type { Session } from '@/types/session'
 
@@ -166,7 +167,7 @@ export default function WtermView({ session }: WtermViewProps) {
         <span className="text-cyan-400 font-medium">wterm v2</span>
         <span className="text-gray-600">|</span>
         <span className="text-gray-500">{session.id}</span>
-        {error && <span className="text-red-400 ml-auto">{error}</span>}
+        {error && <span className="text-red-400 ml-auto">{serverText(error)}</span>}
         <span className="ml-auto text-gray-600 italic">DOM rendering · native select/copy/find</span>
       </div>
       <div ref={containerRef} className="flex-1 min-h-0 overflow-hidden wterm-embed" />

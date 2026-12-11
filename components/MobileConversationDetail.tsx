@@ -17,6 +17,7 @@ import {
   ChevronRight
 } from 'lucide-react'
 import { useT, getT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface MobileConversationDetailProps {
   conversationFile: string
@@ -226,7 +227,7 @@ export default function MobileConversationDetail({
         </header>
         <div className="flex-1 flex items-center justify-center px-6 text-center">
           <div>
-            <p className="text-sm text-red-400 mb-4">{error}</p>
+            <p className="text-sm text-red-400 mb-4">{serverText(error)}</p>
             <button
               onClick={loadConversation}
               className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"

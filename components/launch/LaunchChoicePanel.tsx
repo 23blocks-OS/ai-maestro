@@ -14,6 +14,7 @@ import type { LaunchChoice } from '@/hooks/useLaunchChoice'
 import { useToolReadiness } from '@/hooks/useToolReadiness'
 import ToolInstallButton from './ToolInstallButton'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 const ICONS: Record<string, typeof Code2> = { claude: Sparkles, terminal: Terminal, current: Cpu }
 
@@ -118,7 +119,7 @@ export default function LaunchChoicePanel({
                     ? `${t('Installed')}${r.version ? ` · v${r.version}` : ''}`
                     : r.state === 'missing'
                       ? (r.install ? t('Not installed on this host. To install: {install}', { install: r.install }) : t('Not installed on this host.'))
-                      : t('Found, but it will not start: {problem}', { problem: r.problem || t('it did not run.') })
+                      : t('Found, but it will not start: {problem}', { problem: serverText(r.problem) || t('it did not run.') })
                   const tone = r.state === 'ready' ? 'text-zinc-500' : r.state === 'missing' ? 'text-amber-300' : 'text-red-300'
                   return (
                     <>

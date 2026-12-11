@@ -3,7 +3,7 @@
  * takes the request's Authorization header once. A remote agent must present the value of its hostTokenSecret as
  * that bearer, beside #1000's check for a container agent's token; other agents as before. A refusal records nothing.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PassThrough } from 'stream'
 
 const ID = '0f8e2c1a-1111-4222-8333-944455556666'
@@ -13,6 +13,7 @@ vi.mock('@/lib/agent-registry', async (orig) => ({
   ...(await orig() as object),
   getAgent: (id: string) => agents[id] ?? null,
   getAgentByName: () => null,
+  loadAgents: () => Object.values(agents),
 }))
 vi.mock('@/lib/agent-token.mjs', () => ({ readAgentToken: () => '' }))
 vi.mock('@/lib/secret-vault.mjs', async (orig) => ({
@@ -23,7 +24,7 @@ vi.mock('@/lib/secret-vault.mjs', async (orig) => ({
 import { POST } from '@/app/api/agents/[id]/heartbeat/route'
 import { createHeadlessRouter } from '@/services/headless-router'
 import { getActivity, heartbeat, isAgentBearer } from '@/services/sessions-service'
-import { agentActivity, hookStatus } from '@/services/shared-state'
+import { agentActivity, hookStatus, remoteStates, remoteStateOf } from '@/services/shared-state'
 
 function next(id: string, authorization?: string) {
   const headers = new Headers({ 'Content-Type': 'application/json' })
@@ -121,5 +122,119 @@ describe('the status of a remote agent', () => {
     expect((await beat({ hookStatus: 'active' }, 'wrong')).status).not.toBe(200)
     await beat({ hookStatus: 'sleeping' })
     expect(await status()).toBeUndefined()
+  })
+})
+
+/** F151: every minute the machine of a remote agent says what the agent does. */
+describe('the report of a remote agent\'s machine', () => {
+  const T0 = Date.parse('2026-12-11T10:00:00.000Z')
+  const at = (ms: number) => vi.setSystemTime(T0 + ms)
+  const iso = (ms: number) => new Date(T0 + ms).toISOString()
+  const beat = (body: object, token = 'host-bearer-value-456') => heartbeat(ID, 'active', undefined, undefined, `Bearer ${token}`, body)
+  const machine = (state: unknown, idleMs?: unknown) => beat({ status: 'active', report: { state, idleMs } })
+  const entry = async () => (await getActivity({ localOnly: true }))[agents[ID].name]
+  const MIN = 60_000
+
+  beforeEach(() => { hookStatus.clear(); remoteStates.clear(); vi.useFakeTimers({ toFake: ['Date'] }); at(0) })
+  afterEach(() => vi.useRealTimers())
+
+  it('is in the activity, with this host\'s clock', async () => {
+    at(10 * MIN)
+    await machine('idle', 4 * MIN)
+    expect(await entry()).toEqual({ status: 'idle', lastActivity: iso(6 * MIN), remote: { state: 'idle', idleSince: iso(6 * MIN), reportedAt: iso(10 * MIN) } })
+    await machine('working')
+    expect(await entry()).toMatchObject({ status: 'active', remote: { state: 'working', idleSince: null } })
+    await machine('waiting')
+    expect((await entry()).remote?.state).toBe('waiting')
+  })
+
+  it('corrects the hook when its "working" was lost, and the reverse', async () => {
+    await beat({ hookStatus: 'idle' })
+    at(MIN)
+    await machine('working')
+    expect(await entry()).toMatchObject({ status: 'active', remote: { state: 'working' } })
+    expect((await entry()).hookStatus).toBeUndefined()
+    await beat({ hookStatus: 'active' })
+    at(2 * MIN)
+    await machine('idle', 0)
+    expect((await entry()).status).toBe('idle')
+  })
+
+  it('keeps an agent that was quiet longer than its hook word lasts', async () => {
+    await beat({ hookStatus: 'idle' })
+    at(20 * MIN)
+    expect(await entry()).toBeUndefined()
+    await machine('idle', 19 * MIN)
+    expect(await entry()).toMatchObject({ status: 'idle', remote: { idleSince: iso(MIN) } })
+  })
+
+  it('follows the hook at once between two reports', async () => {
+    await machine('idle', 0)
+    at(5 * MIN)
+    await machine('idle', 5 * MIN)
+    await beat({ hookStatus: 'waiting_for_input', notificationType: 'idle_prompt' })
+    expect((await entry()).remote).toMatchObject({ state: 'idle', idleSince: iso(0) })
+    await beat({ hookStatus: 'active' })
+    expect((await entry()).remote).toMatchObject({ state: 'working', idleSince: null })
+    // A report that was on its way does not undo it
+    at(5 * MIN + 2_000)
+    await machine('idle', 5 * MIN)
+    expect(await entry()).toMatchObject({ status: 'active', remote: { state: 'working' } })
+    await beat({ hookStatus: 'permission_request' })
+    expect((await entry()).remote?.state).toBe('waiting')
+    await beat({ hookStatus: 'idle' })
+    expect((await entry()).remote).toMatchObject({ state: 'idle', idleSince: iso(5 * MIN + 2_000) })
+    await beat({ hookStatus: 'ended' })
+    expect(remoteStateOf(ID)?.state).toBe('unknown')
+  })
+
+  it('unknown and signed_out are no status: on the agent, and on an activity entry that is there', async () => {
+    for (const state of ['unknown', 'signed_out']) {
+      hookStatus.clear()
+      await machine(state)
+      expect(await entry()).toBeUndefined()
+      expect(remoteStateOf(ID)).toMatchObject({ state, idleSince: null })
+      await beat({ hookStatus: 'idle' })
+      await machine(state)
+      expect(await entry()).toMatchObject({ status: 'idle', hookStatus: 'idle', remote: { state } })
+    }
+  })
+
+  it('is dropped after 15 minutes', async () => {
+    await machine('idle', 0)
+    at(15 * MIN)
+    expect((await entry()).remote?.state).toBe('idle')
+    at(15 * MIN + 1)
+    expect(await entry()).toBeUndefined()
+  })
+
+  it('is not taken when it is wrong, or with a wrong token', async () => {
+    for (const [state, idleMs] of [['sleeping'], [1], ['idle'], ['idle', -1], ['idle', '5'], ['idle', Infinity], ['idle', NaN]]) await machine(state, idleMs)
+    for (const report of [null, 'idle', [], 7]) await beat({ report })
+    expect((await beat({ report: { state: 'idle', idleMs: 0 } }, 'nope')).status).toBe(401)
+    expect(remoteStates.size).toBe(0)
+    await machine('idle', 1e15)
+    expect(remoteStateOf(ID)?.idleSince).toBe(iso(-30 * 24 * 60 * MIN))
+  })
+
+  it('of an older image, which sends none, adds nothing', async () => {
+    await beat({ hookStatus: 'idle' })
+    await beat({ status: 'active' })
+    expect(await entry()).not.toHaveProperty('remote')
+    expect(remoteStates.size).toBe(0)
+  })
+
+  it('is taken on the headless router too', async () => {
+    const req: any = new PassThrough()
+    Object.assign(req, { method: 'POST', url: `/api/agents/${ID}/heartbeat`, headers: { 'content-type': 'application/json', authorization: 'Bearer host-bearer-value-456' } })
+    const done = createHeadlessRouter().handle(req, { writeHead() {}, setHeader() {}, end() {} } as any)
+    req.end(JSON.stringify({ status: 'active', report: { state: 'working' } }))
+    await done
+    expect(remoteStateOf(ID)?.state).toBe('working')
+  })
+
+  it('of an agent that is not remote is ignored', async () => {
+    await heartbeat('local', 'active', undefined, undefined, null, { report: { state: 'idle', idleMs: 0 } })
+    expect(remoteStates.size).toBe(0)
   })
 })

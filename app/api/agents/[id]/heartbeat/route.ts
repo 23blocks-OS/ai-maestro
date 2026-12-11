@@ -7,7 +7,8 @@ export const dynamic = 'force-dynamic'
 /**
  * POST /api/agents/:id/heartbeat
  * Standalone agents call this periodically to appear in the dashboard.
- * Body: { status?: 'active' | 'idle' | 'waiting' }; the hook of a remote agent adds hookStatus, notificationType and background
+ * Body: { status?: 'active' | 'idle' | 'waiting' }; the hook of a remote agent adds hookStatus, notificationType and background,
+ * and its agent server adds report: { state, idleMs? }, what the agent does now (F151)
  * An agent with a token must send it as a bearer: heartbeat() checks it (services/sessions-service.ts).
  * A remote agent (deployment.cloud.provider 'remote') must send the value of its hostTokenSecret as that bearer.
  */

@@ -734,6 +734,40 @@
              "messagesHeldSince": {
               "type": "integer",
               "description": "Message notices wait since this time (ms)"
+             },
+             "remoteState": {
+              "type": "object",
+              "description": "What a remote agent does, as its own machine reports it every minute. Missing when there is no report of the last 15 minutes. The same as remote in /api/sessions/activity, which lists no agent that is only unknown or signed_out.",
+              "properties": {
+               "state": {
+                "type": "string",
+                "enum": [
+                 "working",
+                 "waiting",
+                 "idle",
+                 "signed_out",
+                 "unknown"
+                ],
+                "description": "signed_out: no Claude runs in its terminal; unknown: anything the machine is not sure of"
+               },
+               "idleSince": {
+                "type": [
+                 "string",
+                 "null"
+                ],
+                "format": "date-time",
+                "description": "Since when it is idle; null in any other state"
+               },
+               "reportedAt": {
+                "type": "string",
+                "format": "date-time"
+               }
+              },
+              "required": [
+               "state",
+               "idleSince",
+               "reportedAt"
+              ]
              }
             },
             "additionalProperties": true
@@ -10740,7 +10774,7 @@
      "Agents"
     ],
     "summary": "Report that an agent is alive",
-    "description": "The hook calls it. An agent with its own token sends it as Authorization: Bearer. For a remote agent, hookStatus also sets the status that /api/sessions/activity lists; a heartbeat without it says only that the machine is up.",
+    "description": "The hook calls it. An agent with its own token sends it as Authorization: Bearer. For a remote agent, hookStatus also sets the status that /api/sessions/activity lists; a heartbeat without it says that the machine is up and, with report, what the agent does now.",
     "requestBody": {
      "required": false,
      "content": {
@@ -10777,6 +10811,30 @@
          "credentialSeen": {
           "type": "object",
           "additionalProperties": true
+         },
+         "report": {
+          "type": "object",
+          "description": "Remote agents only: what the agent does now, read on its machine as it sends this. A wrong one is ignored.",
+          "properties": {
+           "state": {
+            "type": "string",
+            "enum": [
+             "working",
+             "waiting",
+             "idle",
+             "signed_out",
+             "unknown"
+            ]
+           },
+           "idleMs": {
+            "type": "number",
+            "minimum": 0,
+            "description": "How long it has been idle; required when idle. At most 30 days"
+           }
+          },
+          "required": [
+           "state"
+          ]
          }
         }
        }
@@ -35537,6 +35595,40 @@
              "blocked": {
               "type": "string",
               "description": "Why the agent cannot go on"
+             },
+             "remote": {
+              "type": "object",
+              "description": "What a remote agent does, as its own machine reports it every minute. Missing when there is no report of the last 15 minutes.",
+              "properties": {
+               "state": {
+                "type": "string",
+                "enum": [
+                 "working",
+                 "waiting",
+                 "idle",
+                 "signed_out",
+                 "unknown"
+                ],
+                "description": "signed_out: no Claude runs in its terminal; unknown: anything the machine is not sure of"
+               },
+               "idleSince": {
+                "type": [
+                 "string",
+                 "null"
+                ],
+                "format": "date-time",
+                "description": "Since when it is idle; null in any other state"
+               },
+               "reportedAt": {
+                "type": "string",
+                "format": "date-time"
+               }
+              },
+              "required": [
+               "state",
+               "idleSince",
+               "reportedAt"
+              ]
              }
             },
             "required": [

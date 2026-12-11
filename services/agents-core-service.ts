@@ -79,7 +79,7 @@ import { askPeer } from '@/lib/peer-fallback'
 import { persistSession, unpersistSession } from '@/lib/session-persistence'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
 import { initializeAllAgents, getStartupStatus } from '@/lib/agent-startup'
-import { sessionActivity, agentActivity, peerAgents, peerActivity } from '@/services/shared-state'
+import { sessionActivity, agentActivity, peerAgents, peerActivity, remoteStateOf } from '@/services/shared-state'
 import { runtimeOf, liveRuntime, lifecycleOf, canStart, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId, liveClaudeSessions, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
 import { stopStreamSessions, streamClients } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
@@ -1059,6 +1059,8 @@ export async function listAgents(): Promise<ServiceResult<{
 
       const room = meetingOf(agent.id)
       if (room) updatedAgent.inMeeting = room
+      const remoteState = isRemoteAgent(agent) ? remoteStateOf(agent.id) : undefined
+      if (remoteState) updatedAgent.remoteState = remoteState
       const heldSince = wakesHeldSince(agent.id)
       if (heldSince) updatedAgent.messagesHeldSince = heldSince
       const device = activeDeviceOf(agent)

@@ -66,6 +66,8 @@ export interface PeerCopy<T = any> {
   oldVersion?: string
 }
 export interface PartStatus { status: 'active' | 'idle' | 'waiting'; at: number }
+/** What a remote agent does, by its own machine (F151). idleSince only when idle; both times are this host's clock. */
+export interface RemoteState { state: 'working' | 'waiting' | 'idle' | 'signed_out' | 'unknown'; idleSince: string | null; reportedAt: string }
 export type PeerActivityCopy = PeerCopy<{ status: string; hookStatus?: string; notificationType?: string; lastActivity?: string }>
 
 // ---------------------------------------------------------------------------
@@ -82,6 +84,7 @@ declare global {
     hookStatus: Map<string, HookStatusState>
     observedExpired: Map<string, { at: number; status: 'active' | 'idle' }>
     partStatus: Map<string, Map<string, PartStatus>>
+    remoteStates: Map<string, RemoteState>
     peerActivity: Map<string, PeerActivityCopy>
     peerAgents: Map<string, PeerCopy>
     peerSessions: Map<string, PeerCopy>
@@ -104,6 +107,7 @@ if (!globalThis._sharedState) {
     hookStatus: new Map<string, HookStatusState>(),
     observedExpired: new Map<string, { at: number; status: 'active' | 'idle' }>(),
     partStatus: new Map<string, Map<string, PartStatus>>(),
+    remoteStates: new Map<string, RemoteState>(),
     peerActivity: new Map<string, PeerActivityCopy>(),
     peerAgents: new Map<string, PeerCopy>(),
     peerSessions: new Map<string, PeerCopy>(),
@@ -124,6 +128,9 @@ if (!globalThis._sharedState.observedExpired) {
 }
 if (!globalThis._sharedState.partStatus) {
   globalThis._sharedState.partStatus = new Map()
+}
+if (!globalThis._sharedState.remoteStates) {
+  globalThis._sharedState.remoteStates = new Map()
 }
 if (!globalThis._sharedState.peerActivity) {
   globalThis._sharedState.peerActivity = new Map()
@@ -169,6 +176,14 @@ export const statusSubscribers: Set<WebSocket> = state.statusSubscribers
 export const hookStatus: Map<string, HookStatusState> = state.hookStatus
 /** An agent is one identity with several parts (its main session, a voice part...): agent id -> part -> its latest word */
 export const partStatus: Map<string, Map<string, PartStatus>> = state.partStatus
+
+/** agent id -> the last report of a remote agent's machine. Read it with remoteStateOf, which drops an old one. */
+export const remoteStates: Map<string, RemoteState> = state.remoteStates
+export const REMOTE_STATE_TTL_MS = 15 * 60 * 1000
+export function remoteStateOf(agentId: string): RemoteState | undefined {
+  const r = remoteStates.get(agentId)
+  return r && Date.now() - Date.parse(r.reportedAt) <= REMOTE_STATE_TTL_MS ? r : undefined
+}
 
 /**
  * sessionName -> an observed permission request (Claude Code's PermissionRequest hook) that the terminal

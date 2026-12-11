@@ -95,7 +95,7 @@ Agent can now:
 | `AGENT_PORT` | `23000` | HTTP and WebSocket port |
 | `AI_TOOL` | - | Program to start in the session at boot (empty = shell only) |
 | `AIMAESTRO_HOST_URL` | - | The host's URL, for the heartbeat (which carries the agent's token). Empty disables the heartbeat |
-| `AIMAESTRO_HOST_TOKEN` | - | A remote agent's heartbeat bearer, returned once by AI Maestro's create (`remoteTokens`). When set, the heartbeat sends it instead of `AGENT_TOKEN` |
+| `AIMAESTRO_HOST_TOKEN` | - | A remote agent's heartbeat bearer, returned once by AI Maestro's create (`remoteTokens`). When set, the heartbeat sends it instead of `AGENT_TOKEN`, with a `report` of what Claude Code does now: `working`, `waiting`, `idle` (with `idleMs`), `signed_out` (no Claude in the pane) or `unknown` (any doubt) |
 | `AMP_DIR` | `~/.agent-messaging/agents/<AGENT_ID>` | The agent's AMP folder: its registration (the AMP key) and `messages/inbox/` |
 | `AMP_PROVIDER` | - | Which registration in `AMP_DIR/registrations/` to pull with, when there are several |
 | `AMP_PRIVATE_KEY_FILE`, `AMP_PUBLIC_KEY_FILE`, `AMP_API_KEY` or `AMP_API_KEY_FILE` | - | The agent's Ed25519 keypair (made by the machine driver) and its AMP API key (returned once by AI Maestro's create as `AMP_API_KEY`). At start, when `AMP_DIR` has no identity, the server installs them in `amp-init.sh`'s layout (all files 0600). It never overwrites an identity and never logs a key |

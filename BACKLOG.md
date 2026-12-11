@@ -228,6 +228,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B058** — [A remote agent's terminal does not know its size](./backlog/B058-remote-agent-terminal-size.md) — `Completed`
 - **B059** — [A remote agent's status never reaches AI Maestro](./backlog/B059-remote-agent-status.md) — `Completed`
 - **B060** — [A remote agent shows offline for a minute after a wake](./backlog/B060-first-heartbeat-retry.md) — `Completed`
+- **B061** — [A message can reach the wrong agent: name and address rules](./backlog/B061-agent-address-rules.md) — `Todo` (design in review)
 
 ## Unfiled
 

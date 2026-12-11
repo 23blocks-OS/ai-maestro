@@ -3,6 +3,40 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.94] - 2026-12-11
+
+### Added
+- **AI Maestro in Spanish** — the dashboard, on a desktop and on a phone, now speaks Spanish: the agent list, the chat, messages, boards, the matrix, Zoom, teams, agent profiles, Settings, and creating, waking and deleting agents. It follows your browser's language by itself; choose another in Settings, Language, or at the bottom of the screen on a phone. Some pages still show English, such as World, People, meetings and the first-run guide.
+
+### Fixed
+- **Files for an agent on a worker host** — sending a file or a pasted picture to an agent on a host without the dashboard failed. It now works. It also works when that host asks for an access token.
+- **A person's message held for approval** — `POST /api/people/{id}/messages` said it was sent. It now answers 202, and the saved message says that it is held (`quarantine`).
+- **Creating an agent on another host** — an unknown host created the agent on this host without saying so; it is now an error. When the other host refuses (a bad name, a name that is taken), you see its reason instead of a general error.
+- **Team boards over the API** — a new team task now keeps its status, urgent, important and organization. A team's agents must be a list of ids, and a task's title must be text.
+- **An agent's schedules over the API** — a schedule can no longer be read, changed or deleted through the address of another agent.
+- **Clearing an agent's metadata** — `DELETE /api/agents/{id}/metadata` said it worked but cleared nothing. It now clears everything except the agent's messaging record.
+- **"Not found" instead of "server error"** — a message of an unknown agent, and a messaging or email address of an agent that has none, now answer 404.
+- **The phone's terminal no longer drops every minute or so** — the server cut a terminal that also shows the chat after 60 to 90 seconds, even when its connection was healthy.
+- **Terminals and chats of a host that asks for an access token work from your other hosts** — the connection now carries the token saved in Settings → Hosts.
+- **The chat keeps updating after an agent restarts** — with the agent's terminal also open, the chat looked connected but showed nothing new until you reopened it.
+- **The chat shows what the agent is doing also when you opened the chat before the terminal.**
+- **Agents that listen on the messaging socket (`/v1/ws`) get their messages as they arrive** — on a host with the dashboard they did not come through.
+- **Streaming: one session per agent, on the right computer** — two clients could start two sessions of one agent, and a container or remote agent was started on this computer instead of its own. The first now share one; the second is refused with a reason.
+- **The chat of a container agent says that it cannot type into it**, and a chat message that fails for any reason is marked as failed. It is never typed into the terminal as raw text.
+- Keys and messages sent the moment a terminal or stream opens are no longer lost, and closed terminals and dashboards no longer leave connections behind on the server.
+- **Webhooks for agents now fire** — a webhook for `agent.created`, `agent.updated` or `agent.deleted` could be
+  registered but was never called. It is now called when an agent is created, changed (settings or name) or deleted.
+  What the server records about a running agent (status, sessions, restarts) does not call it.
+- **Read receipts tell the truth** — `POST /api/v1/messages/{id}/read` always answered `receipt_sent: true`. It is now
+  `true` only when the receipt reached the sender.
+- **Installing a second program while one installs** — the API's answer now says what is busy; it lost its error and message.
+- **Indexing a Postgres schema** — the connection to the database is closed when the work ends; each run left it open.
+- **Subconscious action `index`** — the API said it worked and did nothing. It now says that nothing was started.
+- **Deleting a long-term memory without an id** — the error now names the parameter, `id`.
+- **Terminal use report on another port** — `/api/debug/pty` found no sessions when AI Maestro ran on a port other than 23000.
+- **Windows: `ai-maestro status`** — it no longer says "not running" while a server that just started is busy; it waits
+  up to 30 seconds for an answer. A stopped server is still reported at once.
+
 ## [0.107.93] - 2026-12-11
 
 ### Added

@@ -62,6 +62,8 @@ import { canonicalStringify } from '@/lib/amp-canonical-json'
 import { queueMessage, getPendingMessages, acknowledgeMessage, acknowledgeMessages, cleanupAllExpiredMessages, queueFullRefusal, type QueueTrust } from '@/lib/amp-relay'
 import { deliver } from '@/lib/message-delivery'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
+import { liveRuntime } from '@/lib/agent-runtime-kind.mjs'
+import { agentActivity } from '@/services/shared-state'
 import { initAgentAMPHome, isSafeMessageId } from '@/lib/amp-inbox-writer'
 import { deliverViaWebSocket } from '@/lib/amp-websocket'
 import { resolveAgentIdentifier } from '@/lib/messageQueue'
@@ -534,6 +536,12 @@ async function deliverLocally(opts: LocalDeliveryOptions): Promise<{ delivered: 
 // PUBLIC API -- called by API routes
 // ===========================================================================
 
+/** The stored session status. Not for a remote agent: nothing updates it when its machine stops, so its heartbeat says. */
+function isOnline(agent: any): boolean {
+  if (isRemoteAgent(agent)) return liveRuntime(agent, { heartbeatTs: agentActivity.get(agent.id) }) !== null
+  return !!agent.sessions?.some((s: any) => s.status === 'online')
+}
+
 // ---------------------------------------------------------------------------
 // GET /api/v1/health
 // ---------------------------------------------------------------------------
@@ -544,9 +552,7 @@ export function getHealthStatus(): ServiceResult<AMPHealthResponse> {
 
   try {
     const agents = loadAgents()
-    const onlineAgents = agents.filter((a: any) =>
-      a.sessions?.some((s: any) => s.status === 'online')
-    ).length
+    const onlineAgents = agents.filter(isOnline).length
 
     const uptimeSeconds = Math.floor((Date.now() - SERVER_START_TIME) / 1000)
 
@@ -1948,7 +1954,7 @@ export function listAMPAgents(
   const agentList = agents.map((a: any) => ({
     address: (a.metadata?.amp?.address as string) || `${a.name}@unknown`,
     alias: a.alias || a.label,
-    online: a.sessions?.some((s: any) => s.status === 'online') || false,
+    online: isOnline(a),
   }))
 
   return {
@@ -2209,7 +2215,7 @@ export function resolveAgentAddress(
       key_algorithm: 'Ed25519',
       fingerprint: keyPair?.fingerprint || registration?.fingerprint || (isLocalIdentity ? (agent.metadata?.amp?.fingerprint as string) : '') || '',
       did: isLocalIdentity ? (deriveDidKey(keyPair?.publicHex) || (agent.metadata?.amp?.did as string) || null) : null,
-      online: agent.sessions?.some((s: any) => s.status === 'online') || false,
+      online: isOnline(agent),
     } as AMPAgentResolveResponse,
     status: 200
   }

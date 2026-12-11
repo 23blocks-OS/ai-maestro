@@ -127,6 +127,10 @@ Style: です・ます in sentences, a noun or verb noun on buttons and labels, 
 | memory, consolidation, recall | メモリ, 整理, プロンプトへの挿入 | |
 | subconscious, cerebellum | 潜在意識, 小脳 | literal; may sound strange |
 | Doctor, Pop Out, Playback | 診断, 別ウィンドウ, 再生 | |
+| World, island, faded (memory) | ワールド, 島, 薄れた | |
+| peer, peer mesh, quarantine | ピア, ピアメッシュ, 隔離 | quarantine: messages held for approval |
+| transfer (an agent) | 移動 | |
+| voiceprint, enroll | 声紋, 登録 | |
 
 ## Korean
 

@@ -10,6 +10,7 @@ import ProjectBoardPanel from '@/components/projects/ProjectBoardPanel'
 import { VersionChecker } from '@/components/VersionChecker'
 import { isSelfHost } from '@/lib/host-kind'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 const STATUS_DOT: Record<string, string> = { active: 'bg-emerald-400', paused: 'bg-amber-400', done: 'bg-gray-500' }
 
@@ -93,7 +94,7 @@ export default function ProjectsPage() {
                 {ownerChoices.map(a => <option key={a.id} value={a.id}>{a.label || a.name}</option>)}
               </select>
               <p className="text-[10px] text-gray-600">{t("A project is stored on its owner's host. Its cards can go to any agent on any host.")}</p>
-              {error && <p className="text-[11px] text-red-400">{error}</p>}
+              {error && <p className="text-[11px] text-red-400">{serverText(error)}</p>}
               <div className="flex gap-2">
                 <button onClick={create} className="text-xs px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded" data-testid="create-project">{t('Create')}</button>
                 <button onClick={() => setCreating(false)} className="text-xs px-2 py-1 text-gray-400 hover:text-gray-200">{t('Cancel')}</button>

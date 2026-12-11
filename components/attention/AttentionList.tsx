@@ -16,7 +16,7 @@ const TONE: Record<AttentionKind, { icon: typeof Hourglass; cls: string }> = {
 /** "3h", "12m", "2d": how long something has waited */
 export function waitedLabel(waitedMs: number | null): string {
   const t = getT()
-  if (waitedMs === null) return 'unknown'
+  if (waitedMs === null) return t('unknown')
   const m = Math.floor(waitedMs / 60_000)
   if (m < 1) return t('just now')
   if (m < 60) return `${m}m`

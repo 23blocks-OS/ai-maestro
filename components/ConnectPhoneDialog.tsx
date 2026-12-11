@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { ConnectInfo } from '@/lib/connect-info'
 import { getT, rich, useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 export default function ConnectPhoneDialog({ baseUrl = '', onClose }: { baseUrl?: string; onClose: () => void }) {
   const t = useT()
@@ -36,7 +37,7 @@ export default function ConnectPhoneDialog({ baseUrl = '', onClose }: { baseUrl?
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={t('Connect your phone')} data-testid="connect-phone" className="bg-gray-800 rounded-xl p-6 w-full max-w-sm shadow-2xl border border-gray-700" onClick={(e) => e.stopPropagation()}>
         <h3 className="text-lg font-semibold text-white">{info ? t('Connect your phone to {name}', { name: info.name }) : t('Connect your phone')}</h3>
-        {error && <p role="alert" className="mt-3 text-sm text-red-300 break-words">{error}</p>}
+        {error && <p role="alert" className="mt-3 text-sm text-red-300 break-words">{serverText(error)}</p>}
         {!info && !error && <p className="mt-3 text-sm text-gray-400">{t('Loading…')}</p>}
         {info && info.urls.length === 0 && (info.insecureUrls?.length
           ? <p role="alert" className="mt-3 text-sm text-amber-300">{t('This computer has an access token, and a phone could reach it only over plain HTTP on the local network, where the token would travel in the clear. Connect it to Tailscale, or put HTTPS in front (docs/ACCESS-MODES.md).')}</p>

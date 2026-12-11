@@ -5,6 +5,7 @@ import { KeyRound } from 'lucide-react'
 import type { SecretRequestItem } from '@/hooks/useSecretRequests'
 import { answerSecretRequestApi, type AnswerBody } from '@/lib/secret-request-api'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 const NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/
 
@@ -100,7 +101,7 @@ export default function SecretRequestCard({ agentId, request, onDone }: Props) {
           {!nameOk && <p className="text-[11px] text-red-300 mb-2">{t('Use capital letters, digits and underscores, like OPENAI_API_KEY.')}</p>}
           {error && (
             <div className="text-[11px] text-red-300 mb-2" role="alert">
-              <p>{error}</p>
+              <p>{serverText(error)}</p>
               <a
                 className="underline text-sky-300"
                 href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/SECRETS.md#when-saving-a-secret-fails"

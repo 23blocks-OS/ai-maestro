@@ -8,6 +8,7 @@ import TaskDetailModal from '@/components/matrix/TaskDetailModal'
 import { QUADRANTS, type Quadrant } from '@/types/task'
 import type { Agent } from '@/types/agent'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 /**
  * The Matrix tab: this agent's open cards on the Eisenhower matrix. The same cards as the Board tab
@@ -28,7 +29,7 @@ export default function AgentMatrixPanel({ agent, agents, hostUrl }: { agent: Ag
   return (
     <div className="flex-1 flex flex-col overflow-hidden" data-testid="agent-matrix">
       {error && (
-        <div className="px-4 py-2 text-xs text-amber-300 bg-amber-500/10 border-b border-amber-500/20">{t('{error}. The cards below may be out of date.', { error })}</div>
+        <div className="px-4 py-2 text-xs text-amber-300 bg-amber-500/10 border-b border-amber-500/20">{t('{error}. The cards below may be out of date.', { error: serverText(error) })}</div>
       )}
       <div className="flex items-center gap-3 px-4 py-2 border-b border-gray-800 flex-shrink-0">
         <h3 className="text-sm font-medium text-white">{t('Matrix')}</h3>

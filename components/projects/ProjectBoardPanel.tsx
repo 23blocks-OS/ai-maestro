@@ -8,6 +8,7 @@ import type { MeshProject } from '@/hooks/useProjects'
 import type { Agent } from '@/types/agent'
 import type { ProjectStatus } from '@/types/project'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 const STATUSES: ProjectStatus[] = ['active', 'paused', 'done']
 
@@ -67,7 +68,7 @@ export default function ProjectBoardPanel({ project, agents, onChanged, onDelete
         )}
       </div>
       {project.description && <p className="px-4 py-2 text-xs text-gray-400 border-b border-gray-800/60">{project.description}</p>}
-      {(error || problem) && <div className="px-4 py-2 text-xs text-amber-300 bg-amber-500/10 border-b border-amber-500/20">{problem || error}</div>}
+      {(error || problem) && <div className="px-4 py-2 text-xs text-amber-300 bg-amber-500/10 border-b border-amber-500/20">{serverText(problem || error)}</div>}
       <TaskKanbanBoard
         title={t('Project board')}
         teamName={project.name}

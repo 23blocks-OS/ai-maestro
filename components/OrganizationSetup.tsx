@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useState } from 'react'
 import { Building2, Users, Globe, ArrowRight, AlertCircle, CheckCircle2, Loader2, Plus, UserPlus, ArrowLeft, Server, Link2 } from 'lucide-react'
 
@@ -413,7 +414,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                 {error && (
                   <div className="mt-3 flex items-start gap-2 text-red-400">
                     <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                    <p className="text-sm">{error}</p>
+                    <p className="text-sm">{serverText(error)}</p>
                   </div>
                 )}
               </div>
@@ -534,7 +535,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                   {error && (
                     <div className="mt-3 flex items-start gap-2 text-red-400">
                       <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                      <p className="text-sm">{error}</p>
+                      <p className="text-sm">{serverText(error)}</p>
                     </div>
                   )}
                 </div>
@@ -615,7 +616,7 @@ export default function OrganizationSetup({ onComplete, onSkip }: OrganizationSe
                 {error && (
                   <div className="mb-6 flex items-start gap-2 text-red-400">
                     <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                    <p className="text-sm">{error}</p>
+                    <p className="text-sm">{serverText(error)}</p>
                   </div>
                 )}
 

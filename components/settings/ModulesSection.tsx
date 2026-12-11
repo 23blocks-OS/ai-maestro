@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Puzzle, Plus, CheckCircle2, XCircle, RefreshCw, Trash2, SlidersHorizontal } from 'lucide-react'
 import { useT, rich } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface ModuleInfo {
   name: string; label: string; version: string | null; description: string; license: string | null
@@ -106,7 +107,7 @@ export default function ModulesSection() {
         </div>
       </div>
 
-      {error && <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10 text-sm text-red-300">{error}</div>}
+      {error && <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10 text-sm text-red-300">{serverText(error)}</div>}
       {added && <div className="p-3 rounded-lg border border-green-500/30 bg-green-500/10 text-sm text-green-300">{added}</div>}
 
       <section className="space-y-2">
@@ -124,7 +125,7 @@ export default function ModulesSection() {
                 {m.description && <p className="text-xs text-gray-400">{m.description}</p>}
                 {m.license && <p className="text-xs text-gray-500">{t('Licence: {license}', { license: m.license })}</p>}
                 {m.package && <p className="text-xs text-gray-500">{t('From a package signed by {publisher} (version {version}). A newer package updates it.', { publisher: m.package.publisher, version: m.package.version })}</p>}
-                {m.error && <p className="text-xs text-red-300">{t('Not loaded: {error}', { error: m.error })}</p>}
+                {m.error && <p className="text-xs text-red-300">{t('Not loaded: {error}', { error: serverText(m.error) })}</p>}
                 {m.note && <p className="text-xs text-gray-400">{t('Loaded {note}', { note: m.note })}</p>}
               </div>
             </div>

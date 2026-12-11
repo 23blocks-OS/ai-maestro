@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
@@ -606,7 +607,7 @@ function WorldContent() {
         <div className="flex flex-1 items-center justify-center">
           <div className="text-center">
             <AlertCircle className="mx-auto mb-4 h-12 w-12 text-red-500" />
-            <p className="mb-4 text-gray-400">{error.message}</p>
+            <p className="mb-4 text-gray-400">{serverText(error.message)}</p>
             <button onClick={refreshAgents} className="rounded-lg bg-teal-600 px-4 py-2 text-white transition-colors hover:bg-teal-700">Try Again</button>
           </div>
         </div>

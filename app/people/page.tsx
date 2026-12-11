@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, Mic, Pencil, Phone, Plus, Search, Smartphone, UserRoundX } from 'lucide-react'
 import Header from '@/components/Header'
@@ -261,7 +262,7 @@ export default function PeoplePage() {
           {detailOpen && (
             <div className="w-full max-w-2xl mx-auto px-4 sm:px-8 py-6 space-y-6">
               <button onClick={() => choose(null)} className="md:hidden flex items-center gap-1 text-xs text-gray-400 hover:text-gray-200"><ArrowLeft className="w-3.5 h-3.5" /> People</button>
-              {error && <div className="rounded-md bg-red-500/10 border border-red-500/30 px-3 py-2 text-xs text-red-200" role="alert">{error}</div>}
+              {error && <div className="rounded-md bg-red-500/10 border border-red-500/30 px-3 py-2 text-xs text-red-200" role="alert">{serverText(error)}</div>}
 
               {adding && (
                 <>

@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import React, { useEffect, useRef, useState, useCallback } from 'react'
 import { ZoomIn, ZoomOut, Maximize2, RotateCcw, Layers, GitBranch, Database, Box, FileCode, Component, ArrowRight } from 'lucide-react'
 
@@ -347,7 +348,7 @@ export function GraphVisualization({ agentId, graphType, onNodeSelect }: GraphVi
       <div className="flex items-center justify-center h-full bg-neutral-900/50 rounded-lg">
         <div className="text-center">
           <p className="text-red-400 mb-2">Error loading graph</p>
-          <p className="text-neutral-500 text-sm">{error}</p>
+          <p className="text-neutral-500 text-sm">{serverText(error)}</p>
           <button
             onClick={fetchGraphData}
             className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm"

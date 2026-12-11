@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { Brain, KeyRound, CheckCircle2, AlertCircle, Loader2, Trash2 } from 'lucide-react'
 import MemoryConsolidationCard from './MemoryConsolidationCard'
 import { getT, rich, useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface ClassifierView {
   provider: 'jev'
@@ -183,7 +184,7 @@ export default function MemorySection() {
           {status && (
             <span className={`flex items-center gap-1.5 text-sm ${status.ok ? 'text-green-400' : 'text-red-400'}`}>
               {status.ok ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-              {status.message}
+              {serverText(status.message)}
             </span>
           )}
         </div>

@@ -65,7 +65,8 @@ jobs:
         working-directory: agent-container
         run: |
           yarn install --frozen-lockfile
-          node --test --test-timeout=30000
+          # Node 22 applies --test-timeout to a whole file too (the API file takes about 40 s), Node 24 per test only
+          node --test --test-timeout=120000
 
   windows:
     # Native Windows (F041): agents in psmux, PowerShell panes, the agent tools in Git Bash.

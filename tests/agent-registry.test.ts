@@ -19,8 +19,6 @@ vi.mock('@/lib/hosts-config', () => ({
   getHosts: () => [],
 }))
 
-const addrWarn = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/address-warnings', () => ({ recordAddressWarning: addrWarn }))
 vi.mock('@/lib/amp-inbox-writer', () => ({
   renameInIndex: vi.fn(),
   removeFromIndex: vi.fn(),
@@ -1138,18 +1136,30 @@ describe('checkMeshAgentExists', () => {
     expect(f).not.toHaveBeenCalled()
   })
 
-  it('matches a session name and the last segment of a name in the copy, like the peer would', async () => {
+  it('matches a session name, never the last part of a name (B061: AMP short addresses are whole names)', async () => {
     peerAgents.set('mac-mini', { items: { r1: { id: 'r1', name: 'website', hostId: 'mac-mini' }, r2: { id: 'r2', name: '23blocks-api-crm', hostId: 'mac-mini' } }, seq: 1, okAt: 1, connected: true })
     const f = vi.fn(); vi.stubGlobal('fetch', f)
-    addrWarn.mockClear()
     expect((await checkMeshAgentExists('website_1')).agent?.id).toBe('r1')
-    expect(addrWarn).not.toHaveBeenCalled() // a session name is exact, not a partial match
-    expect((await checkMeshAgentExists('crm')).agent?.id).toBe('r2')
-    // B061 step 1: still found, and written down
-    expect(addrWarn).toHaveBeenCalledTimes(1)
-    expect(addrWarn).toHaveBeenCalledWith({ kind: 'partial-name', given: 'crm', matched: ['23blocks-api-crm@mac-mini'], where: 'mesh' })
+    expect((await checkMeshAgentExists('crm')).exists).toBe(false)
+    expect((await checkMeshAgentExists('23blocks-api-crm')).agent?.id).toBe('r2')
     expect((await checkMeshAgentExists('r2')).agent?.id).toBe('r2')
     expect(f).not.toHaveBeenCalled()
+  })
+
+  it('never the last part of a local name either', async () => {
+    createAgent(makeCreateRequest({ name: '23blocks-api-rag' }))
+    vi.stubGlobal('fetch', vi.fn())
+    expect((await checkMeshAgentExists('rag')).exists).toBe(false)
+    expect((await checkMeshAgentExists('23blocks-api-rag')).exists).toBe(true)
+  })
+
+  it('a pending agent here does not hide an approved one elsewhere, and answers when it is the only one', async () => {
+    const here = createAgent(makeCreateRequest({ name: 'lola' }))
+    updateAgent(here.id, { registrationStatus: 'pending' } as any)
+    vi.stubGlobal('fetch', vi.fn())
+    expect(await checkMeshAgentExists('lola')).toMatchObject({ exists: true, agent: { id: here.id } })
+    peerAgents.set('mac-mini', { items: { r1: { id: 'r1', name: 'lola', hostId: 'mac-mini' } }, seq: 1, okAt: 1, connected: true })
+    expect(await checkMeshAgentExists('lola')).toMatchObject({ exists: true, host: 'mac-mini', agent: { id: 'r1' } })
   })
 
   it('a miss on a connected peer asks nobody: its list is complete', async () => {

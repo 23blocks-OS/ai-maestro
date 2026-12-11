@@ -16,7 +16,6 @@ import { sessionExistsSync, killSessionSync, renameSessionSync } from '@/lib/age
 import { pruneAgentBackups } from '@/lib/agent-backup-retention'
 import { computeHash, getGenderFromHash, getAvatarUrl } from '@/lib/hash-utils'
 import { writeFileAtomicSync } from '@/lib/atomic-write.mjs'
-import { recordAddressWarning } from '@/lib/address-warnings'
 import { emitAgentEvent } from '@/lib/webhook-service'
 
 const AIMAESTRO_DIR = path.join(os.homedir(), '.aimaestro')
@@ -609,29 +608,6 @@ export function getAgentByAliasAnyHost(alias: string): Agent | null {
     (a.name?.toLowerCase() === normalizedAlias ||
      a.alias?.toLowerCase() === normalizedAlias)
   ) || null
-}
-
-/**
- * Get agent by partial last-segment match.
- * E.g., "rag" matches "23blocks-api-rag", "crm" matches "23blocks-api-crm".
- * If multiple matches exist, prefers the agent on self host.
- */
-export function getAgentByPartialName(partialName: string): Agent | null {
-  const agents = loadAgents()
-  const lower = partialName.toLowerCase()
-  // Exclude soft-deleted agents from partial name lookups
-  const matches = agents.filter(a => {
-    if (a.deletedAt) return false
-    const agentName = a.name || ''
-    const segments = agentName.split(/[-_]/)
-    return segments.length > 1 && segments[segments.length - 1].toLowerCase() === lower
-  })
-  if (matches.length === 0) return null
-  if (matches.length === 1) return matches[0]
-  // Prefer agent on self host to reduce ambiguity
-  const selfId = getSelfHostId()?.toLowerCase()
-  const selfHostMatch = selfId ? matches.find(a => (a.hostId || '').toLowerCase() === selfId) : null
-  return selfHostMatch || matches[0]
 }
 
 /**
@@ -2841,14 +2817,15 @@ export async function checkMeshAgentExists(
     failedHosts: [] as string[]
   }
 
-  // Check locally first — exact name, then alias, then partial match
+  // Check locally first — exact name, then alias. Never part of a name (B061). A pending agent here does not
+  // hide an approved one on another computer: it is the answer only when no other is found.
   const selfHostId = getSelfHostId()
   const localAgent = getAgentByName(name, selfHostId)
     || getAgentByAlias(name, selfHostId)
     || getAgentByNameAnyHost(name)
     || getAgentByAliasAnyHost(name)
-    || getAgentByPartialName(name)
-  if (localAgent) {
+  const pendingHere = localAgent?.registrationStatus === 'pending' ? localAgent : null
+  if (localAgent && !pendingHere) {
     result.exists = true
     result.host = selfHostId
     result.agent = {
@@ -2867,23 +2844,17 @@ export async function checkMeshAgentExists(
   result.checkedHosts.push(selfHostId)
 
   // A connected peer's /mesh copy answers with the same rules the peer itself uses (lib/messageQueue.ts
-  // resolveAgent): id, exact name, alias, a session name ("website_1"), then the last segment of a name ("crm"
-  // matches "23blocks-api-crm"). Its list is complete, so a connected peer is never asked; only peers off the mesh are.
+  // resolveAgent): id, exact name, alias, then a session name ("website_1"). Never part of a name (B061).
+  // Its list is complete, so a connected peer is never asked; only peers off the mesh are.
   const normalizedName = name.toLowerCase()
   const { findInMesh } = await import('./owning-host')
   const usable = (a: any) => a.registrationStatus !== 'pending' && !a.deletedAt
   const nameOf = (a: any) => (a.name || '').toLowerCase()
   const sessionBase = parseSessionName(name).agentName.toLowerCase()
-  const lastSegment = (a: any) => { const parts = (a.name || a.alias || '').split(/[-_]/); return parts.length > 1 ? parts[parts.length - 1].toLowerCase() : null }
   const hit = findInMesh(a => usable(a) && a.id === name)
     || findInMesh(a => usable(a) && nameOf(a) === normalizedName)
     || findInMesh(a => usable(a) && (a.alias || '').toLowerCase() === normalizedName)
     || findInMesh(a => usable(a) && nameOf(a) === sessionBase)
-    || (() => {
-      const h = findInMesh(a => usable(a) && lastSegment(a) === normalizedName)
-      if (h) recordAddressWarning({ kind: 'partial-name', given: name, matched: [`${h.agent.name || h.agent.alias}@${h.hostId}`], where: 'mesh' })
-      return h
-    })()
   if (hit) {
     result.exists = true
     result.host = hit.hostId
@@ -2938,6 +2909,12 @@ export async function checkMeshAgentExists(
     }
   }
 
+  // Nobody else has the name: the pending agent here answers (the route then says it waits for approval)
+  if (!result.exists && pendingHere) {
+    result.exists = true
+    result.host = selfHostId
+    result.agent = { id: pendingHere.id, name: pendingHere.name || '', label: pendingHere.label, hostId: pendingHere.hostId || selfHostId, status: pendingHere.status, lastActive: pendingHere.lastActive, sessions: pendingHere.sessions || [], deployment: pendingHere.deployment }
+  }
   return result
 }
 

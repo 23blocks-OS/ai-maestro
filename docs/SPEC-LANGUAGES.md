@@ -1,6 +1,6 @@
 # The interface in several languages (F152)
 
-The dashboard, on a desktop and on a phone, shows English, Spanish or (a draft) Japanese. Code: `lib/i18n/`.
+The dashboard, on a desktop and on a phone, shows English, Spanish, or (drafts) Japanese and Korean. Code: `lib/i18n/`.
 
 ## The approach, and why
 
@@ -10,7 +10,7 @@ The dashboard, on a desktop and on a phone, shows English, Spanish or (a draft) 
 4. **About 80 lines of our own, no dependency.** A library adds URL routing, message formats and a provider that this app does not need. Plurals come from the browser (`Intl.PluralRules`).
 5. **A test finds what is missing** (`tests/i18n.test.ts`): a key without a translation, a key nobody uses, a lost `{placeholder}`, a missing plural form.
 
-The choice (Automatic, English, Español, 日本語) is in Settings, Language, and in the footer on a phone. It stays in this browser (`localStorage`, `aimaestro-language`). "Automatic" follows the browser's language. The server renders English; in another language the page stays hidden for the moment its dictionary needs to load, so no English text shows first.
+The choice (Automatic, English, Español, 日本語, 한국어) is in Settings, Language, and in the footer on a phone. It stays in this browser (`localStorage`, `aimaestro-language`). "Automatic" follows the browser's language. The server renders English; in another language the page stays hidden for the moment its dictionary needs to load, so no English text shows first.
 
 ## Add a text
 

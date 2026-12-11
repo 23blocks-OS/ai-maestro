@@ -1,11 +1,11 @@
-/** B061 step 1: messages the coming name rules would refuse are written down and shown by the Doctor; nothing is refused */
+/** B061: messages refused because of their name are written down and shown by the Doctor */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { recordAddressWarning, readAddressWarnings } from '@/lib/address-warnings'
 import { checkAddressRules } from '@/services/doctor-checks'
-import { agentsNamed, lookupAgentName, sharedAgentNames } from '@/lib/mesh-directory'
+import { agentsNamed, lookupAddress, lookupAgentName, sharedAgentNames } from '@/lib/mesh-directory'
 
 let dir: string, file: string
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'addr-warn-')); file = path.join(dir, 'logs', 'address-warnings.jsonl') })
@@ -43,6 +43,13 @@ describe('names in the directory', () => {
     expect(lookupAgentName('crm')?.id).toBe('3')
     expect(sharedAgentNames()).toEqual([{ name: 'lola', homes: ['mac', 'mini'] }])
   })
+
+  it('an address two entries claim answers nobody, and a damaged entry is skipped', () => {
+    const withAddr = (id: string, addr: string) => [`agent:${id}`, { type: 'agent', id, fields: { name: { value: id }, home: { value: 'mac' }, addresses: { value: [addr] } } }]
+    ;(globalThis as any).__aimDirectory = Object.fromEntries([['broken', null], withAddr('1', 'lola@acme.aimaestro.local'), withAddr('2', 'lola@acme.aimaestro.local'), withAddr('3', 'crm@acme.aimaestro.local')])
+    expect(lookupAddress('lola@acme.aimaestro.local')).toBeNull()
+    expect(lookupAddress('CRM@acme.aimaestro.local')?.id).toBe('3')
+  })
 })
 
 describe('Doctor address-rules', () => {
@@ -55,10 +62,10 @@ describe('Doctor address-rules', () => {
     recordAddressWarning({ kind: 'shared-name', given: 'lola@acme.aimaestro.local', matched: ['lola@mac', 'lola@mini'], where: 'route' }, file)
     const r = checkAddressRules([{ name: 'lola', homes: ['mac', 'mini'] }], Date.now(), file)
     expect(r.status).toBe('warn')
-    expect(r.message).toBe('1 shared name(s), and 2 warning(s) in the last 24 hours about messages that a coming version refuses')
+    expect(r.message).toBe('1 shared name(s), and 2 message(s) refused in the last 24 hours because of their name')
     expect(r.items?.map(i => i.message)).toEqual([
       '"lola" is the name of agents on mac, mini',
-      'To "crm" from bob@acme.aimaestro.local, 1 time(s): found only by the last part of a name (api-crm@mac-mini)',
+      'To "crm" from bob@acme.aimaestro.local, 1 time(s): only part of a name matched (api-crm@mac-mini)',
       'To "lola@acme.aimaestro.local", 1 time(s): a name agents on several computers have (lola@mac, lola@mini)',
     ])
   })

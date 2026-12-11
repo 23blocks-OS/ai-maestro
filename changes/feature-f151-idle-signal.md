@@ -1,2 +1,0 @@
-### Added
-- **You can tell when a remote agent is idle, and since when** (F151) — its machine now reports every minute what the agent does, so a status report that got lost is corrected, and a platform can suspend a machine that does nothing. `GET /api/sessions/activity` gives it as `remote`, and `GET /api/agents` as `remoteState`. When there is any doubt it says `unknown`, never `idle`. Rebuild the agent image to get it.

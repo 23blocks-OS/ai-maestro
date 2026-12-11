@@ -3,6 +3,15 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.93] - 2026-12-11
+
+### Added
+- **You can tell when a remote agent is idle, and since when** (F151) — its machine now reports every minute what the agent does, so a status report that got lost is corrected, and a platform can suspend a machine that does nothing. `GET /api/sessions/activity` gives it as `remote`, and `GET /api/agents` as `remoteState`. When there is any doubt it says `unknown`, never `idle`. Rebuild the agent image to get it.
+
+### Security
+- **A request cannot change an agent's address or identity record** — AI Maestro sets them when the agent registers or changes its key. A request that carries them is accepted and that part is ignored.
+- **Reactivating a host no longer returns its access token** — `POST /api/hosts/{id}/reactivate` answered with the token saved for that host.
+
 ## [0.107.92] - 2026-12-11
 
 ### Changed

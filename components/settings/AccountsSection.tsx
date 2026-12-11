@@ -8,6 +8,7 @@ import { accountOf } from '@/lib/credential-words'
 import { formatLimits } from '@/lib/status-format'
 import type { AgentView as Agent } from '@/types/agent'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 /**
  * Every agent and the account it draws from, per host (#65 part 2): eleven agents on one person's allowance show
@@ -49,7 +50,7 @@ export default function AccountsSection() {
                     const check = a.credentialCheck?.state
                     const lim = formatLimits(snapshotOf(a)?.limits)
                     return (
-                      <span key={a.id} title={[a.credentialCheck?.detail, lim?.title].filter(Boolean).join('\n') || undefined} data-testid="account-agent"
+                      <span key={a.id} title={[serverText(a.credentialCheck?.detail), lim?.title].filter(Boolean).join('\n') || undefined} data-testid="account-agent"
                         className={`text-xs px-2 py-0.5 rounded-full border ${check === 'mismatch' ? 'border-red-500/60 bg-red-500/15 text-red-300' : check === 'unverified' ? 'border-amber-500/40 text-amber-300' : 'border-gray-700 text-gray-300'}`}>
                         {a.label || a.name}{lim ? ` · ${lim.text}` : ''}
                       </span>

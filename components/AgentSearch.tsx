@@ -5,6 +5,7 @@ import { Search, Filter, X, ChevronDown, ChevronUp, AlertCircle, FileText, Messa
 import { useAgentSearch } from '@/hooks/useAgentSearch'
 import type { HighlightedSearchResult } from '@/types/search'
 import { useT, rich, getT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface AgentSearchProps {
   agentId: string
@@ -214,7 +215,7 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
         <div className="mt-4 p-4 bg-red-900/20 border border-red-800 rounded-lg">
           <div className="flex items-center gap-2 text-red-400">
             <AlertCircle className="w-5 h-5 flex-shrink-0" />
-            <span className="text-sm">{error.message}</span>
+            <span className="text-sm">{serverText(error.message)}</span>
           </div>
         </div>
       )}

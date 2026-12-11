@@ -10,6 +10,7 @@ import { waitingLabel } from './KanbanCard'
 import { DueBadge } from './DueAndOwners'
 import TaskOriginBlock, { kindLabel } from './TaskOriginBlock'
 import { useT, getT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface TaskDetailViewProps {
   task: TaskWithDeps
@@ -111,7 +112,7 @@ export default function TaskDetailView({ task, agents, allTasks, onUpdate, onDel
     try {
       const r = await onAddComment(task, commentText.trim(), deliver)
       setCommentText('')
-      if (deliver && r.delivered === false) setCommentNote(t('Saved, but not sent to the agent: {reason}. Use Retry when it can.', { reason: r.reason || t('it could not take it') }))
+      if (deliver && r.delivered === false) setCommentNote(t('Saved, but not sent to the agent: {reason}. Use Retry when it can.', { reason: serverText(r.reason) || t('it could not take it') }))
     } catch (err) {
       setCommentNote(err instanceof Error ? err.message : t('Could not save the comment'))
     } finally {
@@ -125,7 +126,7 @@ export default function TaskDetailView({ task, agents, allTasks, onUpdate, onDel
     setCommentNote(null)
     try {
       const r = await onRetryComment(task, commentId)
-      if (r.delivered === false) setCommentNote(t('Still not sent: {reason}', { reason: r.reason || t('the agent could not take it') }))
+      if (r.delivered === false) setCommentNote(t('Still not sent: {reason}', { reason: serverText(r.reason) || t('the agent could not take it') }))
     } finally {
       setCommentBusy(false)
     }
@@ -419,7 +420,7 @@ export default function TaskDetailView({ task, agents, allTasks, onUpdate, onDel
                 {t('Save as note')}
               </button>
             </div>
-            {commentNote && <p className="text-[10px] text-amber-400">{commentNote}</p>}
+            {commentNote && <p className="text-[10px] text-amber-400">{serverText(commentNote)}</p>}
             <p className="text-[10px] text-gray-600">{t('An operator comment is a convention on a trusted network, not proof of who wrote it.')}</p>
           </div>
         )}

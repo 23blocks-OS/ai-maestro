@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useState, useEffect } from 'react'
 import { Server, Plus, Trash2, Edit2, Check, X, AlertCircle, CheckCircle } from 'lucide-react'
 import type { Host } from '@/types/host'
@@ -198,7 +199,7 @@ export default function HostsSettings() {
       {error && (
         <div className="flex items-center gap-2 p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400">
           <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          <p className="text-sm">{error}</p>
+          <p className="text-sm">{serverText(error)}</p>
           <button
             onClick={() => setError(null)}
             className="ml-auto text-red-400 hover:text-red-300"

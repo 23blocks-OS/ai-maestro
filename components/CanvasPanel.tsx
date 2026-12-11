@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import dynamic from 'next/dynamic'
 import { pageMessage, injectScript, downloadablePage, canvasLink, printHeight, pickedPart, BRIDGE_SCRIPT, EDIT_REQUEST, PICK_STYLE, type PickedPart } from '@/lib/canvas-page'
@@ -461,7 +462,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       {notice && (
         <div role="status" className="flex-shrink-0 mx-4 mt-3 p-3 bg-amber-900/30 border border-amber-800 rounded-lg flex items-center gap-2 text-amber-300 text-sm">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          <span className="flex-1">{notice}</span>
+          <span className="flex-1">{serverText(notice)}</span>
           <button onClick={() => setNotice(null)} className="px-2 py-0.5 rounded hover:bg-amber-900/50">Dismiss</button>
         </div>
       )}
@@ -470,7 +471,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       {error && (
         <div className="flex-shrink-0 mx-4 mt-3 p-3 bg-red-900/30 border border-red-800 rounded-lg flex items-center gap-2 text-red-400 text-sm">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          <span>{error}</span>
+          <span>{serverText(error)}</span>
         </div>
       )}
 

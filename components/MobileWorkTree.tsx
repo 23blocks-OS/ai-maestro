@@ -17,6 +17,7 @@ import {
 import { useHosts } from '@/hooks/useHosts'
 import { isRemoteHost } from '@/lib/host-kind'
 import { useT, getT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 // Timeout constants for mobile - longer to handle slow networks
 const LOCAL_API_TIMEOUT = 10000 // 10 seconds for local
@@ -306,7 +307,7 @@ export default function MobileWorkTree({
     return (
       <div className="flex flex-col items-center justify-center h-full px-6 text-center">
         <AlertCircle className="w-12 h-12 text-red-400 mb-4" />
-        <p className="text-sm text-red-400 mb-4">{error}</p>
+        <p className="text-sm text-red-400 mb-4">{serverText(error)}</p>
         <button
           onClick={() => fetchWorkTree(true)}
           className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"

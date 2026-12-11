@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Shapes, Plus, RefreshCw, Trash2, AlertTriangle, ShieldAlert } from 'lucide-react'
 import type { AgentTypeInfo } from '@/services/agent-types-service'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface UpdateCheck { commit: string; latest: string; updateAvailable: boolean; changes: string[] }
 
@@ -92,7 +93,7 @@ export default function AgentTypesSection() {
         </div>
       </div>
 
-      {error && <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10 text-sm text-red-300">{error}</div>}
+      {error && <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10 text-sm text-red-300">{serverText(error)}</div>}
 
       <section className="space-y-2">
         <h2 className="text-sm font-medium text-gray-300">{t('Built in')}</h2>

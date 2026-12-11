@@ -7,6 +7,7 @@
 
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useState, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -258,7 +259,7 @@ export default function AgentSkillEditor({
           <div className="px-4 py-2 bg-red-500/10 border-b border-red-500/20">
             <div className="flex items-center gap-2 text-red-400 text-xs">
               <AlertCircle className="w-3 h-3" />
-              {error}
+              {serverText(error)}
             </div>
           </div>
         )}

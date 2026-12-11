@@ -8,6 +8,7 @@ import {
 import type { WebhookSubscription, CreateWebhookRequest, WebhookEventType } from '@/types/agent'
 import SecretRevealDialog from './SecretRevealDialog'
 import { useT, msg, rich, getT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 const VALID_EVENTS: { id: WebhookEventType; label: string; description: string }[] = [
   { id: 'agent.email.changed', label: msg('Email Changed'), description: msg('When an agent adds or removes email addresses') },
@@ -204,7 +205,7 @@ export default function WebhooksSection() {
       {error && (
         <div className="flex items-center gap-2 p-4 mb-6 bg-red-500/10 border border-red-500/30 rounded-lg text-red-300">
           <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          <span>{error}</span>
+          <span>{serverText(error)}</span>
           <button onClick={() => setError(null)} className="ml-auto hover:text-red-200">
             <X className="w-4 h-4" />
           </button>
@@ -315,7 +316,7 @@ export default function WebhooksSection() {
                         ) : (
                           <XCircle className="w-4 h-4" />
                         )}
-                        {testResult.message}
+                        {serverText(testResult.message)}
                       </div>
                     )}
                   </div>
@@ -392,7 +393,7 @@ export default function WebhooksSection() {
             {error && (
               <div className="flex items-center gap-2 p-3 mb-4 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-300">
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{error}</span>
+                <span>{serverText(error)}</span>
               </div>
             )}
 

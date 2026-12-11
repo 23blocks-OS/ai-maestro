@@ -14,6 +14,7 @@ import type { WakeChoiceOptions } from '@/lib/wake-request'
 import { MODE_SUMMARY } from '@/lib/freedom'
 import type { LaunchOptions } from '@/lib/launch-options'
 import { useT, rich } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface WakeAgentDialogProps {
   isOpen: boolean
@@ -86,7 +87,7 @@ export default function WakeAgentDialog({
         })
         if (!r.ok) throw new Error((await r.json().catch(() => null))?.message || t('HTTP {status}', { status: r.status }))
       } catch (e) {
-        setCredError(t('Model access not saved: {message}', { message: (e as Error).message }))
+        setCredError(t('Model access not saved: {message}', { message: serverText((e as Error).message) }))
         setIsWaking(false)
         return
       }

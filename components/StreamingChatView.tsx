@@ -13,6 +13,7 @@ import { MarkdownContent } from '@/components/chat/MarkdownRenderer'
 import { systemNoticeKind } from '@/lib/transcript-records.mjs'
 import type { Agent, AgentView } from '@/types/agent'
 import { getT, rich, useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 /**
  * EXPERIMENTAL streaming-chat PoC. Drives Claude Code in stream-json mode
@@ -323,7 +324,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
         )}
         {error && (
           <div className="flex items-center gap-2 px-4 py-3 bg-red-900/20 border border-red-800 rounded-lg text-sm text-red-400">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />{error}
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />{serverText(error)}
           </div>
         )}
 

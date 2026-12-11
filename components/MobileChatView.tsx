@@ -34,6 +34,7 @@ import { groupMessages, getToolPreviewText, messageTime, withDividers, type Tool
 import { useChatFind } from '@/hooks/useChatFind'
 import { ChatFind, ChatDividerLine } from '@/components/chat/ChatFind'
 import { getT, useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface MobileChatViewProps {
   agentId: string
@@ -736,7 +737,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
 
         {error && (
           <div className="mx-3 my-2 px-3 py-2 rounded-lg bg-red-900/20 border border-red-800/50">
-            <p className="text-xs text-red-400">{error}</p>
+            <p className="text-xs text-red-400">{serverText(error)}</p>
           </div>
         )}
 
@@ -1032,7 +1033,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                   </span>
                 </div>
                 <p className="whitespace-pre-wrap">{pending.text}</p>
-                {pending.note && <p className="text-xs opacity-80 mt-1 break-words">{pending.note}</p>}
+                {pending.note && <p className="text-xs opacity-80 mt-1 break-words">{serverText(pending.note)}</p>}
                 {(pending.status === 'failed' || pending.status === 'quarantined' || pending.status === 'rejected') && (
                   <div className="flex items-center gap-2 mt-2">
                     {pending.status === 'failed' && <button onClick={() => retryPending(pending.timestamp)} className="px-2 py-1 text-xs rounded bg-blue-800/60 border border-blue-400/50">{t('Retry')}</button>}

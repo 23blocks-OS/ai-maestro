@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useEffect, useState } from 'react'
 
 interface Voice { id: string; name: string; category?: string; previewUrl?: string }
@@ -22,7 +23,7 @@ export default function ElevenLabsVoicePicker({ baseUrl, voiceId, onPick }: { ba
     return () => { gone = true }
   }, [baseUrl])
 
-  if (error) return <p role="status" className="text-xs text-amber-300">{error}</p>
+  if (error) return <p role="status" className="text-xs text-amber-300">{serverText(error)}</p>
   if (!voices) return <p className="text-xs text-gray-500">Loading voices…</p>
   const chosen = voices.find((v) => v.id === voiceId)
   return (

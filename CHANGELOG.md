@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.100] - 2026-12-11
+
+### Fixed
+- **The Doctor no longer warns that remote agents share a folder.** Each remote agent has its own machine, so its `/workspace` is its own. The shared-folders check now skips them, as agent creation already did.
+
 ## [0.107.99] - 2026-12-11
 
 ### Added

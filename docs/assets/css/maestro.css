@@ -223,8 +223,8 @@ code,kbd{font-family:var(--mono);font-size:.9em}
 /* Hidden states apply only when JavaScript runs, so the page reads without it. */
 .js .rv{opacity:0;transform:translateY(12px)}
 .js .rv.in,.js .in .rv{opacity:1;transform:none;transition:opacity var(--t-reveal) var(--ease) var(--d,0s),transform var(--t-reveal) var(--ease) var(--d,0s)}
-/* The first screen's words are there on arrival: hiding them delays the page's largest paint. Its drawing still draws. */
-.js .hero .rv,.js .p-hero .rv{opacity:1;transform:none}
+/* The first screen's words (hero, article head) are there on arrival: hiding them delays the page's largest paint. Its drawing still draws. */
+.js .hero .rv,.js .p-hero .rv,.js .article-head .rv{opacity:1;transform:none}
 .js .draw{stroke-dasharray:1;stroke-dashoffset:1}
 .js .in .draw{stroke-dashoffset:0;transition:stroke-dashoffset var(--t-draw) var(--ease) var(--d,0s)}
 .js .pop{opacity:0;transform:scale(.4);transform-box:fill-box;transform-origin:center}

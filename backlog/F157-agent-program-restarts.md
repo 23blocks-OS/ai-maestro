@@ -1,6 +1,6 @@
 # F157 — An agent's program starts again; the pane is never left at a shell
 
-**Status:** Todo
+**Status:** Done
 **Type:** Feature
 **Created:** 2026-12-11
 

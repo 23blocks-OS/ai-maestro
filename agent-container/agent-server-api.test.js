@@ -10,7 +10,7 @@ const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
 const crypto = require('crypto')
-const { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat } = require('./agent-server')
+const { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, startLine } = require('./agent-server')
 
 const TOKEN = 'test-token-' + Math.random().toString(36).slice(2)
 const AMP_KEY = 'amp_live_sk_test_' + Math.random().toString(36).slice(2)
@@ -763,6 +763,109 @@ setInterval(() => {}, 1000)
   T(['kill-session', '-t', `=${S}`])
   assert.deepEqual(await beat(), { state: 'unknown' }, 'no session')
   await srv.close()
+})
+
+// ── F157: the agent's program starts again ──
+
+/**
+ * A session on the private server whose shell is sh (no rc file) with a fake `openclaw` (a name no test machine has installed) first on PATH: each start adds a
+ * line to runs.log, then it exits at once, or runs `sleep` for the seconds in the file `stay`. Nothing real starts.
+ */
+async function programRig(name) {
+  const dir = path.join(tmp, name)
+  const bin = path.join(dir, 'bin')
+  fs.mkdirSync(bin, { recursive: true })
+  const log = path.join(dir, 'runs.log')
+  fs.writeFileSync(path.join(bin, 'openclaw'), `#!/bin/sh\necho run >> '${log}'\n[ -f '${dir}/stay' ] && exec sleep "$(cat '${dir}/stay')"\nexit 1\n`, { mode: 0o755 })
+  const S = `${SESSION}-${name}`
+  // More than one word: tmux runs it directly, not through $SHELL -c, whose rc files could change PATH
+  T(['new-session', '-d', '-s', S, '-x', '120', '-y', '40', 'env', `PATH=${bin}:${process.env.PATH}`, 'ENV=/dev/null', '/bin/sh'])
+  const paneCommand = () => T(['display-message', '-p', '-t', `${S}:0.0`, '#{pane_current_command}']).trim()
+  for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
+  const make = async () => {
+    const srv = await createAgentServer({
+      port: 0, agentId: name, sessionName: S, workspace: dir, home: dir, ampDir: path.join(dir, 'amp'), token: TOKEN,
+      tmuxSocket: SOCKET, restartBackoffMs: [300, 600, 1200, 2000], restartSteadyMs: 60_000,
+    })
+    const b = `http://127.0.0.1:${(await srv.listen(0)).port}`
+    const call = async (p, body) => (await fetch(b + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: JSON.stringify(body) })).json()
+    return { srv, call }
+  }
+  const runs = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length : 0)
+  const waitRuns = async (n, ms = 15_000) => {
+    for (const end = Date.now() + ms; runs() < n && Date.now() < end;) await new Promise((r) => setTimeout(r, 25))
+    return runs()
+  }
+  const pane = () => T(['capture-pane', '-p', '-J', '-t', `${S}:0.0`, '-S', '-200'])
+  return { dir, S, make, runs, waitRuns, pane, paneCommand, file: path.join(dir, '.aimaestro', 'agent-program.json') }
+}
+
+test('a program that exits is typed again with the wake\'s own line, the back-off grows, and a quick exit shows one line (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-loop')
+  const { srv, call } = await rig.make()
+  try {
+    const want = { program: 'openclaw', args: ['a b', "it's"], cwd: rig.dir }
+    assert.deepEqual(await call('/api/wake', want), { started: true, program: 'openclaw' })
+    const times = []
+    for (let n = 1; n <= 5; n++) {
+      assert.equal(await rig.waitRuns(n), n, `start ${n}`)
+      times.push(Date.now())
+      if (n === 2) {
+        // The restart typed byte for byte the wake's line (one function builds both)
+        const line = startLine(want, true)
+        assert.equal(line, `cd '${rig.dir}' && unset CI && openclaw 'a b' 'it'\\''s'`)
+        assert.equal(rig.pane().split(line).length - 1, 2, 'the wake line, then the same line again')
+        assert.ok(!rig.pane().includes('is not connected'), 'no line before the quick exits')
+      }
+    }
+    const gaps = times.slice(1).map((t, i) => t - times[i])
+    for (let i = 1; i < gaps.length; i++) assert.ok(gaps[i] > gaps[i - 1], `the back-off grows: ${gaps}`)
+    assert.ok(gaps[3] >= 2000, `the slow step, not a fast loop: ${gaps}`)
+    assert.ok(rig.pane().includes('OpenClaw is not connected for this agent. The owner connects it in Settings.'))
+
+    // Hibernate forgets the program: nothing starts again
+    assert.deepEqual(await call('/api/hibernate', {}), { stopped: true })
+    assert.equal(fs.existsSync(rig.file), false)
+    const after = rig.runs()
+    await new Promise((r) => setTimeout(r, 2500))
+    assert.equal(rig.runs(), after)
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('the desired program survives a new agent server and is never typed over a running program (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-keep')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  const first = await rig.make()
+  try {
+    assert.deepEqual(await first.call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    // Only program, args and cwd are saved
+    assert.deepEqual(JSON.parse(fs.readFileSync(rig.file, 'utf8')), { program: 'openclaw', args: [], cwd: null })
+    const before = rig.pane()
+    await first.srv.superviseProgram()
+    await new Promise((r) => setTimeout(r, 800))
+    assert.equal(rig.runs(), 1)
+    assert.equal(rig.pane(), before, 'nothing typed while the program runs')
+  } finally { await first.srv.close() }
+
+  // The agent server restarts (a token rotation) while the program runs; then the program exits
+  const second = await rig.make()
+  try {
+    fs.rmSync(path.join(rig.dir, 'stay'))
+    T(['send-keys', '-t', `${rig.S}:0.0`, 'C-c'])
+    for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(rig.paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
+    await second.srv.superviseProgram() // the heartbeat's tick
+    assert.equal(await rig.waitRuns(2), 2, 'started again by the new server')
+    assert.deepEqual(await second.call('/api/wake', { program: 'none' }), { started: false, program: 'none' })
+    assert.equal(fs.existsSync(rig.file), false, "wake 'none' forgets the program")
+  } finally {
+    await second.srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
 })
 
 // ── B062: a limit on wrong tokens ──

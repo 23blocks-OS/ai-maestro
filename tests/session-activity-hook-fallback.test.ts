@@ -25,6 +25,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 vi.mock('@/lib/agent-registry', () => ({
+  getAgent: () => null,
   loadAgents: () => [
     { id: 'a1', name: 'backend-api', workingDirectory: '/repos/api' },
     { id: 'a2', name: 'frontend-web', workingDirectory: '/repos/web' },

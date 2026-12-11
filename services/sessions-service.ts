@@ -775,6 +775,7 @@ export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<R
   const sessionToWorkingDir = new Map<string, string>()
 
   for (const agent of agents) {
+    if (isRemoteAgent(agent)) continue // its folder is on its own machine: a folder of this host with that path is not it
     const sessionName = agent.name || agent.alias
     const workingDir = agent.workingDirectory ||
                        agent.sessions?.[0]?.workingDirectory ||
@@ -1032,7 +1033,7 @@ export function broadcastActivityUpdate(
   // Only on the TRANSITION into idle, so a burst of hook events does not
   // re-trigger. Fire-and-forget: a scheduled task must never delay or fail the
   // hook that reported the status.
-  if (agentId && reported === 'idle' && !wasIdle) {
+  if (agentId && reported === 'idle' && !wasIdle && !isRemoteAgent(getAgent(agentId))) {
     import('@/lib/agent-schedule-runner')
       .then(({ runDueTasks }) => runDueTasks(agentId))
       .then((r) => {
@@ -1102,7 +1103,7 @@ async function broadcastComputedStatus(sessionName: string, status: string, hook
  *   otherwise 401 and nothing is recorded. An agent without a token is unchanged.
  */
 export function heartbeat(
-  agentId: string, status?: string, claudeSessionId?: string, credentialSeen?: unknown, authorization?: string | null
+  agentId: string, status?: string, claudeSessionId?: string, credentialSeen?: unknown, authorization?: string | null, report?: RemoteReport | null
 ): ServiceResult<{ success: boolean }> | Promise<ServiceResult<{ success: boolean }>> {
   if (!agentId) return missingField('agentId')
   // Resolve: agentId could be a UUID or a name. Store heartbeat under the UUID.
@@ -1112,7 +1113,7 @@ export function heartbeat(
   if (agent && isRemoteAgent(agent)) {
     return checkRemoteAgentBearer(agent, authorization).then(refused =>
       refused ? serviceError(refused.status === 401 ? 'unauthorized' : refused.status === 403 ? 'forbidden' : 'internal_error', refused.error, refused.status)
-        : recordHeartbeat(agentId, agent, status, claudeSessionId, credentialSeen))
+        : recordRemoteHeartbeat(agent, claudeSessionId, credentialSeen, report))
   }
   const agentToken = agent ? readAgentToken(agent.id) : ''
   if (agentToken && !sameToken(bearerOf({ authorization: authorization || undefined }) || '', agentToken)) {
@@ -1133,10 +1134,40 @@ export async function isAgentBearer(agentId: string, bearer: string): Promise<bo
   return !!agentToken && sameToken(bearer, agentToken)
 }
 
+/** What the hook of a remote agent says in its heartbeat. Its agent server's own heartbeat, every minute, has none of it. */
+export interface RemoteReport { hookStatus?: unknown; notificationType?: unknown; background?: unknown }
+const HOOK_STATUSES = new Set(['active', 'idle', 'waiting_for_input', 'permission_request', 'started', 'ended'])
+
+/**
+ * The heartbeat of a remote agent, its token already checked (B059). With a hook's report it is also the agent's status,
+ * as /api/sessions/activity/update is for an agent on this host. Without one it says only that the machine is up: it
+ * used to show the agent as Working, once a minute.
+ */
+function recordRemoteHeartbeat(
+  agent: NonNullable<ReturnType<typeof getAgent>>, claudeSessionId?: string, credentialSeen?: unknown, report?: RemoteReport | null
+): ServiceResult<{ success: boolean }> {
+  recordPresence(agent.id, agent, claudeSessionId, credentialSeen)
+  const name = agent.name || agent.alias || ''
+  const hookStatus = report?.hookStatus
+  if (name && typeof hookStatus === 'string' && HOOK_STATUSES.has(hookStatus)) {
+    const type = typeof report?.notificationType === 'string' ? report.notificationType.slice(0, 64) : undefined
+    const background = typeof report?.background === 'number' && report.background > 0 ? report.background : undefined
+    return broadcastActivityUpdate(name, hookStatus, hookStatus, type, agent.id, undefined, background)
+  }
+  void broadcastComputedStatus(name, 'idle', undefined, undefined, agent.id)
+  return { data: { success: true }, status: 200 }
+}
+
 function recordHeartbeat(
   agentId: string, agent: ReturnType<typeof getAgent>, status?: string, claudeSessionId?: string, credentialSeen?: unknown
 ): ServiceResult<{ success: boolean }> {
   const resolvedId = agent?.id || agentId
+  recordPresence(resolvedId, agent, claudeSessionId, credentialSeen)
+  broadcastStatusUpdate('', normalizeActivityStatus(status || 'active'), status, undefined, resolvedId)
+  return { data: { success: true }, status: 200 }
+}
+
+function recordPresence(resolvedId: string, agent: ReturnType<typeof getAgent>, claudeSessionId?: string, credentialSeen?: unknown): void {
   agentActivity.set(resolvedId, Date.now())
   if (credentialSeen) recordCredentialSeen(resolvedId, credentialSeen)
   // Capture Claude Code's native session id (sent by the hook on SessionStart)
@@ -1144,8 +1175,6 @@ function recordHeartbeat(
   if (agent && claudeSessionId && agent.claudeSessionId !== claudeSessionId) {
     updateAgent(agent.id, { claudeSessionId } as any)
   }
-  broadcastStatusUpdate('', normalizeActivityStatus(status || 'active'), status, undefined, resolvedId)
-  return { data: { success: true }, status: 200 }
 }
 
 /**

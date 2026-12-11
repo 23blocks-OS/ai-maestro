@@ -221,12 +221,12 @@ describe('B012 item 11: POST /api/agents/:id/heartbeat', () => {
     m.heartbeat.mockReturnValue(ok)
     await call('POST', '/api/agents/a1/heartbeat', { status: 'active', claudeSessionId: 'sess-1', credentialSeen: { via: 'oauth-token' } })
     // Fifth argument: the Authorization header, which heartbeat() checks for an agent with a token
-    expect(m.heartbeat).toHaveBeenCalledWith('a1', 'active', 'sess-1', { via: 'oauth-token' }, undefined)
+    expect(m.heartbeat).toHaveBeenCalledWith('a1', 'active', 'sess-1', { via: 'oauth-token' }, undefined, expect.objectContaining({ status: 'active' }))
   })
   it('passes the Authorization header to heartbeat()', async () => {
     m.heartbeat.mockReturnValue(ok)
     await call('POST', '/api/agents/a1/heartbeat', { status: 'active' }, undefined, { authorization: 'Bearer agent-token' })
-    expect(m.heartbeat).toHaveBeenCalledWith('a1', 'active', undefined, undefined, 'Bearer agent-token')
+    expect(m.heartbeat).toHaveBeenCalledWith('a1', 'active', undefined, undefined, 'Bearer agent-token', { status: 'active' })
   })
 })
 

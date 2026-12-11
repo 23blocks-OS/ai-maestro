@@ -1149,7 +1149,8 @@ if (require.main === module) {
 
 /**
  * Wrong tokens per source address (B062). fail(address) records one and returns the seconds to wait (Retry-After)
- * once `max` came within `windowMs`, else 0. One log line per address and window; the map is bounded.
+ * once `max` came within `windowMs`, else 0. One log line per address and window; the map and each list are
+ * bounded. This is a signal and a polite 429, not what stops guessing: the tokens are 32 random bytes.
  */
 function createWrongTokenLimit({ max = 5, windowMs = 60_000, now = Date.now, log = (m) => console.warn(m), maxAddresses = 2000 } = {}) {
   const fails = new Map() // address -> { times: number[], loggedAt: number }
@@ -1158,12 +1159,15 @@ function createWrongTokenLimit({ max = 5, windowMs = 60_000, now = Date.now, log
       const t = now()
       let f = fails.get(address)
       if (!f) {
-        if (fails.size >= maxAddresses) fails.clear()
+        // The oldest address goes, never all of them: a sender cannot reset its own count with many addresses
+        if (fails.size >= maxAddresses) fails.delete(fails.keys().next().value)
         f = { times: [], loggedAt: -Infinity }
         fails.set(address, f)
       }
       f.times = f.times.filter((x) => t - x < windowMs)
       f.times.push(t)
+      // max + 1 entries say all there is: past the limit, and when the oldest leaves the window
+      if (f.times.length > max + 1) f.times.shift()
       if (f.times.length <= max) return 0
       if (t - f.loggedAt >= windowMs) {
         f.loggedAt = t

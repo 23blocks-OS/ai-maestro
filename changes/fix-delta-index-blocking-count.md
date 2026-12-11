@@ -1,2 +1,0 @@
-### Fixed
-- **The server no longer freezes for most of a minute after a restart.** The first memory index run after a restart counted the lines of every conversation file with blocking reads. With about 1,000 conversations, nothing else ran for about 45 seconds (API, chat, mesh). Counting now reads without blocking. A file found unchanged is remembered, so later runs skip it instead of counting it again.

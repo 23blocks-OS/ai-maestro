@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.101] - 2026-12-11
+
+### Added
+- **A terminal that never resizes the agent's screen** (F156). `/term?noResize=1` gives the connection a tmux client of its own, attached with `ignore-size` at the window's size, so a phone can show an agent's full terminal and type without narrowing the window for everyone else. The page shows it at that size and scrolls sideways. Works for local agents, agents on other hosts, and remote and container agents.
+
+### Fixed
+- **The server no longer freezes for most of a minute after a restart.** The first memory index run after a restart counted the lines of every conversation file with blocking reads. With about 1,000 conversations, nothing else ran for about 45 seconds (API, chat, mesh). Counting now reads without blocking. A file found unchanged is remembered, so later runs skip it instead of counting it again.
+
 ## [0.107.100] - 2026-12-11
 
 ### Fixed

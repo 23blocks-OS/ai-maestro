@@ -38,6 +38,35 @@ jobs:
           touch data/.help-build-success
           yarn build
 
+  agent-container:
+    # The remote-agent server (agent-container/): its own package and node --test suites. The tmux tests run
+    # on a private tmux server (tmux -L), so they need tmux on the runner.
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [22, 24]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: yarn
+          cache-dependency-path: agent-container/yarn.lock
+
+      - name: tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+
+      - name: Install, test
+        working-directory: agent-container
+        run: |
+          yarn install --frozen-lockfile
+          node --test --test-timeout=30000
+
   windows:
     # Native Windows (F041): agents in psmux, PowerShell panes, the agent tools in Git Bash.
     # The suite was written for macOS and Linux (POSIX modes, /tmp, ':' in PATH); these files cover the

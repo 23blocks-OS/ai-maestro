@@ -863,10 +863,46 @@ async function createAgentServer(cfg) {
       }, 150)
     }
 
+    // F156: noResize=1 (a phone) gets a tmux client of its own, attached with ignore-size, at the window's size,
+    // so it never changes the window for the others. It is told the size and its resize messages are dropped.
+    // shortcut: the size is read once at attach; a viewer that resizes the window later leaves the phone at the old
+    // size until it reconnects. Upgrade: follow the window with a tmux client-resized hook.
+    const startOwn = async () => {
+      const out = await tmux(['display-message', '-p', '-t', `=${sessionKey}:`, '#{window_width} #{window_height} #{status}']).catch(() => '')
+      if (ws.readyState !== 1) return
+      const [w, h, status] = String(out).trim().split(/\s+/)
+      // The client's rows are the window's plus the status line(s): status is off, on (1) or a number
+      const bar = status === 'off' ? 0 : status === 'on' ? 1 : (Number(status) || 0)
+      const { cols, rows } = sizeOf(w, Number(h) + bar) || { cols: 80, rows: 24 }
+      const pty = require('node-pty')
+      ptyProcess = pty.spawn('tmux', [...SOCKET, 'attach-session', '-f', 'ignore-size', '-t', `=${sessionKey}`], {
+        name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: process.env,
+      })
+      ownPty = ptyProcess
+      console.log(`  → Own PTY (noResize) at ${cols}x${rows}`)
+      ws.send(JSON.stringify({ type: 'fixed-size', cols, rows }))
+      let live = false
+      ptyProcess.onData((data) => { if (live && ws.readyState === 1) ws.send(data) })
+      ptyProcess.onExit(() => { if (ws.readyState === 1) ws.close(1000, 'PTY exited') })
+      pendingInput.splice(0).forEach((chunk) => ptyProcess.write(chunk))
+      setTimeout(async () => {
+        const history = await capture().catch(() => '')
+        if (ws.readyState !== 1) return
+        if (history) ws.send(history.replace(/\r?\n/g, '\r\n'))
+        live = true
+        ws.send(JSON.stringify({ type: 'history-complete' }))
+      }, 150)
+    }
+
     const query = new URL(req.url, 'http://agent.invalid').searchParams
+    const noResize = query.get('noResize') === '1'
+    let ownPty = null
     const asked = sizeOf(query.get('cols'), query.get('rows'))
     // No size in the URL: wait half a second for the first resize
-    const sizeTimer = setTimeout(() => start(asked), asked ? 0 : 500)
+    // A failed spawn closes this socket; uncaught, it would end the server for every viewer
+    const failed = (err) => { console.error(`  ✗ PTY spawn failed:`, err.message); try { ws.close(1011, 'PTY spawn failed') } catch { /* gone */ } }
+    const safeStart = (size) => { try { start(size) } catch (err) { failed(err) } }
+    const sizeTimer = noResize ? setTimeout(() => { startOwn().catch(failed) }, 0) : setTimeout(() => safeStart(asked), asked ? 0 : 500)
 
     ws.on('message', (message) => {
       let data
@@ -876,10 +912,11 @@ async function createAgentServer(cfg) {
           if (ptyProcess) ptyProcess.write(data.data)
           else pendingInput.push(data.data)
         } else if (data.type === 'resize') {
+          if (noResize) return
           const size = sizeOf(data.cols, data.rows)
           if (!size) return
           if (ptyProcess) resize(size)
-          else start(size)
+          else safeStart(size)
         } else if (data.type === 'ping') {
           ws.send(JSON.stringify({ type: 'pong' }))
         }
@@ -894,6 +931,8 @@ async function createAgentServer(cfg) {
 
     ws.on('close', () => {
       clearTimeout(sizeTimer)
+      // Its own tmux client only: the session and the others' client stay
+      if (ownPty) { try { ownPty.kill() } catch { /* already gone */ } return }
       const sessionData = sessions.get(sessionKey)
       if (sessionData) {
         sessionData.clients.delete(ws)

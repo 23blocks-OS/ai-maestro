@@ -84,7 +84,7 @@ export interface AgentRuntime {
   unsetEnvironment(name: string, key: string): Promise<void>
 
   // PTY (returns spawn args for node-pty -- runtime doesn't own the PTY)
-  getAttachCommand(name: string, socketPath?: string, opts?: { readOnly?: boolean }): { command: string; args: string[] }
+  getAttachCommand(name: string, socketPath?: string, opts?: { readOnly?: boolean; ignoreSize?: boolean }): { command: string; args: string[] }
 }
 
 /** Where a session lives when it is not on the default server (tmux `-S`). */
@@ -479,8 +479,8 @@ export class TmuxRuntime implements AgentRuntime {
 
   // -- PTY -----------------------------------------------------------------
 
-  getAttachCommand(name: string, socketPath?: string, opts: { readOnly?: boolean } = {}): { command: string; args: string[] } {
-    return tmuxRt.attachCommand(name, { socketPath, readOnly: !!opts.readOnly })
+  getAttachCommand(name: string, socketPath?: string, opts: { readOnly?: boolean; ignoreSize?: boolean } = {}): { command: string; args: string[] } {
+    return tmuxRt.attachCommand(name, { socketPath, readOnly: !!opts.readOnly, ignoreSize: !!opts.ignoreSize })
   }
 }
 

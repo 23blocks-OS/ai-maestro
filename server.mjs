@@ -1659,7 +1659,61 @@ async function startServer(handleRequest) {
   // reports its agents' status over /mesh; counting relay traffic made them flicker Working.
   // noChat: why chat frames stop here, for a machine whose terminal does not know them (it would ignore them in silence)
   // upstreamHeaders: sent on the upstream WebSocket only (an agent's bearer, a host's access token); never logged, never sent to the client
-  function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', trackActivity = false, upstreamHeaders = undefined, noChat = null) {
+  /**
+ * F156: a terminal that never changes the size of the agent's tmux window (a phone). Its own tmux client, attached
+ * with ignore-size at the window's size, which the page is told (fixed-size); its resize messages are dropped, other
+ * protocol frames too (never typed), and closing the socket detaches only this client, never the session.
+ * shortcut: the size is read once at attach; a desktop that resizes the window later leaves this client at the old
+ * size until it reconnects. Upgrade: follow the window with a tmux client-resized hook.
+ */
+async function attachOwnTerminal(ws, sessionName, socketPath) {
+  const onSocket = socketPath ? { socketPath } : {}
+  const { sessionExistsSync, getRuntime: getRt } = await import('./lib/agent-runtime.ts')
+  if (!sessionExistsSync(sessionName, socketPath)) {
+    try { ws.send(JSON.stringify({ type: 'error', message: `Failed to attach to session "${sessionName}".`, details: 'tmux session not found' })) } catch { /* gone */ }
+    ws.close(4004, 'no_tmux_session')
+    return
+  }
+  const size = (await tmuxRt.windowClientSizeAsync(sessionName, onSocket).catch(() => null)) || { cols: 80, rows: 24 }
+  if (ws.readyState !== 1) return
+  const { command, args } = getRt().getAttachCommand(sessionName, socketPath, { ignoreSize: true })
+  let ptyProcess
+  try {
+    ptyProcess = pty.spawn(command, args, { name: 'xterm-256color', ...size, cwd: process.env.HOME || process.cwd(), env: tmuxRt.attachEnv(process.env) })
+  } catch (err) {
+    ws.close(1011, `PTY spawn failed: ${err.message}`)
+    return
+  }
+  // At once: a phone's connection that drops (reset) during the history read below must not leave its client running
+  const detach = () => { try { ptyProcess.kill() } catch { /* already gone */ } }
+  ws.on('close', detach)
+  ws.on('error', detach)
+  if (ws.readyState !== 1) { detach(); return }
+  trackSessionActivity(sessionName)
+  console.log(`[PTY] ${sessionName}: own client (noResize) at ${size.cols}x${size.rows}`)
+  ws.send(JSON.stringify({ type: 'fixed-size', ...size }))
+  ws.send(JSON.stringify({ type: 'server-caps', tmuxScroll: false }))
+  let live = false
+  ptyProcess.onData((data) => { if (live && ws.readyState === 1) { try { ws.send(data) } catch { /* gone */ } } })
+  // tmux before 3.2 refuses ignore-size: the attach exits at once
+  ptyProcess.onExit(() => { if (ws.readyState === 1) ws.close(1000, 'PTY exited (noResize needs tmux 3.2 or later)') })
+  // History first, then live output; the attach redraw in between is dropped (the history has that screen)
+  const history = await tmuxRt.captureHistoryAsync(sessionName, 5000, { ...onSocket, timeout: 3000 }).catch(() => '')
+  if (ws.readyState !== 1) { detach(); return }
+  if (history && history.trim()) ws.send(history.replace(/\n/g, '\r\n'))
+  setTimeout(() => { live = true; if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'history-complete' })) }, 150)
+  ws.on('message', (data) => {
+    const text = data.toString()
+    const frame = protocolFrame(text)
+    if (frame) {
+      if (frame.type === 'ping' && ws.readyState === 1) ws.send(JSON.stringify({ type: 'pong' }))
+      return // resize and everything else: dropped, never typed
+    }
+    try { ptyProcess.write(text) } catch { /* exited */ }
+  })
+}
+
+function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', trackActivity = false, upstreamHeaders = undefined, noChat = null) {
     const MAX_RETRIES = 5
     const RETRY_DELAYS = [500, 1000, 2000, 3000, 5000] // Exponential backoff
     let retryCount = 0
@@ -2400,6 +2454,7 @@ async function startServer(handleRequest) {
           if (query.cols) forwardParams.push(`cols=${query.cols}`)
           if (query.rows) forwardParams.push(`rows=${query.rows}`)
           if (query.socket) forwardParams.push(`socket=${encodeURIComponent(query.socket)}`)
+          if (query.noResize === '1') forwardParams.push('noResize=1') // F156
           const extraParams = forwardParams.length > 0 ? `&${forwardParams.join('&')}` : ''
           console.log(`🌐 [REMOTE] Routing ${sessionName} to host ${host.id} (${host.url})`)
           handleRemoteWorker(ws, sessionName, host.url, extraParams, false, hostAuthHeaders(host))
@@ -2444,6 +2499,7 @@ async function startServer(handleRequest) {
         if (query.cols) cloudParams.push(`cols=${query.cols}`)
         if (query.rows) cloudParams.push(`rows=${query.rows}`)
         if (query.socket) cloudParams.push(`socket=${encodeURIComponent(query.socket)}`)
+        if (query.noResize === '1') cloudParams.push('noResize=1') // F156: the agent server gives it its own client
         const cloudExtraParams = cloudParams.length > 0 ? `&${cloudParams.join('&')}` : ''
         // The agent's bearer on the upstream socket, never logged or sent to the client. A remote agent (another
         // machine): lib/remote-agent-client.ts checks the stored record again (same origin as apiUrl, no metadata
@@ -2474,6 +2530,12 @@ async function startServer(handleRequest) {
     } catch (error) {
       console.error('☁️  [CLOUD] Error routing to cloud agent:', error)
       ws.close(1011, 'Cloud agent routing error')
+      return
+    }
+
+    // F156: noResize=1 (a phone) never shares the PTY below: its own tmux client, attached with ignore-size
+    if (query.noResize === '1') {
+      await attachOwnTerminal(ws, sessionName, socketPath)
       return
     }
 

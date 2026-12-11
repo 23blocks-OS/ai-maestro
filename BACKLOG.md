@@ -219,6 +219,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B055** — [A message notice is typed into the line a person is writing](./backlog/B055-notice-typed-into-a-persons-line.md) — `Completed` (docs/DESIGN-TYPING-GUARD.md)
 - **B056** — [A background task holds an agent's messages back](./backlog/B056-background-task-holds-messages.md) — `Completed`
 - **B057** — [A long message loses its start](./backlog/B057-long-message-loses-its-start.md) — `Completed`
+- **B058** — [A remote agent's terminal does not know its size](./backlog/B058-remote-agent-terminal-size.md) — `Completed`
 
 ## Unfiled
 

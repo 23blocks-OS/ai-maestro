@@ -535,3 +535,18 @@ test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !h
   assert.deepEqual(await res.json(), { stopped: true })
   assert.equal((await (await get('/api/status')).json()).session, false)
 })
+
+test('a terminal opens at the size in its URL, and says when its history is complete (B058)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  await post('/api/wake', { program: 'none' })
+  const WebSocket = require('ws')
+  const ws = new WebSocket(`${base.replace('http', 'ws')}/term?name=${SESSION}&cols=133&rows=41`, { headers: auth })
+  const frames = []
+  await new Promise((resolve, reject) => {
+    ws.on('error', reject)
+    ws.on('message', (m) => { frames.push(m.toString()); if (frames.at(-1).includes('history-complete')) resolve() })
+  })
+  assert.equal(T(['display-message', '-p', '-t', SESSION, '#{window_width}']).trim(), '133')
+  assert.equal(JSON.parse(frames[0]).type, 'connected')
+  assert.ok(!frames.some((f) => /[^\r]\n/.test(f)), 'line breaks are CRLF: the browser terminal does not convert them')
+  ws.close()
+})

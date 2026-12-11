@@ -113,7 +113,7 @@ describe('projects', () => {
     const p = project()
     card(p.id)
     const waiting = card(p.id).id
-    updateProjectTask(p.id, waiting, { status: 'waiting', waitingOn: 'juan' })
+    updateProjectTask(p.id, waiting, { status: 'waiting', waitingOn: 'operator' })
     expect((listProjects().data as any).projects[0].counts).toEqual({ open: 2, waiting: 1, total: 2 })
   })
 })
@@ -144,10 +144,10 @@ describe('project cards', () => {
     const c = card(p.id).id
     expect(updateProjectTask(p.id, c, { urgent: true, important: true }).status).toBe(200)
     expect(updateProjectTask(p.id, c, { status: 'waiting' }).status).toBe(400)
-    expect(updateProjectTask(p.id, c, { status: 'waiting', waitingOn: 'juan' }).status).toBe(200)
+    expect(updateProjectTask(p.id, c, { status: 'waiting', waitingOn: 'operator' }).status).toBe(200)
     expect(updateProjectTask(p.id, c, { urgent: 'x' as any }).status).toBe(400)
     const t = (listProjectTasks(p.id).data as any).tasks[0]
-    expect(t).toMatchObject({ quadrant: 'q1', status: 'waiting', waitingOn: 'juan', scope: 'project', projectName: 'Consent banner', hostId: 'self-host' })
+    expect(t).toMatchObject({ quadrant: 'q1', status: 'waiting', waitingOn: 'operator', scope: 'project', projectName: 'Consent banner', hostId: 'self-host' })
   })
 
   it('a card can be blocked by another card of the same project, and a card cannot block itself', () => {
@@ -204,9 +204,9 @@ describe('project cards', () => {
     const a = card(p.id, { assigneeAgentId: 'remote-agent' }).id
     card(p.id, { assigneeAgentId: 'remote-agent' })
     const b = card(p.id, { assigneeAgentId: 'remote-agent' }).id
-    updateProjectTask(p.id, a, { status: 'waiting', waitingOn: 'juan' })
+    updateProjectTask(p.id, a, { status: 'waiting', waitingOn: 'operator' })
     updateProjectTask(p.id, b, { status: 'completed' })
-    expect((getTaskSummary().data as any).agents['remote-agent']).toEqual({ open: 2, waiting: 1, waitingOnJuan: 1 })
+    expect((getTaskSummary().data as any).agents['remote-agent']).toEqual({ open: 2, waiting: 1, waitingOnOperator: 1 })
   })
 })
 

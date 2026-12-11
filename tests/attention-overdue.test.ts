@@ -44,7 +44,7 @@ describe('overdue cards on the attention page', () => {
     const items = buildAttention({
       agents,
       cards: [
-        card({ id: 'w', status: 'waiting', waitingOn: 'juan', waitingNote: 'copy please', due: '2026-10-18', updatedAt: ago(30) }),
+        card({ id: 'w', status: 'waiting', waitingOn: 'operator', waitingNote: 'copy please', due: '2026-10-18', updatedAt: ago(30) }),
         card({ id: 'r', status: 'review', due: '2026-10-20', updatedAt: ago(60 * 24 * 5) }),
       ],
     }, NOW)
@@ -69,7 +69,7 @@ describe('overdue cards on the attention page', () => {
       cards: [
         card({ id: 'late3', subject: 'Three days late', due: '2026-10-17' }),
         card({ id: 'late1', subject: 'One day late', due: '2026-10-20', agentId: 'a2' }),
-        card({ id: 'w', status: 'waiting', waitingOn: 'juan', agentId: 'a2', updatedAt: ago(60 * 24 * 2) }),
+        card({ id: 'w', status: 'waiting', waitingOn: 'operator', agentId: 'a2', updatedAt: ago(60 * 24 * 2) }),
       ],
     }, NOW)
     expect(items.map(i => i.key)).toEqual(['card:late3', 'card:w', 'card:late1', 'agent:a1'])

@@ -26,10 +26,10 @@ import {
 import { parseKindAndOrigin } from '@/lib/task-origin'
 import { parseDueInput, parseOwnersInput, isCoOwner, parseResult } from '@/lib/task-due'
 import { coOwnedBy, type CoOwnedCard } from '@/lib/board-feed'
-import { quadrantOf, type Quadrant, type Task, type TaskComment, type TaskScope, type TaskStatus, type TaskWithDeps, type WaitingOn } from '@/types/task'
+import { normalWaitingOn, quadrantOf, type Quadrant, type Task, type TaskComment, type TaskScope, type TaskStatus, type TaskWithDeps, type WaitingOn } from '@/types/task'
 
 const STATUSES: TaskStatus[] = ['backlog', 'pending', 'in_progress', 'review', 'waiting', 'completed']
-const WAITING_FIXED = ['juan', 'outside', 'hold']
+const WAITING_FIXED = ['operator', 'outside', 'hold']
 const MAX_TEXT = 4000
 
 export interface TaskParams {
@@ -93,16 +93,16 @@ function assigneeOk(scope: TaskScope, id: string): boolean {
 const WAITING_AGENT = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,99}$/
 
 /**
- * A card waiting must say what on: juan, outside, hold, or an agent (id or name). The agent is
+ * A card waiting must say what on: operator, outside, hold, or an agent (id or name). The agent is
  * NOT looked up: this host's registry knows only its own agents, and most waits are on an agent
  * on another host. It is shown as given; the dashboard resolves ids to names when it can.
  */
 function checkWaiting(status: string | undefined, waitingOn: string | undefined, existing?: Task): ServiceResult<never> | null {
   const effective = status ?? existing?.status
   if (effective !== 'waiting') return null
-  const on = waitingOn ?? existing?.waitingOn
-  if (!on) return invalidField('waitingOn', 'A waiting card needs waitingOn: juan, outside, hold, or an agent id or name')
-  if (!WAITING_FIXED.includes(on) && !WAITING_AGENT.test(on)) return invalidField('waitingOn', 'waitingOn must be juan, outside, hold, or an agent id or name (letters, digits, . _ @ -)')
+  const on = normalWaitingOn(waitingOn ?? existing?.waitingOn)
+  if (!on) return invalidField('waitingOn', 'A waiting card needs waitingOn: operator, outside, hold, or an agent id or name')
+  if (!WAITING_FIXED.includes(on) && !WAITING_AGENT.test(on)) return invalidField('waitingOn', 'waitingOn must be operator, outside, hold, or an agent id or name (letters, digits, . _ @ -)')
   return null
 }
 
@@ -203,7 +203,7 @@ export function listAgentTasks(agentId: string, filter: { status?: string; waiti
   if (filter.quadrant && !QUADRANT_FILTERS.includes(filter.quadrant)) return invalidField('quadrant', `quadrant must be one of ${QUADRANT_FILTERS.join(', ')}`)
   let tasks = resolved(loadScopeTasks(agentScope(agentId)))
   if (filter.status) tasks = tasks.filter(t => t.status === filter.status)
-  if (filter.waitingOn) tasks = tasks.filter(t => t.status === 'waiting' && t.waitingOn === filter.waitingOn)
+  if (filter.waitingOn) tasks = tasks.filter(t => t.status === 'waiting' && t.waitingOn === normalWaitingOn(filter.waitingOn))
   tasks = byQuadrant(tasks, filter.quadrant)
   return { data: { tasks }, status: 200 }
 }
@@ -218,7 +218,7 @@ export interface OpenCard extends TaskWithDeps {
 
 /**
  * Open (not completed) cards across every agent and team on this host: the one read the mesh-wide
- * Matrix and the "Waiting on Juan" filter fan out over. Each host answers for what it holds.
+ * Matrix and the "Waiting on you" filter fan out over. Each host answers for what it holds.
  */
 export function getOpenTasks(filter: { quadrant?: string; waitingOn?: string; agent?: string } = {}): ServiceResult<{ cards: OpenCard[] }> {
   if (filter.quadrant && !QUADRANT_FILTERS.includes(filter.quadrant)) return invalidField('quadrant', `quadrant must be one of ${QUADRANT_FILTERS.join(', ')}`)
@@ -248,7 +248,7 @@ export function getOpenTasks(filter: { quadrant?: string; waitingOn?: string; ag
     }
   }
   let out = byQuadrant(cards, filter.quadrant)
-  if (filter.waitingOn) out = out.filter(c => c.status === 'waiting' && c.waitingOn === filter.waitingOn)
+  if (filter.waitingOn) out = out.filter(c => c.status === 'waiting' && c.waitingOn === normalWaitingOn(filter.waitingOn))
   // The primary assignee or a co-owner (by id or name); a card is still listed once
   const who = filter.agent
   if (who) {
@@ -305,7 +305,7 @@ export function createInScope(scope: TaskScope, params: TaskParams, guard?: () =
     const wantsPlace = params.urgent !== undefined || params.important !== undefined
     if (wantsStatus || wantsPlace) {
       const r = updateScopeTask(scope, task.id, {
-        ...(wantsStatus && { status: params.status as TaskStatus, waitingOn: params.waitingOn as WaitingOn | undefined, waitingNote: params.waitingNote }),
+        ...(wantsStatus && { status: params.status as TaskStatus, waitingOn: normalWaitingOn(params.waitingOn) as WaitingOn | undefined, waitingNote: params.waitingNote }),
         urgent: params.urgent, important: params.important,
       })
       return { data: { task: r.task || task }, status: 201 }
@@ -358,7 +358,7 @@ export function updateInScope(scope: TaskScope, taskId: string, params: TaskPara
       assigneeAgentId: params.assigneeAgentId,
       blockedBy: params.blockedBy,
       priority: params.priority,
-      waitingOn: params.waitingOn as WaitingOn | undefined,
+      waitingOn: normalWaitingOn(params.waitingOn) as WaitingOn | undefined,
       waitingNote: params.waitingNote,
       urgent: params.urgent,
       important: params.important,
@@ -536,18 +536,18 @@ export async function retryTeamTaskComment(teamId: string, taskId: string, comme
 
 // ── Summary for the agent list ──────────────────────────────────────────────
 
-export interface TaskCounts { open: number; waiting: number; waitingOnJuan: number }
+export interface TaskCounts { open: number; waiting: number; waitingOnOperator: number }
 
 /** Open cards per agent on this host (own cards + team cards assigned to it): one call for the whole list. */
 export function getTaskSummary(): ServiceResult<{ agents: Record<string, TaskCounts> }> {
   const out: Record<string, TaskCounts> = {}
   const add = (agentId: string | null | undefined, t: Task) => {
     if (!agentId || t.status === 'completed' || t.status === 'backlog') return
-    const c = out[agentId] || (out[agentId] = { open: 0, waiting: 0, waitingOnJuan: 0 })
+    const c = out[agentId] || (out[agentId] = { open: 0, waiting: 0, waitingOnOperator: 0 })
     c.open += 1
     if (t.status === 'waiting') {
       c.waiting += 1
-      if (t.waitingOn === 'juan') c.waitingOnJuan += 1
+      if (t.waitingOn === 'operator') c.waitingOnOperator += 1
     }
   }
   for (const a of loadAgents()) {

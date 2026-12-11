@@ -1,6 +1,6 @@
 /**
  * GET /api/tasks — every open card on this host, across its agents and teams
- * (?quadrant=q1|q2|q3|q4|unplaced, ?waitingOn=juan, ?agent=<id or name>).
+ * (?quadrant=q1|q2|q3|q4|unplaced, ?waitingOn=operator, ?agent=<id or name>).
  * The mesh-wide Matrix fans out over every host's answer to this.
  */
 

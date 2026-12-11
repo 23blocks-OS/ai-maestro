@@ -11,6 +11,7 @@
  * "Shown, not enforced": an organization is a label. It does not restrict who can read what.
  */
 
+import { isWaitingOnOperator } from '@/types/task'
 import type { OrganizationRecord } from '@/types/org'
 
 /** Where agents and cards with no organization of their own are shown, until a default is chosen */
@@ -288,7 +289,7 @@ export function buildOrganizations(
       waiting: o.cards.filter(c => c.status === 'waiting').length,
       blocked: o.cards.filter(c => c.isBlocked).length,
       projects: o.projects.length,
-      waitingOnOperator: o.cards.filter(c => c.status === 'waiting' && c.waitingOn === 'juan').length,
+      waitingOnOperator: o.cards.filter(c => c.status === 'waiting' && isWaitingOnOperator(c.waitingOn)).length,
     }
   }
 

@@ -166,7 +166,7 @@ export async function load(io: IO, option: unknown, apiOption: unknown): Promise
 export function summarize(list: Card[]): Summary {
   const open = list.filter(c => c.status !== 'completed' && c.status !== 'backlog')
   if (open.length === 0) return { open: 0, waitingOnMe: 0 }
-  return { open: open.length, waitingOnMe: open.filter(c => c.status === 'waiting' && c.waitingOn === 'juan').length }
+  return { open: open.length, waitingOnMe: open.filter(c => c.status === 'waiting' && (c.waitingOn === 'operator' || c.waitingOn === 'juan')).length }
 }
 
 export function statusText(s: Summary): string | undefined {
@@ -180,7 +180,7 @@ const COLUMNS: Array<[string, string]> = [
 
 function waitingLabel(c: Card): string {
   const on = c.waitingOn
-  const base = !on ? 'waiting' : on === 'juan' ? 'waiting on you' : on === 'outside' ? 'waiting on someone outside' : on === 'hold' ? 'on hold' : `waiting on ${clean(on, 40)}`
+  const base = !on ? 'waiting' : on === 'operator' || on === 'juan' ? 'waiting on you' : on === 'outside' ? 'waiting on someone outside' : on === 'hold' ? 'on hold' : `waiting on ${clean(on, 40)}`
   return c.waitingNote ? `${base}: ${clean(c.waitingNote, 80)}` : base
 }
 

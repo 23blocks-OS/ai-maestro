@@ -19,7 +19,7 @@ export default function WaitingFields({
         className="w-full text-[11px] bg-gray-800/50 text-gray-300 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-gray-600"
         aria-label="Waiting on"
       >
-        <option value="juan">Waiting on you</option>
+        <option value="operator">Waiting on you</option>
         <option value="outside">Waiting on someone outside</option>
         <option value="hold">On hold</option>
         {agents.length > 0 && (

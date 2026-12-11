@@ -9,7 +9,19 @@
 export type TaskStatus = 'backlog' | 'pending' | 'in_progress' | 'review' | 'waiting' | 'completed'
 
 /** Who a `waiting` card waits on: the operator, another agent (by id), someone outside, or "hold" (paused on purpose). */
-export type WaitingOn = 'juan' | 'outside' | 'hold' | (string & {})
+export type WaitingOn = 'operator' | 'outside' | 'hold' | (string & {})
+
+/** The operator's value was `juan` before 0.107.92: old cards, clients and hosts still say it */
+export const OLD_OPERATOR = 'juan'
+
+export function isWaitingOnOperator(on: string | null | undefined): boolean {
+  return on === 'operator' || on === OLD_OPERATOR
+}
+
+/** `juan` becomes `operator`; everything else is returned as given */
+export function normalWaitingOn<T extends string | null | undefined>(on: T): T | 'operator' {
+  return on === OLD_OPERATOR ? 'operator' : on
+}
 
 /** Eisenhower quadrants: urgent + important = q1 (do first), important only = q2 (schedule), urgent only = q3 (delegate), neither = q4 (delete) */
 export type Quadrant = 'q1' | 'q2' | 'q3' | 'q4'

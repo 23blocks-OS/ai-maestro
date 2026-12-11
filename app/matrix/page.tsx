@@ -11,7 +11,7 @@ import TaskDetailModal from '@/components/matrix/TaskDetailModal'
 import { VersionChecker } from '@/components/VersionChecker'
 import { commentOnCard, deleteCard, patchCard, retryCardComment } from '@/lib/task-client'
 import { cardMatchesAgent } from '@/lib/card-agent-filter'
-import { QUADRANTS, type Quadrant } from '@/types/task'
+import { QUADRANTS, isWaitingOnOperator, type Quadrant } from '@/types/task'
 
 /**
  * The Eisenhower matrix of every agent on every host: what matters now, across the whole mesh.
@@ -38,7 +38,7 @@ export default function MatrixPage() {
   // The agent filter matches the primary assignee or a co-owner; each card is listed once
   const shown = cards.filter(c =>
     cardMatchesAgent(c, agentFilter, namesById) &&
-    (!onlyWaitingOnMe || (c.status === 'waiting' && c.waitingOn === 'juan'))
+    (!onlyWaitingOnMe || (c.status === 'waiting' && isWaitingOnOperator(c.waitingOn)))
   )
   const selected = selectedId ? shown.find(c => c.id === selectedId) || null : null
 

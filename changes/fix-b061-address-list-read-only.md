@@ -1,0 +1,2 @@
+### Changed
+- **An agent's address list is read-only** (B061, step 5) — `GET /api/agents/{id}/amp/addresses` lists the addresses the agent really answers to (its AMP registrations). Addresses stored there before are shown apart, under `stored`: messages never reached them. Adding, changing or removing one answers `410`. A second address on the same provider waits for the AMP spec. The unused address editor is removed.

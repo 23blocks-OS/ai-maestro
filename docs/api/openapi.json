@@ -4178,7 +4178,7 @@
     "tags": [
      "Messages"
     ],
-    "summary": "List the agent's AMP addresses",
+    "summary": "List the addresses the agent answers to (old stored ones under stored, read-only)",
     "responses": {
      "200": {
       "description": "Addresses",
@@ -4299,8 +4299,8 @@
     "tags": [
      "Messages"
     ],
-    "summary": "Add an AMP address to the agent",
-    "description": "An address the agent already has is updated.",
+    "summary": "Answers 410: AMP addresses are read-only (B061)",
+    "description": "An agent answers to the addresses of its AMP registrations, listed by GET. A second address on the same provider waits for the AMP spec.",
     "requestBody": {
      "required": true,
      "content": {
@@ -4632,8 +4632,8 @@
     "tags": [
      "Messages"
     ],
-    "summary": "Change one of the agent's AMP addresses",
-    "description": "primary: true makes the others not primary.",
+    "summary": "Answers 410: AMP addresses are read-only (B061)",
+    "description": "An agent answers to the addresses of its AMP registrations, listed by GET. A second address on the same provider waits for the AMP spec.",
     "requestBody": {
      "required": true,
      "content": {
@@ -4778,7 +4778,7 @@
     "tags": [
      "Messages"
     ],
-    "summary": "Remove one of the agent's AMP addresses",
+    "summary": "Answers 410: AMP addresses are read-only (B061)",
     "responses": {
      "200": {
       "description": "The addresses left",

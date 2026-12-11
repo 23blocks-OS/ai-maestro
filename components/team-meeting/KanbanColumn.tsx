@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import type { TaskWithDeps, TaskStatus } from '@/types/task'
 import KanbanCard from './KanbanCard'
+import { useT } from '@/lib/i18n'
 
 interface ColumnConfig {
   status: TaskStatus
@@ -21,6 +22,7 @@ interface KanbanColumnProps {
 }
 
 export default function KanbanColumn({ config, tasks, onDrop, onSelectTask, onQuickAdd }: KanbanColumnProps) {
+  const t = useT()
   const [isDragOver, setIsDragOver] = useState(false)
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -61,7 +63,7 @@ export default function KanbanColumn({ config, tasks, onDrop, onSelectTask, onQu
       <div className="flex items-center gap-2 px-3 py-2.5 border-b border-gray-800/50">
         <span className={`w-2 h-2 rounded-full ${config.dotColor}`} />
         <Icon className="w-3.5 h-3.5 text-gray-400" />
-        <span className="text-xs font-medium text-gray-300">{config.label}</span>
+        <span className="text-xs font-medium text-gray-300">{t(config.label)}</span>
         <span className="text-[10px] text-gray-600 bg-gray-800/80 rounded-full px-1.5 min-w-[18px] text-center">
           {tasks.length}
         </span>
@@ -75,7 +77,7 @@ export default function KanbanColumn({ config, tasks, onDrop, onSelectTask, onQu
 
         {tasks.length === 0 && (
           <div className="flex items-center justify-center h-16 text-[10px] text-gray-700">
-            No tasks
+            {t('No tasks')}
           </div>
         )}
       </div>
@@ -87,7 +89,7 @@ export default function KanbanColumn({ config, tasks, onDrop, onSelectTask, onQu
           className="flex items-center gap-1 mx-2 mb-2 px-2 py-1.5 rounded-lg text-[11px] text-gray-600 hover:text-gray-400 hover:bg-gray-800/60 transition-colors"
         >
           <Plus className="w-3 h-3" />
-          Add task
+          {t('Add task')}
         </button>
       )}
     </div>

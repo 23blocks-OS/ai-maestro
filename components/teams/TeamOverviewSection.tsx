@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Users, Save, X, Plus, Trash2, ListTodo, FileText, Clock } from 'lucide-react'
 import type { Team } from '@/types/team'
 import type { AgentView as Agent } from '@/types/agent'
+import { useT, getT } from '@/lib/i18n'
 
 interface TeamOverviewSectionProps {
   team: Team
@@ -14,6 +15,7 @@ interface TeamOverviewSectionProps {
 }
 
 export default function TeamOverviewSection({ team, agents, taskCount, docCount, onUpdateTeam }: TeamOverviewSectionProps) {
+  const t = useT()
   const [editingName, setEditingName] = useState(false)
   const [editingDesc, setEditingDesc] = useState(false)
   const [name, setName] = useState(team.name)
@@ -69,7 +71,7 @@ export default function TeamOverviewSection({ team, agents, taskCount, docCount,
           <h1
             className="text-2xl font-bold text-white cursor-pointer hover:text-emerald-400 transition-colors"
             onClick={() => setEditingName(true)}
-            title="Click to edit"
+            title={t('Click to edit')}
           >
             {team.name}
           </h1>
@@ -78,7 +80,7 @@ export default function TeamOverviewSection({ team, agents, taskCount, docCount,
 
       {/* Description */}
       <div className="mb-8">
-        <label className="text-xs text-gray-500 uppercase tracking-wider mb-1 block">Description</label>
+        <label className="text-xs text-gray-500 uppercase tracking-wider mb-1 block">{t('Description')}</label>
         {editingDesc ? (
           <div className="flex flex-col gap-2">
             <textarea
@@ -89,17 +91,17 @@ export default function TeamOverviewSection({ team, agents, taskCount, docCount,
               autoFocus
             />
             <div className="flex gap-2">
-              <button onClick={handleSaveDesc} className="text-xs px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition-colors">Save</button>
-              <button onClick={() => { setDescription(team.description || ''); setEditingDesc(false) }} className="text-xs px-3 py-1 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded transition-colors">Cancel</button>
+              <button onClick={handleSaveDesc} className="text-xs px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition-colors">{t('Save')}</button>
+              <button onClick={() => { setDescription(team.description || ''); setEditingDesc(false) }} className="text-xs px-3 py-1 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded transition-colors">{t('Cancel')}</button>
             </div>
           </div>
         ) : (
           <p
             className="text-sm text-gray-400 cursor-pointer hover:text-gray-300 transition-colors"
             onClick={() => setEditingDesc(true)}
-            title="Click to edit"
+            title={t('Click to edit')}
           >
-            {team.description || 'No description. Click to add one.'}
+            {team.description || t('No description. Click to add one.')}
           </p>
         )}
       </div>
@@ -109,26 +111,24 @@ export default function TeamOverviewSection({ team, agents, taskCount, docCount,
         <div className="bg-gray-800/50 border border-gray-700/50 rounded-lg p-4">
           <div className="flex items-center gap-2 text-gray-400 mb-1">
             <ListTodo className="w-4 h-4" />
-            <span className="text-xs">Tasks</span>
+            <span className="text-xs">{t('Tasks')}</span>
           </div>
           <p className="text-2xl font-bold text-white">{taskCount}</p>
         </div>
         <div className="bg-gray-800/50 border border-gray-700/50 rounded-lg p-4">
           <div className="flex items-center gap-2 text-gray-400 mb-1">
             <FileText className="w-4 h-4" />
-            <span className="text-xs">Documents</span>
+            <span className="text-xs">{t('Documents')}</span>
           </div>
           <p className="text-2xl font-bold text-white">{docCount}</p>
         </div>
         <div className="bg-gray-800/50 border border-gray-700/50 rounded-lg p-4">
           <div className="flex items-center gap-2 text-gray-400 mb-1">
             <Clock className="w-4 h-4" />
-            <span className="text-xs">Last Meeting</span>
+            <span className="text-xs">{t('Last Meeting')}</span>
           </div>
           <p className="text-sm font-medium text-white">
-            {team.lastMeetingAt
-              ? new Date(team.lastMeetingAt).toLocaleDateString()
-              : 'Never'}
+            {team.lastMeetingAt ? new Date(team.lastMeetingAt).toLocaleDateString(getT().locale()) : t('Never')}
           </p>
         </div>
       </div>
@@ -138,14 +138,14 @@ export default function TeamOverviewSection({ team, agents, taskCount, docCount,
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-gray-400" />
-            <h3 className="text-sm font-medium text-white">Agents ({teamAgents.length})</h3>
+            <h3 className="text-sm font-medium text-white">{t('Agents ({n})', { n: teamAgents.length })}</h3>
           </div>
           <button
             onClick={() => setShowAddAgent(!showAddAgent)}
             className="text-xs px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition-colors flex items-center gap-1"
           >
             <Plus className="w-3 h-3" />
-            Add Agent
+            {t('Add Agent')}
           </button>
         </div>
 
@@ -153,7 +153,7 @@ export default function TeamOverviewSection({ team, agents, taskCount, docCount,
         {showAddAgent && (
           <div className="mb-3 bg-gray-800 border border-gray-700 rounded-lg p-2 max-h-48 overflow-y-auto">
             {availableAgents.length === 0 ? (
-              <p className="text-xs text-gray-500 px-2 py-1">No available agents to add</p>
+              <p className="text-xs text-gray-500 px-2 py-1">{t('No available agents to add')}</p>
             ) : (
               availableAgents.map(agent => (
                 <button
@@ -174,7 +174,7 @@ export default function TeamOverviewSection({ team, agents, taskCount, docCount,
         {/* Agent list */}
         <div className="space-y-1">
           {teamAgents.length === 0 ? (
-            <p className="text-sm text-gray-500 py-4 text-center">No agents in this team yet</p>
+            <p className="text-sm text-gray-500 py-4 text-center">{t('No agents in this team yet')}</p>
           ) : (
             teamAgents.map(agent => (
               <div
@@ -186,12 +186,12 @@ export default function TeamOverviewSection({ team, agents, taskCount, docCount,
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-gray-200 truncate">{agent.label || agent.name || agent.id.slice(0, 8)}</p>
-                  <p className="text-xs text-gray-500 truncate">{agent.session?.status === 'online' ? 'Online' : 'Offline'}</p>
+                  <p className="text-xs text-gray-500 truncate">{agent.session?.status === 'online' ? t('Online') : t('Offline')}</p>
                 </div>
                 <button
                   onClick={() => handleRemoveAgent(agent.id)}
                   className="p-1 rounded hover:bg-red-900/30 text-gray-600 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"
-                  title="Remove from team"
+                  title={t('Remove from team')}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

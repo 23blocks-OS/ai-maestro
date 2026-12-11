@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import type { EmailAddress } from '@/types/agent'
 import EmailAddressDialog from './EmailAddressDialog'
+import { useT } from '@/lib/i18n'
 
 interface EmailAddressesSectionProps {
   agentId: string
@@ -21,6 +22,7 @@ export default function EmailAddressesSection({
   isExpanded,
   onToggle
 }: EmailAddressesSectionProps) {
+  const t = useT()
   const baseUrl = hostUrl || ''
   const [addresses, setAddresses] = useState<EmailAddress[]>([])
   const [loading, setLoading] = useState(false)
@@ -39,10 +41,10 @@ export default function EmailAddressesSection({
         setAddresses(data.addresses || [])
       } else {
         const err = await response.json()
-        setError(err.error || 'Failed to load email addresses')
+        setError(err.error || t('Failed to load email addresses'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     } finally {
       setLoading(false)
     }
@@ -71,7 +73,7 @@ export default function EmailAddressesSection({
       setAddresses(data.addresses || [])
     } else {
       const err = await response.json()
-      throw new Error(err.error || err.message || 'Failed to add email address')
+      throw new Error(err.error || err.message || t('Failed to add email address'))
     }
   }
 
@@ -91,10 +93,10 @@ export default function EmailAddressesSection({
         setAddresses(data.addresses || [])
       } else {
         const err = await response.json()
-        setError(err.error || 'Failed to remove email address')
+        setError(err.error || t('Failed to remove email address'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     } finally {
       setSaving(false)
     }
@@ -120,10 +122,10 @@ export default function EmailAddressesSection({
         setAddresses(data.addresses || [])
       } else {
         const err = await response.json()
-        setError(err.error || 'Failed to update email address')
+        setError(err.error || t('Failed to update email address'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     } finally {
       setSaving(false)
     }
@@ -142,7 +144,7 @@ export default function EmailAddressesSection({
           <ChevronRight className="w-4 h-4" />
         )}
         <Mail className="w-4 h-4" />
-        Email Addresses
+        {t('Email Addresses')}
         {addresses.length > 0 && (
           <span className="ml-1 px-1.5 py-0.5 text-xs bg-purple-500/20 text-purple-400 rounded">
             {addresses.length}
@@ -170,7 +172,7 @@ export default function EmailAddressesSection({
           {loading ? (
             <div className="flex items-center gap-2 text-gray-400 text-sm p-4 bg-gray-800/50 rounded-lg">
               <RefreshCw className="w-4 h-4 animate-spin" />
-              Loading email addresses...
+              {t('Loading email addresses...')}
             </div>
           ) : addresses.length === 0 ? (
             /* Empty state */
@@ -180,9 +182,9 @@ export default function EmailAddressesSection({
                   <Mail className="w-5 h-5 text-purple-400" />
                 </div>
                 <div>
-                  <p className="text-sm text-gray-300 font-medium">No email addresses</p>
+                  <p className="text-sm text-gray-300 font-medium">{t('No email addresses')}</p>
                   <p className="text-xs text-gray-500">
-                    Add email addresses for external communication
+                    {t('Add email addresses for external communication')}
                   </p>
                 </div>
               </div>
@@ -191,7 +193,7 @@ export default function EmailAddressesSection({
                 className="flex items-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-sm font-medium transition-all"
               >
                 <Plus className="w-4 h-4" />
-                Add Email Address
+                {t('Add Email Address')}
               </button>
             </div>
           ) : (
@@ -221,7 +223,7 @@ export default function EmailAddressesSection({
                         </span>
                         {addr.primary && (
                           <span className="px-1.5 py-0.5 text-xs bg-yellow-500/20 text-yellow-400 rounded">
-                            primary
+                            {t('primary')}
                           </span>
                         )}
                       </div>
@@ -238,7 +240,7 @@ export default function EmailAddressesSection({
                           onClick={() => handleSetPrimary(addr.address)}
                           disabled={saving}
                           className="p-2 rounded-lg hover:bg-gray-700 text-gray-400 hover:text-yellow-400 transition-all"
-                          title="Set as primary"
+                          title={t('Set as primary')}
                         >
                           <StarOff className="w-4 h-4" />
                         </button>
@@ -247,7 +249,7 @@ export default function EmailAddressesSection({
                         onClick={() => handleRemoveAddress(addr.address)}
                         disabled={saving}
                         className="p-2 rounded-lg hover:bg-gray-700 text-gray-400 hover:text-red-400 transition-all"
-                        title="Remove email"
+                        title={t('Remove email')}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -263,13 +265,13 @@ export default function EmailAddressesSection({
                   className="flex items-center gap-2 px-4 py-2 border border-dashed border-gray-600 rounded-lg text-sm text-gray-400 hover:border-purple-500 hover:text-purple-400 transition-all w-full justify-center"
                 >
                   <Plus className="w-4 h-4" />
-                  Add Email Address
+                  {t('Add Email Address')}
                 </button>
               )}
 
               {addresses.length >= 10 && (
                 <p className="text-xs text-gray-500 text-center">
-                  Maximum of 10 email addresses reached
+                  {t('Maximum of 10 email addresses reached')}
                 </p>
               )}
             </>

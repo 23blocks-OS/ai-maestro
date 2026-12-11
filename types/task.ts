@@ -6,6 +6,7 @@
  * Tasks support dependency chains with auto-unblocking when dependencies complete.
  */
 
+import { msg } from '@/lib/i18n/languages'
 export type TaskStatus = 'backlog' | 'pending' | 'in_progress' | 'review' | 'waiting' | 'completed'
 
 /** Who a `waiting` card waits on: the operator, another agent (by id), someone outside, or "hold" (paused on purpose). */
@@ -27,10 +28,10 @@ export function normalWaitingOn<T extends string | null | undefined>(on: T): T |
 export type Quadrant = 'q1' | 'q2' | 'q3' | 'q4'
 
 export const QUADRANTS: Record<Quadrant, { label: string; urgent: boolean; important: boolean }> = {
-  q1: { label: 'Do first', urgent: true, important: true },
-  q2: { label: 'Schedule', urgent: false, important: true },
-  q3: { label: 'Delegate', urgent: true, important: false },
-  q4: { label: 'Delete', urgent: false, important: false },
+  q1: { label: msg('Do first'), urgent: true, important: true },
+  q2: { label: msg('Schedule'), urgent: false, important: true },
+  q3: { label: msg('Delegate'), urgent: true, important: false },
+  q4: { label: msg('Delete'), urgent: false, important: false },
 }
 
 /**

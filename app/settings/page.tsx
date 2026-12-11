@@ -17,15 +17,18 @@ import AgentTypesSection from '@/components/settings/AgentTypesSection'
 import ModulesSection from '@/components/settings/ModulesSection'
 import MemorySection from '@/components/settings/MemorySection'
 import TerminalSection from '@/components/settings/TerminalSection'
+import LanguageSection from '@/components/settings/LanguageSection'
 import VoiceSection from '@/components/settings/VoiceSection'
 import { VersionChecker } from '@/components/VersionChecker'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
+import { useT, rich } from '@/lib/i18n'
 
-const SECTIONS = ['hosts', 'accounts', 'doctor', 'approvals', 'domains', 'webhooks', 'memory', 'terminal', 'voice', 'help', 'about', 'onboarding', 'experiments', 'marketplace', 'agent-types', 'modules'] as const
+const SECTIONS = ['hosts', 'accounts', 'doctor', 'approvals', 'domains', 'webhooks', 'memory', 'terminal', 'language', 'voice', 'help', 'about', 'onboarding', 'experiments', 'marketplace', 'agent-types', 'modules'] as const
 type Section = typeof SECTIONS[number]
 
 export default function SettingsPage() {
+  const t = useT()
   const [activeSection, setActiveSection] = useState<Section>('hosts')
 
   // ?section=doctor opens a section directly (read once on mount; no Suspense needed)
@@ -44,7 +47,7 @@ export default function SettingsPage() {
             className="inline-flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back to Dashboard
+            {t('Back to Dashboard')}
           </Link>
         </div>
       </div>
@@ -65,6 +68,7 @@ export default function SettingsPage() {
           {activeSection === 'webhooks' && <WebhooksSection />}
           {activeSection === 'memory' && <MemorySection />}
           {activeSection === 'terminal' && <TerminalSection />}
+          {activeSection === 'language' && <LanguageSection />}
           {activeSection === 'voice' && <VoiceSection />}
           {activeSection === 'agent-types' && <AgentTypesSection />}
           {activeSection === 'modules' && <ModulesSection />}
@@ -80,28 +84,24 @@ export default function SettingsPage() {
       <footer className="border-t border-gray-800 bg-gray-950 px-4 py-2 flex-shrink-0">
         <div className="flex flex-col md:flex-row justify-between items-center gap-1 md:gap-0 md:h-5">
           <p className="text-xs md:text-sm text-white leading-none">
-            <VersionChecker /> • Made with <span className="text-red-500 text-lg inline-block scale-x-125">♥</span> in Boulder Colorado
+            <VersionChecker />{' '}{rich(t('• Made with {span} in Boulder Colorado'), { span: <span className="text-red-500 text-lg inline-block scale-x-125">♥</span> })}
           </p>
           <p className="text-xs md:text-sm text-white leading-none">
-            Concept by{' '}
-            <a
+            {rich(t('Concept by {a} @ {a2}. Coded by Claude'), { a: <a
               href="https://x.com/jkpelaez"
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-gray-300 transition-colors"
             >
               Juan Peláez
-            </a>{' '}
-            @{' '}
-            <a
+            </a>, a2: <a
               href="https://23blocks.com"
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-red-500 hover:text-red-400 transition-colors"
             >
               23blocks
-            </a>
-            . Coded by Claude
+            </a> })}
           </p>
         </div>
       </footer>

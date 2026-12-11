@@ -3,9 +3,11 @@
 import { useState } from 'react'
 import { SmilePlus } from 'lucide-react'
 import { REACTIONS, REACTION_EMOJIS, type Reaction, type ReactionEmoji } from '@/lib/chat-reactions'
+import { useT, getT } from '@/lib/i18n'
 
 function reactorName(r: Reaction): string {
-  return r.byKind === 'operator' ? 'You' : r.byName || r.by
+  const t = getT()
+  return r.byKind === 'operator' ? t('You') : r.byName || r.by
 }
 
 /** Reactions beside a message's copy icon, and the row of six to add one. Tapping your own takes it back. */
@@ -13,6 +15,7 @@ export default function ReactionBar({ reactions = [], onToggle }: {
   reactions?: Reaction[]
   onToggle: (emoji: ReactionEmoji) => void
 }) {
+  const t = useT()
   const [picking, setPicking] = useState(false)
   const shown = REACTION_EMOJIS.filter(e => reactions.some(r => r.emoji === e))
 
@@ -41,7 +44,7 @@ export default function ReactionBar({ reactions = [], onToggle }: {
         <button
           key={emoji}
           onClick={() => { setPicking(false); onToggle(emoji) }}
-          aria-label={`React: ${REACTIONS[emoji]}`}
+          aria-label={t('React: {name}', { name: REACTIONS[emoji] })}
           title={REACTIONS[emoji]}
           className="px-1.5 py-0.5 rounded-full text-sm hover:bg-gray-700 transition-colors"
         >
@@ -51,8 +54,8 @@ export default function ReactionBar({ reactions = [], onToggle }: {
       <button
         onClick={() => setPicking(p => !p)}
         aria-expanded={picking}
-        aria-label="Add a reaction"
-        title="Add a reaction"
+        aria-label={t('Add a reaction')}
+        title={t('Add a reaction')}
         className="p-1 rounded-full text-gray-500 hover:text-gray-300 hover:bg-gray-800 transition-colors"
       >
         <SmilePlus className="w-3 h-3" />

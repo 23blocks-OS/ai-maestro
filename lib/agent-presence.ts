@@ -21,6 +21,7 @@
  */
 
 /** What a view needs to know whether an agent runs: the server's verdict, or the session status from an older host */
+import { msg } from '@/lib/i18n/languages'
 export interface LifecycleSubject {
   lifecycle?: 'running' | 'hibernated' | 'stopped-outside' | 'never-run'
   session?: { status?: string } | null
@@ -120,32 +121,32 @@ export interface PresenceStyle {
 
 export const PRESENCE_STYLE: Record<AgentPresence, PresenceStyle> = {
   working: {
-    label: 'Working',
-    title: 'Working: a turn is running',
+    label: msg('Working'),
+    title: msg('Working: a turn is running'),
     dot: 'bg-emerald-500 ring-2 ring-emerald-500/30 animate-pulse',
     text: 'text-emerald-400',
     ring: 'ring-emerald-500/80',
     line: 'border-emerald-500',
   },
   'needs-you': {
-    label: 'Needs you',
-    title: 'Needs you: waiting for your approval or answer',
+    label: msg('Needs you'),
+    title: msg('Needs you: waiting for your approval or answer'),
     dot: 'bg-orange-500 ring-2 ring-orange-500/40 animate-pulse',
     text: 'text-orange-400',
     ring: 'ring-orange-500/90',
     line: 'border-orange-500',
   },
   ready: {
-    label: 'Ready',
-    title: 'Ready: finished, holding for the next task',
+    label: msg('Ready'),
+    title: msg('Ready: finished, holding for the next task'),
     dot: 'bg-yellow-400 ring-2 ring-yellow-400/25',
     text: 'text-yellow-300',
     ring: 'ring-yellow-400/60',
     line: 'border-yellow-400',
   },
   offline: {
-    label: 'Offline',
-    title: 'Offline: no session running',
+    label: msg('Offline'),
+    title: msg('Offline: no session running'),
     dot: 'bg-gray-500 ring-2 ring-gray-500/30',
     text: 'text-gray-400',
     ring: 'ring-gray-600/40',
@@ -153,8 +154,8 @@ export const PRESENCE_STYLE: Record<AgentPresence, PresenceStyle> = {
   },
   // Its host cannot be reached: the last list is shown, but nothing is known about it now
   unknown: {
-    label: 'Unknown',
-    title: 'Unknown: its host cannot be reached right now, or runs an older version',
+    label: msg('Unknown'),
+    title: msg('Unknown: its host cannot be reached right now, or runs an older version'),
     dot: 'border border-dashed border-gray-500',
     text: 'text-gray-500',
     ring: 'ring-gray-600/30',

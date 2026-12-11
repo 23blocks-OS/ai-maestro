@@ -5,6 +5,7 @@ import { LogIn, Square, Trash2, Users } from 'lucide-react'
 import { formatDistanceToNow } from '@/lib/utils'
 import type { Meeting } from '@/types/team'
 import type { UnifiedAgent } from '@/types/agent'
+import { useT } from '@/lib/i18n'
 
 interface MeetingCardProps {
   meeting: Meeting
@@ -15,6 +16,7 @@ interface MeetingCardProps {
 }
 
 export default function MeetingCard({ meeting, agents, onJoin, onEnd, onDelete }: MeetingCardProps) {
+  const t = useT()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const isActive = meeting.status === 'active'
 
@@ -77,14 +79,14 @@ export default function MeetingCard({ meeting, agents, onJoin, onEnd, onDelete }
               <button
                 onClick={(e) => { e.stopPropagation(); onJoin(meeting) }}
                 className="p-1 rounded hover:bg-emerald-500/20 text-gray-400 hover:text-emerald-400 transition-all"
-                title="Join meeting"
+                title={t('Join meeting')}
               >
                 <LogIn className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={(e) => { e.stopPropagation(); onEnd(meeting) }}
                 className="p-1 rounded hover:bg-yellow-500/20 text-gray-400 hover:text-yellow-400 transition-all"
-                title="End meeting"
+                title={t('End meeting')}
               >
                 <Square className="w-3.5 h-3.5" />
               </button>
@@ -96,13 +98,13 @@ export default function MeetingCard({ meeting, agents, onJoin, onEnd, onDelete }
               className="p-1 rounded bg-red-500/20 text-red-400 text-[10px] font-medium transition-all"
               onMouseLeave={() => setConfirmDelete(false)}
             >
-              Confirm
+              {t('Confirm')}
             </button>
           ) : (
             <button
               onClick={(e) => { e.stopPropagation(); setConfirmDelete(true) }}
               className="p-1 rounded hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition-all"
-              title="Delete meeting"
+              title={t('Delete meeting')}
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>

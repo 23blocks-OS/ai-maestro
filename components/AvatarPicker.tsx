@@ -3,6 +3,7 @@
 import { getAvatarThumbUrl } from '@/lib/hash-utils'
 import { useState, useEffect } from 'react'
 import { X, User, Users, Bot } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 interface AvatarPickerProps {
   isOpen: boolean
@@ -28,6 +29,7 @@ export default function AvatarPicker({
   currentAvatar,
   usedAvatars
 }: AvatarPickerProps) {
+  const t = useT()
   const [activeTab, setActiveTab] = useState<AvatarCategory>('men')
   const [selectedAvatar, setSelectedAvatar] = useState<string | null>(null)
 
@@ -86,7 +88,7 @@ export default function AvatarPicker({
       <div className="bg-gray-900 rounded-xl border border-gray-700 w-full max-w-4xl max-h-[85vh] flex flex-col shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-gray-700">
-          <h2 className="text-xl font-semibold text-white">Choose Avatar</h2>
+          <h2 className="text-xl font-semibold text-white">{t('Choose Avatar')}</h2>
           <button
             onClick={onClose}
             className="p-2 hover:bg-gray-800 rounded-lg transition-colors"
@@ -106,7 +108,7 @@ export default function AvatarPicker({
             }`}
           >
             <User className="w-4 h-4" />
-            Men
+            {t('Men')}
           </button>
           <button
             onClick={() => setActiveTab('women')}
@@ -117,7 +119,7 @@ export default function AvatarPicker({
             }`}
           >
             <Users className="w-4 h-4" />
-            Women
+            {t('Women')}
           </button>
           <button
             onClick={() => setActiveTab('robots')}
@@ -128,7 +130,7 @@ export default function AvatarPicker({
             }`}
           >
             <Bot className="w-4 h-4" />
-            Robots
+            {t('Robots')}
           </button>
         </div>
 
@@ -159,22 +161,22 @@ export default function AvatarPicker({
                       : ''
                     }
                   `}
-                  title={isDisabled ? 'Already in use by another agent' : isCurrent ? 'Current avatar' : `Avatar ${index + 1}`}
+                  title={isDisabled ? t('Already in use by another agent') : isCurrent ? t('Current avatar') : t('Avatar {index}', { index: index + 1 })}
                 >
                   <img
                     src={getAvatarThumbUrl(url, 128)}
-                    alt={`Avatar ${index + 1}`}
+                    alt={t('Avatar {index}', { index: index + 1 })}
                     className="w-full h-full object-cover"
                     loading="lazy"
                   />
                   {isDisabled && (
                     <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                      <span className="text-xs text-gray-300">In use</span>
+                      <span className="text-xs text-gray-300">{t('In use')}</span>
                     </div>
                   )}
                   {isCurrent && (
                     <div className="absolute bottom-0 left-0 right-0 bg-green-600/90 text-white text-xs py-0.5 text-center">
-                      Current
+                      {t('Current')}
                     </div>
                   )}
                 </button>
@@ -186,17 +188,14 @@ export default function AvatarPicker({
         {/* Footer */}
         <div className="flex items-center justify-between p-4 border-t border-gray-700 bg-gray-800/50">
           <p className="text-sm text-gray-400">
-            {selectedAvatar
-              ? 'Click "Apply" to use this avatar'
-              : 'Select an avatar from the grid above'
-            }
+            {selectedAvatar ? t('Click "Apply" to use this avatar') : t('Select an avatar from the grid above')}
           </p>
           <div className="flex gap-3">
             <button
               onClick={onClose}
               className="px-4 py-2 text-gray-400 hover:text-white transition-colors"
             >
-              Cancel
+              {t('Cancel')}
             </button>
             <button
               onClick={handleSelect}
@@ -209,7 +208,7 @@ export default function AvatarPicker({
                 }
               `}
             >
-              Apply
+              {t('Apply')}
             </button>
           </div>
         </div>

@@ -64,6 +64,7 @@ import { getAgentBaseUrl } from '@/lib/agent-utils'
 import { computeHash, getAvatarUrl } from '@/lib/hash-utils'
 import { buildWakeBody, type WakeChoiceOptions } from '@/lib/wake-request'
 import { canWakeInOneClick, oneClickWakeOptions, oneClickToast } from '@/lib/wake-flow'
+import { useT } from '@/lib/i18n'
 
 interface AgentListProps {
   agents: UnifiedAgent[]
@@ -123,6 +124,7 @@ export default function AgentList({
   subconsciousRefreshTrigger,
   sidebarWidth = 320,
 }: AgentListProps) {
+  const t = useT()
   const { addToast } = useToast()
   const [showWizardModal, setShowWizardModal] = useState(false)
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({})
@@ -502,20 +504,18 @@ export default function AgentList({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.message || data.error || 'Failed to hibernate agent')
+        throw new Error(data.message || data.error || t('Failed to hibernate agent'))
       }
 
       // Refresh the agent list to show updated status
       onRefresh?.()
     } catch (error) {
       console.error('Failed to hibernate agent:', error)
-      const errMsg = error instanceof Error ? error.message : 'Unknown error'
+      const errMsg = error instanceof Error ? error.message : t('Unknown error')
       addToast({
         type: 'error',
-        title: 'Failed to hibernate agent',
-        message: agent.hostUrl
-          ? `Host ${agent.hostUrl} may be unreachable: ${errMsg}`
-          : `${errMsg}. Check your network connection and try again.`,
+        title: t('Failed to hibernate agent'),
+        message: agent.hostUrl ? t('Host {hostUrl} may be unreachable: {errMsg}', { hostUrl: agent.hostUrl, errMsg }) : t('{errMsg}. Check your network connection and try again.', { errMsg }),
       })
     } finally {
       setHibernatingAgents(prev => {
@@ -561,7 +561,7 @@ export default function AgentList({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.message || data.error || 'Failed to wake agent')
+        throw new Error(data.message || data.error || t('Failed to wake agent'))
       }
 
       // Close dialog and refresh the agent list
@@ -569,13 +569,11 @@ export default function AgentList({
       onRefresh?.()
     } catch (error) {
       console.error('Failed to wake agent:', error)
-      const errMsg = error instanceof Error ? error.message : 'Unknown error'
+      const errMsg = error instanceof Error ? error.message : t('Unknown error')
       addToast({
         type: 'error',
-        title: 'Failed to wake agent',
-        message: agent.hostUrl
-          ? `Host ${agent.hostUrl} may be unreachable: ${errMsg}`
-          : `${errMsg}. Check your network connection and try again.`,
+        title: t('Failed to wake agent'),
+        message: agent.hostUrl ? t('Host {hostUrl} may be unreachable: {errMsg}', { hostUrl: agent.hostUrl, errMsg }) : t('{errMsg}. Check your network connection and try again.', { errMsg }),
       })
       setWakeDialogAgent(null)
     } finally {
@@ -653,7 +651,7 @@ export default function AgentList({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.message || data.error || 'Failed to move agent')
+        throw new Error(data.message || data.error || t('Failed to move agent'))
       }
 
       // Refresh the agent list to show updated position
@@ -662,8 +660,8 @@ export default function AgentList({
       console.error('Failed to move agent:', error)
       addToast({
         type: 'error',
-        title: 'Failed to move agent',
-        message: 'Could not complete the request. Check your network connection and try again.',
+        title: t('Failed to move agent'),
+        message: t('Could not complete the request. Check your network connection and try again.'),
       })
     } finally {
       setDraggedAgent(null)
@@ -682,7 +680,7 @@ export default function AgentList({
       <div className="px-4 py-3 border-b border-sidebar-border">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold text-gray-100">
-            AI Agents
+            {t('AI Agents')}
             <span className="ml-2 text-sm font-normal text-gray-400">
               {stats ? `${stats.online}/${stats.total}` : agents.length}
             </span>
@@ -692,7 +690,7 @@ export default function AgentList({
             {stats && stats.offline > 0 && (
               <div
                 className="flex items-center gap-1 px-2 py-1 rounded-full bg-gray-700/50 text-xs text-gray-400"
-                title={`${stats.offline} offline agent(s)`}
+                title={t('{offline} offline agent(s)', { offline: stats.offline })}
               >
                 <WifiOff className="w-3 h-3" />
                 <span>{stats.offline}</span>
@@ -711,8 +709,8 @@ export default function AgentList({
                 className={`relative p-1.5 rounded-lg hover:bg-sidebar-hover transition-all duration-200 text-green-400 hover:text-green-300 hover:scale-110 ${
                   agents.length === 0 ? 'ring-2 ring-green-500/50' : ''
                 }`}
-                aria-label="Create new agent"
-                title="Create new agent"
+                aria-label={t('Create new agent')}
+                title={t('Create new agent')}
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -724,8 +722,8 @@ export default function AgentList({
                 setUserOverrodeViewMode(true) // User manually toggled, respect their choice
               }}
               className="p-1.5 rounded-lg hover:bg-sidebar-hover transition-all duration-200 text-gray-400 hover:text-gray-200 hover:scale-110"
-              aria-label={viewMode === 'list' ? 'Switch to grid view' : 'Switch to list view'}
-              title={viewMode === 'list' ? 'Grid view' : 'List view'}
+              aria-label={viewMode === 'list' ? t('Switch to grid view') : t('Switch to list view')}
+              title={viewMode === 'list' ? t('Grid view') : t('List view')}
             >
               {viewMode === 'list' ? (
                 <LayoutGrid className="w-4 h-4" />
@@ -737,8 +735,8 @@ export default function AgentList({
               <button
                 onClick={onImportAgent}
                 className="p-1.5 rounded-lg hover:bg-sidebar-hover transition-all duration-200 text-purple-400 hover:text-purple-300 hover:scale-110"
-                aria-label="Import agent"
-                title="Import agent"
+                aria-label={t('Import agent')}
+                title={t('Import agent')}
               >
                 <Upload className="w-4 h-4" />
               </button>
@@ -747,7 +745,7 @@ export default function AgentList({
               onClick={onRefresh}
               disabled={loading}
               className="p-1.5 rounded-lg hover:bg-sidebar-hover transition-all duration-200 disabled:opacity-50 hover:scale-110"
-              aria-label="Refresh agents"
+              aria-label={t('Refresh agents')}
             >
               {/* Wrap SVG in div for hardware-accelerated animation */}
               <div className={loading ? 'animate-spin' : ''}>
@@ -763,7 +761,7 @@ export default function AgentList({
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
             <input
               type="text"
-              placeholder="Search by name, label, host..."
+              placeholder={t('Search by name, label, host...')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-8 pr-8 py-1.5 text-sm bg-gray-800/50 border border-gray-700 rounded-lg text-gray-200 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/50 transition-all"
@@ -779,7 +777,7 @@ export default function AgentList({
           </div>
           {(searchQuery || statusFilter) && (
             <div className="mt-1 text-xs text-gray-500">
-              {filteredAgents.length} result{filteredAgents.length !== 1 ? 's' : ''}
+              {t.n(filteredAgents.length, '{n} result', '{n} results')}
             </div>
           )}
         </div>
@@ -795,7 +793,7 @@ export default function AgentList({
             <div className="mt-3 px-2">
               <div className="flex items-center gap-1.5 mb-2">
                 <Star className="w-3 h-3 fill-yellow-400 text-yellow-400" />
-                <span className="text-[10px] uppercase tracking-wider text-gray-500 font-medium">Favorites</span>
+                <span className="text-[10px] uppercase tracking-wider text-gray-500 font-medium">{t('Favorites')}</span>
               </div>
               <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin">
                 {favoriteAgents.map(agent => {
@@ -843,7 +841,7 @@ export default function AgentList({
                           toggleFavorite(agent.id)
                         }}
                         className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-700 text-slate-400 hover:bg-red-500/80 hover:text-white items-center justify-center text-[10px] hidden group-hover/fav:flex transition-colors"
-                        title="Remove from favorites"
+                        title={t('Remove from favorites')}
                       >
                         <X className="w-2.5 h-2.5" />
                       </button>
@@ -868,7 +866,7 @@ export default function AgentList({
               className={`w-4 h-4 transition-transform ${hostsExpanded ? 'rotate-90' : ''}`}
             />
             <Server className="w-3.5 h-3.5" />
-            <span className="font-medium">Hosts</span>
+            <span className="font-medium">{t('Hosts')}</span>
           </button>
 
           {hostsExpanded && (
@@ -883,7 +881,7 @@ export default function AgentList({
               >
                 <span className="flex items-center gap-1.5">
                   <Server className="w-3.5 h-3.5" />
-                  All Hosts
+                  {t('All Hosts')}
                 </span>
                 <span className={selectedHostFilter === 'all' ? 'text-blue-400' : 'text-gray-500'}>
                   {agents.length}
@@ -924,7 +922,7 @@ export default function AgentList({
               <Link href="/settings?tab=hosts">
                 <button className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded text-xs text-gray-400 hover:bg-gray-800 hover:text-gray-300 border border-dashed border-gray-700 hover:border-gray-600 transition-all">
                   <Plus className="w-3.5 h-3.5" />
-                  Add Host
+                  {t('Add Host')}
                 </button>
               </Link>
             </div>
@@ -938,7 +936,7 @@ export default function AgentList({
       {/* Error State */}
       {error && (
         <div className="px-4 py-3 bg-red-900/20 border-b border-red-800">
-          <p className="text-sm text-red-400">Failed to load agents</p>
+          <p className="text-sm text-red-400">{t('Failed to load agents')}</p>
         </div>
       )}
 
@@ -962,7 +960,7 @@ export default function AgentList({
         {loading && agents.length === 0 ? (
           <div className="px-4 py-8 text-center text-gray-400">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-400 mx-auto mb-2"></div>
-            <p className="text-sm">Loading agents...</p>
+            <p className="text-sm">{t('Loading agents...')}</p>
           </div>
         ) : agents.length === 0 ? (
           <div className="px-6 py-12 text-center">
@@ -986,10 +984,10 @@ export default function AgentList({
 
             {/* Welcome text */}
             <h3 className="text-xl font-semibold text-gray-100 mb-2">
-              Welcome to AI Maestro!
+              {t('Welcome to AI Maestro!')}
             </h3>
             <p className="text-sm text-gray-400 mb-6 max-w-xs mx-auto">
-              Create your first AI agent to get started. Each agent runs in its own terminal session.
+              {t('Create your first AI agent to get started. Each agent runs in its own terminal session.')}
             </p>
 
             {/* Arrow pointing up */}
@@ -999,7 +997,7 @@ export default function AgentList({
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7m0 0l-7-7m7 7V3" />
                 </svg>
               </div>
-              <span className="text-xs text-green-400 font-medium">Click the + button above</span>
+              <span className="text-xs text-green-400 font-medium">{t('Click the + button above')}</span>
             </div>
 
             {/* Or create button */}
@@ -1007,7 +1005,7 @@ export default function AgentList({
               onClick={() => setShowWizardModal(true)}
               className="px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white font-semibold rounded-xl shadow-lg shadow-green-500/25 hover:shadow-green-500/40 transition-all duration-300 transform hover:scale-105"
             >
-              Create Your First Agent
+              {t('Create Your First Agent')}
             </button>
           </div>
         ) : viewMode === 'grid' ? (
@@ -1337,18 +1335,18 @@ export default function AgentList({
                                                 {agent._cached && (
                                                   <span
                                                     className="text-[10px] px-1 py-0.5 rounded bg-gray-500/30 text-gray-400 flex-shrink-0"
-                                                    title="Loaded from cache (host unreachable)"
+                                                    title={t('Loaded from cache (host unreachable)')}
                                                   >
-                                                    cached
+                                                    {t('cached')}
                                                   </span>
                                                 )}
 
                                                 {agent.hostOldVersion && (
                                                   <span
                                                     className="text-[10px] px-1 py-0.5 rounded bg-amber-500/20 text-amber-300 flex-shrink-0"
-                                                    title={`Its host runs an older version (v${agent.hostOldVersion}): status unknown until it is updated`}
+                                                    title={t('Its host runs an older version (v{hostOldVersion}): status unknown until it is updated', { hostOldVersion: agent.hostOldVersion })}
                                                   >
-                                                    old version
+                                                    {t('old version')}
                                                   </span>
                                                 )}
 
@@ -1356,9 +1354,9 @@ export default function AgentList({
                                                 {agent.isOrphan && (
                                                   <span
                                                     className="text-[10px] px-1 py-0.5 rounded bg-yellow-500/20 text-yellow-400 flex-shrink-0"
-                                                    title="Auto-registered from orphan session"
+                                                    title={t('Auto-registered from orphan session')}
                                                   >
-                                                    NEW
+                                                    {t('NEW')}
                                                   </span>
                                                 )}
 
@@ -1378,7 +1376,7 @@ export default function AgentList({
                                                     className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full flex-shrink-0 ${
                                                       taskCounts[agent.id].waitingOnOperator > 0 ? 'bg-red-500/80 text-white' : 'bg-gray-700 text-gray-300'
                                                     }`}
-                                                    title={`${taskCounts[agent.id].open} open on its board` + (taskCounts[agent.id].waitingOnOperator > 0 ? `, ${taskCounts[agent.id].waitingOnOperator} waiting on you` : '')}
+                                                    title={taskCounts[agent.id].waitingOnOperator > 0 ? t('{open} open on its board, {waiting} waiting on you', { open: taskCounts[agent.id].open, waiting: taskCounts[agent.id].waitingOnOperator }) : t('{open} open on its board', { open: taskCounts[agent.id].open })}
                                                     data-testid="board-count"
                                                   >
                                                     {taskCounts[agent.id].open}
@@ -1423,7 +1421,7 @@ export default function AgentList({
                                                 <div className="flex items-center gap-1 mt-0.5">
                                                   <span
                                                     className="text-[10px] text-purple-400 truncate"
-                                                    title={`Running on ${agent.hostName || agent.hostId}`}
+                                                    title={t('Running on {hostName}', { hostName: agent.hostName || agent.hostId })}
                                                   >
                                                     @{agent.hostName || agent.hostId}
                                                   </span>
@@ -1450,7 +1448,7 @@ export default function AgentList({
                                                   ? 'text-yellow-400 hover:bg-yellow-500/20'
                                                   : 'text-gray-400 hover:bg-yellow-500/20 hover:text-yellow-400'
                                               }`}
-                                              title={favoriteIds.has(agent.id) ? 'Remove from favorites' : 'Add to favorites'}
+                                              title={favoriteIds.has(agent.id) ? t('Remove from favorites') : t('Add to favorites')}
                                             >
                                               <Star className={`w-3 h-3 ${favoriteIds.has(agent.id) ? 'fill-yellow-400' : ''}`} />
                                             </button>
@@ -1460,7 +1458,7 @@ export default function AgentList({
                                                 onClick={(e) => handleHibernate(agent, e)}
                                                 disabled={hibernatingAgents.has(agent.id)}
                                                 className="p-1 rounded hover:bg-yellow-500/20 text-gray-400 hover:text-yellow-400 transition-all duration-200 disabled:opacity-50"
-                                                title="Hibernate agent (stop session)"
+                                                title={t('Hibernate agent (stop session)')}
                                               >
                                                 {hibernatingAgents.has(agent.id) ? (
                                                   <RefreshCw className="w-3 h-3 animate-spin" />
@@ -1475,7 +1473,7 @@ export default function AgentList({
                                                 onClick={(e) => handleWake(agent, e)}
                                                 disabled={wakingAgents.has(agent.id)}
                                                 className="p-1 rounded hover:bg-green-500/20 text-gray-400 hover:text-green-400 transition-all duration-200 disabled:opacity-50"
-                                                title="Wake agent (Shift-click to choose how)"
+                                                title={t('Wake agent (Shift-click to choose how)')}
                                               >
                                                 {wakingAgents.has(agent.id) ? (
                                                   <RefreshCw className="w-3 h-3 animate-spin" />
@@ -1490,8 +1488,8 @@ export default function AgentList({
                                                 onClick={(e) => { e.stopPropagation(); setWakeDialogAgent(agent) }}
                                                 disabled={wakingAgents.has(agent.id)}
                                                 className="p-1 rounded hover:bg-green-500/20 text-gray-400 hover:text-green-400 transition-all duration-200 disabled:opacity-50"
-                                                title="Wake with… (choose the tool and how freely it acts)"
-                                                aria-label="Wake with…"
+                                                title={t('Wake with… (choose the tool and how freely it acts)')}
+                                                aria-label={t('Wake with…')}
                                                 data-testid="wake-with"
                                               >
                                                 <SlidersHorizontal className="w-3 h-3" />
@@ -1501,7 +1499,7 @@ export default function AgentList({
                                               href={`/companion?agent=${encodeURIComponent(agent.id)}`}
                                               onClick={(e) => e.stopPropagation()}
                                               className="p-1 rounded hover:bg-pink-500/20 text-gray-400 hover:text-pink-400 transition-all duration-200"
-                                              title="Companion View"
+                                              title={t('Companion View')}
                                             >
                                               <User className="w-3 h-3" />
                                             </a>
@@ -1511,7 +1509,7 @@ export default function AgentList({
                                                 onShowAgentProfile(agent)
                                               }}
                                               className="p-1 rounded hover:bg-gray-700/50 text-gray-400 hover:text-blue-400 transition-all duration-200"
-                                              title="View agent profile"
+                                              title={t('View agent profile')}
                                             >
                                               <Edit2 className="w-3 h-3" />
                                             </button>
@@ -1523,7 +1521,7 @@ export default function AgentList({
                                                 }
                                               }}
                                               className="p-1 rounded hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition-all duration-200"
-                                              title="Delete agent"
+                                              title={t('Delete agent')}
                                             >
                                               <Trash2 className="w-3 h-3" />
                                             </button>
@@ -1562,7 +1560,7 @@ export default function AgentList({
             <ChevronRight
               className={`w-4 h-4 transition-transform ${footerExpanded ? 'rotate-90' : ''}`}
             />
-            <span className="font-medium">System</span>
+            <span className="font-medium">{t('System')}</span>
           </button>
 
           {/* Icons shown in header when collapsed */}
@@ -1570,14 +1568,14 @@ export default function AgentList({
             <div className="flex items-center gap-2">
               <div
                 className="p-1.5 rounded-md hover:bg-gray-700 transition-all cursor-pointer"
-                title="Subconscious Status"
+                title={t('Subconscious Status')}
               >
                 <Brain className="w-4 h-4 text-purple-400" />
               </div>
               <Link
                 href="/settings"
                 className="p-1.5 rounded-md hover:bg-gray-700 transition-all"
-                title="Settings"
+                title={t('Settings')}
               >
                 <Settings className="w-4 h-4 text-gray-400 hover:text-gray-300" />
               </Link>
@@ -1598,7 +1596,7 @@ export default function AgentList({
                 <Settings className="w-4 h-4 text-gray-400 group-hover:text-gray-300" />
               </div>
               <span className="text-sm font-medium text-gray-300 group-hover:text-gray-100 transition-colors">
-                Settings
+                {t('Settings')}
               </span>
             </Link>
           </div>
@@ -1643,19 +1641,20 @@ function AgentStatusIndicator({
   /** Why it needs you when no hook says so (blockedOf) */
   reason?: string
 }) {
+  const t = useT()
   if (!isOnline && isHibernated) {
     return (
-      <div className="flex items-center gap-1.5 flex-shrink-0" title="Hibernated: no session running. Click to wake">
+      <div className="flex items-center gap-1.5 flex-shrink-0" title={t('Hibernated: no session running. Click to wake')}>
         <Power className="w-3.5 h-3.5 text-gray-500" />
-        <span className="text-xs text-gray-500 hidden lg:inline">Hibernated</span>
+        <span className="text-xs text-gray-500 hidden lg:inline">{t('Hibernated')}</span>
       </div>
     )
   }
   const style = PRESENCE_STYLE[presence]
   return (
-    <div className="flex items-center gap-1.5 flex-shrink-0" title={reason ? `${style.label}: ${reason}` : style.title}>
+    <div className="flex items-center gap-1.5 flex-shrink-0" title={reason ? `${t(style.label)}: ${reason}` : t(style.title)}>
       <div className={`w-2 h-2 rounded-full ${style.dot}`} />
-      <span className={`text-xs hidden lg:inline ${style.text}`}>{style.label}</span>
+      <span className={`text-xs hidden lg:inline ${style.text}`}>{t(style.label)}</span>
     </div>
   )
 }

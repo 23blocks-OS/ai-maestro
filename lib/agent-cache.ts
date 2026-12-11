@@ -6,6 +6,7 @@
  */
 
 import type { UnifiedAgent } from '@/types/agent'
+import { getT } from '@/lib/i18n/languages'
 
 const CACHE_KEY = 'aimaestro-remote-agents'
 const CACHE_TTL = 24 * 60 * 60 * 1000 // 24 hours
@@ -164,10 +165,10 @@ export function formatCacheAge(hostId: string): string | null {
   const hours = Math.floor(minutes / 60)
 
   if (hours > 0) {
-    return `${hours}h ${minutes % 60}m ago`
+    return getT()('{h}h {n}m ago', { h: hours, n: minutes % 60 })
   }
   if (minutes > 0) {
-    return `${minutes}m ago`
+    return getT()('{n}m ago', { n: minutes })
   }
-  return 'just now'
+  return getT()('just now')
 }

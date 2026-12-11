@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { InstallJob } from '@/services/program-install-service'
+import { useT, rich } from '@/lib/i18n'
 
 const POLL_MS = 2000
 // The server stops an install after 10 minutes; this leaves a margin
@@ -20,6 +21,7 @@ export default function ToolInstallButton({ tool, command, hostUrl, hostLabel, o
   hostLabel?: string
   onInstalled: () => void
 }) {
+  const t = useT()
   const [phase, setPhase] = useState<'idle' | 'confirm' | 'running' | 'failed'>('idle')
   const [job, setJob] = useState<InstallJob | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -42,10 +44,10 @@ export default function ToolInstallButton({ tool, command, hostUrl, hostLabel, o
       } catch { j = undefined }
       if (!alive.current) return
       if (j === undefined) {
-        if (errors + 1 >= MAX_ERRORS) return fail('The host stopped answering. Check the program again later.')
+        if (errors + 1 >= MAX_ERRORS) return fail(t('The host stopped answering. Check the program again later.'))
       } else if (j === null) {
         onInstalled()
-        return fail('The host lost track of the install (it may have restarted). Check the program again.')
+        return fail(t('The host lost track of the install (it may have restarted). Check the program again.'))
       } else if (j.tool !== tool) {
         setPhase('idle'); onInstalled(); return
       } else if (j.state !== 'running') {
@@ -53,7 +55,7 @@ export default function ToolInstallButton({ tool, command, hostUrl, hostLabel, o
         if (j.state === 'done') { setPhase('idle'); onInstalled() } else setPhase('failed')
         return
       }
-      if (polls + 1 >= MAX_POLLS) return fail('It is taking longer than expected. Check the program again later.')
+      if (polls + 1 >= MAX_POLLS) return fail(t('It is taking longer than expected. Check the program again later.'))
       follow(polls + 1, j === undefined ? errors + 1 : 0)
     }, POLL_MS)
   }
@@ -69,40 +71,40 @@ export default function ToolInstallButton({ tool, command, hostUrl, hostLabel, o
       if (r.status === 202 || (r.status === 409 && data?.job?.tool === tool)) return follow()
       fail(data?.message || data?.error || `HTTP ${r.status}`)
     } catch {
-      if (alive.current) fail('The host did not answer.')
+      if (alive.current) fail(t('The host did not answer.'))
     }
   }
 
-  const where = hostLabel || 'this host'
+  const where = hostLabel || t('this host')
   if (phase === 'confirm') {
     return (
       <div className="mt-1 rounded border border-zinc-700 bg-zinc-900/60 p-2 text-[11px] text-zinc-300" data-testid="tool-install-confirm">
-        <p>Runs <code className="text-zinc-100">{command}</code> on {where}. npm downloads it from the npm registry into its global folder. It can take a few minutes.</p>
+        <p>{rich(t('Runs {code} on {where}. npm downloads it from the npm registry into its global folder. It can take a few minutes.', { where }), { code: <code className="text-zinc-100">{command}</code> })}</p>
         <div className="mt-2 flex gap-2">
-          <button type="button" onClick={start} className="rounded bg-emerald-600 px-2 py-0.5 text-white hover:bg-emerald-500" data-testid="tool-install-go">Install</button>
-          <button type="button" onClick={() => setPhase('idle')} className="rounded px-2 py-0.5 text-zinc-400 hover:text-zinc-200">Cancel</button>
+          <button type="button" onClick={start} className="rounded bg-emerald-600 px-2 py-0.5 text-white hover:bg-emerald-500" data-testid="tool-install-go">{t('Install')}</button>
+          <button type="button" onClick={() => setPhase('idle')} className="rounded px-2 py-0.5 text-zinc-400 hover:text-zinc-200">{t('Cancel')}</button>
         </div>
       </div>
     )
   }
   if (phase === 'running') {
-    return <p className="mt-1 text-[11px] text-zinc-400" data-testid="tool-install-running">Installing on {where}…</p>
+    return <p className="mt-1 text-[11px] text-zinc-400" data-testid="tool-install-running">{t('Installing on {where}…', { where })}</p>
   }
   return (
     <div className="mt-1 text-[11px]">
       {phase === 'failed' && (
         <div className="text-red-300" data-testid="tool-install-failed">
-          <p className="break-words">{error || job?.message || 'The install failed.'}</p>
+          <p className="break-words">{error || job?.message || t('The install failed.')}</p>
           {job?.output && (
             <details className="mt-1 text-zinc-500">
-              <summary className="cursor-pointer">npm output</summary>
+              <summary className="cursor-pointer">{t('npm output')}</summary>
               <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words">{job.output}</pre>
             </details>
           )}
         </div>
       )}
       <button type="button" onClick={() => setPhase('confirm')} className="mt-1 rounded border border-amber-500/40 px-2 py-0.5 text-amber-300 hover:bg-amber-500/10" data-testid="tool-install">
-        {phase === 'failed' ? 'Try again' : 'Install'}
+        {phase === 'failed' ? t('Try again') : t('Install')}
       </button>
     </div>
   )

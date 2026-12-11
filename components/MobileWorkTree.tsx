@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useHosts } from '@/hooks/useHosts'
 import { isRemoteHost } from '@/lib/host-kind'
+import { useT, getT } from '@/lib/i18n'
 
 // Timeout constants for mobile - longer to handle slow networks
 const LOCAL_API_TIMEOUT = 10000 // 10 seconds for local
@@ -29,6 +30,7 @@ async function fetchWithTimeout(
   options: RequestInit = {},
   timeoutMs: number
 ): Promise<Response> {
+  const t = getT()
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
@@ -42,7 +44,7 @@ async function fetchWithTimeout(
   } catch (error) {
     clearTimeout(timeoutId)
     if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error(`Request timed out after ${timeoutMs / 1000}s`)
+      throw new Error(t('Request timed out after {timeoutMs}s', { timeoutMs: timeoutMs / 1000 }))
     }
     throw error
   }
@@ -103,6 +105,7 @@ export default function MobileWorkTree({
   hostId,
   onConversationSelect
 }: MobileWorkTreeProps) {
+  const t = useT()
   const { hosts } = useHosts()
   const [workData, setWorkData] = useState<AgentWork | null>(null)
   const [loading, setLoading] = useState(true)
@@ -155,7 +158,7 @@ export default function MobileWorkTree({
         if (!createResponse.ok) {
           const errorText = await createResponse.text()
           console.error('[MobileWorkTree] Failed to create agent:', createResponse.status, errorText)
-          throw new Error(`Failed to create agent: ${errorText}`)
+          throw new Error(t('Failed to create agent: {errorText}', { errorText }))
         }
 
         const createData = await createResponse.json()
@@ -186,14 +189,14 @@ export default function MobileWorkTree({
       if (!response.ok) {
         const errorText = await response.text()
         console.error('[MobileWorkTree] Failed to fetch work tree:', response.status, errorText)
-        throw new Error(`Failed to fetch work tree: ${errorText}`)
+        throw new Error(t('Failed to fetch work tree: {errorText}', { errorText }))
       }
 
       const data = await response.json()
       console.log('[MobileWorkTree] Memory API response:', data)
 
       if (!data.success) {
-        throw new Error(data.message || data.error || 'Failed to fetch memory')
+        throw new Error(data.message || data.error || t('Failed to fetch memory'))
       }
 
       // Transform data to match component interface (same as desktop WorkTree)
@@ -250,7 +253,7 @@ export default function MobileWorkTree({
       }
     } catch (err) {
       console.error('[MobileWorkTree] Error:', err)
-      setError(err instanceof Error ? err.message : 'Unknown error')
+      setError(err instanceof Error ? err.message : t('Unknown error'))
     } finally {
       setLoading(false)
     }
@@ -271,7 +274,7 @@ export default function MobileWorkTree({
   }
 
   const formatDate = (timestamp?: number) => {
-    if (!timestamp) return 'Unknown'
+    if (!timestamp) return t('Unknown')
     const date = new Date(timestamp * 1000)
     const now = new Date()
     const diffMs = now.getTime() - date.getTime()
@@ -279,10 +282,10 @@ export default function MobileWorkTree({
     const diffHours = Math.floor(diffMs / 3600000)
     const diffDays = Math.floor(diffMs / 86400000)
 
-    if (diffMins < 60) return `${diffMins}m ago`
-    if (diffHours < 24) return `${diffHours}h ago`
-    if (diffDays < 7) return `${diffDays}d ago`
-    return date.toLocaleDateString()
+    if (diffMins < 60) return t('{n}m ago', { n: diffMins })
+    if (diffHours < 24) return t('{n}h ago', { n: diffHours })
+    if (diffDays < 7) return t('{n}d ago', { n: diffDays })
+    return date.toLocaleDateString(getT().locale())
   }
 
   const formatProjectName = (path: string) => {
@@ -294,7 +297,7 @@ export default function MobileWorkTree({
     return (
       <div className="flex flex-col items-center justify-center h-full px-6 text-center">
         <RefreshCw className="w-12 h-12 text-blue-400 animate-spin mb-4" />
-        <p className="text-sm text-gray-400">Loading work history...</p>
+        <p className="text-sm text-gray-400">{t('Loading work history...')}</p>
       </div>
     )
   }
@@ -308,7 +311,7 @@ export default function MobileWorkTree({
           onClick={() => fetchWorkTree(true)}
           className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
         >
-          Initialize & Retry
+          {t('Initialize & Retry')}
         </button>
       </div>
     )
@@ -318,15 +321,15 @@ export default function MobileWorkTree({
     return (
       <div className="flex flex-col items-center justify-center h-full px-6 text-center">
         <Folder className="w-16 h-16 text-gray-600 mb-4" />
-        <p className="text-lg font-medium text-gray-300 mb-2">No Work History</p>
+        <p className="text-lg font-medium text-gray-300 mb-2">{t('No Work History')}</p>
         <p className="text-sm text-gray-500 mb-4">
-          This agent hasn&apos;t worked on any projects yet
+          {t("This agent hasn't worked on any projects yet")}
         </p>
         <button
           onClick={() => fetchWorkTree(true)}
           className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
         >
-          Initialize Agent
+          {t('Initialize Agent')}
         </button>
       </div>
     )
@@ -339,7 +342,7 @@ export default function MobileWorkTree({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Activity className="w-5 h-5 text-blue-400" />
-            <h2 className="text-sm font-semibold text-white">Work History</h2>
+            <h2 className="text-sm font-semibold text-white">{t('Work History')}</h2>
           </div>
           <button
             onClick={() => fetchWorkTree()}
@@ -357,7 +360,7 @@ export default function MobileWorkTree({
         {workData.projects.length > 0 && (
           <div className="p-4 space-y-2">
             <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">
-              Projects ({workData.projects.length})
+              {t('Projects ({n})', { n: workData.projects.length })}
             </h3>
             {workData.projects.map((project) => {
               const isExpanded = expandedProjects.has(project.project_id)
@@ -380,7 +383,7 @@ export default function MobileWorkTree({
                       </p>
                       <div className="flex items-center gap-3 mt-1">
                         <span className="text-xs text-gray-400">
-                          {project.total_claude_sessions} conversation{project.total_claude_sessions !== 1 ? 's' : ''}
+                          {t.n(project.total_claude_sessions, '{n} conversation', '{n} conversations')}
                         </span>
                         <span className="text-xs text-gray-500">•</span>
                         <span className="text-xs text-gray-500">
@@ -395,7 +398,7 @@ export default function MobileWorkTree({
                     <div className="border-t border-gray-700">
                       {project.claude_sessions.length === 0 ? (
                         <div className="px-4 py-3 text-xs text-gray-500 text-center">
-                          No conversations yet
+                          {t('No conversations yet')}
                         </div>
                       ) : (
                         <div className="divide-y divide-gray-700">
@@ -409,7 +412,7 @@ export default function MobileWorkTree({
                                 <MessageSquare className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
                                 <div className="flex-1 min-w-0">
                                   <p className="text-xs text-white line-clamp-2 mb-1">
-                                    {conversation.first_user_message || 'Untitled conversation'}
+                                    {conversation.first_user_message || t('Untitled conversation')}
                                   </p>
                                   <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
                                     {conversation.git_branch && (
@@ -418,7 +421,7 @@ export default function MobileWorkTree({
                                         <span className="truncate max-w-[100px]">{conversation.git_branch}</span>
                                       </div>
                                     )}
-                                    <span>{conversation.message_count} msgs</span>
+                                    <span>{t('{message_count} msgs', { message_count: conversation.message_count })}</span>
                                     {conversation.last_message_at && (
                                       <>
                                         <span>•</span>
@@ -445,7 +448,7 @@ export default function MobileWorkTree({
         {workData.sessions.length > 0 && (
           <div className="p-4 space-y-2">
             <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">
-              Recent Work Sessions ({workData.sessions.length})
+              {t('Recent Work Sessions ({n})', { n: workData.sessions.length })}
             </h3>
             {workData.sessions.map((session) => (
               <div key={session.session_id} className="bg-gray-800/50 rounded-lg px-4 py-3">
@@ -462,7 +465,7 @@ export default function MobileWorkTree({
                         {session.status}
                       </span>
                       <span>•</span>
-                      <span>{session.total_messages} msgs</span>
+                      <span>{t('{total_messages} msgs', { total_messages: session.total_messages })}</span>
                       {session.started_at && (
                         <>
                           <span>•</span>

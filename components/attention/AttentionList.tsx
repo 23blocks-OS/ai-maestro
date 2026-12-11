@@ -2,6 +2,7 @@
 
 import { Hourglass, Eye, BellRing, CalendarClock, Gauge, MailWarning } from 'lucide-react'
 import { KIND_LABEL, type AttentionItem, type AttentionKind } from '@/lib/attention'
+import { useT, getT } from '@/lib/i18n'
 
 const TONE: Record<AttentionKind, { icon: typeof Hourglass; cls: string }> = {
   'needs-you': { icon: BellRing, cls: 'text-red-300' },
@@ -14,9 +15,10 @@ const TONE: Record<AttentionKind, { icon: typeof Hourglass; cls: string }> = {
 
 /** "3h", "12m", "2d": how long something has waited */
 export function waitedLabel(waitedMs: number | null): string {
+  const t = getT()
   if (waitedMs === null) return 'unknown'
   const m = Math.floor(waitedMs / 60_000)
-  if (m < 1) return 'just now'
+  if (m < 1) return t('just now')
   if (m < 60) return `${m}m`
   const h = Math.floor(m / 60)
   if (h < 48) return `${h}h`
@@ -28,8 +30,9 @@ export function waitedLabel(waitedMs: number | null): string {
  * deep link; it works for an agent on any host the dashboard lists), never a button inside a button.
  */
 export default function AttentionList({ items, showHost }: { items: AttentionItem[]; showHost?: boolean }) {
+  const t = useT()
   if (items.length === 0) {
-    return <div className="flex-1 flex items-center justify-center text-sm text-gray-500" data-testid="attention-empty">Nothing needs you right now.</div>
+    return <div className="flex-1 flex items-center justify-center text-sm text-gray-500" data-testid="attention-empty">{t('Nothing needs you right now.')}</div>
   }
   return (
     <ul className="flex-1 overflow-y-auto divide-y divide-gray-800/70" data-testid="attention-list">
@@ -49,7 +52,7 @@ export default function AttentionList({ items, showHost }: { items: AttentionIte
                 {it.detail ? <p className="text-[11px] text-gray-500 truncate">{it.detail}</p> : null}
               </div>
               <div className="flex-shrink-0 text-right">
-                <p className={`text-[11px] font-medium ${cls}`}>{KIND_LABEL[it.kind]}</p>
+                <p className={`text-[11px] font-medium ${cls}`}>{t(KIND_LABEL[it.kind])}</p>
                 <p className="text-[11px] text-gray-500" data-testid="attention-waited">{waitedLabel(it.waitedMs)}</p>
               </div>
             </a>

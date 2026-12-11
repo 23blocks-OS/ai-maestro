@@ -5,6 +5,7 @@ import { useAgentBoard } from '@/hooks/useAgentBoard'
 import { useHosts } from '@/hooks/useHosts'
 import TaskKanbanBoard from '@/components/team-meeting/TaskKanbanBoard'
 import type { Agent } from '@/types/agent'
+import { useT } from '@/lib/i18n'
 
 /**
  * The Board tab: what this agent is working on, where each card is, and what it waits for.
@@ -18,6 +19,7 @@ export default function AgentBoardPanel({
   agents: Agent[]
   hostUrl: string
 }) {
+  const t = useT()
   const { hosts } = useHosts()
   const { tasks, tasksByStatus, loading, error, createTask, updateTask, deleteTask, addComment, retryComment } = useAgentBoard(agent.id, hostUrl, hosts, [agent.name, agent.alias, agent.label].filter((n): n is string => !!n))
   const name = agentTitle(agent.label || agent.name || agent.id.slice(0, 8), agent.tags)
@@ -26,14 +28,14 @@ export default function AgentBoardPanel({
     <div className="flex-1 flex flex-col overflow-hidden" data-testid="agent-board">
       {error && (
         <div className="px-4 py-2 text-xs text-amber-300 bg-amber-500/10 border-b border-amber-500/20">
-          {error}. The cards below may be out of date.
+          {t('{error}. The cards below may be out of date.', { error })}
         </div>
       )}
       {loading && tasks.length === 0 && !error ? (
-        <div className="flex-1 flex items-center justify-center text-sm text-gray-500">Loading the board…</div>
+        <div className="flex-1 flex items-center justify-center text-sm text-gray-500">{t('Loading the board…')}</div>
       ) : (
         <TaskKanbanBoard
-          title="Board"
+          title={t('Board')}
           teamName={name}
           agents={agents}
           tasks={tasks}

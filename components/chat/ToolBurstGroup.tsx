@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { ChevronDown, ChevronRight, Wrench } from 'lucide-react'
 import type { ToolBurst } from '@/lib/chat-utils'
 import { getToolPreview } from '@/lib/chat-utils'
+import { useT, getT } from '@/lib/i18n'
 
 interface ContentBlock {
   type: string
@@ -22,6 +23,7 @@ interface ToolBurstGroupProps {
 }
 
 export default function ToolBurstGroup({ burst, expandedTools, onToggleTool, renderToolExpanded }: ToolBurstGroupProps) {
+  const t = useT()
   const [expanded, setExpanded] = useState(false)
 
   const summaryParts = burst.tools.map(t =>
@@ -29,7 +31,7 @@ export default function ToolBurstGroup({ burst, expandedTools, onToggleTool, ren
   )
 
   const timestamp = burst.startTimestamp
-    ? new Date(burst.startTimestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+    ? new Date(burst.startTimestamp).toLocaleTimeString(getT().locale('en-US'), { hour: '2-digit', minute: '2-digit' })
     : ''
 
   // Collect all tool ContentBlocks from burst messages for expanded view
@@ -60,7 +62,7 @@ export default function ToolBurstGroup({ burst, expandedTools, onToggleTool, ren
             )}
             <Wrench className="w-3.5 h-3.5 text-orange-400 flex-shrink-0" />
             <span className="text-xs text-orange-300 font-medium">
-              {burst.totalCount} tool {burst.totalCount === 1 ? 'call' : 'calls'}
+              {t.n(burst.totalCount, '{n} tool call', '{n} tool calls')}
             </span>
             <span className="text-xs text-orange-400/60 truncate flex-1">
               {summaryParts.join(', ')}
@@ -91,7 +93,7 @@ export default function ToolBurstGroup({ burst, expandedTools, onToggleTool, ren
                     >
                       <Wrench className="w-3 h-3 text-orange-400 flex-shrink-0" />
                       <span className="text-xs text-orange-300 font-medium">
-                        {tool.name || 'Tool'}
+                        {tool.name || t('Tool')}
                       </span>
                       {preview && !isToolExpanded && (
                         <span className="text-xs text-orange-400/60 font-mono truncate flex-1 ml-1">

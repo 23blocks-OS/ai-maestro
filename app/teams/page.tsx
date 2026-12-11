@@ -7,6 +7,7 @@ import { ArrowLeft, Plus, Users } from 'lucide-react'
 import TeamListCard from '@/components/teams/TeamListCard'
 import { VersionChecker } from '@/components/VersionChecker'
 import type { Team } from '@/types/team'
+import { useT, rich } from '@/lib/i18n'
 
 interface TeamWithCounts extends Team {
   taskCount: number
@@ -14,6 +15,7 @@ interface TeamWithCounts extends Team {
 }
 
 export default function TeamsPage() {
+  const t = useT()
   const router = useRouter()
   const [teams, setTeams] = useState<TeamWithCounts[]>([])
   const [loading, setLoading] = useState(true)
@@ -67,7 +69,7 @@ export default function TeamsPage() {
       })
       if (!res.ok) {
         const errData = await res.json()
-        throw new Error(errData.error || 'Failed to create team')
+        throw new Error(errData.error || t('Failed to create team'))
       }
       const data = await res.json()
       setNewTeamName('')
@@ -82,7 +84,7 @@ export default function TeamsPage() {
   const handleDelete = async (teamId: string) => {
     try {
       const res = await fetch(`/api/teams/${teamId}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error('Failed to delete team')
+      if (!res.ok) throw new Error(t('Failed to delete team'))
       setTeams(prev => prev.filter(t => t.id !== teamId))
       setDeleteConfirm(null)
     } catch (err) {
@@ -101,12 +103,12 @@ export default function TeamsPage() {
               className="inline-flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
-              Dashboard
+              {t('Dashboard')}
             </Link>
             <div className="w-px h-5 bg-gray-700" />
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-emerald-400" />
-              <span className="text-sm font-medium text-white">Teams</span>
+              <span className="text-sm font-medium text-white">{t('Teams')}</span>
             </div>
           </div>
           <button
@@ -114,7 +116,7 @@ export default function TeamsPage() {
             className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
-            Create Team
+            {t('Create Team')}
           </button>
         </div>
       </div>
@@ -130,14 +132,14 @@ export default function TeamsPage() {
             <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-emerald-600/10 flex items-center justify-center">
               <Users className="w-8 h-8 text-emerald-400" />
             </div>
-            <h2 className="text-lg font-medium text-white mb-2">No teams yet</h2>
-            <p className="text-sm text-gray-500 mb-6">Create a team to organize agents and collaborate</p>
+            <h2 className="text-lg font-medium text-white mb-2">{t('No teams yet')}</h2>
+            <p className="text-sm text-gray-500 mb-6">{t('Create a team to organize agents and collaborate')}</p>
             <button
               onClick={() => setCreating(true)}
               className="inline-flex items-center gap-1.5 text-sm px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors"
             >
               <Plus className="w-4 h-4" />
-              Create Your First Team
+              {t('Create Your First Team')}
             </button>
           </div>
         ) : (
@@ -161,12 +163,12 @@ export default function TeamsPage() {
       {creating && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
           <div className="bg-gray-900 border border-gray-700 rounded-xl p-6 max-w-sm w-full mx-4">
-            <h4 className="text-sm font-medium text-white mb-4">Create Team</h4>
+            <h4 className="text-sm font-medium text-white mb-4">{t('Create Team')}</h4>
             <input
               type="text"
               value={newTeamName}
               onChange={e => setNewTeamName(e.target.value)}
-              placeholder="Team name..."
+              placeholder={t('Team name...')}
               className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500 mb-4"
               autoFocus
               onKeyDown={e => { if (e.key === 'Enter') handleCreateTeam(); if (e.key === 'Escape') setCreating(false) }}
@@ -176,14 +178,14 @@ export default function TeamsPage() {
                 onClick={() => { setCreating(false); setNewTeamName('') }}
                 className="text-xs px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded transition-colors"
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 onClick={handleCreateTeam}
                 disabled={!newTeamName.trim()}
                 className="text-xs px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition-colors disabled:opacity-50"
               >
-                Create
+                {t('Create')}
               </button>
             </div>
           </div>
@@ -194,20 +196,20 @@ export default function TeamsPage() {
       {deleteConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
           <div className="bg-gray-900 border border-gray-700 rounded-xl p-6 max-w-sm w-full mx-4">
-            <h4 className="text-sm font-medium text-white mb-2">Delete Team</h4>
-            <p className="text-xs text-gray-400 mb-4">Are you sure? This will remove the team but not its agents.</p>
+            <h4 className="text-sm font-medium text-white mb-2">{t('Delete Team')}</h4>
+            <p className="text-xs text-gray-400 mb-4">{t('Are you sure? This will remove the team but not its agents.')}</p>
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setDeleteConfirm(null)}
                 className="text-xs px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded transition-colors"
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 onClick={() => handleDelete(deleteConfirm)}
                 className="text-xs px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
               >
-                Delete
+                {t('Delete')}
               </button>
             </div>
           </div>
@@ -218,18 +220,14 @@ export default function TeamsPage() {
       <footer className="border-t border-gray-800 bg-gray-950 px-4 py-2 flex-shrink-0">
         <div className="flex flex-col md:flex-row justify-between items-center gap-1 md:gap-0 md:h-5">
           <p className="text-xs md:text-sm text-white leading-none">
-            <VersionChecker /> • Made with <span className="text-red-500 text-lg inline-block scale-x-125">♥</span> in Boulder Colorado
+            <VersionChecker />{' '}{rich(t('• Made with {span} in Boulder Colorado'), { span: <span className="text-red-500 text-lg inline-block scale-x-125">♥</span> })}
           </p>
           <p className="text-xs md:text-sm text-white leading-none">
-            Concept by{' '}
-            <a href="https://x.com/jkpelaez" target="_blank" rel="noopener noreferrer" className="hover:text-gray-300 transition-colors">
+            {rich(t('Concept by {a} @ {a2}. Coded by Claude'), { a: <a href="https://x.com/jkpelaez" target="_blank" rel="noopener noreferrer" className="hover:text-gray-300 transition-colors">
               Juan Pelaez
-            </a>{' '}
-            @{' '}
-            <a href="https://23blocks.com" target="_blank" rel="noopener noreferrer" className="font-semibold text-red-500 hover:text-red-400 transition-colors">
+            </a>, a2: <a href="https://23blocks.com" target="_blank" rel="noopener noreferrer" className="font-semibold text-red-500 hover:text-red-400 transition-colors">
               23blocks
-            </a>
-            . Coded by Claude
+            </a> })}
           </p>
         </div>
       </footer>

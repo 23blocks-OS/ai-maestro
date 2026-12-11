@@ -18,14 +18,14 @@ import MobileKeyToolbar from './MobileKeyToolbar'
 import type { Session } from '@/types/session'
 import { useToast } from '@/contexts/ToastContext'
 import { useAttachFiles } from '@/hooks/useAttachFiles'
+import { useT, getT } from '@/lib/i18n'
 
-// PERFORMANCE: Hoist static JSX to avoid recreation on every render
-const LoadingSpinner = (
+const LoadingSpinner = () => (
   <div className="absolute inset-0 flex items-center justify-center bg-terminal-bg">
     <div className="text-center">
       {/* Wrap in div for hardware-accelerated animation */}
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-400 mx-auto mb-2" />
-      <p className="text-sm text-gray-400">Initializing terminal...</p>
+      <p className="text-sm text-gray-400">{getT()('Initializing terminal...')}</p>
     </div>
   </div>
 )
@@ -43,6 +43,7 @@ interface TerminalViewProps {
 }
 
 export default function TerminalView({ session, isVisible: _isVisible = true, hideFooter = false, hideHeader = false, onConnectionStatusChange, avatar, agent }: TerminalViewProps) {
+  const t = useT()
   const { presenceOf, snapshotOf } = useSessionActivity()
   const { addToast } = useToast()
   const [isDraggingFile, setIsDraggingFile] = useState(false)
@@ -448,8 +449,8 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
       // On mobile, clipboard access might fail - show user-friendly message
       addToast({
         type: 'warning',
-        title: 'Clipboard unavailable',
-        message: 'Unable to access clipboard. Try using the Prompt Builder tab to paste text.',
+        title: getT()('Clipboard unavailable'),
+        message: getT()('Unable to access clipboard. Try using the Prompt Builder tab to paste text.'),
       })
     }
   }, [isConnected, addToast])
@@ -690,14 +691,14 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
           snapshot={snapshotOf({ name: session.id, id: session.agentId })}
           presence={presence}
           avatar={avatar && session.agentId ? { agentId: session.agentId, src: avatar.src, hostUrl: avatar.hostUrl, state: avatarStateForPresence(presence) } : undefined}
-          status={isConnected ? undefined : <span className="text-red-400">terminal disconnected</span>}
+          status={isConnected ? undefined : <span className="text-red-400">{t('terminal disconnected')}</span>}
           actions={terminal ? (<>
               {/* Mobile: notes panel */}
               {!hideFooter && (
                 <button
                   onClick={() => setNotesCollapsed(!notesCollapsed)}
                   className="md:hidden px-2 py-1 bg-gray-700 hover:bg-gray-600 text-gray-100 rounded text-xs"
-                  title={notesCollapsed ? 'Show notes' : 'Hide notes'}
+                  title={notesCollapsed ? t('Show notes') : t('Hide notes')}
                 >
                   📝
                 </button>
@@ -707,35 +708,35 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
                 <button
                   onClick={toggleLogging}
                   className={`px-2 py-1 rounded text-xs transition-colors ${loggingEnabled ? 'bg-green-700 hover:bg-green-600 text-white' : 'text-gray-300 hover:bg-gray-700'}`}
-                  title={loggingEnabled ? 'Session logging on. Click to turn off' : 'Session logging off. Click to turn on'}
+                  title={loggingEnabled ? t('Session logging on. Click to turn off') : t('Session logging off. Click to turn on')}
                 >
-                  {loggingEnabled ? 'Logging' : 'No log'}
+                  {loggingEnabled ? t('Logging') : t('No log')}
                 </button>
               )}
               {/* Selecting inside tmux does not always reach the clipboard */}
               <button
                 onClick={copySelection}
                 className="px-2.5 py-1 bg-gray-700 hover:bg-gray-600 text-gray-100 rounded-md text-xs font-medium"
-                title="Copy the selected text"
+                title={t('Copy the selected text')}
               >
-                Copy
+                {t('Copy')}
               </button>
               {/* ⌘V works on desktop; touch devices have no shortcut */}
               {isTouch && (
                 <button
                   onClick={pasteFromClipboard}
                   className="px-2.5 py-1 bg-gray-700 hover:bg-gray-600 text-gray-100 rounded-md text-xs font-medium"
-                  title="Paste from the clipboard"
+                  title={t('Paste from the clipboard')}
                 >
-                  Paste
+                  {t('Paste')}
                 </button>
               )}
               <button
                 onClick={() => terminal.clear()}
                 className="px-2 py-1 text-gray-400 hover:text-gray-100 hover:bg-gray-700 rounded-md text-xs"
-                title="Clear this view's scrollback (removes duplicate lines from Claude Code redraws; does not touch the agent or tmux)"
+                title={t("Clear this view's scrollback (removes duplicate lines from Claude Code redraws; does not touch the agent or tmux)")}
               >
-                Clear
+                {t('Clear')}
               </button>
             </>) : undefined}
         />
@@ -827,13 +828,13 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
         {isDraggingFile && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-blue-500/10 border-2 border-dashed border-blue-400/60 rounded-lg pointer-events-none">
             <div className="px-4 py-2 rounded-lg bg-gray-900/90 text-blue-200 text-sm font-medium">
-              Drop to send to {session.name || session.id}
+              {t('Drop to send to {name}', { name: session.name || session.id })}
             </div>
           </div>
         )}
         {isUploading && (
           <div className="absolute top-3 right-3 z-30 px-3 py-1.5 rounded-lg bg-gray-900/90 text-gray-200 text-xs font-medium pointer-events-none">
-            Sending file…
+            {t('Sending file…')}
           </div>
         )}
         {/* Touch clipboard toolbar - floating bottom-right */}
@@ -847,7 +848,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
                   : 'bg-gray-800/80 text-gray-300 border border-gray-600/50'
               }`}
             >
-              {copyFeedback ? '✓ Copied' : '📋 Copy'}
+              {copyFeedback ? t('✓ Copied') : t('📋 Copy')}
             </button>
             <button
               onClick={handleTerminalPaste}
@@ -857,12 +858,12 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
                   : 'bg-gray-800/80 text-gray-300 border border-gray-600/50'
               }`}
             >
-              {pasteFeedback ? '✓ Pasted' : '📥 Paste'}
+              {pasteFeedback ? t('✓ Pasted') : t('📥 Paste')}
             </button>
           </div>
         )}
         {/* Use hoisted static JSX for loading state */}
-        {!isReady && LoadingSpinner}
+        {!isReady && LoadingSpinner()}
       </div>
 
       {/* Essential Keys Toolbar for touch devices */}
@@ -892,7 +893,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
                     : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
                 }`}
               >
-                Notes
+                {t('Notes')}
               </button>
               <button
                 onClick={() => setFooterTab('prompt')}
@@ -902,13 +903,13 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
                     : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
                 }`}
               >
-                Prompt Builder
+                {t('Prompt Builder')}
               </button>
             </div>
             <button
               onClick={() => setNotesCollapsed(true)}
               className="text-gray-400 hover:text-gray-200 transition-colors"
-              title="Collapse footer"
+              title={t('Collapse footer')}
             >
               <svg
                 className="w-4 h-4"
@@ -931,7 +932,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
               name={`agentNotes-${storageId}`}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Take notes while working with your agent..."
+              placeholder={t('Take notes while working with your agent...')}
               className="flex-1 px-4 py-3 bg-gray-900 text-gray-200 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-inset font-mono overflow-y-auto"
               style={{
                 minHeight: 0,
@@ -947,7 +948,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
                 value={promptDraft}
                 onChange={(e) => setPromptDraft(e.target.value)}
                 onKeyDown={handlePromptKeyDown}
-                placeholder="Compose your prompt here. Enter = send • Ctrl/Cmd+Enter = insert only • Shift+Enter = new line"
+                placeholder={t('Compose your prompt here. Enter = send • Ctrl/Cmd+Enter = insert only • Shift+Enter = new line')}
                 className="flex-1 px-4 py-3 bg-gray-900 text-gray-200 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-inset font-mono overflow-y-auto"
                 style={{
                   minHeight: 0,
@@ -958,28 +959,28 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
               />
               <div className="px-4 py-2 border-t border-gray-800 bg-gray-800 flex items-center justify-between">
                 <p className="text-xs text-gray-400">
-                  {promptDraft.length} character{promptDraft.length === 1 ? '' : 's'}
+                  {t.n(promptDraft.length, '{n} character', '{n} characters')}
                 </p>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => setPromptDraft('')}
                     className="rounded-md border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:border-gray-600"
                   >
-                    Clear
+                    {t('Clear')}
                   </button>
                   <button
                     onClick={() => handlePromptSubmit('insert')}
                     className="rounded-md border border-blue-500 px-3 py-1.5 text-xs font-medium text-blue-300 hover:bg-blue-500/10 disabled:opacity-50"
                     disabled={promptDraft.trim().length === 0}
                   >
-                    Insert Only
+                    {t('Insert Only')}
                   </button>
                   <button
                     onClick={() => handlePromptSubmit('send')}
                     className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500 disabled:opacity-50"
                     disabled={promptDraft.trim().length === 0}
                   >
-                    Send
+                    {t('Send')}
                   </button>
                 </div>
               </div>
@@ -992,7 +993,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
         <div
           onClick={() => setNotesCollapsed(false)}
           className="border-t border-gray-700 bg-gray-800 px-4 py-2 cursor-pointer hover:bg-gray-750 transition-colors flex items-center gap-2"
-          title="Click to expand footer"
+          title={t('Click to expand footer')}
         >
           <svg
             className="w-4 h-4 text-gray-400"
@@ -1008,7 +1009,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
             />
           </svg>
           <span className="text-sm text-gray-400">
-            {footerTab === 'prompt' ? 'Show Prompt Builder' : 'Show Agent Notes'}
+            {footerTab === 'prompt' ? t('Show Prompt Builder') : t('Show Agent Notes')}
           </span>
         </div>
       )}

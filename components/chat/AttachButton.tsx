@@ -2,6 +2,7 @@
 
 import { useRef } from 'react'
 import { Paperclip, Loader2 } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 /** The chat's paperclip: pick images or documents and hand them to the agent (same as the phone app). */
 export default function AttachButton({ onFiles, busy, disabled, className = '' }: {
@@ -10,6 +11,7 @@ export default function AttachButton({ onFiles, busy, disabled, className = '' }
   disabled?: boolean
   className?: string
 }) {
+  const t = useT()
   const input = useRef<HTMLInputElement>(null)
   return (
     <>
@@ -28,8 +30,8 @@ export default function AttachButton({ onFiles, busy, disabled, className = '' }
         type="button"
         onClick={() => input.current?.click()}
         disabled={disabled || busy}
-        title="Attach images or documents"
-        aria-label="Attach images or documents"
+        title={t('Attach images or documents')}
+        aria-label={t('Attach images or documents')}
         className={`flex-shrink-0 text-gray-400 hover:text-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors ${className}`}
       >
         {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Paperclip className="w-5 h-5" />}

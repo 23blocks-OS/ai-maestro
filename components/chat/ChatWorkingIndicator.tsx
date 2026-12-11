@@ -1,14 +1,16 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { getT, useT } from '@/lib/i18n'
 
 /** Minutes of "working" after which the indicator also says how long (a long tool run must not look stuck). */
 const LONG_RUN_MS = 2 * 60 * 1000
 
 /** The words under the dots: the live detail when there is one, else plain "Working". */
 export function workingLabel(activity: { label: string; detail?: string } | null, elapsedMs: number): string {
-  const base = activity ? `${activity.label}${activity.detail ? ` · ${activity.detail}` : ''}` : 'Working'
-  return elapsedMs >= LONG_RUN_MS ? `${base} · still working, ${Math.floor(elapsedMs / 60000)} min` : base
+  const t = getT()
+  const base = activity ? `${activity.label}${activity.detail ? ` · ${activity.detail}` : ''}` : t('Working')
+  return elapsedMs >= LONG_RUN_MS ? t('{base} · still working, {n} min', { base, n: Math.floor(elapsedMs / 60000) }) : base
 }
 
 /**
@@ -22,6 +24,7 @@ export default function ChatWorkingIndicator({ working, activity, compact = fals
   activity: { label: string; detail?: string } | null
   compact?: boolean
 }) {
+  useT() // the words below follow the language
   const since = useRef<number | null>(null)
   const [now, setNow] = useState(() => Date.now())
 

@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Send, Inbox, Archive, Trash2, AlertCircle, Clock, CheckCircle, Forward, Copy, Edit, MoreVertical, Server, ShieldCheck, Globe, HelpCircle } from 'lucide-react'
 import type { Message, MessageSummary } from '@/lib/messageQueue'
 import type { AgentRecipient } from './MessageCenter'
+import { useT, getT, rich } from '@/lib/i18n'
 
 // Timeout for message API calls - 15 seconds for remote hosts
 const MESSAGE_API_TIMEOUT = 15000
@@ -17,6 +18,7 @@ async function fetchWithTimeout(
   options: RequestInit = {},
   timeoutMs: number = MESSAGE_API_TIMEOUT
 ): Promise<Response> {
+  const t = getT()
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
@@ -30,7 +32,7 @@ async function fetchWithTimeout(
   } catch (error) {
     clearTimeout(timeoutId)
     if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error(`Request timed out after ${timeoutMs / 1000}s`)
+      throw new Error(t('Request timed out after {timeoutMs}s', { timeoutMs: timeoutMs / 1000 }))
     }
     throw error
   }
@@ -44,6 +46,7 @@ interface MobileMessageCenterProps {
 }
 
 export default function MobileMessageCenter({ sessionName, agentId, allAgents, hostUrl }: MobileMessageCenterProps) {
+  const t = useT()
   const labelOf = useMemo(() => labelLookup(allAgents), [allAgents])
   // Use agentId as primary identifier if available, fall back to sessionName
   const messageIdentifier = agentId || sessionName
@@ -152,7 +155,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
   // Send message
   const sendMessage = async () => {
     if (!composeTo || !composeSubject || !composeMessage) {
-      showToast('Please fill in all fields', 'error')
+      showToast(t('Please fill in all fields'), 'error')
       return
     }
 
@@ -181,12 +184,12 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
           setIsForwarding(false)
           setForwardingOriginalMessage(null)
           setView('inbox')
-          showToast('Message forwarded!', 'success')
+          showToast(t('Message forwarded!'), 'success')
           fetchMessages()
           fetchUnreadCount()
         } else {
           const error = await response.json()
-          showToast(`Failed to forward: ${error.error}`, 'error')
+          showToast(t('Failed to forward: {error}', { error: error.error }), 'error')
         }
       } else {
         const response = await fetchWithTimeout(`${apiBaseUrl}/api/messages`, {
@@ -211,16 +214,16 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
           setComposePriority('normal')
           setComposeType('request')
           setView('inbox')
-          showToast('Message sent!', 'success')
+          showToast(t('Message sent!'), 'success')
         } else {
           // A refusal (F042 policy) carries its reason: show it, not a bare failure
           const err = await response.json().catch(() => ({}))
-          showToast(err.message || 'Failed to send message', 'error')
+          showToast(err.message || t('Failed to send message'), 'error')
         }
       }
     } catch (error) {
       console.error('Error sending message:', error)
-      showToast('Error sending message', 'error')
+      showToast(t('Error sending message'), 'error')
     } finally {
       setLoading(false)
     }
@@ -231,7 +234,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
     if (pendingDelete !== messageId) {
       // First click: show confirmation
       setPendingDelete(messageId)
-      showToast('Tap delete again to confirm', 'info')
+      showToast(t('Tap delete again to confirm'), 'info')
       setTimeout(() => setPendingDelete(null), 5000)
       return
     }
@@ -246,10 +249,10 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
       setShowActionsMenu(false)
       fetchMessages()
       fetchUnreadCount()
-      showToast('Message deleted', 'success')
+      showToast(t('Message deleted'), 'success')
     } catch (error) {
       console.error('Error deleting message:', error)
-      showToast('Failed to delete message', 'error')
+      showToast(t('Failed to delete message'), 'error')
     }
   }
 
@@ -475,7 +478,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
             className="flex items-center gap-1.5 px-2 py-1 text-xs text-gray-400 hover:text-gray-200 hover:bg-gray-800 rounded transition-colors"
           >
             <HelpCircle className="w-3.5 h-3.5" />
-            Agent Types
+            {t('Agent Types')}
           </button>
         </div>
 
@@ -486,15 +489,15 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
               <div className="flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-green-400 flex-shrink-0 mt-0.5" />
                 <div>
-                  <span className="text-green-400 font-medium">AI Maestro Agents</span>
-                  <p className="text-gray-500">Registered agents in your network (local & remote hosts)</p>
+                  <span className="text-green-400 font-medium">{t('AI Maestro Agents')}</span>
+                  <p className="text-gray-500">{t('Registered agents in your network (local & remote hosts)')}</p>
                 </div>
               </div>
               <div className="flex items-start gap-2">
                 <Globe className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
                 <div>
-                  <span className="text-blue-400 font-medium">External Agents</span>
-                  <p className="text-gray-500">Agents outside AI Maestro using the messaging API</p>
+                  <span className="text-blue-400 font-medium">{t('External Agents')}</span>
+                  <p className="text-gray-500">{t('Agents outside AI Maestro using the messaging API')}</p>
                 </div>
               </div>
             </div>
@@ -511,7 +514,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
             }`}
           >
             <Inbox className="w-4 h-4" />
-            Inbox
+            {t('Inbox')}
             {unreadCount > 0 && (
               <span className="px-1.5 py-0.5 text-xs font-bold text-white bg-red-500 rounded-full">
                 {unreadCount}
@@ -527,7 +530,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
             }`}
           >
             <Send className="w-4 h-4" />
-            Sent
+            {t('Sent')}
           </button>
           <button
             onClick={() => { setView('compose'); setSelectedMessage(null); }}
@@ -538,7 +541,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
             }`}
           >
             <Edit className="w-4 h-4" />
-            Compose
+            {t('Compose')}
           </button>
         </div>
       </div>
@@ -549,7 +552,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
           {messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full px-6 text-center">
               <Inbox className="w-16 h-16 text-gray-600 mb-4" />
-              <p className="text-sm text-gray-400">No inbox messages</p>
+              <p className="text-sm text-gray-400">{t('No inbox messages')}</p>
             </div>
           ) : (
             <div className="divide-y divide-gray-800">
@@ -566,11 +569,11 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                       {/* Verified/External indicator */}
                       <div className="mt-0.5">
                         {msg.fromVerified !== false ? (
-                          <span title="AI Maestro Agent">
+                          <span title={t('AI Maestro Agent')}>
                             <ShieldCheck className="w-3 h-3 text-green-400 flex-shrink-0" />
                           </span>
                         ) : (
-                          <span title="External Agent">
+                          <span title={t('External Agent')}>
                             <Globe className="w-3 h-3 text-blue-400 flex-shrink-0" />
                           </span>
                         )}
@@ -597,7 +600,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                   <p className="text-xs text-gray-500 line-clamp-2 mb-2">{msg.preview}</p>
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-gray-500">
-                      {new Date(msg.timestamp).toLocaleString()}
+                      {new Date(msg.timestamp).toLocaleString(getT().locale())}
                     </span>
                     {msg.status === 'unread' && (
                       <span className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0"></span>
@@ -616,7 +619,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
           {sentMessages.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full px-6 text-center">
               <Send className="w-16 h-16 text-gray-600 mb-4" />
-              <p className="text-sm text-gray-400">No sent messages</p>
+              <p className="text-sm text-gray-400">{t('No sent messages')}</p>
             </div>
           ) : (
             <div className="divide-y divide-gray-800">
@@ -628,7 +631,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex items-start gap-2 min-w-0 flex-1">
-                      <span className="text-xs text-green-400 font-medium flex-shrink-0 mt-0.5">To:</span>
+                      <span className="text-xs text-green-400 font-medium flex-shrink-0 mt-0.5">{t('To:')}</span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-semibold text-gray-300 truncate">
@@ -651,7 +654,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                   <p className="text-xs text-gray-500 line-clamp-2 mb-2">{msg.preview}</p>
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-gray-500">
-                      {new Date(msg.timestamp).toLocaleString()}
+                      {new Date(msg.timestamp).toLocaleString(getT().locale())}
                     </span>
                     <CheckCircle className="w-3 h-3 text-green-500 flex-shrink-0" />
                   </div>
@@ -671,7 +674,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
               onClick={() => setSelectedMessage(null)}
               className="text-blue-400 text-sm font-medium"
             >
-              ← Back
+              {t('← Back')}
             </button>
             <div className="relative">
               <button
@@ -700,21 +703,21 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                         className="w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-gray-700 transition-colors flex items-center gap-2"
                       >
                         <Send className="w-4 h-4" />
-                        Reply
+                        {t('Reply')}
                       </button>
                       <button
                         onClick={() => prepareForward(selectedMessage)}
                         className="w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-gray-700 transition-colors flex items-center gap-2"
                       >
                         <Forward className="w-4 h-4" />
-                        Forward
+                        {t('Forward')}
                       </button>
                       <button
                         onClick={() => archiveMessage(selectedMessage.id)}
                         className="w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-gray-700 transition-colors flex items-center gap-2"
                       >
                         <Archive className="w-4 h-4" />
-                        Archive
+                        {t('Archive')}
                       </button>
                     </>
                   )}
@@ -723,14 +726,14 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                     className="w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-gray-700 transition-colors flex items-center gap-2"
                   >
                     <Copy className="w-4 h-4" />
-                    Copy Message
+                    {t('Copy Message')}
                   </button>
                   <button
                     onClick={copyMessageForLLM}
                     className="w-full text-left px-4 py-2 text-sm text-gray-300 hover:bg-gray-700 transition-colors flex items-center gap-2"
                   >
                     <Copy className="w-4 h-4" />
-                    Copy for LLM
+                    {t('Copy for LLM')}
                   </button>
                   {view === 'inbox' && (
                     <button
@@ -738,7 +741,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                       className="w-full text-left px-4 py-2 text-sm text-red-400 hover:bg-red-900/30 transition-colors flex items-center gap-2 border-t border-gray-700"
                     >
                       <Trash2 className="w-4 h-4" />
-                      Delete
+                      {t('Delete')}
                     </button>
                   )}
                 </div>
@@ -752,19 +755,19 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
               {view === 'sent' && (
                 <div className="flex items-center gap-2 mb-2">
                   <CheckCircle className="w-4 h-4 text-green-500" />
-                  <span className="text-xs text-green-400 font-medium">Sent Message</span>
+                  <span className="text-xs text-green-400 font-medium">{t('Sent Message')}</span>
                 </div>
               )}
               <h2 className="text-lg font-bold text-gray-100 mb-3">
                 {selectedMessage.subject}
               </h2>
               <div className="flex items-start gap-2 text-xs text-gray-400 mb-1">
-                <span className="font-medium mt-0.5">{view === 'inbox' ? 'From:' : 'To:'}</span>
+                <span className="font-medium mt-0.5">{view === 'inbox' ? t('From:') : t('To:')}</span>
                 {view === 'inbox' ? (
                   <>
                     <span
                       className={`mt-0.5 ${(selectedMessage as any).fromVerified !== false ? 'text-green-400' : 'text-blue-400'}`}
-                      title={(selectedMessage as any).fromVerified !== false ? 'AI Maestro Agent' : 'External Agent'}
+                      title={(selectedMessage as any).fromVerified !== false ? t('AI Maestro Agent') : t('External Agent')}
                     >
                       {(selectedMessage as any).fromVerified !== false ? (
                         <ShieldCheck className="w-3.5 h-3.5" />
@@ -792,7 +795,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                   </div>
                 )}
               </div>
-              <div className="text-xs text-gray-500">{new Date(selectedMessage.timestamp).toLocaleString()}</div>
+              <div className="text-xs text-gray-500">{new Date(selectedMessage.timestamp).toLocaleString(getT().locale())}</div>
             </div>
 
             <div className="flex gap-2 mb-4">
@@ -812,7 +815,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
 
             {selectedMessage.content.context && (
               <div className="mt-4">
-                <h3 className="text-xs font-semibold text-gray-400 mb-2">Context:</h3>
+                <h3 className="text-xs font-semibold text-gray-400 mb-2">{t('Context:')}</h3>
                 <pre className="p-3 bg-gray-800 rounded text-xs overflow-x-auto text-gray-300">
                   {JSON.stringify(selectedMessage.content.context, null, 2)}
                 </pre>
@@ -826,14 +829,14 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
       {view === 'compose' && (
         <div className="flex-1 overflow-y-auto p-4">
           <h2 className="text-lg font-bold text-gray-100 mb-4">
-            {isForwarding ? 'Forward Message' : 'Compose Message'}
+            {isForwarding ? t('Forward Message') : t('Compose Message')}
           </h2>
 
           {isForwarding && (
             <div className="mb-4 p-3 bg-blue-900/30 border border-blue-700 rounded-md">
               <p className="text-xs text-blue-300">
                 <Forward className="w-3 h-3 inline-block mr-1" />
-                Forwarding from <strong>{forwardingOriginalMessage ? formatAgentName(forwardingOriginalMessage.from, forwardingOriginalMessage.fromAlias, forwardingOriginalMessage.fromHost) : ''}</strong>
+                {rich(t('Forwarding from {strong}'), { strong: <strong>{forwardingOriginalMessage ? formatAgentName(forwardingOriginalMessage.from, forwardingOriginalMessage.fromAlias, forwardingOriginalMessage.fromHost) : ''}</strong> })}
               </p>
             </div>
           )}
@@ -841,7 +844,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
           <div className="space-y-3">
             <div className="relative">
               <label className="block text-xs font-medium text-gray-400 mb-1">
-                To (Agent Name):
+                {t('To (Agent Name):')}
               </label>
               <input
                 ref={toInputRef}
@@ -851,7 +854,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                 onFocus={() => composeTo && filteredAgents.length > 0 && setShowAgentSuggestions(true)}
                 autoComplete="off"
                 className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="Type agent name or agent@host"
+                placeholder={t('Type agent name or agent@host')}
               />
 
               {/* Autocomplete suggestions dropdown */}
@@ -892,72 +895,72 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
               {isExternalRecipient(composeTo) ? (
                 <div className="mt-2 flex items-center gap-2 p-2 bg-blue-900/30 border border-blue-700/50 rounded-md">
                   <Globe className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
-                  <span className="text-xs text-blue-300">External Agent — not registered in AI Maestro</span>
+                  <span className="text-xs text-blue-300">{t('External Agent — not registered in AI Maestro')}</span>
                 </div>
               ) : (
                 <p className="mt-1 text-xs text-gray-500">
-                  Search AI Maestro agents or enter <code className="bg-gray-800 px-1 rounded">agent@host</code> for external
+                  {rich(t('Search AI Maestro agents or enter {code} for external'), { code: <code className="bg-gray-800 px-1 rounded">agent@host</code> })}
                 </p>
               )}
             </div>
 
             <div>
               <label className="block text-xs font-medium text-gray-400 mb-1">
-                Subject:
+                {t('Subject:')}
               </label>
               <input
                 type="text"
                 value={composeSubject}
                 onChange={(e) => setComposeSubject(e.target.value)}
                 className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="Enter subject"
+                placeholder={t('Enter subject')}
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-gray-400 mb-1">
-                  Priority:
+                  {t('Priority:')}
                 </label>
                 <select
                   value={composePriority}
                   onChange={(e) => setComposePriority(e.target.value as any)}
                   className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
-                  <option value="low">Low</option>
-                  <option value="normal">Normal</option>
-                  <option value="high">High</option>
-                  <option value="urgent">Urgent</option>
+                  <option value="low">{t('Low')}</option>
+                  <option value="normal">{t('Normal')}</option>
+                  <option value="high">{t('High')}</option>
+                  <option value="urgent">{t('Urgent')}</option>
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-gray-400 mb-1">
-                  Type:
+                  {t('Type:')}
                 </label>
                 <select
                   value={composeType}
                   onChange={(e) => setComposeType(e.target.value as any)}
                   className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
-                  <option value="request">Request</option>
-                  <option value="response">Response</option>
-                  <option value="notification">Notification</option>
-                  <option value="update">Update</option>
+                  <option value="request">{t('Request')}</option>
+                  <option value="response">{t('Response')}</option>
+                  <option value="notification">{t('Notification')}</option>
+                  <option value="update">{t('Update')}</option>
                 </select>
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-gray-400 mb-1">
-                Message:
+                {t('Message:')}
               </label>
               <textarea
                 value={composeMessage}
                 onChange={(e) => setComposeMessage(e.target.value)}
                 rows={12}
                 className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
-                placeholder="Enter your message..."
+                placeholder={t('Enter your message...')}
               />
             </div>
 
@@ -967,7 +970,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                 disabled={loading}
                 className="flex-1 py-2.5 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium"
               >
-                {loading ? (isForwarding ? 'Forwarding...' : 'Sending...') : (isForwarding ? 'Forward' : 'Send')}
+                {loading ? (isForwarding ? t('Forwarding...') : t('Sending...')) : (isForwarding ? t('Forward') : t('Send'))}
               </button>
               <button
                 onClick={() => {
@@ -977,7 +980,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
                 }}
                 className="px-6 py-2.5 bg-gray-700 text-gray-200 rounded-md hover:bg-gray-600 transition-colors text-sm font-medium"
               >
-                Cancel
+                {t('Cancel')}
               </button>
             </div>
           </div>

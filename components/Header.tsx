@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useExperiment } from '@/hooks/useExperiment'
 import { MonitorSmartphone, Menu, HelpCircle, Grid3X3, Users, FolderKanban, UserCircle, Puzzle, Tablet, LayoutGrid, FolderGit2, Building2, BellRing, Globe, Contact } from 'lucide-react'
+import { useT } from '@/lib/i18n'
 
 interface HeaderProps {
   onToggleSidebar?: () => void
@@ -14,6 +15,7 @@ interface HeaderProps {
 }
 
 export default function Header({ onToggleSidebar, sidebarCollapsed, activeAgentId, onOpenHelp, onSwitchLayout }: HeaderProps) {
+  const t = useT()
   const immersiveUrl = activeAgentId ? `/immersive?agent=${encodeURIComponent(activeAgentId)}` : '/immersive'
   const companionUrl = activeAgentId ? `/companion?agent=${encodeURIComponent(activeAgentId)}` : '/companion'
   const zoomUrl = '/zoom'
@@ -31,8 +33,8 @@ export default function Header({ onToggleSidebar, sidebarCollapsed, activeAgentI
             <button
               onClick={onToggleSidebar}
               className="p-1 rounded-lg hover:bg-gray-800 transition-all duration-200 text-gray-400 hover:text-gray-300"
-              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label={sidebarCollapsed ? t('Expand sidebar') : t('Collapse sidebar')}
+              title={sidebarCollapsed ? t('Expand sidebar') : t('Collapse sidebar')}
             >
               <Menu className="w-4 h-4" />
             </button>
@@ -44,121 +46,121 @@ export default function Header({ onToggleSidebar, sidebarCollapsed, activeAgentI
             <button
               onClick={onOpenHelp}
               className="text-sm px-3 py-1 bg-white hover:bg-gray-100 text-gray-900 rounded transition-colors flex items-center gap-1.5 font-medium"
-              title="Open Help & Tutorials"
+              title={t('Open Help & Tutorials')}
             >
               <HelpCircle className="w-3.5 h-3.5" />
-              Help
+              {t('Help')}
             </button>
           )}
           <Link
             href="/teams"
             className={`text-sm px-3 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded transition-colors flex items-center gap-1.5${here('/teams')}`}
-            title="Manage Teams"
+            title={t('Manage Teams')}
           >
             <FolderKanban className="w-3.5 h-3.5" />
-            Teams
+            {t('Teams')}
           </Link>
           <a
             href="/projects"
             className={`text-sm px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded transition-colors flex items-center gap-1.5${here('/projects')}`}
-            title="Projects: work that crosses agents and teams"
+            title={t('Projects: work that crosses agents and teams')}
           >
             <FolderGit2 className="w-3.5 h-3.5" />
-            Projects
+            {t('Projects')}
           </a>
           <a
             href="/org"
             className={`text-sm px-3 py-1 bg-sky-600 hover:bg-sky-700 text-white rounded transition-colors flex items-center gap-1.5${here('/org')}`}
-            title="Organization: a company's agents, work and relations"
+            title={t("Organization: a company's agents, work and relations")}
           >
             <Building2 className="w-3.5 h-3.5" />
-            Org
+            {t('Org')}
           </a>
           <a
             href="/agent-homes"
             className={`text-sm px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded transition-colors flex items-center gap-1.5${here('/agent-homes')}`}
-            title="The real devices your agents own"
+            title={t('The real devices your agents own')}
           >
             <MonitorSmartphone className="w-3.5 h-3.5" />
-            Devices
+            {t('Devices')}
           </a>
           <a
             href="/people"
             className={`text-sm px-3 py-1 bg-violet-600 hover:bg-violet-700 text-white rounded transition-colors flex items-center gap-1.5${here('/people')}`}
-            title="People: the humans who work with your agents"
+            title={t('People: the humans who work with your agents')}
           >
             <Contact className="w-3.5 h-3.5" />
-            People
+            {t('People')}
           </a>
           <a
             href="/matrix"
             className={`text-sm px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded transition-colors flex items-center gap-1.5${here('/matrix')}`}
-            title="Eisenhower matrix of every agent"
+            title={t('Eisenhower matrix of every agent')}
           >
             <LayoutGrid className="w-3.5 h-3.5" />
-            Matrix
+            {t('Matrix')}
           </a>
           <a
             href="/attention"
             className={`text-sm px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded transition-colors flex items-center gap-1.5${here('/attention')}`}
-            title="Attention: what needs you, across every agent and host"
+            title={t('Attention: what needs you, across every agent and host')}
           >
             <BellRing className="w-3.5 h-3.5" />
-            Attention
+            {t('Attention')}
           </a>
           <a
             href="/team-meeting"
             className={`text-sm px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition-colors flex items-center gap-1.5${here('/team-meeting')}`}
-            title="Team Meeting"
+            title={t('Team Meeting')}
           >
             <Users className="w-3.5 h-3.5" />
-            Meeting
+            {t('Meeting')}
           </a>
           <a
             href="/plugin-builder"
             className={`text-sm px-3 py-1 bg-cyan-600 hover:bg-cyan-700 text-white rounded transition-colors flex items-center gap-1.5${here('/plugin-builder')}`}
-            title="Plugin Builder"
+            title={t('Plugin Builder')}
           >
             <Puzzle className="w-3.5 h-3.5" />
-            Plugins
+            {t('Plugins')}
           </a>
           <a
             href={zoomUrl}
             className="text-sm px-3 py-1 bg-violet-600 hover:bg-violet-700 text-white rounded transition-colors flex items-center gap-1.5"
           >
             <Grid3X3 className="w-3.5 h-3.5" />
-            Zoom
+            {t('Zoom')}
           </a>
           {worldEnabled && (
             <a
               href="/world"
               className={`text-sm px-3 py-1 bg-green-600 hover:bg-green-700 text-white rounded transition-colors flex items-center gap-1.5${here('/world')}`}
-              title="World (beta): hosts and orgs as islands, agents as figures"
+              title={t('World (beta): hosts and orgs as islands, agents as figures')}
             >
               <Globe className="w-3.5 h-3.5" />
-              World
+              {t('World')}
             </a>
           )}
           <a
             href={companionUrl}
             className="text-sm px-3 py-1 bg-pink-600 hover:bg-pink-700 text-white rounded transition-colors flex items-center gap-1.5"
-            title="Companion Mode"
+            title={t('Companion Mode')}
           >
             <UserCircle className="w-3.5 h-3.5" />
-            Companion
+            {t('Companion')}
           </a>
           <a
             href={immersiveUrl}
             className="text-sm px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors"
           >
-            Immersive Experience
+            {t('Immersive Experience')}
           </a>
           {onSwitchLayout && (
             <button
               onClick={onSwitchLayout}
               className="p-1.5 rounded-lg hover:bg-gray-800 transition-colors text-gray-400 hover:text-gray-300"
-              aria-label="Switch to tablet layout"
-              title="Switch to tablet layout"
+              aria-label={t('Switch to tablet layout')}
+              title={t('Switch to tablet layout')}
             >
               <Tablet className="w-4 h-4" />
             </button>

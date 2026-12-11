@@ -18,6 +18,7 @@ import { getRandomAlias } from '@/lib/agent-utils'
 import { useExperiment } from '@/hooks/useExperiment'
 import { useAgentTypes } from '@/hooks/useAgentTypes'
 import type { AgentTypeInfo } from '@/services/agent-types-service'
+import { useT, getT, msg, rich } from '@/lib/i18n'
 
 /** The types offered for a runtime: a Jarvis-based agent's parts expect a terminal session on a host */
 const typesFor = (runtime: string, types: AgentTypeInfo[]) => types.filter(t => t.base !== 'jarvis' || runtime === 'tmux')
@@ -54,6 +55,7 @@ interface DeploymentOption {
 // --- Build deployment options from hosts ---
 
 function buildDeploymentOptions(hosts: Host[]): DeploymentOption[] {
+  const t = getT()
   const options: DeploymentOption[] = []
   const selfHost = hosts.find(h => h.isSelf)
 
@@ -63,8 +65,8 @@ function buildDeploymentOptions(hosts: Host[]): DeploymentOption[] {
       id: `${selfHost.id}-tmux`,
       hostId: selfHost.id,
       runtime: 'tmux',
-      label: 'This Mac (direct)',
-      description: 'Run directly in a tmux session',
+      label: t('This Mac (direct)'),
+      description: t('Run directly in a tmux session'),
       group: 'local',
       available: true,
     })
@@ -74,11 +76,11 @@ function buildDeploymentOptions(hosts: Host[]): DeploymentOption[] {
       id: `${selfHost.id}-docker`,
       hostId: selfHost.id,
       runtime: 'docker',
-      label: 'This Mac (Docker container)',
-      description: 'Run in an isolated Docker container',
+      label: t('This Mac (Docker container)'),
+      description: t('Run in an isolated Docker container'),
       group: 'local',
       available: !!selfHost.capabilities?.docker,
-      reason: selfHost.capabilities?.docker ? undefined : 'Install Docker to enable',
+      reason: selfHost.capabilities?.docker ? undefined : t('Install Docker to enable'),
     })
   }
 
@@ -91,11 +93,11 @@ function buildDeploymentOptions(hosts: Host[]): DeploymentOption[] {
       id: `${host.id}-tmux`,
       hostId: host.id,
       runtime: 'tmux',
-      label: `${host.name || host.id} (direct)`,
+      label: t('{name} (direct)', { name: host.name || host.id }),
       description: host.url,
       group: 'mesh',
       available: isOnline,
-      reason: isOnline ? undefined : 'Host is offline',
+      reason: isOnline ? undefined : t('Host is offline'),
       hostOnline: isOnline,
     })
 
@@ -109,7 +111,7 @@ function buildDeploymentOptions(hosts: Host[]): DeploymentOption[] {
         description: host.url,
         group: 'mesh',
         available: isOnline,
-        reason: isOnline ? undefined : 'Host is offline',
+        reason: isOnline ? undefined : t('Host is offline'),
         hostOnline: isOnline,
       })
     }
@@ -123,22 +125,22 @@ function buildDeploymentOptions(hosts: Host[]): DeploymentOption[] {
     id: 'cloud-ec2',
     hostId: selfHost?.id || '',
     runtime: 'ec2',
-    label: 'AWS EC2 (dedicated server)',
-    description: hasAws ? `Region: ${awsRegion}` : 'Dedicated virtual machine on AWS',
+    label: t('AWS EC2 (dedicated server)'),
+    description: hasAws ? t('Region: {awsRegion}', { awsRegion }) : t('Dedicated virtual machine on AWS'),
     group: 'cloud',
     available: !!hasAws,
-    reason: hasAws ? undefined : "Run 'aws configure' and install Terraform to enable",
+    reason: hasAws ? undefined : t("Run 'aws configure' and install Terraform to enable"),
   })
 
   options.push({
     id: 'cloud-ecs',
     hostId: selfHost?.id || '',
     runtime: 'ecs',
-    label: 'AWS ECS (serverless container)',
-    description: hasAws ? `Region: ${awsRegion}` : 'Serverless container on AWS Fargate',
+    label: t('AWS ECS (serverless container)'),
+    description: hasAws ? t('Region: {awsRegion}', { awsRegion }) : t('Serverless container on AWS Fargate'),
     group: 'cloud',
     available: !!hasAws,
-    reason: hasAws ? undefined : "Run 'aws configure' and install Terraform to enable",
+    reason: hasAws ? undefined : t("Run 'aws configure' and install Terraform to enable"),
   })
 
   return options
@@ -165,6 +167,7 @@ interface AgentCreationWizardProps {
 // --- Component ---
 
 export default function AgentCreationWizard({ onClose, onComplete }: AgentCreationWizardProps) {
+  const t = useT()
   const { hosts, loading: hostsLoading } = useHosts()
   const [robotAvatarIndex] = useState(() => Math.floor(Math.random() * 45))
   const robotAvatarUrl = `/avatars/robots_${robotAvatarIndex.toString().padStart(2, '0')}.png`
@@ -261,8 +264,8 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
 
   // --- Create agent ---
   const handleCreate = useCallback(async () => {
-    if (!agentName) { setNameError('Give it a name'); return }
-    if (!/^[a-zA-Z0-9_\-]+$/.test(agentName)) { setNameError('Only letters, numbers, dashes, and underscores'); return }
+    if (!agentName) { setNameError(getT()('Give it a name')); return }
+    if (!/^[a-zA-Z0-9_\-]+$/.test(agentName)) { setNameError(getT()('Only letters, numbers, dashes, and underscores')); return }
     setNameError('')
     setIsCreating(true)
 
@@ -270,7 +273,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
     const avatarUrl = getPreviewAvatarUrl(agentName)
     // The tool chosen in the summary. A container runs it by its command (claude, codex, gemini); a local agent is stored under its program name.
     const program = runtime === 'tmux' ? programForCreate(launch.selected) : launch.selected.command
-    const chosenType = jarvisSupport && typesFor(runtime, agentTypes).some(t => t.name === agentType) && agentType !== 'simple' ? agentType : undefined
+    const chosenType = jarvisSupport && typesFor(runtime, agentTypes).some(t => getT().name === agentType) && agentType !== 'simple' ? agentType : undefined
 
     try {
       if (runtime === 'ec2' || runtime === 'ecs') {
@@ -304,7 +307,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
         })
         if (!response.ok) {
           const data = await response.json()
-          throw new Error(data.message || data.error || 'Failed to create cloud agent')
+          throw new Error(data.message || data.error || getT()('Failed to create cloud agent'))
         }
       } else if (runtime === 'docker') {
         const dockerPayload: Record<string, unknown> = {
@@ -347,7 +350,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
         })
         if (!response.ok) {
           const data = await response.json()
-          throw new Error(data.message || data.error || 'Failed to create Docker agent')
+          throw new Error(data.message || data.error || getT()('Failed to create Docker agent'))
         }
       } else {
         const response = await fetch('/api/sessions/create', {
@@ -369,7 +372,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
         })
         const data = await response.json().catch(() => ({}))
         if (!response.ok) {
-          throw new Error(data.message || data.error || 'Failed to create agent')
+          throw new Error(data.message || data.error || getT()('Failed to create agent'))
         }
         if (skillPlugins.length > 0 && data?.agentId) {
           const picked = await fetch(`/api/agents/${data.agentId}/skills/install`, {
@@ -379,7 +382,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
           }).then(r => r.json()).catch(() => null)
           const failedPlugins = (picked?.results || []).filter((r: { installed: boolean }) => !r.installed)
           if (!picked || failedPlugins.length > 0) {
-            setCreationWarning(`The agent was created, but ${picked ? failedPlugins.map((r: { plugin: string; error?: string }) => `${r.plugin}${r.error ? ` (${r.error})` : ''}`).join(', ') : 'its skills'} did not install. Add them from its profile.`)
+            setCreationWarning(getT()('The agent was created, but {skills} did not install. Add them from its profile.', { skills: picked ? failedPlugins.map((r: { plugin: string; error?: string }) => `${r.plugin}${r.error ? ` (${r.error})` : ''}`).join(', ') : getT()('its skills') }))
           }
         }
         if (data?.programStarted === false && data?.programError) {
@@ -391,7 +394,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
       }
       setCreationSuccess(true)
     } catch (err) {
-      setCreationError(err instanceof Error ? err.message : 'Failed to create agent')
+      setCreationError(err instanceof Error ? err.message : getT()('Failed to create agent'))
       setAnimationPhase('error')
       setIsCreating(false)
     }
@@ -460,7 +463,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3 border-b border-gray-700/50">
-          <h3 className="text-base font-semibold text-gray-100">New Agent</h3>
+          <h3 className="text-base font-semibold text-gray-100">{t('New Agent')}</h3>
           <button
             onClick={onClose}
             className="p-1 rounded-lg hover:bg-gray-800 text-gray-400 hover:text-gray-200 transition-colors"
@@ -484,7 +487,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
               />
               <img
                 src={robotAvatarUrl}
-                alt="Robot assistant"
+                alt={t('Robot assistant')}
                 className="w-44 h-44 rounded-full object-cover ring-2 ring-blue-500/40 relative z-10"
               />
             </div>
@@ -496,14 +499,14 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
               <div className="flex-1 flex items-center justify-center p-6">
                 <div className="text-center">
                   <div className="w-8 h-8 border-2 border-blue-500/30 border-t-blue-500 rounded-full animate-spin mx-auto mb-3" />
-                  <p className="text-sm text-gray-400">Preparing...</p>
+                  <p className="text-sm text-gray-400">{t('Preparing...')}</p>
                 </div>
               </div>
             ) : isCreating ? (
               <div className="flex-1 flex flex-col items-center justify-center p-6">
                 <div className="text-center mb-2">
                   <h3 className="text-lg font-semibold text-gray-100">
-                    {animationPhase === 'ready' ? 'Your Agent is Ready!' : 'Creating Your Agent'}
+                    {animationPhase === 'ready' ? t('Your Agent is Ready!') : t('Creating Your Agent')}
                   </h3>
                   {animationPhase !== 'ready' && <p className="text-sm text-gray-400">{agentName}</p>}
                 </div>
@@ -521,7 +524,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
                       onClick={onComplete}
                       className="px-8 py-3 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white font-semibold rounded-xl shadow-lg shadow-green-500/25 hover:shadow-green-500/40 transition-all duration-300 transform hover:scale-105 flex items-center gap-2"
                     >
-                      Let&apos;s Go!
+                      {t("Let's Go!")}
                     </button>
                   </div>
                 )}
@@ -532,15 +535,15 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
                     ))}
                     {folderNotes.windowsPath && (
                       <div className="text-xs text-gray-300">
-                        <p className="text-gray-400 mb-1">Its files, from Windows (paste into File Explorer&apos;s address bar):</p>
+                        <p className="text-gray-400 mb-1">{t("Its files, from Windows (paste into File Explorer's address bar):")}</p>
                         <div className="flex items-center gap-2">
                           <code className="font-mono text-gray-200 bg-gray-900/70 rounded px-2 py-1 truncate">{folderNotes.windowsPath}</code>
                           <button
                             onClick={() => navigator.clipboard?.writeText(folderNotes.windowsPath || '').catch(() => {})}
                             className="px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-gray-200 flex-shrink-0"
-                          >Copy</button>
+                          >{t('Copy')}</button>
                         </div>
-                        <p className="text-gray-500 mt-1">Or, in the agent&apos;s terminal, run <code className="font-mono">code .</code> to open it in VS Code.</p>
+                        <p className="text-gray-500 mt-1">{rich(t("Or, in the agent's terminal, run {code} to open it in VS Code."), { code: <code className="font-mono">code .</code> })}</p>
                       </div>
                     )}
                   </div>
@@ -548,12 +551,11 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
                 {creationWarning && (
                   <div className="mt-4 mx-auto max-w-md rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-left">
                     <p className="text-amber-300 text-sm font-semibold mb-1">
-                      Created, but the program did not start
+                      {t('Created, but the program did not start')}
                     </p>
                     <p className="text-amber-200/80 text-xs leading-relaxed">{creationWarning}</p>
                     <p className="text-amber-200/60 text-xs mt-2">
-                      The agent exists, but its terminal is sitting at a shell prompt — messages
-                      sent to it now would be run as shell commands, not read.
+                      {t('The agent exists, but its terminal is sitting at a shell prompt — messages sent to it now would be run as shell commands, not read.')}
                     </p>
                   </div>
                 )}
@@ -567,7 +569,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
                       }}
                       className="px-4 py-2 text-sm bg-gray-800 text-gray-200 rounded-lg hover:bg-gray-700 transition-colors"
                     >
-                      Go Back
+                      {t('Go Back')}
                     </button>
                   </div>
                 )}
@@ -661,6 +663,7 @@ function DeploymentPicker({
   onSelect: (opt: DeploymentOption) => void
   selectedId?: string
 }) {
+  const t = useT()
   const localOptions = options.filter(o => o.group === 'local')
   const meshOptions = options.filter(o => o.group === 'mesh')
   const cloudOptions = options.filter(o => o.group === 'cloud')
@@ -669,7 +672,7 @@ function DeploymentPicker({
     <div className="space-y-3">
       {/* LOCAL */}
       <DeploymentGroup
-        title="LOCAL"
+        title={t('LOCAL')}
         icon={<Monitor className="w-3.5 h-3.5" />}
         options={localOptions}
         onSelect={onSelect}
@@ -679,7 +682,7 @@ function DeploymentPicker({
       {/* MESH SERVERS */}
       {meshOptions.length > 0 && (
         <DeploymentGroup
-          title="MESH SERVERS"
+          title={t('MESH SERVERS')}
           icon={<Server className="w-3.5 h-3.5" />}
           options={meshOptions}
           onSelect={onSelect}
@@ -689,7 +692,7 @@ function DeploymentPicker({
 
       {/* CLOUD */}
       <DeploymentGroup
-        title="CLOUD"
+        title={t('CLOUD')}
         icon={<Cloud className="w-3.5 h-3.5" />}
         options={cloudOptions}
         onSelect={onSelect}
@@ -796,6 +799,7 @@ function CreateForm({
   onAgentTypeChange: (t: string) => void
   state: BubbleState
 }) {
+  const t = useT()
   const [showFolder, setShowFolder] = useState(false)
   const [showWhere, setShowWhere] = useState(false)
   const [showSkills, setShowSkills] = useState(false)
@@ -807,7 +811,7 @@ function CreateForm({
   return (
     <>
     <div className="flex-1 overflow-y-auto p-4 space-y-4" data-testid="create-form">
-      <FormSection title="Name">
+      <FormSection title={t('Name')}>
         <input
           type="text"
           value={nameInput}
@@ -820,11 +824,11 @@ function CreateForm({
         />
         {nameError
           ? <p className="text-xs text-red-400 mt-1">{nameError}</p>
-          : <p className="text-xs text-gray-500 mt-1">Letters, numbers, dashes, and underscores only</p>}
+          : <p className="text-xs text-gray-500 mt-1">{t('Letters, numbers, dashes, and underscores only')}</p>}
       </FormSection>
 
       {agentType && (
-        <FormSection title="Type">
+        <FormSection title={t('Type')}>
           <div className="grid grid-cols-3 gap-2" data-testid="create-type">
             {typesFor(state.runtime, agentTypes).map(({ name: id, label, description }) => (
               <button
@@ -843,18 +847,18 @@ function CreateForm({
       )}
 
       {!isCloud && (
-        <FormSection title="Where it works">
+        <FormSection title={t('Where it works')}>
           <div className="flex items-center justify-between gap-2 text-sm">
             <span className="text-gray-200 truncate" data-testid="create-folder">
               {workingDirectory || `~/agents/${name || '<name>'}`}
-              {!workingDirectory && <span className="text-gray-500"> (its own folder)</span>}
+              {!workingDirectory && <span className="text-gray-500">{' '}{t('(its own folder)')}</span>}
             </span>
             <button
               type="button"
               onClick={() => { if (showFolder && workingDirectory) onDirectoryChange(''); setShowFolder(!showFolder) }}
               className="text-xs text-blue-400 hover:text-blue-300 flex-shrink-0"
             >
-              {showFolder ? 'Use its own folder' : 'Change'}
+              {showFolder ? t('Use its own folder') : t('Change')}
             </button>
           </div>
           {showFolder && (
@@ -865,14 +869,14 @@ function CreateForm({
         </FormSection>
       )}
 
-      <FormSection title="Where it runs">
+      <FormSection title={t('Where it runs')}>
         <div className="flex items-center justify-between gap-2 text-sm">
           <span className="text-gray-200 truncate" data-testid="create-where">
-            {selectedDeployment?.label || 'Choose where it runs'}
+            {selectedDeployment?.label || t('Choose where it runs')}
             {selectedDeployment && <span className="text-gray-500"> · {selectedDeployment.description}</span>}
           </span>
           <button type="button" onClick={() => setShowWhere(!showWhere)} className="text-xs text-blue-400 hover:text-blue-300 flex-shrink-0">
-            {showWhere ? 'Done' : 'Change'}
+            {showWhere ? t('Done') : t('Change')}
           </button>
         </div>
         {showWhere && (
@@ -882,27 +886,27 @@ function CreateForm({
         )}
       </FormSection>
 
-      <FormSection title="What runs it">
+      <FormSection title={t('What runs it')}>
         <LaunchSection state={state} hosts={hosts} />
       </FormSection>
 
       {/* Plugins install into the agent's folder on this computer, for Claude Code */}
       {state.runtime === 'tmux' && !remoteHostId && state.launch.selected.kind === 'claude' && (
-        <FormSection title="Skills (optional)">
+        <FormSection title={t('Skills (optional)')}>
           <div className="flex items-center justify-between gap-2 text-sm">
             <span className="text-gray-200 truncate" data-testid="create-skills">
               {skillPlugins.length === 0
-                ? <span className="text-gray-500">None</span>
+                ? <span className="text-gray-500">{t('None')}</span>
                 : skillPlugins.map(r => r.split('@')[0]).join(', ')}
             </span>
             <button type="button" onClick={() => setShowSkills(!showSkills)} className="text-xs text-blue-400 hover:text-blue-300 flex-shrink-0">
-              {showSkills ? 'Done' : skillPlugins.length === 0 ? 'Add' : 'Change'}
+              {showSkills ? t('Done') : skillPlugins.length === 0 ? t('Add') : t('Change')}
             </button>
           </div>
           {showSkills && (
             <div className="mt-2">
               <PluginPicker selected={skillPlugins} onChange={onSkillPluginsChange} />
-              <p className="text-[11px] text-gray-500 mt-2">Installed for this agent only, in its folder. Plugins can include hooks that run in its sessions.</p>
+              <p className="text-[11px] text-gray-500 mt-2">{t('Installed for this agent only, in its folder. Plugins can include hooks that run in its sessions.')}</p>
             </div>
           )}
         </FormSection>
@@ -914,26 +918,27 @@ function CreateForm({
 }
 
 const RUNTIME_LABEL: Record<Runtime, string> = {
-  tmux: 'Direct (tmux)',
-  docker: 'Docker container',
+  tmux: msg('Direct (tmux)'),
+  docker: msg('Docker container'),
   ec2: 'AWS EC2 (dedicated)',
   ecs: 'AWS ECS Fargate (serverless)',
 }
 
 /** The pinned bottom of the form: one sentence saying what will be created, and the Create button. */
 function CreateFooter({ state, hosts, onCreate, skillPlugins }: { state: BubbleState; hosts: Host[]; onCreate: () => void; skillPlugins: string[] }) {
+  const t = useT()
   const host = hosts.find(h => h.id === state.hostId)
   const isCloud = state.runtime === 'ec2' || state.runtime === 'ecs'
   const isEc2MissingRequired = state.runtime === 'ec2' && (!state.cloudDomain || !state.cloudSslEmail || !state.cloudKeyName)
-  const who = state.agentName || 'Your agent'
-  const where = host?.isSelf ? 'this computer' : (host?.name || state.hostId || 'this computer')
+  const who = state.agentName || t('Your agent')
+  const where = host?.isSelf ? t('this computer') : (host?.name || state.hostId || t('this computer'))
   const folder = state.workingDirectory || `~/agents/${state.agentName || '<name>'}`
-  const how = state.launch.modes.length > 0 && !isCloud ? `, ${MODE_SUMMARY[state.launch.permissionMode]}` : ''
+  const how = state.launch.modes.length > 0 && !isCloud ? `, ${t(MODE_SUMMARY[state.launch.permissionMode])}` : ''
   const reviewText = isCloud
-    ? `${who} will run ${state.launch.selected.name}, deployed to AWS (${RUNTIME_LABEL[state.runtime]}).`
+    ? t('{who} will run {name}, deployed to AWS ({runtime}).', { who, name: state.launch.selected.name, runtime: t(RUNTIME_LABEL[state.runtime]) })
     : state.runtime === 'docker'
-      ? `${who} will run ${state.launch.selected.name}${how}, in ${folder}, in a Docker container on ${where}.`
-      : `${who} will run ${state.launch.selected.name}${how}, in ${folder} on ${where}${skillPlugins.length > 0 ? `, with ${skillPlugins.length === 1 ? 'the skill' : 'the skills'} ${skillPlugins.map(r => r.split('@')[0]).join(', ')}` : ''}.`
+      ? t('{who} will run {name}{how}, in {folder}, in a Docker container on {where}.', { who, name: state.launch.selected.name, how, folder, where })
+      : t('{who} will run {name}{how}, in {folder} on {where}{skills}.', { who, name: state.launch.selected.name, how, folder, where, skills: skillPlugins.length > 0 ? t.n(skillPlugins.length, ', with the skill {names}', ', with the skills {names}', { names: skillPlugins.map(r => r.split('@')[0]).join(', ') }) : '' })
   const disabled = isEc2MissingRequired || !state.agentName
 
   return (
@@ -949,7 +954,7 @@ function CreateFooter({ state, hosts, onCreate, skillPlugins }: { state: BubbleS
             : 'bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 shadow-green-500/25 hover:shadow-green-500/40'
         }`}
       >
-        {isCloud ? 'Deploy to AWS!' : 'Create Agent!'}
+        {isCloud ? t('Deploy to AWS!') : t('Create Agent!')}
       </button>
     </div>
   )
@@ -957,16 +962,17 @@ function CreateFooter({ state, hosts, onCreate, skillPlugins }: { state: BubbleS
 
 /** What runs it: the launch choice for a local agent, plus the Docker and AWS options. */
 function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) {
+  const t = useT()
   const host = hosts.find(h => h.id === state.hostId)
 
   return (
     <div className="rounded-xl bg-gray-800/60 border border-gray-700 p-4 space-y-2.5">
       {state.runtime === 'tmux' ? (
         <div data-testid="create-launch-choice">
-          <LaunchChoicePanel c={state.launch} displayName={state.agentName || 'your agent'} compact hostUrl={host && !host.isSelf ? host.url : undefined} />
+          <LaunchChoicePanel c={state.launch} displayName={state.agentName || t('your agent')} compact hostUrl={host && !host.isSelf ? host.url : undefined} />
           {state.launch.preview && (
             <p className="mt-2 text-[11px] text-gray-500 break-all" data-testid="create-preview">
-              Will run: <code className="text-gray-300 font-mono">{state.launch.preview}</code>
+              {rich(t('Will run: {code}'), { code: <code className="text-gray-300 font-mono">{state.launch.preview}</code> })}
             </p>
           )}
           {state.launch.selected.kind === 'claude' && (
@@ -979,13 +985,13 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
         <div data-testid="create-launch-choice">
           <LaunchChoicePanel
             c={state.launch}
-            displayName={state.agentName || 'your agent'}
+            displayName={state.agentName || t('your agent')}
             compact
             onlyTools={CONTAINER_TOOL_IDS}
             hideFreedom={state.runtime !== 'docker'}
             note={state.runtime === 'docker'
-              ? 'The container image has Claude Code, Codex CLI and Gemini CLI installed.'
-              : 'The server installs the tool you choose when it is set up.'}
+              ? t('The container image has Claude Code, Codex CLI and Gemini CLI installed.')
+              : t('The server installs the tool you choose when it is set up.')}
           />
         </div>
       )}
@@ -998,7 +1004,7 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
             className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-200 transition-colors w-full"
           >
             <ChevronRight className={`w-3 h-3 transition-transform ${state.showAdvanced ? 'rotate-90' : ''}`} />
-            Advanced Options
+            {t('Advanced Options')}
           </button>
 
           {state.showAdvanced && (
@@ -1008,13 +1014,13 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
                 <>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-xs text-gray-400">CPUs</label>
+                      <label className="text-xs text-gray-400">{t('CPUs')}</label>
                       <select value={state.dockerCpus} onChange={(e) => state.setDockerCpus(Number(e.target.value))} className="w-full mt-0.5 px-2 py-1.5 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500">
-                        {[1, 2, 4, 8].map(n => <option key={n} value={n}>{n} CPU{n > 1 ? 's' : ''}</option>)}
+                        {[1, 2, 4, 8].map(n => <option key={n} value={n}>{t.n(n, '{n} CPU', '{n} CPUs')}</option>)}
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs text-gray-400">Memory</label>
+                      <label className="text-xs text-gray-400">{t('Memory')}</label>
                       <select value={state.dockerMemory} onChange={(e) => state.setDockerMemory(e.target.value)} className="w-full mt-0.5 px-2 py-1.5 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500">
                         {['1g', '2g', '4g', '8g', '16g'].map(m => <option key={m} value={m}>{m.toUpperCase()}</option>)}
                       </select>
@@ -1023,7 +1029,7 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
 
                   {/* Mounts */}
                   <div className="space-y-1.5">
-                    <label className="text-xs text-gray-500 font-medium">Bind Mounts</label>
+                    <label className="text-xs text-gray-500 font-medium">{t('Bind Mounts')}</label>
                     {state.dockerMounts.map((mount, i) => (
                       <div key={i} className="flex gap-1 items-center">
                         <input type="text" value={mount.hostPath} onChange={(e) => { const u = [...state.dockerMounts]; u[i] = { ...u[i], hostPath: e.target.value }; state.setDockerMounts(u) }} placeholder="/host/path" className="flex-1 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
@@ -1032,32 +1038,32 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
                         <button onClick={() => state.setDockerMounts(state.dockerMounts.filter((_, j) => j !== i))} className="text-gray-500 hover:text-red-400 text-xs px-1"><X className="w-3 h-3" /></button>
                       </div>
                     ))}
-                    <button onClick={() => state.setDockerMounts([...state.dockerMounts, { hostPath: '', containerPath: '', readOnly: false }])} className="text-xs text-blue-400 hover:text-blue-300 transition-colors">+ Add mount</button>
+                    <button onClick={() => state.setDockerMounts([...state.dockerMounts, { hostPath: '', containerPath: '', readOnly: false }])} className="text-xs text-blue-400 hover:text-blue-300 transition-colors">{t('+ Add mount')}</button>
                   </div>
 
                   {/* Env vars */}
                   <div className="space-y-1.5">
-                    <label className="text-xs text-gray-500 font-medium">Environment Variables</label>
+                    <label className="text-xs text-gray-500 font-medium">{t('Environment Variables')}</label>
                     {state.dockerEnvVars.map((env, i) => (
                       <div key={i} className="flex gap-1 items-center">
                         <input type="text" value={env.key} onChange={(e) => { const u = [...state.dockerEnvVars]; u[i] = { ...u[i], key: e.target.value }; state.setDockerEnvVars(u) }} placeholder="KEY" className="w-28 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500 font-mono" />
                         <span className="text-gray-600 text-xs">=</span>
-                        <input type="text" value={env.value} onChange={(e) => { const u = [...state.dockerEnvVars]; u[i] = { ...u[i], value: e.target.value }; state.setDockerEnvVars(u) }} placeholder="value" className="flex-1 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                        <input type="text" value={env.value} onChange={(e) => { const u = [...state.dockerEnvVars]; u[i] = { ...u[i], value: e.target.value }; state.setDockerEnvVars(u) }} placeholder={t('value')} className="flex-1 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                         <button onClick={() => state.setDockerEnvVars(state.dockerEnvVars.filter((_, j) => j !== i))} className="text-gray-500 hover:text-red-400 text-xs px-1"><X className="w-3 h-3" /></button>
                       </div>
                     ))}
-                    <button onClick={() => state.setDockerEnvVars([...state.dockerEnvVars, { key: '', value: '' }])} className="text-xs text-blue-400 hover:text-blue-300 transition-colors">+ Add variable</button>
+                    <button onClick={() => state.setDockerEnvVars([...state.dockerEnvVars, { key: '', value: '' }])} className="text-xs text-blue-400 hover:text-blue-300 transition-colors">{t('+ Add variable')}</button>
                   </div>
 
                   {/* Toggles */}
                   <div className="space-y-1">
                     <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
                       <input type="checkbox" checked={state.dockerMeshAware} onChange={(e) => state.setDockerMeshAware(e.target.checked)} className="rounded border-gray-600" />
-                      Mesh networking
+                      {t('Mesh networking')}
                     </label>
                     <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
                       <input type="checkbox" checked={state.dockerAutoRemove} onChange={(e) => state.setDockerAutoRemove(e.target.checked)} className="rounded border-gray-600" />
-                      Auto-remove container on delete
+                      {t('Auto-remove container on delete')}
                     </label>
                   </div>
                 </>
@@ -1067,21 +1073,21 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
               {state.runtime === 'ec2' && (
                 <>
                   <div className="space-y-1">
-                    <label className="text-xs text-gray-500 font-medium">Domain *</label>
+                    <label className="text-xs text-gray-500 font-medium">{t('Domain *')}</label>
                     <input type="text" value={state.cloudDomain} onChange={(e) => state.setCloudDomain(e.target.value)} placeholder="agent.example.com" className="w-full px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-xs text-gray-400">SSL Email *</label>
+                      <label className="text-xs text-gray-400">{t('SSL Email *')}</label>
                       <input type="text" value={state.cloudSslEmail} onChange={(e) => state.setCloudSslEmail(e.target.value)} placeholder="admin@example.com" className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     </div>
                     <div>
-                      <label className="text-xs text-gray-400">SSH Key Name *</label>
+                      <label className="text-xs text-gray-400">{t('SSH Key Name *')}</label>
                       <input type="text" value={state.cloudKeyName} onChange={(e) => state.setCloudKeyName(e.target.value)} placeholder="my-key" className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     </div>
                   </div>
                   <div>
-                    <label className="text-xs text-gray-400">Instance Type</label>
+                    <label className="text-xs text-gray-400">{t('Instance Type')}</label>
                     <select value={state.cloudInstanceType} onChange={(e) => state.setCloudInstanceType(e.target.value)} className="w-full mt-0.5 px-2 py-1.5 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500">
                       {['t4g.micro', 't4g.small', 't4g.medium', 't4g.large', 't4g.xlarge'].map(t => <option key={t} value={t}>{t}</option>)}
                     </select>
@@ -1093,15 +1099,15 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
               {state.runtime === 'ecs' && (
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-xs text-gray-400">CPU (Fargate units)</label>
+                    <label className="text-xs text-gray-400">{t('CPU (Fargate units)')}</label>
                     <select value={state.cloudEcsCpu} onChange={(e) => state.setCloudEcsCpu(Number(e.target.value))} className="w-full mt-0.5 px-2 py-1.5 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500">
-                      {[256, 512, 1024, 2048, 4096].map(n => <option key={n} value={n}>{n} ({n / 1024} vCPU)</option>)}
+                      {[256, 512, 1024, 2048, 4096].map(n => <option key={n} value={n}>{t('{n} ({n2} vCPU)', { n, n2: n / 1024 })}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="text-xs text-gray-400">Memory (MB)</label>
+                    <label className="text-xs text-gray-400">{t('Memory (MB)')}</label>
                     <select value={state.cloudEcsMemory} onChange={(e) => state.setCloudEcsMemory(Number(e.target.value))} className="w-full mt-0.5 px-2 py-1.5 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500">
-                      {[512, 1024, 2048, 4096, 8192].map(n => <option key={n} value={n}>{n} MB</option>)}
+                      {[512, 1024, 2048, 4096, 8192].map(n => <option key={n} value={n}>{t('{n} MB', { n })}</option>)}
                     </select>
                   </div>
                 </div>
@@ -1111,19 +1117,19 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
               {(state.runtime === 'ec2' || state.runtime === 'ecs') && (
                 <>
                   <div>
-                    <label className="text-xs text-gray-400">AWS Region</label>
+                    <label className="text-xs text-gray-400">{t('AWS Region')}</label>
                     <select value={state.cloudAwsRegion} onChange={(e) => state.setCloudAwsRegion(e.target.value)} className="w-full mt-0.5 px-2 py-1.5 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500">
                       {['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'eu-west-1', 'eu-central-1', 'ap-southeast-1'].map(r => <option key={r} value={r}>{r}</option>)}
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs text-gray-500 font-medium">API Keys (optional)</label>
+                    <label className="text-xs text-gray-500 font-medium">{t('API Keys (optional)')}</label>
                     {state.launch.selected.kind === 'claude' && <div>
-                      <label className="text-xs text-gray-400">Anthropic API Key</label>
+                      <label className="text-xs text-gray-400">{t('Anthropic API Key')}</label>
                       <input type="password" value={state.cloudAnthropicKey} onChange={(e) => state.setCloudAnthropicKey(e.target.value)} placeholder="sk-ant-..." className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     </div>}
                     <div>
-                      <label className="text-xs text-gray-400">GitHub Token</label>
+                      <label className="text-xs text-gray-400">{t('GitHub Token')}</label>
                       <input type="password" value={state.cloudGithubToken} onChange={(e) => state.setCloudGithubToken(e.target.value)} placeholder="ghp_..." className="w-full mt-0.5 px-2 py-1 bg-gray-900 border border-gray-600 rounded text-xs text-gray-200 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     </div>
                   </div>

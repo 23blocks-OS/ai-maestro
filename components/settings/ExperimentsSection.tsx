@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { FlaskConical, Globe, Brain, ToggleLeft, ToggleRight, AlertTriangle } from 'lucide-react'
 import { EXPERIMENT_EVENT, EXPERIMENT_KEYS, type ExperimentId } from '@/lib/experiments'
+import { useT, msg } from '@/lib/i18n'
 
 interface FeatureFlag {
   id: ExperimentId
@@ -18,34 +19,24 @@ const FEATURE_FLAGS: FeatureFlag[] = [
   // Add new experiments here as needed
   {
     id: 'world-view',
-    name: 'World view (beta)',
-    description:
-      'Your fleet as a 3D map: every host and organization is an island, its agents stand on it in their live status colour, ' +
-      'and an island with agents waiting for you carries a beacon. Group by host, by org, or by org and host; click an island ' +
-      'to see its agents and open one. Adds a World button to the header and the /world page. Uses the same data and status as ' +
-      'the Zoom and Org views.',
+    name: msg('World view (beta)'),
+    description: msg('Your fleet as a 3D map: every host and organization is an island, its agents stand on it in their live status colour, and an island with agents waiting for you carries a beacon. Group by host, by org, or by org and host; click an island to see its agents and open one. Adds a World button to the header and the /world page. Uses the same data and status as the Zoom and Org views.'),
     storageKey: EXPERIMENT_KEYS['world-view'],
     icon: Globe,
-    warning:
-      'Beta: the first slice. Islands carry no text labels yet (the list beside the map has the names), and the map needs a ' +
-      'browser with WebGL.',
+    warning: msg('Beta: the first slice. Islands carry no text labels yet (the list beside the map has the names), and the map needs a browser with WebGL.'),
   },
   {
     id: 'jarvis-agents',
-    name: 'Jarvis agent support',
-    description:
-      'Adds a Type to the agent profile. A simple agent is one session, the agents you know. A Lola agent is one session that ' +
-      'runs the lolabot framework. A Jarvis agent is the session ' +
-      'plus brain parts beside it, on their own models: today the cerebellum, a fast voice that talks, looks and listens at ' +
-      "the agent's devices and hands real work to the agent. The type is saved with the agent and moves with it; agents " +
-      'that are already Jarvis agents keep working with this switch off.',
+    name: msg('Jarvis agent support'),
+    description: msg("Adds a Type to the agent profile. A simple agent is one session, the agents you know. A Lola agent is one session that runs the lolabot framework. A Jarvis agent is the session plus brain parts beside it, on their own models: today the cerebellum, a fast voice that talks, looks and listens at the agent's devices and hands real work to the agent. The type is saved with the agent and moves with it; agents that are already Jarvis agents keep working with this switch off."),
     storageKey: EXPERIMENT_KEYS['jarvis-agents'],
     icon: Brain,
-    warning: 'The cerebellum needs Claude Code 2.1.224 or later on the agent\'s host, and runs only on an agent that has devices.',
+    warning: msg("The cerebellum needs Claude Code 2.1.224 or later on the agent's host, and runs only on an agent that has devices."),
   },
 ]
 
 export default function ExperimentsSection() {
+  const t = useT()
   const [flags, setFlags] = useState<Record<string, boolean>>({})
 
   // Load initial state from localStorage
@@ -70,11 +61,10 @@ export default function ExperimentsSection() {
       <div className="mb-8">
         <div className="flex items-center gap-3 mb-2">
           <FlaskConical className="w-6 h-6 text-purple-400" />
-          <h1 className="text-2xl font-bold text-white">Experiments</h1>
+          <h1 className="text-2xl font-bold text-white">{t('Experiments')}</h1>
         </div>
         <p className="text-gray-400">
-          Enable experimental features to try new functionality before it&apos;s fully released.
-          These features may change or be removed without notice.
+          {t("Enable experimental features to try new functionality before it's fully released. These features may change or be removed without notice.")}
         </p>
       </div>
 
@@ -82,10 +72,9 @@ export default function ExperimentsSection() {
         {FEATURE_FLAGS.length === 0 ? (
           <div className="rounded-xl border border-gray-700 bg-gray-800/30 p-8 text-center">
             <FlaskConical className="w-12 h-12 text-gray-600 mx-auto mb-4" />
-            <h3 className="text-lg font-medium text-gray-300 mb-2">No Active Experiments</h3>
+            <h3 className="text-lg font-medium text-gray-300 mb-2">{t('No Active Experiments')}</h3>
             <p className="text-sm text-gray-500">
-              All experimental features have been promoted to production.
-              Check back later for new experiments to try!
+              {t('All experimental features have been promoted to production. Check back later for new experiments to try!')}
             </p>
           </div>
         ) : (
@@ -115,7 +104,7 @@ export default function ExperimentsSection() {
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-4">
-                      <h3 className="text-lg font-semibold text-white">{flag.name}</h3>
+                      <h3 className="text-lg font-semibold text-white">{t(flag.name)}</h3>
                       <button
                         onClick={() => toggleFlag(flag)}
                         className={`p-1 rounded-lg transition-all ${
@@ -123,7 +112,7 @@ export default function ExperimentsSection() {
                             ? 'text-purple-400 hover:text-purple-300'
                             : 'text-gray-400 hover:text-gray-300'
                         }`}
-                        aria-label={isEnabled ? 'Disable feature' : 'Enable feature'}
+                        aria-label={isEnabled ? t('Disable feature') : t('Enable feature')}
                       >
                         {isEnabled ? (
                           <ToggleRight className="w-10 h-10" />
@@ -133,19 +122,19 @@ export default function ExperimentsSection() {
                       </button>
                     </div>
 
-                    <p className="text-sm text-gray-400 mt-1">{flag.description}</p>
+                    <p className="text-sm text-gray-400 mt-1">{t(flag.description)}</p>
 
                     {flag.warning && (
                       <div className="flex items-start gap-2 mt-3 p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-lg">
                         <AlertTriangle className="w-4 h-4 text-yellow-500 flex-shrink-0 mt-0.5" />
-                        <p className="text-xs text-yellow-400">{flag.warning}</p>
+                        <p className="text-xs text-yellow-400">{t(flag.warning)}</p>
                       </div>
                     )}
 
                     {isEnabled && (
                       <div className="mt-3 text-xs text-purple-400 flex items-center gap-1">
                         <span className="w-2 h-2 rounded-full bg-purple-400 animate-pulse" />
-                        Feature enabled
+                        {t('Feature enabled')}
                       </div>
                     )}
                   </div>
@@ -157,11 +146,9 @@ export default function ExperimentsSection() {
       </div>
 
       <div className="mt-8 p-4 bg-gray-800/30 rounded-xl border border-gray-700">
-        <h4 className="text-sm font-semibold text-gray-300 mb-2">About Experiments</h4>
+        <h4 className="text-sm font-semibold text-gray-300 mb-2">{t('About Experiments')}</h4>
         <p className="text-xs text-gray-500">
-          Experimental features are works in progress. They may be unstable, incomplete, or change
-          significantly before release. Your feedback helps us improve these features. Report issues
-          or suggestions via GitHub.
+          {t('Experimental features are works in progress. They may be unstable, incomplete, or change significantly before release. Your feedback helps us improve these features. Report issues or suggestions via GitHub.')}
         </p>
       </div>
     </div>

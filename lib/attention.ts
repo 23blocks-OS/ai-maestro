@@ -18,6 +18,7 @@ import type { AgentPresence } from '@/lib/agent-presence'
 import { dueLabel, dueState, localToday } from '@/lib/task-due'
 import { isWaitingOnOperator } from '@/types/task'
 import { USAGE_ALERT_PERCENT } from '@/lib/status-format'
+import { msg } from '@/lib/i18n/languages'
 
 export type AttentionKind = 'needs-you' | 'waiting-on-you' | 'in-review' | 'overdue' | 'usage-limit' | 'messages-held'
 
@@ -190,10 +191,10 @@ export function unreachableHosts(...lists: Array<string[] | undefined>): string[
 }
 
 export const KIND_LABEL: Record<AttentionKind, string> = {
-  'needs-you': 'Needs you',
-  'waiting-on-you': 'Waiting on you',
-  'in-review': 'In review',
-  'overdue': 'Overdue',
-  'usage-limit': 'Weekly limit',
-  'messages-held': 'Messages waiting',
+  'needs-you': msg('Needs you'),
+  'waiting-on-you': msg('Waiting on you'),
+  'in-review': msg('In review'),
+  'overdue': msg('Overdue'),
+  'usage-limit': msg('Weekly limit'),
+  'messages-held': msg('Messages waiting'),
 }

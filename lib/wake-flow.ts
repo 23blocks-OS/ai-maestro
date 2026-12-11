@@ -9,6 +9,7 @@ import { MODE_SUMMARY } from '@/lib/freedom'
 import { looksLikeProgramPath, matchProgramName, isNoProgramName } from '@/lib/program-names'
 import type { AgentPermissionMode } from '@/types/agent'
 import type { WakeChoiceOptions } from '@/lib/wake-request'
+import { getT } from '@/lib/i18n/languages'
 
 interface WakeableAgent {
   program?: string
@@ -37,7 +38,7 @@ export function oneClickWakeOptions(agent: WakeableAgent): WakeChoiceOptions & {
 function toolName(program: string): string {
   const choice = choiceForProgram(program)
   if (choice) return choice.name
-  if (isNoProgramName(program)) return 'a plain terminal'
+  if (isNoProgramName(program)) return getT()('a plain terminal')
   if (looksLikeProgramPath(program.trim())) return program.trim().split('/').pop() || program
   return matchProgramName(program)?.command || program
 }
@@ -45,14 +46,14 @@ function toolName(program: string): string {
 /** What a one-click wake starts, in words: "Claude Code, asks before changes". */
 export function wakeSummary(agent: WakeableAgent): string {
   const mode = oneClickWakeOptions(agent).permissionMode
-  return `${toolName(agent.program || '')}${mode ? `, ${MODE_SUMMARY[mode]}` : ''}`
+  return `${toolName(agent.program || '')}${mode ? `, ${getT()(MODE_SUMMARY[mode])}` : ''}`
 }
 
 /** The line shown while a one-click wake runs: what it starts and how freely. */
 export function oneClickToast(name: string, agent: WakeableAgent): { title: string; message: string; handsOff: boolean } {
   return {
-    title: `Waking ${name}`,
-    message: `${wakeSummary(agent)}. Shift-click Wake to choose differently.`,
+    title: getT()('Waking {name}', { name }),
+    message: getT()('{wakeSummary}. Shift-click Wake to choose differently.', { wakeSummary: wakeSummary(agent) }),
     handsOff: oneClickWakeOptions(agent).permissionMode === 'fullAutonomy',
   }
 }

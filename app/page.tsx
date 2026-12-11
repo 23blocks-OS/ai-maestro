@@ -32,6 +32,7 @@ import type { AgentView as Agent } from '@/types/agent'
 import { isRunning, isHibernated as isHibernatedAgent } from '@/lib/agent-presence'
 import { buildWakeBody, type WakeChoiceOptions } from '@/lib/wake-request'
 import { canWakeInOneClick, oneClickWakeOptions, oneClickToast } from '@/lib/wake-flow'
+import { useT, rich } from '@/lib/i18n'
 
 // Dynamic imports for heavy components that are conditionally rendered
 // This reduces initial bundle size by ~100KB+
@@ -97,6 +98,7 @@ const CanvasPanel = dynamic(
 )
 
 export default function DashboardPage() {
+  const t = useT()
   const { addToast } = useToast()
   // Agent-centric: Primary hook is useAgents
   const { agents, stats: agentStats, loading: agentsLoading, error: agentsError, refreshAgents, onlineAgents, allHostsLoaded } = useAgents()
@@ -376,7 +378,7 @@ export default function DashboardPage() {
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.message || data.error || 'Failed to delete agent')
+        throw new Error(data.message || data.error || t('Failed to delete agent'))
       }
 
       // Close profile panel
@@ -417,7 +419,7 @@ export default function DashboardPage() {
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.message || data.error || 'Failed to create session')
+        throw new Error(data.message || data.error || t('Failed to create session'))
       }
 
       setIsProfileOpen(false)
@@ -431,8 +433,8 @@ export default function DashboardPage() {
     } catch (error) {
       addToast({
         type: 'error',
-        title: 'Failed to start session',
-        message: 'The agent host may be unreachable. Check your network connection and try again.',
+        title: t('Failed to start session'),
+        message: t('The agent host may be unreachable. Check your network connection and try again.'),
       })
     }
   }
@@ -464,7 +466,7 @@ export default function DashboardPage() {
     setSwitchingModeId(agent.id)
     const r = await requestRuntimeMode(agent.id, mode)
     setSwitchingModeId(null)
-    addToast({ type: r.ok ? 'info' : 'error', title: r.ok ? `${agent.label || agent.name}: ${mode} mode` : 'Could not switch mode', message: r.message, duration: r.ok ? 4000 : 10000 })
+    addToast({ type: r.ok ? 'info' : 'error', title: r.ok ? t('{label}: {mode} mode', { label: agent.label || agent.name, mode }) : t('Could not switch mode'), message: r.message, duration: r.ok ? 4000 : 10000 })
     refreshAgents()
     if (r.ok) setActiveTab(mode === 'streaming' ? 'streaming' : 'terminal')
     return r.ok
@@ -500,7 +502,7 @@ export default function DashboardPage() {
       const data = await response.json().catch(() => ({}))
 
       if (!response.ok) {
-        throw new Error(data.message || data.error || 'Failed to wake agent')
+        throw new Error(data.message || data.error || t('Failed to wake agent'))
       }
 
       // A wake can succeed while the agent's PROGRAM does not start — the tmux
@@ -511,7 +513,7 @@ export default function DashboardPage() {
       if (data?.programStarted === false && data?.programError) {
         addToast({
           type: 'warning',
-          title: `${agent.name} woke, but its program did not start`,
+          title: t('{name} woke, but its program did not start', { name: agent.name }),
           message: data.programError,
           duration: 15000,
         })
@@ -520,13 +522,11 @@ export default function DashboardPage() {
       refreshAgents()
     } catch (error) {
       console.error('Failed to wake agent:', error)
-      const errMsg = error instanceof Error ? error.message : 'Unknown error'
+      const errMsg = error instanceof Error ? error.message : t('Unknown error')
       addToast({
         type: 'error',
-        title: 'Failed to wake agent',
-        message: agent.hostUrl
-          ? `Host ${agent.hostUrl} may be unreachable: ${errMsg}`
-          : `${errMsg}. Check your network connection and try again.`,
+        title: t('Failed to wake agent'),
+        message: agent.hostUrl ? t('Host {hostUrl} may be unreachable: {errMsg}', { hostUrl: agent.hostUrl, errMsg }) : t('{errMsg}. Check your network connection and try again.', { errMsg }),
       })
     } finally {
       setWakingAgentId(null)
@@ -569,7 +569,7 @@ export default function DashboardPage() {
       <div className="fixed inset-0 bg-gray-950 flex items-center justify-center">
         <div className="text-center">
           <div className="w-12 h-12 mx-auto mb-4 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-gray-400">Loading...</p>
+          <p className="text-gray-400">{t('Loading...')}</p>
         </div>
       </div>
     )
@@ -642,7 +642,7 @@ export default function DashboardPage() {
             `}
             style={{ width: sidebarCollapsed ? 0 : sidebarWidth }}
           >
-            <ErrorBoundary fallbackLabel="Agent List">
+            <ErrorBoundary fallbackLabel={t('Agent List')}>
               <AgentList
                 agents={agents}
                 activeAgentId={activeAgentId}
@@ -668,7 +668,7 @@ export default function DashboardPage() {
                 ${isResizing ? 'bg-blue-500' : 'bg-transparent hover:bg-blue-500/30'}
               `}
               onMouseDown={() => setIsResizing(true)}
-              title="Drag to resize sidebar"
+              title={t('Drag to resize sidebar')}
             />
           )}
 
@@ -686,12 +686,12 @@ export default function DashboardPage() {
                       <Plus className="w-4 h-4 text-white" />
                     </div>
                   </div>
-                  <p className="text-xl mb-2 text-gray-200">Create your first agent</p>
+                  <p className="text-xl mb-2 text-gray-200">{t('Create your first agent')}</p>
                   <p className="text-sm text-gray-500 mb-1">
-                    Click the <span className="text-green-400 font-medium">+</span> button in the sidebar to get started
+                    {rich(t('Click the {span} button in the sidebar to get started'), { span: <span className="text-green-400 font-medium">+</span> })}
                   </p>
                   <p className="text-xs text-gray-600">
-                    Agents are AI assistants that help you code, debug, and build
+                    {t('Agents are AI assistants that help you code, debug, and build')}
                   </p>
                 </div>
               </div>
@@ -702,9 +702,9 @@ export default function DashboardPage() {
               <div className="flex-1 flex items-center justify-center text-gray-400">
                 <div className="text-center max-w-md">
                   <p className="text-xl mb-2 text-gray-200">
-                    {activeAgentId ? 'The agent you had open is not available' : 'No agent open'}
+                    {activeAgentId ? t('The agent you had open is not available') : t('No agent open')}
                   </p>
-                  <p className="text-sm text-gray-500">Pick an agent in the sidebar.</p>
+                  <p className="text-sm text-gray-500">{t('Pick an agent in the sidebar.')}</p>
                 </div>
               </div>
             )}
@@ -718,13 +718,13 @@ export default function DashboardPage() {
                       <Terminal className="w-10 h-10 text-violet-400" />
                     </div>
                     <p className="text-xl mb-2 text-gray-300">{activeAgent.label || activeAgent.name}</p>
-                    <p className="text-sm mb-2 text-gray-500">Standalone Agent</p>
-                    <p className="text-xs text-gray-600">This agent is running outside tmux. No terminal view available.</p>
+                    <p className="text-sm mb-2 text-gray-500">{t('Standalone Agent')}</p>
+                    <p className="text-xs text-gray-600">{t('This agent is running outside tmux. No terminal view available.')}</p>
                     <button
                       onClick={() => handleShowAgentProfile(activeAgent)}
                       className="mt-4 px-6 py-3 bg-gray-700 text-white rounded-lg hover:bg-gray-600 transition-all"
                     >
-                      View Profile
+                      {t('View Profile')}
                     </button>
                   </div>
                 </div>
@@ -735,18 +735,18 @@ export default function DashboardPage() {
                       <User className="w-10 h-10 text-gray-500" />
                     </div>
                     <p className="text-xl mb-2 text-gray-300">{activeAgent.label || activeAgent.name}</p>
-                    <p className="text-sm mb-4 text-gray-500">This agent is offline</p>
+                    <p className="text-sm mb-4 text-gray-500">{t('This agent is offline')}</p>
                     <button
                       onClick={() => handleStartSession(activeAgent)}
                       className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-500 transition-all"
                     >
-                      Start Session
+                      {t('Start Session')}
                     </button>
                     <button
                       onClick={() => handleShowAgentProfile(activeAgent)}
                       className="ml-3 px-6 py-3 bg-gray-700 text-white rounded-lg hover:bg-gray-600 transition-all"
                     >
-                      View Profile
+                      {t('View Profile')}
                     </button>
                   </div>
                 </div>
@@ -779,7 +779,7 @@ export default function DashboardPage() {
                       }`}
                     >
                       <MessageSquare className="w-4 h-4" />
-                      Chat
+                      {t('Chat')}
                     </button>
                     <button
                       onClick={() => setActiveTab('streaming')}
@@ -790,10 +790,10 @@ export default function DashboardPage() {
                       }`}
                     >
                       <Zap className="w-4 h-4" />
-                      Streaming
+                      {t('Streaming')}
                       {agentMode === 'streaming' && (
                         <span className="ml-0.5 text-[9px] uppercase tracking-wide bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded px-1 py-0.5">
-                          active mode
+                          {t('active mode')}
                         </span>
                       )}
                     </button>
@@ -808,7 +808,7 @@ export default function DashboardPage() {
                       }`}
                     >
                       <Terminal className="w-4 h-4" />
-                      Terminal
+                      {t('Terminal')}
                     </button>
                     <button
                       onClick={() => setActiveTab('messages')}
@@ -819,7 +819,7 @@ export default function DashboardPage() {
                       }`}
                     >
                       <Mail className="w-4 h-4" />
-                      Messages
+                      {t('Messages')}
                       {unreadCount > 0 && (
                         <span className="ml-1.5 bg-blue-500/90 text-white text-[10px] font-semibold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1.5">
                           {unreadCount > 99 ? '99+' : unreadCount}
@@ -835,7 +835,7 @@ export default function DashboardPage() {
                       }`}
                     >
                       <GitBranch className="w-4 h-4" />
-                      WorkTree
+                      {t('WorkTree')}
                     </button>
                     <button
                       onClick={() => setActiveTab('graph')}
@@ -846,7 +846,7 @@ export default function DashboardPage() {
                       }`}
                     >
                       <Share2 className="w-4 h-4" />
-                      Graph
+                      {t('Graph')}
                     </button>
                     <button
                       onClick={() => setActiveTab('memory')}
@@ -857,7 +857,7 @@ export default function DashboardPage() {
                       }`}
                     >
                       <Brain className="w-4 h-4" />
-                      Memory
+                      {t('Memory')}
                     </button>
                     <button
                       onClick={() => setActiveTab('docs')}
@@ -868,7 +868,7 @@ export default function DashboardPage() {
                       }`}
                     >
                       <FileText className="w-4 h-4" />
-                      Docs
+                      {t('Docs')}
                     </button>
                     <button
                       onClick={() => setActiveTab('canvas')}
@@ -879,7 +879,7 @@ export default function DashboardPage() {
                       }`}
                     >
                       <PanelTop className="w-4 h-4" />
-                      Canvas
+                      {t('Canvas')}
                     </button>
                     <button
                       onClick={() => setActiveTab('board')}
@@ -891,7 +891,7 @@ export default function DashboardPage() {
                       data-testid="tab-board"
                     >
                       <KanbanSquare className="w-4 h-4" />
-                      Board
+                      {t('Board')}
                     </button>
                     <button
                       onClick={() => setActiveTab('matrix')}
@@ -903,7 +903,7 @@ export default function DashboardPage() {
                       data-testid="tab-matrix"
                     >
                       <LayoutGrid className="w-4 h-4" />
-                      Matrix
+                      {t('Matrix')}
                     </button>
                     <button
                       onClick={() => setActiveTab('search')}
@@ -912,10 +912,10 @@ export default function DashboardPage() {
                           ? 'text-blue-400 border-b-2 border-blue-400 bg-gray-800/50'
                           : 'text-gray-400 hover:text-gray-300 hover:bg-gray-800/30'
                       }`}
-                      title="Search (Ctrl+K)"
+                      title={t('Search (Ctrl+K)')}
                     >
                       <Search className="w-4 h-4" />
-                      Search
+                      {t('Search')}
                     </button>
                     <button
                       onClick={() => setActiveTab('playback')}
@@ -924,10 +924,10 @@ export default function DashboardPage() {
                           ? 'text-blue-400 border-b-2 border-blue-400 bg-gray-800/50'
                           : 'text-gray-400 hover:text-gray-300 hover:bg-gray-800/30'
                       }`}
-                      title="Playback"
+                      title={t('Playback')}
                     >
                       <Play className="w-4 h-4" />
-                      Playback
+                      {t('Playback')}
                     </button>
                     <button
                       onClick={() => setActiveTab('export')}
@@ -936,10 +936,10 @@ export default function DashboardPage() {
                           ? 'text-blue-400 border-b-2 border-blue-400 bg-gray-800/50'
                           : 'text-gray-400 hover:text-gray-300 hover:bg-gray-800/30'
                       }`}
-                      title="Export (Ctrl+E)"
+                      title={t('Export (Ctrl+E)')}
                     >
                       <Download className="w-4 h-4" />
-                      Export
+                      {t('Export')}
                     </button>
                     <div className="flex-1" />
                     <div className="flex items-center">
@@ -947,10 +947,10 @@ export default function DashboardPage() {
                       <button
                         onClick={() => handleShowAgentProfile(agent)}
                         className="flex items-center gap-2 px-4 py-3 text-sm font-medium transition-all duration-200 text-gray-400 hover:text-gray-300 hover:bg-gray-800/30"
-                        title="View Agent Profile"
+                        title={t('View Agent Profile')}
                       >
                         <User className="w-4 h-4" />
-                        Agent Profile
+                        {t('Agent Profile')}
                       </button>
                       <button
                         onClick={() => {
@@ -958,10 +958,10 @@ export default function DashboardPage() {
                           window.open(url, `agent-${agent.id}`, 'width=1200,height=800,menubar=no,toolbar=no')
                         }}
                         className="flex items-center gap-2 px-4 py-3 text-sm font-medium transition-all duration-200 text-gray-400 hover:text-violet-400 hover:bg-gray-800/30"
-                        title="Open in new window"
+                        title={t('Open in new window')}
                       >
                         <ExternalLink className="w-4 h-4" />
-                        Pop Out
+                        {t('Pop Out')}
                       </button>
                     </div>
                   </div>
@@ -976,21 +976,21 @@ export default function DashboardPage() {
                               <Zap className="w-10 h-10 text-amber-400" />
                             </div>
                             <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
-                            <p className="text-sm mb-2 text-gray-500">Terminal is disabled while this agent runs in streaming mode</p>
-                            <p className="text-xs text-gray-600 mb-4">Only one mode runs at a time. Switching stops the streaming session and opens the same conversation in the terminal.</p>
+                            <p className="text-sm mb-2 text-gray-500">{t('Terminal is disabled while this agent runs in streaming mode')}</p>
+                            <p className="text-xs text-gray-600 mb-4">{t('Only one mode runs at a time. Switching stops the streaming session and opens the same conversation in the terminal.')}</p>
                             <div className="flex gap-2 justify-center">
                               <button
                                 onClick={() => setActiveTab('streaming')}
                                 className="px-6 py-3 bg-amber-600 text-white rounded-lg hover:bg-amber-500 transition-all flex items-center gap-2"
                               >
-                                <Zap className="w-4 h-4" /> Go to Streaming
+                                <Zap className="w-4 h-4" />{' '}{t('Go to Streaming')}
                               </button>
                               <button
                                 onClick={() => switchMode(agent, 'terminal')}
                                 disabled={switchingModeId === agent.id}
                                 className="px-6 py-3 bg-gray-700 text-white rounded-lg hover:bg-gray-600 transition-all disabled:opacity-50"
                               >
-                                {switchingModeId === agent.id ? 'Switching…' : 'Switch to terminal'}
+                                {switchingModeId === agent.id ? t('Switching…') : t('Switch to terminal')}
                               </button>
                             </div>
                           </div>
@@ -1002,7 +1002,7 @@ export default function DashboardPage() {
                               <Moon className="w-10 h-10 text-yellow-500" />
                             </div>
                             <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
-                            <p className="text-sm mb-4 text-gray-500">This agent is hibernating</p>
+                            <p className="text-sm mb-4 text-gray-500">{t('This agent is hibernating')}</p>
                             <button
                               onClick={(e) => handleWakeAgent(agent, e.shiftKey)}
                               disabled={wakingAgentId === agent.id}
@@ -1011,12 +1011,12 @@ export default function DashboardPage() {
                               {wakingAgentId === agent.id ? (
                                 <>
                                   <Loader2 className="w-4 h-4 animate-spin" />
-                                  Waking...
+                                  {t('Waking...')}
                                 </>
                               ) : (
                                 <>
                                   <Power className="w-4 h-4" />
-                                  Wake Agent
+                                  {t('Wake Agent')}
                                 </>
                               )}
                             </button>
@@ -1027,7 +1027,7 @@ export default function DashboardPage() {
                                 className="mt-3 text-sm text-gray-400 hover:text-green-400 underline-offset-2 hover:underline disabled:opacity-50"
                                 data-testid="wake-with"
                               >
-                                Wake with… (choose the tool and how freely)
+                                {t('Wake with… (choose the tool and how freely)')}
                               </button>
                             )}
                           </div>
@@ -1039,18 +1039,18 @@ export default function DashboardPage() {
                               <Terminal className="w-10 h-10 text-violet-400" />
                             </div>
                             <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
-                            <p className="text-sm mb-2 text-gray-500">Standalone Agent</p>
-                            <p className="text-xs text-gray-600 mb-4">This agent is running outside tmux (plain terminal, API-only, or remote host). No terminal view available.</p>
+                            <p className="text-sm mb-2 text-gray-500">{t('Standalone Agent')}</p>
+                            <p className="text-xs text-gray-600 mb-4">{t('This agent is running outside tmux (plain terminal, API-only, or remote host). No terminal view available.')}</p>
                             <button
                               onClick={() => handleShowAgentProfile(agent)}
                               className="px-6 py-3 bg-gray-700 text-white rounded-lg hover:bg-gray-600 transition-all"
                             >
-                              View Profile
+                              {t('View Profile')}
                             </button>
                           </div>
                         </div>
                       ) : (
-                        <ErrorBoundary fallbackLabel="Terminal">
+                        <ErrorBoundary fallbackLabel={t('Terminal')}>
                           <TerminalView session={session} isVisible={isActive && activeTab === 'terminal'} avatar={{ src: agent.avatar, hostUrl: getAgentBaseUrl(agent) }} agent={agent} />
                         </ErrorBoundary>
                       )
@@ -1066,7 +1066,7 @@ export default function DashboardPage() {
                               <Moon className="w-10 h-10 text-yellow-500" />
                             </div>
                             <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
-                            <p className="text-sm mb-4 text-gray-500">Wake this agent to use the chat interface</p>
+                            <p className="text-sm mb-4 text-gray-500">{t('Wake this agent to use the chat interface')}</p>
                             <button
                               onClick={(e) => handleWakeAgent(agent, e.shiftKey)}
                               disabled={wakingAgentId === agent.id}
@@ -1075,12 +1075,12 @@ export default function DashboardPage() {
                               {wakingAgentId === agent.id ? (
                                 <>
                                   <Loader2 className="w-4 h-4 animate-spin" />
-                                  Waking...
+                                  {t('Waking...')}
                                 </>
                               ) : (
                                 <>
                                   <Power className="w-4 h-4" />
-                                  Wake Agent
+                                  {t('Wake Agent')}
                                 </>
                               )}
                             </button>
@@ -1091,13 +1091,13 @@ export default function DashboardPage() {
                                 className="mt-3 text-sm text-gray-400 hover:text-green-400 underline-offset-2 hover:underline disabled:opacity-50"
                                 data-testid="wake-with"
                               >
-                                Wake with… (choose the tool and how freely)
+                                {t('Wake with… (choose the tool and how freely)')}
                               </button>
                             )}
                           </div>
                         </div>
                       ) : (
-                        <ErrorBoundary fallbackLabel="Chat">
+                        <ErrorBoundary fallbackLabel={t('Chat')}>
                           <ChatView agent={agent} isActive={true} />
                         </ErrorBoundary>
                       )
@@ -1106,25 +1106,25 @@ export default function DashboardPage() {
                       <div className="flex-1 flex items-center justify-center text-gray-400">
                         <div className="text-center max-w-md">
                           <p className="text-xl mb-2 text-gray-300">{agent.label || agent.name}</p>
-                          <p className="text-sm mb-2 text-gray-500">This agent is running in its terminal</p>
-                          <p className="text-xs text-gray-600 mb-4">Only one mode runs at a time. Switching stops the terminal and opens the same conversation here.</p>
+                          <p className="text-sm mb-2 text-gray-500">{t('This agent is running in its terminal')}</p>
+                          <p className="text-xs text-gray-600 mb-4">{t('Only one mode runs at a time. Switching stops the terminal and opens the same conversation here.')}</p>
                           <button
                             onClick={() => switchMode(agent, 'streaming')}
                             disabled={switchingModeId === agent.id}
                             className="px-6 py-3 bg-amber-600 text-white rounded-lg hover:bg-amber-500 transition-all flex items-center gap-2 mx-auto disabled:opacity-50"
                           >
-                            <Zap className="w-4 h-4" /> {switchingModeId === agent.id ? 'Switching…' : 'Switch to streaming'}
+                            <Zap className="w-4 h-4" /> {switchingModeId === agent.id ? t('Switching…') : t('Switch to streaming')}
                           </button>
                         </div>
                       </div>
                     ) : activeTab === 'streaming' ? (
                       // The SDK session spawns on connect and resumes the agent's own conversation; the
                       // server refuses it while the terminal runs.
-                      <ErrorBoundary fallbackLabel="Streaming">
+                      <ErrorBoundary fallbackLabel={t('Streaming')}>
                         <StreamingChatView agent={agent} isActive={true} />
                       </ErrorBoundary>
                     ) : activeTab === 'messages' ? (
-                      <ErrorBoundary fallbackLabel="Messages">
+                      <ErrorBoundary fallbackLabel={t('Messages')}>
                         <MessageCenter
                           sessionName={session.id}
                           agentId={agent.id}

@@ -12,6 +12,7 @@
  * Values end up in a shell command line (tmux send-keys), so each one is checked against a strict pattern:
  * no spaces, quotes, `;`, `$`, backticks or a leading `-`. A value that fails is dropped, never repaired.
  */
+import { msg } from '@/lib/i18n/languages'
 import { PERMISSION_MODE_TO_CLI, type AgentPermissionMode } from '@/types/agent'
 import type { ProgramKind } from '@/lib/program-names'
 
@@ -43,17 +44,17 @@ export const PI_MESSAGING_ARGS = [
 ]
 
 const MODEL: LaunchOptionDecl = {
-  id: 'model', label: 'Model', help: 'Leave empty for the tool’s own default.', type: 'text', flag: '--model',
+  id: 'model', label: msg('Model'), help: msg('Leave empty for the tool’s own default.'), type: 'text', flag: '--model',
   placeholder: 'default', pattern: 'model',
 }
 const CONTINUE: LaunchOptionDecl = {
-  id: 'continue', label: 'Continue the last session', help: 'Picks up the most recent conversation in this folder.', type: 'toggle', flag: '--continue',
+  id: 'continue', label: msg('Continue the last session'), help: msg('Picks up the most recent conversation in this folder.'), type: 'toggle', flag: '--continue',
 }
 
 // Claude Code: the agent's own last conversation (`--resume <its id>`, added by lib/launch-command), not the
 // newest one in the folder, which may be someone else's run there
 const CLAUDE_CONTINUE: LaunchOptionDecl = {
-  id: 'continue', label: 'Continue the last conversation', help: 'Picks up this agent’s own last conversation instead of starting a new one.', type: 'toggle', flag: '--resume',
+  id: 'continue', label: msg('Continue the last conversation'), help: msg('Picks up this agent’s own last conversation instead of starting a new one.'), type: 'toggle', flag: '--resume',
 }
 
 const DECLARATIONS: Partial<Record<ProgramKind, LaunchOptionDecl[]>> = {
@@ -61,29 +62,29 @@ const DECLARATIONS: Partial<Record<ProgramKind, LaunchOptionDecl[]>> = {
   grok: [MODEL, CONTINUE],
   copilot: [
     MODEL,
-    { id: 'effort', label: 'Reasoning effort', help: 'How hard it thinks before answering.', type: 'choice', flag: '--reasoning-effort',
+    { id: 'effort', label: msg('Reasoning effort'), help: msg('How hard it thinks before answering.'), type: 'choice', flag: '--reasoning-effort',
       choices: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] },
     CONTINUE,
-    { id: 'addDir', label: 'Extra folder', help: 'One more folder it may read and write (no spaces in the path).', type: 'text', flag: '--add-dir',
+    { id: 'addDir', label: msg('Extra folder'), help: msg('One more folder it may read and write (no spaces in the path).'), type: 'text', flag: '--add-dir',
       placeholder: '~/projects/shared', pattern: 'path' },
   ],
   // Codex CLI 0.153.4 (`codex --help`). Its "continue" is the `resume --last` subcommand, not a flag, so it is not offered.
   codex: [
     MODEL,
-    { id: 'search', label: 'Live web search', help: 'Lets it search the web without asking each time.', type: 'toggle', flag: '--search' },
-    { id: 'addDir', label: 'Extra folder', help: 'One more folder it may write to (no spaces in the path).', type: 'text', flag: '--add-dir',
+    { id: 'search', label: msg('Live web search'), help: msg('Lets it search the web without asking each time.'), type: 'toggle', flag: '--search' },
+    { id: 'addDir', label: msg('Extra folder'), help: msg('One more folder it may write to (no spaces in the path).'), type: 'text', flag: '--add-dir',
       placeholder: '~/projects/shared', pattern: 'path' },
   ],
   pi: [
     MODEL,
-    { id: 'thinking', label: 'Thinking level', help: 'How much it reasons before answering.', type: 'choice', flag: '--thinking',
+    { id: 'thinking', label: msg('Thinking level'), help: msg('How much it reasons before answering.'), type: 'choice', flag: '--thinking',
       choices: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] },
     CONTINUE,
-    { id: 'noSession', label: 'Do not save the session', help: 'A throwaway run: nothing is kept afterwards.', type: 'toggle', flag: '--no-session' },
+    { id: 'noSession', label: msg('Do not save the session'), help: msg('A throwaway run: nothing is kept afterwards.'), type: 'toggle', flag: '--no-session' },
     // F036. "messaging" = read-only files plus the AI Maestro message tools (scripts/pi/ai-maestro-amp): no shell,
     // no write, no edit, no MCP tools. Pi's --tools is an allowlist (docs/cli.md#tools). This lowers accidents; it
     // is NOT a sandbox (Pi has none, and extensions run with the user's permissions).
-    { id: 'tools', label: 'Tools', help: 'Full: everything Pi has. Messaging: read files and answer messages only, no shell or editing. Not a security boundary.',
+    { id: 'tools', label: msg('Tools'), help: msg('Full: everything Pi has. Messaging: read files and answer messages only, no shell or editing. Not a security boundary.'),
       type: 'choice', flag: '--tools', choices: ['full', 'messaging'],
       argsByChoice: { messaging: PI_MESSAGING_ARGS } },
   ],

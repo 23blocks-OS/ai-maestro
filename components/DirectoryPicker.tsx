@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { Folder, FolderOpen, Home, ChevronRight, Monitor, FileText, Code2, GitBranch, ArrowUp, Loader2, FolderPlus, Copy, Check, AlertTriangle, CornerDownLeft } from 'lucide-react'
+import { getT, rich, useT } from '@/lib/i18n'
 
 interface DirectoryEntry {
   name: string
@@ -36,6 +37,7 @@ const SHORTCUT_ICONS: Record<string, typeof Home> = {
 }
 
 export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPickerProps) {
+  const t = useT()
   const [currentPath, setCurrentPath] = useState('')
   const [entries, setEntries] = useState<DirectoryEntry[]>([])
   const [shortcuts, setShortcuts] = useState<BrowseResponse['shortcuts']>([])
@@ -65,7 +67,7 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
       const resp = await fetch(`/api/browse?${params}`)
       if (!resp.ok) {
         const data = await resp.json()
-        throw new Error(data.message || data.error || 'Failed to browse directory')
+        throw new Error(data.message || data.error || getT()('Failed to browse directory'))
       }
       const data: BrowseResponse = await resp.json()
       setCurrentPath(data.path)
@@ -81,7 +83,7 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
       setChildEntries({})
       if (select) onChange(data.path)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to browse')
+      setError(err instanceof Error ? err.message : getT()('Failed to browse'))
     } finally {
       setLoading(false)
     }
@@ -137,11 +139,11 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
         body: JSON.stringify({ parent: currentPath, name }),
       })
       const data = await resp.json().catch(() => ({}))
-      if (!resp.ok) throw new Error(data.message || data.error || 'Could not create the folder')
+      if (!resp.ok) throw new Error(data.message || data.error || getT()('Could not create the folder'))
       setNewFolder(null)
       await fetchDirectory(data.path)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create the folder')
+      setError(err instanceof Error ? err.message : getT()('Could not create the folder'))
     }
   }, [newFolder, currentPath, fetchDirectory])
 
@@ -163,7 +165,7 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
         <button
           onClick={() => handleNavigate(homeDir)}
           className="flex items-center gap-1 px-1.5 py-0.5 rounded text-xs text-gray-400 hover:text-gray-200 hover:bg-gray-700/50 transition-colors flex-shrink-0"
-          title="Home directory"
+          title={t('Home directory')}
         >
           <Home className="w-3 h-3" />
           <span>~</span>
@@ -172,7 +174,7 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
           <button
             onClick={() => handleNavigate(parentPath)}
             className="flex items-center gap-1 px-1.5 py-0.5 rounded text-xs text-gray-400 hover:text-gray-200 hover:bg-gray-700/50 transition-colors flex-shrink-0"
-            title="Go up"
+            title={t('Go up')}
           >
             <ArrowUp className="w-3 h-3" />
           </button>
@@ -206,14 +208,14 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
           value={pathInput}
           onChange={e => setPathInput(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); fetchDirectory(pathInput.trim() || undefined) } }}
-          placeholder={isWsl ? '/home/you/agents or C:\\Users\\you\\Projects' : 'Type or paste a folder path'}
+          placeholder={isWsl ? t('/home/you/agents or C:\\Users\\you\\Projects') : t('Type or paste a folder path')}
           className="flex-1 min-w-0 bg-gray-900/60 border border-gray-700 rounded px-2 py-1 text-xs font-mono text-gray-200 placeholder-gray-600 focus:outline-none focus:border-blue-500"
-          aria-label="Folder path"
+          aria-label={t('Folder path')}
         />
         <button
           onClick={() => fetchDirectory(pathInput.trim() || undefined)}
           className="p-1 rounded text-gray-400 hover:text-gray-200 hover:bg-gray-700/50 flex-shrink-0"
-          title="Go to this folder"
+          title={t('Go to this folder')}
         >
           <CornerDownLeft className="w-3.5 h-3.5" />
         </button>
@@ -221,10 +223,10 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
           <button
             onClick={() => setNewFolder(newFolder === null ? '' : null)}
             className="flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-400 hover:text-gray-200 hover:bg-gray-700/50 flex-shrink-0"
-            title="Create a folder here"
+            title={t('Create a folder here')}
           >
             <FolderPlus className="w-3.5 h-3.5" />
-            New folder
+            {t('New folder')}
           </button>
         )}
       </div>
@@ -236,10 +238,10 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
             value={newFolder}
             onChange={e => setNewFolder(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); createNewFolder() } if (e.key === 'Escape') setNewFolder(null) }}
-            placeholder="folder-name"
+            placeholder={t('folder-name')}
             className="flex-1 min-w-0 bg-gray-900/60 border border-gray-700 rounded px-2 py-1 text-xs font-mono text-gray-200 focus:outline-none focus:border-blue-500"
           />
-          <button onClick={createNewFolder} className="px-2 py-1 rounded text-xs bg-blue-600 hover:bg-blue-500 text-white flex-shrink-0">Create</button>
+          <button onClick={createNewFolder} className="px-2 py-1 rounded text-xs bg-blue-600 hover:bg-blue-500 text-white flex-shrink-0">{t('Create')}</button>
         </div>
       )}
       {warning && (
@@ -247,7 +249,7 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
           <AlertTriangle className="w-3.5 h-3.5 text-amber-400 mt-0.5 flex-shrink-0" />
           <div className="text-xs text-amber-200/90">
             {warning}{' '}
-            <button onClick={() => fetchDirectory(homeDir)} className="underline text-amber-300 hover:text-amber-200">Go to my Linux home</button>
+            <button onClick={() => fetchDirectory(homeDir)} className="underline text-amber-300 hover:text-amber-200">{t('Go to my Linux home')}</button>
           </div>
         </div>
       )}
@@ -290,8 +292,8 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
         ) : entries.length === 0 ? (
           <div className="px-3 py-4 text-center text-xs text-gray-500 leading-relaxed">
             {isWsl && currentPath === homeDir
-              ? <>Your Linux home is empty. That is normal on a new WSL install: Linux has its own disk, separate from your Windows folders.<br />Leave the folder empty and the agent gets its own <span className="font-mono text-gray-400">~/agents/&lt;name&gt;</span>, or use <span className="text-gray-400">New folder</span>.</>
-              : 'No folders here. Select this one, or use New folder.'}
+              ? <>{t('Your Linux home is empty. That is normal on a new WSL install: Linux has its own disk, separate from your Windows folders.')}<br />{rich(t('Leave the folder empty and the agent gets its own {span}, or use'), { span: <span className="font-mono text-gray-400">~/agents/&lt;name&gt;</span> })}{' '}<span className="text-gray-400">{t('New folder')}</span>.</>
+              : t('No folders here. Select this one, or use New folder.')}
           </div>
         ) : (
           <div className="py-1">
@@ -332,7 +334,7 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
                         handleNavigate(entry.path)
                       }}
                       className="ml-auto p-1 rounded text-xs text-gray-500 hover:text-gray-300 hover:bg-gray-600/50 transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0"
-                      title="Open directory"
+                      title={t('Open directory')}
                     >
                       <ChevronRight className="w-3 h-3" />
                     </button>
@@ -372,13 +374,13 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
       <div className="px-3 py-2 bg-gray-800/80 border-t border-gray-700/50">
         <div className="flex items-center gap-2">
           <Folder className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
-          <span className="text-xs text-gray-400 truncate font-mono">{value || 'Nothing selected: the agent gets ~/agents/<name>'}</span>
+          <span className="text-xs text-gray-400 truncate font-mono">{value || t('Nothing selected: the agent gets ~/agents/<name>')}</span>
         </div>
         {isWsl && windowsPath && value === currentPath && (
           <div className="flex items-center gap-2 mt-1">
-            <span className="text-[11px] text-gray-500 flex-shrink-0">In Windows:</span>
+            <span className="text-[11px] text-gray-500 flex-shrink-0">{t('In Windows:')}</span>
             <span className="text-[11px] text-gray-400 truncate font-mono">{windowsPath}</span>
-            <button onClick={copyWindowsPath} className="p-0.5 rounded text-gray-500 hover:text-gray-300 flex-shrink-0" title="Copy, then paste into File Explorer's address bar">
+            <button onClick={copyWindowsPath} className="p-0.5 rounded text-gray-500 hover:text-gray-300 flex-shrink-0" title={t("Copy, then paste into File Explorer's address bar")}>
               {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             </button>
           </div>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useRef } from 'react'
+import { useT } from '@/lib/i18n'
 
 interface MobileKeyToolbarProps {
   onSendKey: (data: string) => void
@@ -35,6 +36,7 @@ function altKey(char: string): string {
 }
 
 export default function MobileKeyToolbar({ onSendKey, visible }: MobileKeyToolbarProps) {
+  const t = useT()
   const [ctrlState, setCtrlState] = useState<ModifierState>('off')
   const [altState, setAltState] = useState<ModifierState>('off')
   const ctrlLastTap = useRef(0)
@@ -144,7 +146,7 @@ export default function MobileKeyToolbar({ onSendKey, visible }: MobileKeyToolba
         <button
           onClick={() => sendKey(KEY_SHIFT_TAB, false)}
           aria-label="Shift+Tab"
-          title="Shift+Tab: change mode"
+          title={t('Shift+Tab: change mode')}
           className={`${keyClass} px-2.5 py-2 rounded-lg transition-all select-none touch-manipulation`}
         >
           ⇧Tab

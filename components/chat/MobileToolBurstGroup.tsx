@@ -4,12 +4,14 @@ import { useState } from 'react'
 import { ChevronDown, ChevronRight, Wrench } from 'lucide-react'
 import type { ToolBurst } from '@/lib/chat-utils'
 import { getToolPreviewText } from '@/lib/chat-utils'
+import { useT } from '@/lib/i18n'
 
 interface MobileToolBurstGroupProps {
   burst: ToolBurst
 }
 
 export default function MobileToolBurstGroup({ burst }: MobileToolBurstGroupProps) {
+  const t = useT()
   const [expanded, setExpanded] = useState(false)
 
   const summaryParts = burst.tools.map(t =>
@@ -44,7 +46,7 @@ export default function MobileToolBurstGroup({ burst }: MobileToolBurstGroupProp
         )}
         <Wrench className="w-3 h-3 flex-shrink-0" />
         <span className="truncate">
-          <span className="text-gray-400">{burst.totalCount} tools</span>
+          <span className="text-gray-400">{t('{totalCount} tools', { totalCount: burst.totalCount })}</span>
           <span className="text-gray-600"> {summaryParts.join(', ')}</span>
         </span>
       </div>

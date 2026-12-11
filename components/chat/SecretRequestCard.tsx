@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { KeyRound } from 'lucide-react'
 import type { SecretRequestItem } from '@/hooks/useSecretRequests'
 import { answerSecretRequestApi, type AnswerBody } from '@/lib/secret-request-api'
+import { useT } from '@/lib/i18n'
 
 const NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/
 
@@ -20,6 +21,7 @@ interface Props {
  * the draft, the transcript or the browser, and the agent is told only the name.
  */
 export default function SecretRequestCard({ agentId, request, onDone }: Props) {
+  const t = useT()
   const [name, setName] = useState(request.name)
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
@@ -35,10 +37,10 @@ export default function SecretRequestCard({ agentId, request, onDone }: Props) {
     setValue('') // the value never stays in the page
     setBusy(false)
     if (!result.ok) {
-      setError(result.message || 'Could not save it.')
+      setError(result.message || t('Could not save it.'))
       return
     }
-    setDone(result.declined ? 'Declined. The agent was told.' : `Stored ${result.name || name}. The agent was told.`)
+    setDone(result.declined ? t('Declined. The agent was told.') : t('Stored {name}. The agent was told.', { name: result.name || name }))
     onDone()
   }
 
@@ -63,13 +65,13 @@ export default function SecretRequestCard({ agentId, request, onDone }: Props) {
         >
           <div className="flex items-center gap-2 mb-2">
             <KeyRound className="w-4 h-4 text-sky-300 flex-shrink-0" />
-            <span className="text-xs font-medium text-sky-300">An agent needs a credential</span>
+            <span className="text-xs font-medium text-sky-300">{t('An agent needs a credential')}</span>
           </div>
           <p className="text-xs text-sky-100/80 mb-2">
-            It goes to your local vault. It is not sent to the chat or the model; the agent is only told the name.
-            {request.note ? <span className="block mt-1 text-sky-200/70 break-words">Why: {request.note}</span> : null}
+            {t('It goes to your local vault. It is not sent to the chat or the model; the agent is only told the name.')}
+            {request.note ? <span className="block mt-1 text-sky-200/70 break-words">{t('Why: {note}', { note: request.note })}</span> : null}
           </p>
-          <label className="block text-[11px] text-sky-300/80 mb-0.5" htmlFor={`secret-name-${request.id}`}>Name</label>
+          <label className="block text-[11px] text-sky-300/80 mb-0.5" htmlFor={`secret-name-${request.id}`}>{t('Name')}</label>
           <input
             id={`secret-name-${request.id}`}
             className={`w-full mb-2 rounded-md bg-gray-950/60 border px-2 py-1.5 text-sm font-mono text-gray-100 focus:outline-none focus:ring-1 ${nameOk ? 'border-gray-700 focus:ring-sky-500' : 'border-red-600 focus:ring-red-500'}`}
@@ -80,7 +82,7 @@ export default function SecretRequestCard({ agentId, request, onDone }: Props) {
             autoCorrect="off"
             aria-invalid={!nameOk}
           />
-          <label className="block text-[11px] text-sky-300/80 mb-0.5" htmlFor={`secret-value-${request.id}`}>Value</label>
+          <label className="block text-[11px] text-sky-300/80 mb-0.5" htmlFor={`secret-value-${request.id}`}>{t('Value')}</label>
           <input
             id={`secret-value-${request.id}`}
             type="password"
@@ -95,7 +97,7 @@ export default function SecretRequestCard({ agentId, request, onDone }: Props) {
             data-1p-ignore="true"
             autoFocus
           />
-          {!nameOk && <p className="text-[11px] text-red-300 mb-2">Use capital letters, digits and underscores, like OPENAI_API_KEY.</p>}
+          {!nameOk && <p className="text-[11px] text-red-300 mb-2">{t('Use capital letters, digits and underscores, like OPENAI_API_KEY.')}</p>}
           {error && (
             <div className="text-[11px] text-red-300 mb-2" role="alert">
               <p>{error}</p>
@@ -105,7 +107,7 @@ export default function SecretRequestCard({ agentId, request, onDone }: Props) {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Help: when saving a secret fails
+                {t('Help: when saving a secret fails')}
               </a>
             </div>
           )}
@@ -115,7 +117,7 @@ export default function SecretRequestCard({ agentId, request, onDone }: Props) {
               disabled={busy || !nameOk || value.length === 0}
               className="px-3 py-1.5 rounded-md text-xs font-medium bg-sky-600 text-white disabled:opacity-40"
             >
-              {busy ? 'Saving…' : 'Store it'}
+              {busy ? t('Saving…') : t('Store it')}
             </button>
             <button
               type="button"
@@ -123,7 +125,7 @@ export default function SecretRequestCard({ agentId, request, onDone }: Props) {
               onClick={() => void answer({ decline: true })}
               className="px-3 py-1.5 rounded-md text-xs text-gray-300 border border-gray-600 disabled:opacity-40"
             >
-              No thanks
+              {t('No thanks')}
             </button>
           </div>
         </form>

@@ -17,6 +17,8 @@ import { cannotBeStarted, type AgentView as Agent } from '@/types/agent'
 import { useHosts } from '@/hooks/useHosts'
 import versionInfo from '@/version.json'
 import { loadLastAgent, saveLastAgent } from '@/lib/last-agent'
+import { useT } from '@/lib/i18n'
+import LanguageSelect from '@/components/LanguageSelect'
 
 interface MobileDashboardProps {
   agents: Agent[]
@@ -35,6 +37,7 @@ export default function MobileDashboard({
   onRefresh,
   link
 }: MobileDashboardProps) {
+  const t = useT()
   const { hosts } = useHosts()
   const [activeAgentId, setActiveAgentId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'terminal' | 'messages' | 'work' | 'board' | 'hosts'>('terminal')
@@ -91,7 +94,7 @@ export default function MobileDashboard({
 
   // Format display as agent@host
   const getAgentHostDisplay = () => {
-    if (!activeAgent) return 'No Agent Selected'
+    if (!activeAgent) return t('No Agent Selected')
     const agentName = getAgentDisplayName(activeAgent)
     // Find host display name, fallback to hostId, then 'unknown-host'
     const hostName = hosts.find(h => h.id === activeAgent.hostId)?.name || activeAgent.hostId || 'unknown-host'
@@ -141,7 +144,7 @@ export default function MobileDashboard({
             onClick={onRefresh}
             disabled={loading}
             className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 transition-colors disabled:opacity-50 flex-shrink-0 flex items-center justify-center"
-            aria-label="Refresh agents"
+            aria-label={t('Refresh agents')}
           >
             <RefreshCw className={`w-5 h-5 text-gray-400 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -161,16 +164,16 @@ export default function MobileDashboard({
         {onlineAgents.length === 0 && (activeTab === 'terminal' || activeTab === 'messages') && !(activeTab === 'terminal' && activeIsAsleep) && (
           <div className="flex flex-col items-center justify-center h-full px-6 text-center bg-gray-900">
             <Terminal className="w-16 h-16 text-gray-600 mb-4" />
-            <p className="text-lg font-medium text-gray-300 mb-2">No Online Agents</p>
+            <p className="text-lg font-medium text-gray-300 mb-2">{t('No Online Agents')}</p>
             <p className="text-sm text-gray-500 mb-5">
-              Pick an agent in the Hosts tab to wake it
+              {t('Pick an agent in the Hosts tab to wake it')}
             </p>
             <button
               onClick={() => setActiveTab('hosts')}
               className="min-h-[44px] px-5 py-2 rounded-lg bg-blue-600 text-white text-sm active:bg-blue-500"
               data-testid="mobile-open-hosts"
             >
-              Open Hosts
+              {t('Open Hosts')}
             </button>
           </div>
         )}
@@ -179,12 +182,12 @@ export default function MobileDashboard({
         {(activeTab === 'terminal' || activeTab === 'messages') && onlineAgents.length > 0 && !activeAgent && (
           <div className="flex flex-col items-center justify-center h-full px-6 text-center bg-gray-900">
             <Terminal className="w-16 h-16 text-gray-600 mb-4" />
-            <p className="text-lg font-medium text-gray-300 mb-5">Pick an agent</p>
+            <p className="text-lg font-medium text-gray-300 mb-5">{t('Pick an agent')}</p>
             <button
               onClick={() => setActiveTab('hosts')}
               className="min-h-[44px] px-5 py-2 rounded-lg bg-blue-600 text-white text-sm active:bg-blue-500"
             >
-              Open Hosts
+              {t('Open Hosts')}
             </button>
           </div>
         )}
@@ -348,7 +351,7 @@ export default function MobileDashboard({
             }`}
           >
             <Terminal className="w-5 h-5 mb-0.5" />
-            <span className="text-xs font-medium">Agent</span>
+            <span className="text-xs font-medium">{t('Agent')}</span>
           </button>
 
           <button
@@ -360,7 +363,7 @@ export default function MobileDashboard({
             }`}
           >
             <Mail className="w-5 h-5 mb-0.5" />
-            <span className="text-xs font-medium">Messages</span>
+            <span className="text-xs font-medium">{t('Messages')}</span>
           </button>
 
           <button
@@ -372,7 +375,7 @@ export default function MobileDashboard({
             }`}
           >
             <Activity className="w-5 h-5 mb-0.5" />
-            <span className="text-xs font-medium">Work</span>
+            <span className="text-xs font-medium">{t('Work')}</span>
           </button>
 
           <button
@@ -384,7 +387,7 @@ export default function MobileDashboard({
             }`}
           >
             <KanbanSquare className="w-5 h-5 mb-0.5" />
-            <span className="text-xs font-medium">Board</span>
+            <span className="text-xs font-medium">{t('Board')}</span>
           </button>
 
           <button
@@ -396,7 +399,7 @@ export default function MobileDashboard({
             }`}
           >
             <Server className="w-5 h-5 mb-0.5" />
-            <span className="text-xs font-medium">Hosts</span>
+            <span className="text-xs font-medium">{t('Hosts||tab')}</span>
           </button>
         </div>
       </nav>
@@ -440,6 +443,8 @@ export default function MobileDashboard({
             >
               23blocks
             </a>
+            {' '}•{' '}
+            <LanguageSelect className="max-w-28 bg-transparent text-xs text-gray-400" />
           </p>
         </div>
       </footer>

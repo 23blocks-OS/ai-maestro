@@ -13,6 +13,7 @@ import { launchOptionsFor } from '@/lib/launch-options'
 import type { LaunchChoice } from '@/hooks/useLaunchChoice'
 import { useToolReadiness } from '@/hooks/useToolReadiness'
 import ToolInstallButton from './ToolInstallButton'
+import { useT } from '@/lib/i18n'
 
 const ICONS: Record<string, typeof Code2> = { claude: Sparkles, terminal: Terminal, current: Cpu }
 
@@ -46,6 +47,7 @@ export default function LaunchChoicePanel({
   /** A line under the tool description, for what is special about where it runs. */
   note?: string
 }) {
+  const t = useT()
   const { tool: realReadinessOf, refresh: refreshReadiness } = useToolReadiness(hostUrl)
   const readinessOf: typeof realReadinessOf = onlyTools ? () => undefined : realReadinessOf
   const pad = compact ? 'px-0' : 'px-6'
@@ -97,7 +99,7 @@ export default function LaunchChoicePanel({
     <>
       {/* Tool */}
       <div className={`${pad} ${compact ? 'pt-0' : 'pt-4'} pb-3`}>
-        <p className="text-sm text-zinc-300 mb-2">What should {displayName} run?</p>
+        <p className="text-sm text-zinc-300 mb-2">{t('What should {displayName} run?', { displayName })}</p>
         <div className="grid grid-cols-2 gap-2">
           {onlyTools ? PROGRAM_CHOICES.filter((x) => onlyTools.includes(x.id)).map(renderChoice) : (
             <>
@@ -107,16 +109,16 @@ export default function LaunchChoicePanel({
             </>
           )}
         </div>
-        <p className="mt-2 text-xs text-zinc-500" data-testid="wake-tool-description">{selected.description}</p>
-        {note && <p className="mt-1 text-[11px] text-zinc-500" data-testid="tool-note">{note}</p>}
+        <p className="mt-2 text-xs text-zinc-500" data-testid="wake-tool-description">{t(selected.description)}</p>
+        {note && <p className="mt-1 text-[11px] text-zinc-500" data-testid="tool-note">{t(note)}</p>}
                 {(() => {
                   const r = selectedId === 'current' ? undefined : readinessOf(selectedId)
                   if (!r) return null
                   const text = r.state === 'ready'
-                    ? `Installed${r.version ? ` · v${r.version}` : ''}`
+                    ? `${t('Installed')}${r.version ? ` · v${r.version}` : ''}`
                     : r.state === 'missing'
-                      ? `Not installed on this host.${r.install ? ` To install: ${r.install}` : ''}`
-                      : `Found, but it will not start: ${r.problem || 'it did not run.'}`
+                      ? (r.install ? t('Not installed on this host. To install: {install}', { install: r.install }) : t('Not installed on this host.'))
+                      : t('Found, but it will not start: {problem}', { problem: r.problem || t('it did not run.') })
                   const tone = r.state === 'ready' ? 'text-zinc-500' : r.state === 'missing' ? 'text-amber-300' : 'text-red-300'
                   return (
                     <>
@@ -135,7 +137,7 @@ export default function LaunchChoicePanel({
               className="mt-2 flex items-center gap-1.5 text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
             >
               <ChevronRight className={`w-3 h-3 transition-transform ${showMore ? 'rotate-90' : ''}`} />
-              More tools (terminal only)
+              {t('More tools (terminal only)')}
             </button>
             {showMore && <div className="mt-2 grid grid-cols-2 gap-2">{more.map(renderChoice)}</div>}
           </>
@@ -145,8 +147,8 @@ export default function LaunchChoicePanel({
       {/* Permissions: shown up front, and only for tools that have them */}
       {modes.length > 0 && !hideFreedom && (
         <div className={`${pad} pb-3`} data-testid="wake-permissions">
-          <p className="text-xs text-zinc-500 mb-2">How much should it ask first?</p>
-          <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${stops.length}, minmax(0, 1fr))` }} role="group" aria-label="How much it asks first">
+          <p className="text-xs text-zinc-500 mb-2">{t('How much should it ask first?')}</p>
+          <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${stops.length}, minmax(0, 1fr))` }} role="group" aria-label={t('How much it asks first')}>
             {stops.map((st) => {
               const on = !readOnly && currentStop === st
               const danger = st === 'handsOff'
@@ -164,7 +166,7 @@ export default function LaunchChoicePanel({
                       : 'border-zinc-700 bg-zinc-800/50 text-zinc-300 hover:border-zinc-600'
                   }`}
                 >
-                  {STOP_LABEL[st]}
+                  {t(STOP_LABEL[st])}
                 </button>
               )
             })}
@@ -172,18 +174,20 @@ export default function LaunchChoicePanel({
           {canReadOnly(selected.kind) && (
             <label className="mt-2 flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
               <input type="checkbox" checked={readOnly} onChange={(e) => toggleReadOnly(e.target.checked)} disabled={isWaking} className="rounded border-zinc-600" data-testid="wake-read-only" />
-              Read-only: it can look around but cannot change anything
+              {t('Read-only: it can look around but cannot change anything')}
             </label>
           )}
-          {!readOnly && <p className="mt-2 text-[11px] text-zinc-500" data-testid="wake-stop-help">{STOP_HELP[currentStop]}</p>}
+          {!readOnly && <p className="mt-2 text-[11px] text-zinc-500" data-testid="wake-stop-help">{t(STOP_HELP[currentStop])}</p>}
           {missingStops.length > 0 && (
             <p className="mt-1 text-[11px] text-zinc-600" data-testid="wake-missing-stops">
-              {missingStops.map((st) => STOP_LABEL[st]).join(' and ')} {missingStops.length > 1 ? 'are' : 'is'} not available for {selected.name}: it only has {modes.length} permission setting{modes.length > 1 ? 's' : ''}.
+              {missingStops.length > 1
+                ? t.n(modes.length, '{stops} are not available for {name}: it only has {n} permission setting.', '{stops} are not available for {name}: it only has {n} permission settings.', { stops: missingStops.map((st) => t(STOP_LABEL[st])).join(t(' and ')), name: selected.name })
+                : t.n(modes.length, '{stops} is not available for {name}: it only has {n} permission setting.', '{stops} is not available for {name}: it only has {n} permission settings.', { stops: missingStops.map((st) => t(STOP_LABEL[st])).join(t(' and ')), name: selected.name })}
             </p>
           )}
           {permissionMode === 'fullAutonomy' && (
             <p className="mt-2 text-[11px] text-red-300 bg-red-500/10 border border-red-500/30 rounded px-2 py-1.5">
-              Nothing will ask before it acts. It can edit any file and run any command as you. Use it for a throwaway folder or a container.
+              {t('Nothing will ask before it acts. It can edit any file and run any command as you. Use it for a throwaway folder or a container.')}
             </p>
           )}
           <button
@@ -192,7 +196,7 @@ export default function LaunchChoicePanel({
             className="mt-2 flex items-center gap-1.5 text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
           >
             <ChevronRight className={`w-3 h-3 transition-transform ${showExact ? 'rotate-90' : ''}`} />
-            Exact setting{' '}<span className="text-zinc-600">({MODE_SUMMARY[permissionMode]})</span>
+            {t('Exact setting')}{' '}<span className="text-zinc-600">({t(MODE_SUMMARY[permissionMode])})</span>
           </button>
           {showExact && (
             <div className="mt-2" data-testid="wake-exact">
@@ -202,7 +206,7 @@ export default function LaunchChoicePanel({
         </div>
       )}
       {modes.length === 0 && noChoiceNote && !hideFreedom && (
-        <p className={`${pad} pb-3 text-[11px] text-zinc-500`} data-testid="wake-no-permissions">{noChoiceNote}</p>
+        <p className={`${pad} pb-3 text-[11px] text-zinc-500`} data-testid="wake-no-permissions">{t(noChoiceNote)}</p>
       )}
 
       {/* More options: the tool's own declared choices (generated), then Claude's execution mode. Collapsed unless
@@ -215,7 +219,7 @@ export default function LaunchChoicePanel({
             className="flex items-center gap-1.5 text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
           >
             <ChevronRight className={`w-3 h-3 transition-transform ${showAdvanced ? 'rotate-90' : ''}`} />
-            More options{setCount > 0 ? ` (${setCount} set)` : ''}
+            {setCount > 0 ? t('More options ({setCount} set)', { setCount }) : t('More options')}
           </button>
           {showAdvanced && (
             <div className="mt-2 space-y-2.5">
@@ -228,11 +232,11 @@ export default function LaunchChoicePanel({
                     {d.type === 'toggle' ? (
                       <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                         <input type="checkbox" checked={raw === true} onChange={(e) => setOption(d.id, e.target.checked)} disabled={isWaking} className="rounded border-zinc-600" />
-                        {d.label}
+                        {t(d.label)}
                       </label>
                     ) : (
                       <label className="block">
-                        <span className="block text-xs text-zinc-400 mb-1">{d.label}</span>
+                        <span className="block text-xs text-zinc-400 mb-1">{t(d.label)}</span>
                         {d.type === 'choice' ? (
                           <select
                             value={typed}
@@ -240,7 +244,7 @@ export default function LaunchChoicePanel({
                             disabled={isWaking}
                             className="w-full bg-zinc-800 border border-zinc-700 rounded-md px-2 py-1.5 text-xs text-zinc-200"
                           >
-                            <option value="">default</option>
+                            <option value="">{t('default')}</option>
                             {d.choices?.map((c) => <option key={c} value={c}>{c}</option>)}
                           </select>
                         ) : (
@@ -257,14 +261,14 @@ export default function LaunchChoicePanel({
                       </label>
                     )}
                     <p className={`mt-1 text-[11px] ${invalid ? 'text-red-300' : 'text-zinc-600'}`}>
-                      {invalid ? 'Letters, digits and . _ - / : @ + ~ only, no spaces. This value will not be used.' : d.help}
+                      {invalid ? t('Letters, digits and . _ - / : @ + ~ only, no spaces. This value will not be used.') : t(d.help)}
                     </p>
                   </div>
                 )
               })}
               {withExecMode && selected.kind === 'claude' && (
                 <div>
-                  <p className="text-xs text-zinc-400 mb-2">Execution mode</p>
+                  <p className="text-xs text-zinc-400 mb-2">{t('Execution mode')}</p>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -272,8 +276,8 @@ export default function LaunchChoicePanel({
                       disabled={isWaking}
                       className={`p-2.5 rounded-lg border text-left transition-all ${execMode === 'terminal' ? 'border-emerald-500 bg-emerald-500/10' : 'border-zinc-700 bg-zinc-800/50 hover:border-zinc-600'}`}
                     >
-                      <div className={`text-sm font-medium ${execMode === 'terminal' ? 'text-emerald-400' : 'text-zinc-200'}`}>Terminal</div>
-                      <div className="text-[11px] text-zinc-500">tmux TUI · full terminal</div>
+                      <div className={`text-sm font-medium ${execMode === 'terminal' ? 'text-emerald-400' : 'text-zinc-200'}`}>{t('Terminal')}</div>
+                      <div className="text-[11px] text-zinc-500">{t('tmux TUI · full terminal')}</div>
                     </button>
                     <button
                       type="button"
@@ -281,12 +285,12 @@ export default function LaunchChoicePanel({
                       disabled={isWaking}
                       className={`p-2.5 rounded-lg border text-left transition-all ${execMode === 'streaming' ? 'border-amber-500 bg-amber-500/10' : 'border-zinc-700 bg-zinc-800/50 hover:border-zinc-600'}`}
                     >
-                      <div className={`text-sm font-medium ${execMode === 'streaming' ? 'text-amber-400' : 'text-zinc-200'}`}>Streaming</div>
-                      <div className="text-[11px] text-zinc-500">clean chat · no terminal</div>
+                      <div className={`text-sm font-medium ${execMode === 'streaming' ? 'text-amber-400' : 'text-zinc-200'}`}>{t('Streaming')}</div>
+                      <div className="text-[11px] text-zinc-500">{t('clean chat · no terminal')}</div>
                     </button>
                   </div>
                   {execMode === 'streaming' && (
-                    <p className="text-[11px] text-amber-400/70 mt-2">Continues the agent’s latest conversation. No terminal view. Needs a headless token.</p>
+                    <p className="text-[11px] text-amber-400/70 mt-2">{t('Continues the agent’s latest conversation. No terminal view. Needs a headless token.')}</p>
                   )}
                 </div>
               )}

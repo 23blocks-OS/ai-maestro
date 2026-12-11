@@ -6,6 +6,7 @@ import { Play, Pencil, Trash2 } from 'lucide-react'
 import { formatDistanceToNow } from '@/lib/utils'
 import type { Team } from '@/types/team'
 import type { UnifiedAgent } from '@/types/agent'
+import { useT } from '@/lib/i18n'
 
 interface TeamCardProps {
   team: Team
@@ -16,6 +17,7 @@ interface TeamCardProps {
 }
 
 export default function TeamCard({ team, agents, onStartMeeting, onEdit, onDelete }: TeamCardProps) {
+  const t = useT()
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const memberAgents = team.agentIds
@@ -51,7 +53,7 @@ export default function TeamCard({ team, agents, onStartMeeting, onEdit, onDelet
                 className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-medium border border-gray-700 ${
                   agent ? 'bg-gray-700 text-gray-300' : 'bg-gray-800 text-gray-500'
                 }`}
-                title={agent ? (agent.label || agent.name || 'Unknown') : 'Deleted agent'}
+                title={agent ? (agent.label || agent.name || t('Unknown')) : t('Deleted agent')}
               >
                 {agent?.avatar && (agent.avatar.startsWith('http') || agent.avatar.startsWith('/')) ? (
                   <img src={getAvatarThumbUrl(agent.avatar, 32)} alt="" className="w-full h-full rounded-full object-cover" />
@@ -69,7 +71,7 @@ export default function TeamCard({ team, agents, onStartMeeting, onEdit, onDelet
 
           {team.lastMeetingAt && (
             <span className="text-[10px] text-gray-600 mt-1 block">
-              Last meeting {formatDistanceToNow(team.lastMeetingAt)}
+              {t('Last meeting {distanceToNow}', { distanceToNow: formatDistanceToNow(team.lastMeetingAt) })}
             </span>
           )}
         </div>
@@ -79,14 +81,14 @@ export default function TeamCard({ team, agents, onStartMeeting, onEdit, onDelet
           <button
             onClick={(e) => { e.stopPropagation(); onStartMeeting(team) }}
             className="p-1 rounded hover:bg-green-500/20 text-gray-400 hover:text-green-400 transition-all"
-            title="Start meeting"
+            title={t('Start meeting')}
           >
             <Play className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={(e) => { e.stopPropagation(); onEdit(team) }}
             className="p-1 rounded hover:bg-blue-500/20 text-gray-400 hover:text-blue-400 transition-all"
-            title="Edit team"
+            title={t('Edit team')}
           >
             <Pencil className="w-3.5 h-3.5" />
           </button>
@@ -96,13 +98,13 @@ export default function TeamCard({ team, agents, onStartMeeting, onEdit, onDelet
               className="p-1 rounded bg-red-500/20 text-red-400 text-[10px] font-medium transition-all"
               onMouseLeave={() => setConfirmDelete(false)}
             >
-              Confirm
+              {t('Confirm')}
             </button>
           ) : (
             <button
               onClick={(e) => { e.stopPropagation(); setConfirmDelete(true) }}
               className="p-1 rounded hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition-all"
-              title="Delete team"
+              title={t('Delete team')}
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>

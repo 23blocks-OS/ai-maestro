@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Brain, KeyRound, CheckCircle2, AlertCircle, Loader2, Trash2 } from 'lucide-react'
 import MemoryConsolidationCard from './MemoryConsolidationCard'
+import { getT, rich, useT } from '@/lib/i18n'
 
 interface ClassifierView {
   provider: 'jev'
@@ -15,6 +16,7 @@ interface ClassifierView {
 }
 
 export default function MemorySection() {
+  const t = useT()
   const [stored, setStored] = useState<ClassifierView | null>(null)
   const [url, setUrl] = useState('')
   const [model, setModel] = useState('')
@@ -37,10 +39,10 @@ export default function MemorySection() {
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/settings/memory')
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      if (!res.ok) throw new Error(getT()('HTTP {status}', { status: res.status }))
       apply((await res.json()).classifier)
     } catch (err) {
-      setStatus({ ok: false, message: `Could not load settings: ${(err as Error).message}` })
+      setStatus({ ok: false, message: getT()('Could not load settings: {message}', { message: (err as Error).message }) })
     }
   }, [])
 
@@ -58,9 +60,9 @@ export default function MemorySection() {
         body: JSON.stringify(form()),
       })
       const data = await res.json()
-      if (!res.ok || !data.success) throw new Error(data.message || `HTTP ${res.status}`)
+      if (!res.ok || !data.success) throw new Error(data.message || t('HTTP {status}', { status: res.status }))
       apply(data.classifier)
-      setStatus({ ok: true, message: 'Saved' })
+      setStatus({ ok: true, message: t('Saved') })
     } catch (err) {
       setStatus({ ok: false, message: (err as Error).message })
     } finally {
@@ -92,7 +94,7 @@ export default function MemorySection() {
     const data = await res.json().catch(() => ({}))
     if (res.ok && data.classifier) {
       apply(data.classifier)
-      setStatus({ ok: true, message: 'API key removed' })
+      setStatus({ ok: true, message: t('API key removed') })
     } else {
       setStatus({ ok: false, message: data.message || `HTTP ${res.status}` })
     }
@@ -105,13 +107,10 @@ export default function MemorySection() {
       <div className="mb-8">
         <div className="flex items-center gap-3 mb-2">
           <Brain className="w-6 h-6 text-purple-400" />
-          <h1 className="text-2xl font-bold text-white">Memory</h1>
+          <h1 className="text-2xl font-bold text-white">{t('Memory')}</h1>
         </div>
         <p className="text-gray-400">
-          Long-term memory classifies passages of each conversation (your messages, and each paragraph of the agent&apos;s replies)
-          with a System One model (Jev by default). It keeps the ones that are decisions, facts, preferences, patterns,
-          insights or reasoning, word for word.
-          Use your own API key. It is stored only on this host and never sent back to the browser.
+          {t("Long-term memory classifies passages of each conversation (your messages, and each paragraph of the agent's replies) with a System One model (Jev by default). It keeps the ones that are decisions, facts, preferences, patterns, insights or reasoning, word for word. Use your own API key. It is stored only on this host and never sent back to the browser.")}
         </p>
       </div>
 
@@ -121,27 +120,27 @@ export default function MemorySection() {
 
       <div className="rounded-xl border border-gray-700 bg-gray-800/50 p-5 space-y-5">
         <div className="flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-white">Classifier</h3>
+          <h3 className="text-lg font-semibold text-white">{t('Classifier')}</h3>
           {stored && (
             <span className={`text-xs px-2 py-1 rounded-full ${stored.configured ? 'bg-green-500/10 text-green-400' : 'bg-yellow-500/10 text-yellow-400'}`}>
-              {stored.configured ? 'Configured' : 'No API key: memory consolidation is off'}
+              {stored.configured ? t('Configured') : t('No API key: memory consolidation is off')}
             </span>
           )}
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-300 mb-1">API URL</label>
+          <label className="block text-sm font-medium text-gray-300 mb-1">{t('API URL')}</label>
           <input className={inputClass} value={url} onChange={e => setUrl(e.target.value)} placeholder="https://api.typesafe.ai" />
-          <p className="text-xs text-gray-500 mt-1">Any Jev-compatible endpoint. Requests go to <code>{'{url}'}/v1/systemone</code>.</p>
+          <p className="text-xs text-gray-500 mt-1">{rich(t('Any Jev-compatible endpoint. Requests go to {code}.'), { code: <code>{'{url}'}/v1/systemone</code> })}</p>
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-300 mb-1">Model</label>
+          <label className="block text-sm font-medium text-gray-300 mb-1">{t('Model')}</label>
           <input className={inputClass} value={model} onChange={e => setModel(e.target.value)} placeholder="jev-latest" />
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-300 mb-1">API key</label>
+          <label className="block text-sm font-medium text-gray-300 mb-1">{t('API key')}</label>
           <div className="flex gap-2">
             <div className="relative flex-1">
               <KeyRound className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -151,11 +150,11 @@ export default function MemorySection() {
                 className={`${inputClass} pl-9`}
                 value={apiKey}
                 onChange={e => setApiKey(e.target.value)}
-                placeholder={stored?.apiKeyHint ? `Stored key ${stored.apiKeyHint}. Leave blank to keep it.` : 'Paste your API key'}
+                placeholder={stored?.apiKeyHint ? t('Stored key {apiKeyHint}. Leave blank to keep it.', { apiKeyHint: stored.apiKeyHint }) : t('Paste your API key')}
               />
             </div>
             {stored?.apiKeyHint && (
-              <button onClick={removeKey} className="px-3 py-2 rounded-lg border border-gray-700 text-gray-400 hover:text-red-400 hover:border-red-500/40" title="Remove stored key">
+              <button onClick={removeKey} className="px-3 py-2 rounded-lg border border-gray-700 text-gray-400 hover:text-red-400 hover:border-red-500/40" title={t('Remove stored key')}>
                 <Trash2 className="w-4 h-4" />
               </button>
             )}
@@ -164,22 +163,22 @@ export default function MemorySection() {
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">Minimum &ldquo;worth remembering&rdquo; probability</label>
+            <label className="block text-sm font-medium text-gray-300 mb-1">{t('Minimum “worth remembering” probability')}</label>
             <input type="number" step="0.05" min="0" max="1" className={inputClass} value={minDurable} onChange={e => setMinDurable(Number(e.target.value))} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">Minimum importance (0 to 4)</label>
+            <label className="block text-sm font-medium text-gray-300 mb-1">{t('Minimum importance (0 to 4)')}</label>
             <input type="number" step="0.5" min="0" max="4" className={inputClass} value={minImportance} onChange={e => setMinImportance(Number(e.target.value))} />
           </div>
         </div>
 
         <div className="flex items-center gap-3 pt-2">
           <button onClick={save} disabled={saving} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium disabled:opacity-50">
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? t('Saving…') : t('Save')}
           </button>
           <button onClick={test} disabled={testing} className="px-4 py-2 rounded-lg border border-gray-600 text-gray-200 hover:border-gray-500 text-sm font-medium disabled:opacity-50 flex items-center gap-2">
             {testing && <Loader2 className="w-4 h-4 animate-spin" />}
-            Test connection
+            {t('Test connection')}
           </button>
           {status && (
             <span className={`flex items-center gap-1.5 text-sm ${status.ok ? 'text-green-400' : 'text-red-400'}`}>

@@ -1,93 +1,95 @@
 'use client'
 
 import { Book, ExternalLink, Terminal, Server, MessageSquare, FileText, GitBranch, Search } from 'lucide-react'
+import { useT, rich } from '@/lib/i18n'
 
 export default function HelpSection() {
+  const t = useT()
   const guides = [
     {
       icon: Terminal,
-      title: 'Getting Started',
-      description: 'Learn how to create and manage AI agents with tmux sessions',
+      title: t('Getting Started'),
+      description: t('Learn how to create and manage AI agents with tmux sessions'),
       topics: [
-        'Creating your first agent',
-        'Navigating the dashboard',
-        'Understanding agent hierarchy',
-        'Working with terminal sessions',
+        t('Creating your first agent'),
+        t('Navigating the dashboard'),
+        t('Understanding agent hierarchy'),
+        t('Working with terminal sessions'),
       ],
     },
     {
       icon: Server,
-      title: 'Remote Hosts (Peer Mesh)',
-      description: 'Configure AI Maestro to manage sessions across multiple machines',
+      title: t('Remote Hosts (Peer Mesh)'),
+      description: t('Configure AI Maestro to manage sessions across multiple machines'),
       topics: [
-        'What is the peer mesh network?',
-        'Adding a remote host',
-        'Testing host connectivity',
-        'Creating sessions on remote hosts',
-        'Network requirements (Tailscale, local network)',
+        t('What is the peer mesh network?'),
+        t('Adding a remote host'),
+        t('Testing host connectivity'),
+        t('Creating sessions on remote hosts'),
+        t('Network requirements (Tailscale, local network)'),
       ],
     },
     {
       icon: MessageSquare,
-      title: 'Inter-Agent Messaging',
-      description: 'Enable agents to communicate asynchronously',
+      title: t('Inter-Agent Messaging'),
+      description: t('Enable agents to communicate asynchronously'),
       topics: [
-        'Sending messages between agents',
-        'Reading and replying to messages',
-        'Message priorities and status',
-        'Using the messaging CLI scripts',
+        t('Sending messages between agents'),
+        t('Reading and replying to messages'),
+        t('Message priorities and status'),
+        t('Using the messaging CLI scripts'),
       ],
     },
     {
       icon: GitBranch,
-      title: 'Code Graph Query',
-      description: 'Query code relationships and understand your codebase structure',
+      title: t('Code Graph Query'),
+      description: t('Query code relationships and understand your codebase structure'),
       topics: [
-        'Understanding code dependencies',
-        'Finding function callers and callees',
-        'Exploring module relationships',
-        'Querying the code graph database',
+        t('Understanding code dependencies'),
+        t('Finding function callers and callees'),
+        t('Exploring module relationships'),
+        t('Querying the code graph database'),
       ],
     },
     {
       icon: Search,
-      title: 'Documents Search',
-      description: 'Search and retrieve information from auto-generated documentation',
+      title: t('Documents Search'),
+      description: t('Search and retrieve information from auto-generated documentation'),
       topics: [
-        'Searching function signatures',
-        'Finding API documentation',
-        'Querying class definitions',
-        'Semantic search across docs',
+        t('Searching function signatures'),
+        t('Finding API documentation'),
+        t('Querying class definitions'),
+        t('Semantic search across docs'),
       ],
     },
     {
       icon: FileText,
-      title: 'Agent Notes & Logging',
-      description: 'Document your work and track agent activity',
+      title: t('Agent Notes & Logging'),
+      description: t('Document your work and track agent activity'),
       topics: [
-        'Adding notes to agents',
-        'Viewing agent logs',
-        'Exporting terminal history',
-        'Organizing agent workspaces',
+        t('Adding notes to agents'),
+        t('Viewing agent logs'),
+        t('Exporting terminal history'),
+        t('Organizing agent workspaces'),
       ],
     },
   ]
 
   const links = [
     {
-      label: 'GitHub Repository',
+      label: t('GitHub Repository'),
       url: 'https://github.com/23blocks-OS/ai-maestro',
-      description: 'View source code and contribute',
+      description: t('View source code and contribute'),
     },
     {
-      label: 'Report an Issue',
+      label: t('Report an Issue'),
       url: 'https://github.com/23blocks-OS/ai-maestro/issues',
-      description: 'Found a bug? Let us know',
+      description: t('Found a bug? Let us know'),
     },
     {
-      label: 'Documentation',
+      label: t('Documentation'),
       url: 'https://github.com/23blocks-OS/ai-maestro/blob/main/README.md',
-      description: 'Full project documentation',
+      description: t('Full project documentation'),
     },
   ]
 
@@ -95,9 +97,9 @@ export default function HelpSection() {
     <div className="max-w-4xl mx-auto p-6 space-y-8">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-semibold text-white mb-2">Help & Documentation</h1>
+        <h1 className="text-2xl font-semibold text-white mb-2">{t('Help & Documentation')}</h1>
         <p className="text-sm text-gray-400">
-          Learn how to use AI Maestro to manage your Claude Code sessions
+          {t('Learn how to use AI Maestro to manage your Claude Code sessions')}
         </p>
       </div>
 
@@ -105,7 +107,7 @@ export default function HelpSection() {
       <div className="space-y-4">
         <h2 className="text-lg font-medium text-white flex items-center gap-2">
           <Book className="w-5 h-5 text-blue-400" />
-          Guides
+          {t('Guides')}
         </h2>
         <div className="grid gap-4">
           {guides.map((guide) => {
@@ -142,7 +144,7 @@ export default function HelpSection() {
       <div className="space-y-4">
         <h2 className="text-lg font-medium text-white flex items-center gap-2">
           <ExternalLink className="w-5 h-5 text-blue-400" />
-          Resources
+          {t('Resources')}
         </h2>
         <div className="grid gap-3">
           {links.map((link) => (
@@ -167,30 +169,30 @@ export default function HelpSection() {
 
       {/* Quick Tips */}
       <div className="p-5 bg-blue-500/5 border border-blue-500/20 rounded-lg">
-        <h3 className="text-lg font-medium text-blue-400 mb-3">💡 Quick Tips</h3>
+        <h3 className="text-lg font-medium text-blue-400 mb-3">{t('💡 Quick Tips')}</h3>
         <ul className="space-y-2 text-sm text-gray-300">
           <li className="flex items-start gap-2">
             <span className="text-blue-400 mt-1">•</span>
             <span>
-              <strong>Keyboard shortcuts:</strong> Use Shift+PageUp/Down to scroll in the terminal
+              {rich(t('{strong} Use Shift+PageUp/Down to scroll in the terminal'), { strong: <strong>{t('Keyboard shortcuts:')}</strong> })}
             </span>
           </li>
           <li className="flex items-start gap-2">
             <span className="text-blue-400 mt-1">•</span>
             <span>
-              <strong>Naming convention:</strong> Use format level1-level2-name (e.g., apps-notify-batman) for automatic grouping
+              {rich(t('{strong} Use format level1-level2-name (e.g., apps-notify-batman) for automatic grouping'), { strong: <strong>{t('Naming convention:')}</strong> })}
             </span>
           </li>
           <li className="flex items-start gap-2">
             <span className="text-blue-400 mt-1">•</span>
             <span>
-              <strong>Agent notes:</strong> Click the notes section below the terminal to document your work
+              {rich(t('{strong} Click the notes section below the terminal to document your work'), { strong: <strong>{t('Agent notes:')}</strong> })}
             </span>
           </li>
           <li className="flex items-start gap-2">
             <span className="text-blue-400 mt-1">•</span>
             <span>
-              <strong>Remote hosts:</strong> Use Tailscale for secure remote access to peers across the internet
+              {rich(t('{strong} Use Tailscale for secure remote access to peers across the internet'), { strong: <strong>{t('Remote hosts:')}</strong> })}
             </span>
           </li>
         </ul>

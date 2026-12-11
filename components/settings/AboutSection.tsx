@@ -2,8 +2,10 @@
 
 import { Heart, Github, Twitter, Package, Cpu, HardDrive, Globe } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useT } from '@/lib/i18n'
 
 export default function AboutSection() {
+  const t = useT()
   const [systemInfo, setSystemInfo] = useState<{
     version?: string
     platform?: string
@@ -30,7 +32,7 @@ export default function AboutSection() {
   const team = [
     {
       name: 'Juan Peláez',
-      role: 'Creator & Concept',
+      role: t('Creator & Concept'),
       twitter: 'jkpelaez',
       company: '23blocks',
       companyUrl: 'https://23blocks.com',
@@ -38,18 +40,18 @@ export default function AboutSection() {
   ]
 
   const technologies = [
-    { name: 'Next.js 14', description: 'React framework with App Router' },
-    { name: 'React 18', description: 'UI component library' },
-    { name: 'TypeScript', description: 'Type-safe development' },
-    { name: 'xterm.js', description: 'Terminal emulation in browser' },
-    { name: 'node-pty', description: 'Pseudo-terminal bindings' },
-    { name: 'WebSocket', description: 'Real-time bidirectional comms' },
-    { name: 'tmux', description: 'Terminal session multiplexer' },
-    { name: 'CozoDB', description: 'Embedded graph database for agent memory' },
-    { name: 'Tailwind CSS', description: 'Utility-first styling' },
-    { name: 'Lucide React', description: 'Icon system' },
-    { name: 'PM2', description: 'Process manager for production' },
-    { name: 'Space Grotesk', description: 'Primary typeface' },
+    { name: 'Next.js 14', description: t('React framework with App Router') },
+    { name: 'React 18', description: t('UI component library') },
+    { name: 'TypeScript', description: t('Type-safe development') },
+    { name: 'xterm.js', description: t('Terminal emulation in browser') },
+    { name: 'node-pty', description: t('Pseudo-terminal bindings') },
+    { name: 'WebSocket', description: t('Real-time bidirectional comms') },
+    { name: 'tmux', description: t('Terminal session multiplexer') },
+    { name: 'CozoDB', description: t('Embedded graph database for agent memory') },
+    { name: 'Tailwind CSS', description: t('Utility-first styling') },
+    { name: 'Lucide React', description: t('Icon system') },
+    { name: 'PM2', description: t('Process manager for production') },
+    { name: 'Space Grotesk', description: t('Primary typeface') },
   ]
 
   return (
@@ -58,26 +60,26 @@ export default function AboutSection() {
       <div className="text-center">
         <h1 className="text-3xl font-bold text-white mb-2">AI Maestro</h1>
         <p className="text-lg text-blue-400 font-medium mb-1">
-          Version {systemInfo.version || '...'}
+          {t('Version {version}', { version: systemInfo.version || '...' })}
         </p>
         <p className="text-sm text-gray-400">
-          A browser-based terminal dashboard for managing AI coding agents
+          {t('A browser-based terminal dashboard for managing AI coding agents')}
         </p>
       </div>
 
       {/* Made with Love */}
       <div className="p-6 bg-gradient-to-br from-red-500/10 to-pink-500/10 border border-red-500/20 rounded-lg text-center">
         <div className="flex items-center justify-center gap-2 text-xl text-white mb-2">
-          Made with <Heart className="w-6 h-6 text-red-500 animate-pulse" fill="currentColor" /> in Boulder, Colorado
+          {t('Made with')}{' '}<Heart className="w-6 h-6 text-red-500 animate-pulse" fill="currentColor" />{' '}{t('in Boulder, Colorado')}
         </div>
         <p className="text-sm text-gray-400">
-          Crafted with passion for the AI coding community
+          {t('Crafted with passion for the AI coding community')}
         </p>
       </div>
 
       {/* Team */}
       <div className="space-y-4">
-        <h2 className="text-lg font-medium text-white">Team</h2>
+        <h2 className="text-lg font-medium text-white">{t('Team')}</h2>
         {team.map((member) => (
           <div
             key={member.name}
@@ -113,22 +115,22 @@ export default function AboutSection() {
         ))}
         <div className="p-4 bg-gray-800/30 border border-gray-700 rounded-lg text-center">
           <p className="text-sm text-gray-300 mb-1">
-            <strong className="text-white">Coded by Claude</strong>
+            <strong className="text-white">{t('Coded by Claude')}</strong>
           </p>
           <p className="text-xs text-gray-500">
-            AI Maestro was built collaboratively with Claude Code (Anthropic)
+            {t('AI Maestro was built collaboratively with Claude Code (Anthropic)')}
           </p>
         </div>
       </div>
 
       {/* System Info */}
       <div className="space-y-4">
-        <h2 className="text-lg font-medium text-white">System Information</h2>
+        <h2 className="text-lg font-medium text-white">{t('System Information')}</h2>
         <div className="grid grid-cols-2 gap-3">
           <div className="p-4 bg-gray-800/30 border border-gray-700 rounded-lg">
             <div className="flex items-center gap-2 mb-2">
               <Cpu className="w-4 h-4 text-blue-400" />
-              <span className="text-sm font-medium text-gray-400">Platform</span>
+              <span className="text-sm font-medium text-gray-400">{t('Platform')}</span>
             </div>
             <p className="text-lg font-semibold text-white">{systemInfo.platform || 'macOS'}</p>
           </div>
@@ -142,23 +144,23 @@ export default function AboutSection() {
           <div className="p-4 bg-gray-800/30 border border-gray-700 rounded-lg">
             <div className="flex items-center gap-2 mb-2">
               <HardDrive className="w-4 h-4 text-blue-400" />
-              <span className="text-sm font-medium text-gray-400">Port</span>
+              <span className="text-sm font-medium text-gray-400">{t('Port')}</span>
             </div>
             <p className="text-lg font-semibold text-white">{systemInfo.port || '23000'}</p>
           </div>
           <div className="p-4 bg-gray-800/30 border border-gray-700 rounded-lg">
             <div className="flex items-center gap-2 mb-2">
               <Globe className="w-4 h-4 text-blue-400" />
-              <span className="text-sm font-medium text-gray-400">Peer Mesh</span>
+              <span className="text-sm font-medium text-gray-400">{t('Peer Mesh')}</span>
             </div>
-            <p className="text-lg font-semibold text-white">Phase 4</p>
+            <p className="text-lg font-semibold text-white">{t('Phase 4')}</p>
           </div>
         </div>
       </div>
 
       {/* Technologies */}
       <div className="space-y-4">
-        <h2 className="text-lg font-medium text-white">Built With</h2>
+        <h2 className="text-lg font-medium text-white">{t('Built With')}</h2>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {technologies.map((tech) => (
             <div
@@ -206,7 +208,7 @@ export default function AboutSection() {
       {/* License */}
       <div className="text-center pt-4 border-t border-gray-800">
         <p className="text-xs text-gray-500">
-          MIT License • © 2025 23blocks • Open Source Software
+          {t('MIT License • © 2025 23blocks • Open Source Software')}
         </p>
       </div>
     </div>

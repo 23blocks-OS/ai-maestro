@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Brain, Clock, Database, MessageSquare, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { getT, useT } from '@/lib/i18n'
 interface ExtendedAgentSubconsciousStatus {
   success: boolean
   exists: boolean
@@ -42,15 +43,15 @@ interface ExtendedAgentSubconsciousStatus {
 }
 
 function formatTimeAgo(timestamp: number | null): string {
-  if (!timestamp) return 'Never'
+  if (!timestamp) return getT()('Never')
   const seconds = Math.floor((Date.now() - timestamp) / 1000)
-  if (seconds < 60) return `${seconds}s ago`
+  if (seconds < 60) return getT()('{n}s ago', { n: seconds })
   const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
+  if (minutes < 60) return getT()('{n}m ago', { n: minutes })
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
+  if (hours < 24) return getT()('{n}h ago', { n: hours })
   const days = Math.floor(hours / 24)
-  return `${days}d ago`
+  return getT()('{n}d ago', { n: days })
 }
 
 interface Props {
@@ -61,13 +62,14 @@ interface Props {
 /** Compact "3h ago" style relative time for the last-active line. */
 function formatAgo(ts: number): string {
   const s = Math.max(0, Math.floor((Date.now() - ts) / 1000))
-  if (s < 60) return `${s}s ago`
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
-  return `${Math.floor(s / 86400)}d ago`
+  if (s < 60) return getT()('{n}s ago', { n: s })
+  if (s < 3600) return getT()('{n}m ago', { n: Math.floor(s / 60) })
+  if (s < 86400) return getT()('{n}h ago', { n: Math.floor(s / 3600) })
+  return getT()('{n}d ago', { n: Math.floor(s / 86400) })
 }
 
 export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
+  const t = useT()
   // Base URL for API calls - empty for local, full URL for remote hosts
   const baseUrl = hostUrl || ''
   const [status, setStatus] = useState<ExtendedAgentSubconsciousStatus | null>(null)
@@ -86,13 +88,13 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
     try {
       const response = await fetch(`${baseUrl}/api/agents/${agentId}/subconscious`)
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
+        throw new Error(getT()('HTTP {status}', { status: response.status }))
       }
       const data = await response.json()
       setStatus(data)
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch')
+      setError(err instanceof Error ? err.message : getT()('Failed to fetch'))
     } finally {
       setLoading(false)
     }
@@ -144,13 +146,7 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
           setShowPopover(!showPopover)
         }}
         className="flex items-center justify-center p-2 rounded transition-all duration-200 hover:bg-gray-800/50"
-        title={
-          loading ? 'Loading...' :
-          hasError ? 'Subconscious Error' :
-          isRunning ? 'Subconscious Active' :
-          isWarmingUp ? 'Subconscious Warming Up' :
-          'Subconscious Inactive'
-        }
+        title={loading ? t('Loading...') : hasError ? t('Subconscious Error') : isRunning ? t('Subconscious Active') : isWarmingUp ? t('Subconscious Warming Up') : t('Subconscious Inactive')}
       >
         <Brain className={`w-4 h-4 ${getIndicatorClass()}`} />
         {isRunning && !loading && !hasError && (
@@ -167,10 +163,10 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
           <div className="p-3 border-b border-gray-700">
             <div className="flex items-center gap-2">
               <Brain className={`w-4 h-4 ${isRunning ? 'text-purple-400' : 'text-gray-400'}`} />
-              <h3 className="text-sm font-semibold text-gray-100">Agent Subconscious</h3>
+              <h3 className="text-sm font-semibold text-gray-100">{t('Agent Subconscious')}</h3>
             </div>
             <p className="text-xs text-gray-500 mt-1">
-              Background memory maintenance
+              {t('Background memory maintenance')}
             </p>
           </div>
 
@@ -178,12 +174,12 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
             {error ? (
               <div className="flex items-center gap-2 text-red-400 text-xs">
                 <AlertCircle className="w-3 h-3" />
-                <span>Error: {error}</span>
+                <span>{t('Error: {error}', { error })}</span>
               </div>
             ) : loading ? (
               <div className="flex items-center gap-2 text-gray-400 text-xs">
                 <Brain className="w-3 h-3 animate-pulse" />
-                <span>Loading...</span>
+                <span>{t('Loading...')}</span>
               </div>
             ) : status ? (
               <>
@@ -191,14 +187,14 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-gray-400 flex items-center gap-1.5">
                     <CheckCircle2 className={`w-3 h-3 ${isRunning ? 'text-purple-400' : ''}`} />
-                    Status
+                    {t('Status')}
                   </span>
                   <span className={
                     isRunning ? 'text-purple-400' :
                     isWarmingUp ? 'text-yellow-400' :
                     'text-gray-400'
                   }>
-                    {isRunning ? 'Running' : isWarmingUp ? 'Warming Up' : 'Inactive'}
+                    {isRunning ? t('Running') : isWarmingUp ? t('Warming Up') : t('Inactive')}
                   </span>
                 </div>
 
@@ -208,7 +204,7 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
                     "never indexed" from "indexed an hour ago, since evicted". */}
                 {!isRunning && status.lastUpdated ? (
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-gray-400">Last active</span>
+                    <span className="text-gray-400">{t('Last active')}</span>
                     <span className="text-gray-400">{formatAgo(status.lastUpdated as number)}</span>
                   </div>
                 ) : null}
@@ -216,7 +212,7 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
                 {status.status && (
                   <>
                     <div className="border-t border-gray-700 pt-2 mt-2">
-                      <p className="text-[10px] text-gray-500 mb-1.5">Memory Database</p>
+                      <p className="text-[10px] text-gray-500 mb-1.5">{t('Memory Database')}</p>
 
                       {/* Database Stats - Total Messages */}
                       {status.memoryStats && (
@@ -224,7 +220,7 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
                           <div className="flex items-center justify-between text-xs">
                             <span className="text-gray-400 flex items-center gap-1.5">
                               <Database className="w-3 h-3" />
-                              Total Messages
+                              {t('Total Messages')}
                             </span>
                             <span className="text-purple-400 font-medium">
                               {status.memoryStats.totalMessages.toLocaleString()}
@@ -234,7 +230,7 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
                           <div className="flex items-center justify-between text-xs mt-1">
                             <span className="text-gray-400 flex items-center gap-1.5">
                               <MessageSquare className="w-3 h-3" />
-                              Conversations
+                              {t('Conversations')}
                             </span>
                             <span className="text-gray-200">
                               {status.memoryStats.totalConversations.toLocaleString()}
@@ -246,7 +242,7 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
                       <div className="flex items-center justify-between text-xs mt-1">
                         <span className="text-gray-400 flex items-center gap-1.5">
                           <Clock className="w-3 h-3" />
-                          Last Scan
+                          {t('Last Scan')}
                         </span>
                         <span className="text-gray-200">
                           {formatTimeAgo(status.status.lastMemoryRun)}
@@ -256,32 +252,32 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
                       {/* New this session */}
                       {(status.status.cumulativeMessagesIndexed !== undefined && status.status.cumulativeMessagesIndexed > 0) && (
                         <div className="flex items-center justify-between text-xs mt-1">
-                          <span className="text-gray-400">New This Session</span>
+                          <span className="text-gray-400">{t('New This Session')}</span>
                           <span className="text-green-400">+{status.status.cumulativeMessagesIndexed.toLocaleString()}</span>
                         </div>
                       )}
 
                       <div className="flex items-center justify-between text-xs mt-1">
-                        <span className="text-gray-400">Total Scans</span>
+                        <span className="text-gray-400">{t('Total Scans')}</span>
                         <span className="text-gray-200">{status.status.totalMemoryRuns}</span>
                       </div>
                     </div>
 
                     <div className="border-t border-gray-700 pt-2 mt-2">
-                      <p className="text-[10px] text-gray-500 mb-1.5">Notifications</p>
+                      <p className="text-[10px] text-gray-500 mb-1.5">{t('Notifications')}</p>
 
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-gray-400 flex items-center gap-1.5">
                           <MessageSquare className="w-3 h-3" />
-                          Delivery
+                          {t('Delivery')}
                         </span>
                         <span className="text-green-400">
-                          Push (instant)
+                          {t('Push (instant)')}
                         </span>
                       </div>
 
                       <p className="text-[10px] text-gray-500 mt-1.5">
-                        Messages delivered via tmux
+                        {t('Messages delivered via tmux')}
                       </p>
                     </div>
                   </>
@@ -298,7 +294,7 @@ export function AgentSubconsciousIndicator({ agentId, hostUrl }: Props) {
               }}
               className="w-full text-[10px] text-gray-400 hover:text-gray-200 transition-colors"
             >
-              Click to refresh
+              {t('Click to refresh')}
             </button>
           </div>
         </div>

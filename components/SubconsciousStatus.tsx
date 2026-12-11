@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Brain, Activity, Clock, MessageSquare, Database, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { getT, useT } from '@/lib/i18n'
 interface ExtendedSubconsciousStatus {
   success: boolean
   discoveredAgents: number
@@ -32,15 +33,15 @@ interface ExtendedSubconsciousStatus {
 }
 
 function formatTimeAgo(timestamp: number | null): string {
-  if (!timestamp) return 'Never'
+  if (!timestamp) return getT()('Never')
   const seconds = Math.floor((Date.now() - timestamp) / 1000)
-  if (seconds < 60) return `${seconds}s ago`
+  if (seconds < 60) return getT()('{n}s ago', { n: seconds })
   const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
+  if (minutes < 60) return getT()('{n}m ago', { n: minutes })
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
+  if (hours < 24) return getT()('{n}h ago', { n: hours })
   const days = Math.floor(hours / 24)
-  return `${days}d ago`
+  return getT()('{n}d ago', { n: days })
 }
 
 interface SubconsciousStatusProps {
@@ -48,6 +49,7 @@ interface SubconsciousStatusProps {
 }
 
 export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps = {}) {
+  const t = useT()
   const [status, setStatus] = useState<ExtendedSubconsciousStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -59,13 +61,13 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
     try {
       const response = await fetch('/api/subconscious')
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
+        throw new Error(getT()('HTTP {status}', { status: response.status }))
       }
       const data = await response.json()
       setStatus(data)
       setError(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch')
+      setError(err instanceof Error ? err.message : getT()('Failed to fetch'))
     } finally {
       setLoading(false)
     }
@@ -108,12 +110,12 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
 
   // Determine status text and color
   const getStatusInfo = () => {
-    if (loading) return { text: 'Loading...', color: 'text-gray-500' }
-    if (hasError) return { text: 'Error', color: 'text-red-400' }
-    if (isActive) return { text: `${status?.runningSubconscious} Active`, color: 'text-purple-400' }
-    if (isWarmingUp) return { text: `${status?.discoveredAgents} Agents`, color: 'text-yellow-400' }
-    if (hasDiscoveredAgents) return { text: `${status?.discoveredAgents} Agents`, color: 'text-gray-400' }
-    return { text: 'No Agents', color: 'text-gray-500' }
+    if (loading) return { text: t('Loading...'), color: 'text-gray-500' }
+    if (hasError) return { text: t('Error'), color: 'text-red-400' }
+    if (isActive) return { text: t('{n} Active', { n: status?.runningSubconscious }), color: 'text-purple-400' }
+    if (isWarmingUp) return { text: t('{n} Agents', { n: status?.discoveredAgents }), color: 'text-yellow-400' }
+    if (hasDiscoveredAgents) return { text: t('{n} Agents', { n: status?.discoveredAgents }), color: 'text-gray-400' }
+    return { text: t('No Agents'), color: 'text-gray-500' }
   }
 
   const statusInfo = getStatusInfo()
@@ -126,7 +128,7 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
         className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 group w-full ${
           showPopover ? 'bg-sidebar-hover' : 'hover:bg-sidebar-hover'
         }`}
-        title="Subconscious Status"
+        title={t('Subconscious Status')}
       >
         <div className={`flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center border transition-all duration-200 ${
           loading
@@ -157,7 +159,7 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
         </div>
         <div className="flex flex-col items-start flex-1 min-w-0">
           <span className="text-sm font-medium text-gray-300 group-hover:text-gray-100 transition-colors">
-            Subconscious
+            {t('Subconscious')}
           </span>
           <span className={`text-xs ${statusInfo.color}`}>
             {statusInfo.text}
@@ -177,10 +179,10 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
           <div className="p-4 border-b border-gray-700">
             <div className="flex items-center gap-2">
               <Brain className={`w-5 h-5 ${isActive ? 'text-purple-400' : 'text-gray-400'}`} />
-              <h3 className="text-sm font-semibold text-gray-100">Subconscious Status</h3>
+              <h3 className="text-sm font-semibold text-gray-100">{t('Subconscious Status')}</h3>
             </div>
             <p className="text-xs text-gray-500 mt-1">
-              Background processes that maintain agent memory
+              {t('Background processes that maintain agent memory')}
             </p>
           </div>
 
@@ -188,12 +190,12 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
             {error ? (
               <div className="flex items-center gap-2 text-red-400 text-sm">
                 <AlertCircle className="w-4 h-4" />
-                <span>Connection error: {error}</span>
+                <span>{t('Connection error: {error}', { error })}</span>
               </div>
             ) : loading ? (
               <div className="flex items-center gap-2 text-gray-400 text-sm">
                 <Activity className="w-4 h-4 animate-pulse" />
-                <span>Loading status...</span>
+                <span>{t('Loading status...')}</span>
               </div>
             ) : status ? (
               <>
@@ -201,7 +203,7 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-gray-400 flex items-center gap-2">
                     <Database className="w-4 h-4" />
-                    Discovered Agents
+                    {t('Discovered Agents')}
                   </span>
                   <span className="text-gray-200">{status.discoveredAgents || 0}</span>
                 </div>
@@ -210,11 +212,11 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-gray-400 flex items-center gap-2">
                     <Activity className="w-4 h-4" />
-                    Active in Memory
+                    {t('Active in Memory')}
                   </span>
                   <span className={isWarmingUp ? 'text-yellow-400' : 'text-gray-200'}>
                     {status.activeAgents}
-                    {isWarmingUp && ' (warming up)'}
+                    {isWarmingUp && t(' (warming up)')}
                   </span>
                 </div>
 
@@ -222,7 +224,7 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-gray-400 flex items-center gap-2">
                     <CheckCircle2 className={`w-4 h-4 ${isActive ? 'text-purple-400' : ''}`} />
-                    Running Processes
+                    {t('Running Processes')}
                   </span>
                   <span className={isActive ? 'text-purple-400' : 'text-gray-200'}>
                     {status.runningSubconscious}
@@ -230,7 +232,7 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
                 </div>
 
                 <div className="border-t border-gray-700 pt-3 mt-3">
-                  <p className="text-xs text-gray-500 mb-2">Memory Database</p>
+                  <p className="text-xs text-gray-500 mb-2">{t('Memory Database')}</p>
 
                   {/* Database Stats - Total Messages Indexed */}
                   {status.databaseStats && (
@@ -238,7 +240,7 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
                       <div className="flex items-center justify-between text-sm">
                         <span className="text-gray-400 flex items-center gap-2">
                           <Database className="w-4 h-4" />
-                          Total Messages
+                          {t('Total Messages')}
                         </span>
                         <span className="text-purple-400 font-medium">
                           {status.databaseStats.totalMessages.toLocaleString()}
@@ -248,7 +250,7 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
                       <div className="flex items-center justify-between text-sm mt-1">
                         <span className="text-gray-400 flex items-center gap-2">
                           <MessageSquare className="w-4 h-4" />
-                          Conversations
+                          {t('Conversations')}
                         </span>
                         <span className="text-gray-200">
                           {status.databaseStats.totalConversations.toLocaleString()}
@@ -261,7 +263,7 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
                   <div className="flex items-center justify-between text-sm mt-1">
                     <span className="text-gray-400 flex items-center gap-2">
                       <Clock className="w-4 h-4" />
-                      Last Scan
+                      {t('Last Scan')}
                     </span>
                     <span className="text-gray-200">
                       {formatTimeAgo(status.lastMemoryRun)}
@@ -271,34 +273,34 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
                   {/* Session stats - new messages this session */}
                   {(status.cumulativeMessagesIndexed !== undefined && status.cumulativeMessagesIndexed > 0) && (
                     <div className="flex items-center justify-between text-sm mt-1">
-                      <span className="text-gray-400">New This Session</span>
+                      <span className="text-gray-400">{t('New This Session')}</span>
                       <span className="text-green-400">+{status.cumulativeMessagesIndexed.toLocaleString()}</span>
                     </div>
                   )}
 
                   {/* Total Runs */}
                   <div className="flex items-center justify-between text-sm mt-1">
-                    <span className="text-gray-400">Total Scans</span>
+                    <span className="text-gray-400">{t('Total Scans')}</span>
                     <span className="text-gray-200">{status.totalMemoryRuns}</span>
                   </div>
                 </div>
 
                 <div className="border-t border-gray-700 pt-3 mt-3">
-                  <p className="text-xs text-gray-500 mb-2">Notifications</p>
+                  <p className="text-xs text-gray-500 mb-2">{t('Notifications')}</p>
 
                   {/* Push Notifications Status */}
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-gray-400 flex items-center gap-2">
                       <MessageSquare className="w-4 h-4" />
-                      Delivery Method
+                      {t('Delivery Method')}
                     </span>
                     <span className="text-green-400">
-                      Push (instant)
+                      {t('Push (instant)')}
                     </span>
                   </div>
 
                   <p className="text-xs text-gray-500 mt-2">
-                    Messages are delivered instantly via tmux notifications
+                    {t('Messages are delivered instantly via tmux notifications')}
                   </p>
                 </div>
               </>
@@ -314,7 +316,7 @@ export function SubconsciousStatus({ refreshTrigger }: SubconsciousStatusProps =
               }}
               className="w-full text-xs text-gray-400 hover:text-gray-200 transition-colors"
             >
-              Click to refresh
+              {t('Click to refresh')}
             </button>
           </div>
         </div>

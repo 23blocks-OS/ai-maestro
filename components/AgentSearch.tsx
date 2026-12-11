@@ -4,6 +4,7 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import { Search, Filter, X, ChevronDown, ChevronUp, AlertCircle, FileText, MessageSquare, Zap } from 'lucide-react'
 import { useAgentSearch } from '@/hooks/useAgentSearch'
 import type { HighlightedSearchResult } from '@/types/search'
+import { useT, rich, getT } from '@/lib/i18n'
 
 interface AgentSearchProps {
   agentId: string
@@ -15,6 +16,7 @@ interface AgentSearchProps {
 type FilterMode = 'all' | 'messages' | 'code' | 'conversations'
 
 export default function AgentSearch({ agentId, agentName, onResultClick, className = '' }: AgentSearchProps) {
+  const t = useT()
   const [query, setLocalQuery] = useState('')
   const [showFilters, setShowFilters] = useState(false)
   const [filterMode, setFilterMode] = useState<FilterMode>('all')
@@ -80,9 +82,9 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
   const getResultTypeBadge = (result: HighlightedSearchResult) => {
     const role = result.role
     const badges = {
-      system: { text: 'System', color: 'bg-purple-100 text-purple-600' },
-      assistant: { text: 'Assistant', color: 'bg-blue-100 text-blue-600' },
-      user: { text: 'User', color: 'bg-green-100 text-green-600' },
+      system: { text: t('System'), color: 'bg-purple-100 text-purple-600' },
+      assistant: { text: t('Assistant'), color: 'bg-blue-100 text-blue-600' },
+      user: { text: t('User'), color: 'bg-green-100 text-green-600' },
     }
     const badge = badges[role as keyof typeof badges] || badges.user
     return (
@@ -105,7 +107,7 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
           {getResultTypeBadge(result)}
         </div>
         <span className="text-xs text-gray-500">
-          {new Date(result.ts * 1000).toLocaleString()}
+          {new Date(result.ts * 1000).toLocaleString(getT().locale())}
         </span>
       </div>
       <div
@@ -128,7 +130,7 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
           type="text"
           value={query}
           onChange={handleSearchChange}
-          placeholder="Search conversations, messages, and code..."
+          placeholder={t('Search conversations, messages, and code...')}
           className="w-full pl-10 pr-10 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
         />
         {query && (
@@ -142,7 +144,7 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
         <button
           onClick={() => setShowFilters(!showFilters)}
           className={`absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200 transition-colors ${query ? 'right-10' : ''}`}
-          title="Toggle filters"
+          title={t('Toggle filters')}
         >
           <Filter className="w-4 h-4" />
         </button>
@@ -152,7 +154,7 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
       {showFilters && (
         <div className="mt-2 p-4 bg-gray-800 rounded-lg border border-gray-700">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-medium text-gray-200">Filters</h3>
+            <h3 className="text-sm font-medium text-gray-200">{t('Filters')}</h3>
             <button
               onClick={() => setShowFilters(false)}
               className="text-gray-400 hover:text-gray-200 transition-colors"
@@ -165,34 +167,34 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
             {/* Filter Mode */}
             <div>
               <label className="block text-xs font-medium text-gray-400 mb-1">
-                Search In
+                {t('Search In')}
               </label>
               <select
                 value={filterMode}
                 onChange={(e) => setFilterMode(e.target.value as FilterMode)}
                 className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-md text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value="all">All Content</option>
-                <option value="messages">Messages Only</option>
-                <option value="code">Code Blocks</option>
-                <option value="conversations">Conversations</option>
+                <option value="all">{t('All Content')}</option>
+                <option value="messages">{t('Messages Only')}</option>
+                <option value="code">{t('Code Blocks')}</option>
+                <option value="conversations">{t('Conversations')}</option>
               </select>
             </div>
             
             {/* Results Per Page */}
             <div>
               <label className="block text-xs font-medium text-gray-400 mb-1">
-                Results Per Page
+                {t('Results Per Page')}
               </label>
               <select
                 value={resultsPerPage}
                 onChange={(e) => setResultsPerPage(Number(e.target.value))}
                 className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-md text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value={5}>5 results</option>
-                <option value={10}>10 results</option>
-                <option value={20}>20 results</option>
-                <option value={50}>50 results</option>
+                <option value={5}>{t('5 results')}</option>
+                <option value={10}>{t('10 results')}</option>
+                <option value={20}>{t('20 results')}</option>
+                <option value={50}>{t('50 results')}</option>
               </select>
             </div>
           </div>
@@ -203,7 +205,7 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
       {loading && query && (
         <div className="mt-4 flex items-center justify-center py-8 text-gray-400">
           <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-gray-400 mr-2" />
-          Searching...
+          {t('Searching...')}
         </div>
       )}
       
@@ -222,10 +224,7 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
         <div className="mt-4">
           <div className="flex items-center justify-between mb-3">
             <p className="text-sm text-gray-400">
-              {results.total === 0
-                ? 'No results found'
-                : `Found ${results.total} result${results.total !== 1 ? 's' : ''}`
-              }
+              {results.total === 0 ? t('No results found') : t.n(results.total, 'Found {n} result', 'Found {n} results')}
             </p>
             {results.total > resultsPerPage && (
               <button
@@ -233,15 +232,15 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
                 className="text-xs text-blue-400 hover:text-blue-300 transition-colors flex items-center gap-1"
               >
                 {showFilters ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                Filters
+                {t('Filters')}
               </button>
             )}
           </div>
           
           {results.total === 0 && query ? (
             <div className="text-center py-8 text-gray-500">
-              <p>No results found for &quot;{query}&quot;</p>
-              <p className="text-sm mt-1">Try different keywords or filters</p>
+              <p>{t('No results found for "{query}"', { query })}</p>
+              <p className="text-sm mt-1">{t('Try different keywords or filters')}</p>
             </div>
           ) : (
             <div className="space-y-2">
@@ -257,11 +256,11 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
                 disabled={currentPage === 1}
                 className="px-3 py-1.5 bg-gray-800 border border-gray-700 rounded-md text-gray-300 hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm"
               >
-                Previous
+                {t('Previous')}
               </button>
               
               <span className="text-sm text-gray-400">
-                Page {currentPage} of {totalPages}
+                {t('Page {currentPage} of {totalPages}', { currentPage, totalPages })}
               </span>
               
               <button
@@ -269,7 +268,7 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
                 disabled={currentPage === totalPages}
                 className="px-3 py-1.5 bg-gray-800 border border-gray-700 rounded-md text-gray-300 hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm"
               >
-                Next
+                {t('Next')}
               </button>
             </div>
           )}
@@ -279,7 +278,7 @@ export default function AgentSearch({ agentId, agentName, onResultClick, classNa
       {/* Keyboard Shortcut Hint */}
       {!query && (
         <div className="mt-2 text-center text-xs text-gray-500">
-          Press <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700">Ctrl/Cmd + K</kbd> to focus search
+          {rich(t('Press {kbd} to focus search'), { kbd: <kbd className="px-1.5 py-0.5 bg-gray-800 rounded border border-gray-700">Ctrl/Cmd + K</kbd> })}
         </div>
       )}
     </div>

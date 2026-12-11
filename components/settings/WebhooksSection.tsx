@@ -7,15 +7,17 @@ import {
 } from 'lucide-react'
 import type { WebhookSubscription, CreateWebhookRequest, WebhookEventType } from '@/types/agent'
 import SecretRevealDialog from './SecretRevealDialog'
+import { useT, msg, rich, getT } from '@/lib/i18n'
 
 const VALID_EVENTS: { id: WebhookEventType; label: string; description: string }[] = [
-  { id: 'agent.email.changed', label: 'Email Changed', description: 'When an agent adds or removes email addresses' },
-  { id: 'agent.created', label: 'Agent Created', description: 'When a new agent is registered' },
-  { id: 'agent.deleted', label: 'Agent Deleted', description: 'When an agent is removed' },
-  { id: 'agent.updated', label: 'Agent Updated', description: 'When agent metadata is modified' },
+  { id: 'agent.email.changed', label: msg('Email Changed'), description: msg('When an agent adds or removes email addresses') },
+  { id: 'agent.created', label: msg('Agent Created'), description: msg('When a new agent is registered') },
+  { id: 'agent.deleted', label: msg('Agent Deleted'), description: msg('When an agent is removed') },
+  { id: 'agent.updated', label: msg('Agent Updated'), description: msg('When agent metadata is modified') },
 ]
 
 export default function WebhooksSection() {
+  const t = useT()
   const [webhooks, setWebhooks] = useState<WebhookSubscription[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -43,10 +45,10 @@ export default function WebhooksSection() {
         setWebhooks(data.webhooks || [])
       } else {
         const err = await response.json()
-        setError(err.error || 'Failed to load webhooks')
+        setError(err.error || t('Failed to load webhooks'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     } finally {
       setLoading(false)
     }
@@ -87,10 +89,10 @@ export default function WebhooksSection() {
         fetchWebhooks()
       } else {
         const err = await response.json()
-        setError(err.error || 'Failed to create webhook')
+        setError(err.error || t('Failed to create webhook'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     } finally {
       setSaving(false)
     }
@@ -98,7 +100,7 @@ export default function WebhooksSection() {
 
   // Delete webhook
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this webhook?')) return
+    if (!confirm(t('Are you sure you want to delete this webhook?'))) return
 
     try {
       const response = await fetch(`/api/webhooks/${id}`, {
@@ -109,10 +111,10 @@ export default function WebhooksSection() {
         fetchWebhooks()
       } else {
         const err = await response.json()
-        setError(err.error || 'Failed to delete webhook')
+        setError(err.error || t('Failed to delete webhook'))
       }
     } catch (err) {
-      setError('Failed to connect to server')
+      setError(t('Failed to connect to server'))
     }
   }
 
@@ -129,13 +131,13 @@ export default function WebhooksSection() {
       setTestResult({
         id,
         success: data.success,
-        message: data.success ? 'Webhook delivered successfully' : (data.message || data.error || 'Delivery failed'),
+        message: data.success ? t('Webhook delivered successfully') : (data.message || data.error || t('Delivery failed')),
       })
     } catch (err) {
       setTestResult({
         id,
         success: false,
-        message: 'Failed to send test',
+        message: t('Failed to send test'),
       })
     } finally {
       setTestingId(null)
@@ -161,7 +163,7 @@ export default function WebhooksSection() {
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
-    return date.toLocaleDateString('en-US', {
+    return date.toLocaleDateString(getT().locale('en-US'), {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -174,9 +176,9 @@ export default function WebhooksSection() {
     <div className="p-8 max-w-4xl">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-white mb-1">Webhooks</h1>
+          <h1 className="text-2xl font-bold text-white mb-1">{t('Webhooks')}</h1>
           <p className="text-gray-400">
-            Subscribe external systems to agent identity changes
+            {t('Subscribe external systems to agent identity changes')}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -186,14 +188,14 @@ export default function WebhooksSection() {
             className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg transition-all disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            {t('Refresh')}
           </button>
           <button
             onClick={() => setShowCreateDialog(true)}
             className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium transition-all"
           >
             <Plus className="w-4 h-4" />
-            Add Webhook
+            {t('Add Webhook')}
           </button>
         </div>
       </div>
@@ -213,7 +215,7 @@ export default function WebhooksSection() {
       {loading ? (
         <div className="flex items-center justify-center p-12 bg-gray-800/50 rounded-xl border border-gray-700">
           <RefreshCw className="w-6 h-6 text-gray-400 animate-spin" />
-          <span className="ml-3 text-gray-400">Loading webhooks...</span>
+          <span className="ml-3 text-gray-400">{t('Loading webhooks...')}</span>
         </div>
       ) : webhooks.length === 0 ? (
         /* Empty state */
@@ -221,17 +223,16 @@ export default function WebhooksSection() {
           <div className="w-16 h-16 rounded-full bg-blue-500/10 flex items-center justify-center mx-auto mb-4">
             <Webhook className="w-8 h-8 text-blue-400" />
           </div>
-          <h3 className="text-lg font-semibold text-gray-200 mb-2">No webhooks configured</h3>
+          <h3 className="text-lg font-semibold text-gray-200 mb-2">{t('No webhooks configured')}</h3>
           <p className="text-gray-400 mb-6 max-w-md mx-auto">
-            Webhooks allow external systems like email gateways to receive real-time notifications
-            when agent identity changes (e.g., email addresses added or removed).
+            {t('Webhooks allow external systems like email gateways to receive real-time notifications when agent identity changes (e.g., email addresses added or removed).')}
           </p>
           <button
             onClick={() => setShowCreateDialog(true)}
             className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium transition-all"
           >
             <Plus className="w-4 h-4" />
-            Create Your First Webhook
+            {t('Create Your First Webhook')}
           </button>
         </div>
       ) : (
@@ -267,7 +268,7 @@ export default function WebhooksSection() {
                       {webhook.failureCount && webhook.failureCount > 0 && (
                         <span className="px-2 py-0.5 text-xs bg-red-500/20 text-red-400 rounded flex items-center gap-1">
                           <XCircle className="w-3 h-3" />
-                          {webhook.failureCount} failures
+                          {t('{failureCount} failures', { failureCount: webhook.failureCount })}
                         </span>
                       )}
                     </div>
@@ -292,12 +293,12 @@ export default function WebhooksSection() {
                     <div className="flex items-center gap-4 text-xs text-gray-500">
                       <span className="flex items-center gap-1">
                         <Clock className="w-3 h-3" />
-                        Created {formatDate(webhook.createdAt)}
+                        {t('Created {date}', { date: formatDate(webhook.createdAt) })}
                       </span>
                       {webhook.lastDeliveryAt && (
                         <span className="flex items-center gap-1">
                           <CheckCircle className="w-3 h-3 text-green-400" />
-                          Last delivery: {formatDate(webhook.lastDeliveryAt)}
+                          {t('Last delivery: {date}', { date: formatDate(webhook.lastDeliveryAt) })}
                         </span>
                       )}
                     </div>
@@ -325,7 +326,7 @@ export default function WebhooksSection() {
                       onClick={() => handleTest(webhook.id)}
                       disabled={testingId === webhook.id}
                       className="p-2 rounded-lg hover:bg-gray-700 text-gray-400 hover:text-blue-400 transition-all disabled:opacity-50"
-                      title="Send test webhook"
+                      title={t('Send test webhook')}
                     >
                       {testingId === webhook.id ? (
                         <RefreshCw className="w-4 h-4 animate-spin" />
@@ -336,7 +337,7 @@ export default function WebhooksSection() {
                     <button
                       onClick={() => copySecret(webhook.id)}
                       className="p-2 rounded-lg hover:bg-gray-700 text-gray-400 hover:text-gray-200 transition-all"
-                      title="Copy webhook ID"
+                      title={t('Copy webhook ID')}
                     >
                       {copiedSecret === webhook.id ? (
                         <Check className="w-4 h-4 text-green-400" />
@@ -347,7 +348,7 @@ export default function WebhooksSection() {
                     <button
                       onClick={() => handleDelete(webhook.id)}
                       className="p-2 rounded-lg hover:bg-gray-700 text-gray-400 hover:text-red-400 transition-all"
-                      title="Delete webhook"
+                      title={t('Delete webhook')}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -363,13 +364,13 @@ export default function WebhooksSection() {
       <div className="mt-8 p-4 bg-blue-500/10 border border-blue-500/30 rounded-xl">
         <h4 className="text-sm font-semibold text-blue-300 mb-2 flex items-center gap-2">
           <Webhook className="w-4 h-4" />
-          How Webhooks Work
+          {t('How Webhooks Work')}
         </h4>
         <ul className="text-sm text-gray-400 space-y-1.5">
-          <li>• When an event occurs, AI Maestro sends an HTTP POST to your URL</li>
-          <li>• Payloads include a <code className="text-blue-300 bg-blue-500/10 px-1 rounded">X-Webhook-Signature</code> header (HMAC SHA-256)</li>
-          <li>• Use your webhook secret to verify the signature and ensure authenticity</li>
-          <li>• Failed deliveries are retried with exponential backoff</li>
+          <li>{t('• When an event occurs, AI Maestro sends an HTTP POST to your URL')}</li>
+          <li>{rich(t('• Payloads include a {code} header (HMAC SHA-256)'), { code: <code className="text-blue-300 bg-blue-500/10 px-1 rounded">X-Webhook-Signature</code> })}</li>
+          <li>{t('• Use your webhook secret to verify the signature and ensure authenticity')}</li>
+          <li>{t('• Failed deliveries are retried with exponential backoff')}</li>
         </ul>
       </div>
 
@@ -382,8 +383,8 @@ export default function WebhooksSection() {
                 <Webhook className="w-5 h-5 text-blue-400" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-gray-100">Create Webhook</h3>
-                <p className="text-sm text-gray-400">Subscribe to agent identity events</p>
+                <h3 className="text-lg font-semibold text-gray-100">{t('Create Webhook')}</h3>
+                <p className="text-sm text-gray-400">{t('Subscribe to agent identity events')}</p>
               </div>
             </div>
 
@@ -399,7 +400,7 @@ export default function WebhooksSection() {
               {/* URL */}
               <div>
                 <label className="text-xs font-medium text-gray-400 mb-2 block">
-                  Webhook URL *
+                  {t('Webhook URL *')}
                 </label>
                 <input
                   type="url"
@@ -414,7 +415,7 @@ export default function WebhooksSection() {
               {/* Events */}
               <div>
                 <label className="text-xs font-medium text-gray-400 mb-2 block">
-                  Events to subscribe *
+                  {t('Events to subscribe *')}
                 </label>
                 <div className="space-y-2">
                   {VALID_EVENTS.map((event) => (
@@ -433,8 +434,8 @@ export default function WebhooksSection() {
                         {newEvents.includes(event.id) && <Check className="w-3 h-3 text-white" />}
                       </div>
                       <div>
-                        <div className="text-sm font-medium text-gray-200">{event.label}</div>
-                        <div className="text-xs text-gray-500">{event.description}</div>
+                        <div className="text-sm font-medium text-gray-200">{t(event.label)}</div>
+                        <div className="text-xs text-gray-500">{t(event.description)}</div>
                       </div>
                     </label>
                   ))}
@@ -444,13 +445,13 @@ export default function WebhooksSection() {
               {/* Description */}
               <div>
                 <label className="text-xs font-medium text-gray-400 mb-2 block">
-                  Description (optional)
+                  {t('Description (optional)')}
                 </label>
                 <input
                   type="text"
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
-                  placeholder="e.g., Email gateway routing table updates"
+                  placeholder={t('e.g., Email gateway routing table updates')}
                   className="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
                 />
               </div>
@@ -467,7 +468,7 @@ export default function WebhooksSection() {
                 }}
                 className="flex-1 px-4 py-2 bg-gray-800 text-gray-300 rounded-lg hover:bg-gray-700 transition-all"
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 onClick={handleCreate}
@@ -477,19 +478,19 @@ export default function WebhooksSection() {
                 {saving ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    Creating...
+                    {t('Creating...')}
                   </>
                 ) : (
                   <>
                     <Plus className="w-4 h-4" />
-                    Create Webhook
+                    {t('Create Webhook')}
                   </>
                 )}
               </button>
             </div>
 
             <p className="text-xs text-gray-500 mt-4 text-center">
-              A secret will be generated for signature verification. Save it - it will not be shown again.
+              {t('A secret will be generated for signature verification. Save it - it will not be shown again.')}
             </p>
           </div>
         </div>

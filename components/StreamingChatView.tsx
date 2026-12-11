@@ -12,6 +12,7 @@ import { User, Bot, Wrench, Loader2, Send, Zap, AlertCircle, ShieldAlert } from 
 import { MarkdownContent } from '@/components/chat/MarkdownRenderer'
 import { systemNoticeKind } from '@/lib/transcript-records.mjs'
 import type { Agent, AgentView } from '@/types/agent'
+import { getT, rich, useT } from '@/lib/i18n'
 
 /**
  * EXPERIMENTAL streaming-chat PoC. Drives Claude Code in stream-json mode
@@ -61,6 +62,7 @@ let idCounter = 0
 const nextId = () => `t${++idCounter}`
 
 export default function StreamingChatView({ agent, isActive = false }: StreamingChatViewProps) {
+  const t = useT()
   // Status from the shared store, the same value every other view shows
   const { presenceOf, snapshotOf } = useSessionActivity()
   const [turns, setTurns] = useState<Turn[]>([])
@@ -171,7 +173,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
           break
         }
         case 'stream:error':
-          setError(msg.error || 'Stream error')
+          setError(msg.error || getT()('Stream error'))
           setThinking(false)
           break
         case 'stream:restarted':
@@ -181,7 +183,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
         case 'stream:exit':
           setConnected(false)
           setThinking(false)
-          setError(`Claude process exited (code ${msg.code ?? '?'})`)
+          setError(getT()('Claude process exited (code {code})', { code: msg.code ?? '?' }))
           break
         case 'stream:event': {
           const ev = msg.event
@@ -228,7 +230,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
     }
 
     ws.onclose = () => { setConnected(false); setThinking(false) }
-    ws.onerror = () => setError('WebSocket error')
+    ws.onerror = () => setError(getT()('WebSocket error'))
 
     return () => { ws.close(); wsRef.current = null }
   }, [agent.id, agent.name, agent.alias, isActive, appendText, addTool, generation])
@@ -238,7 +240,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
   const send = () => {
     const text = input.trim()
     if (!text || !connected || thinking) return
-    if (wsRef.current?.readyState !== WebSocket.OPEN) { setError('Not connected'); return }
+    if (wsRef.current?.readyState !== WebSocket.OPEN) { setError(t('Not connected')); return }
     // No optimistic add — the server echoes a stream:user event that renders
     // the turn, so live and replay-on-reconnect share one path (no duplicates).
     wsRef.current.send(JSON.stringify({ type: 'send', text }))
@@ -294,7 +296,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
       <AgentHeaderBar
         hostId={agent.hostId}
         remote={getAgentBaseUrl(agent) !== ''}
-        name={agent.label || agent.name || 'Agent'}
+        name={agent.label || agent.name || t('Agent')}
         roleLine={agentRoleLine(agent.tags)}
         workingDirectory={agentWorkingDirectory(agent)}
         address={primaryAmpAddress(agent as any)}
@@ -303,10 +305,10 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
         snapshot={snapshotOf(agent)}
         presence={presenceOf(agent)}
         avatar={{ agentId: agent.id, src: agent.avatar, hostUrl: getAgentBaseUrl(agent), state: avatarStateForPresence(presenceOf(agent)) }}
-        status={!connected ? 'Connecting…' : undefined}
+        status={!connected ? t('Connecting…') : undefined}
         actions={
-          <span className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-amber-400/70 border border-amber-400/30 rounded px-1.5 py-0.5" title="Streaming mode is experimental">
-            <Zap className="w-3 h-3" /> PoC
+          <span className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-amber-400/70 border border-amber-400/30 rounded px-1.5 py-0.5" title={t('Streaming mode is experimental')}>
+            <Zap className="w-3 h-3" />{' '}{'PoC'}
           </span>
         }
       />
@@ -315,8 +317,8 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
       <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-4" style={{ minHeight: 0 }}>
         {noToken && (
           <div className="px-4 py-3 bg-amber-900/20 border border-amber-800 rounded-lg text-xs text-amber-300">
-            <p className="font-medium mb-1">⚠️ This server cannot reach your Claude login</p>
-            <p className="text-amber-300/80">AI Maestro runs outside your login session, so it cannot read the Keychain. Start it at login (<code className="bg-gray-950/50 px-1 rounded font-mono">ai-maestro start</code> from your account), or give this agent its own credential in its profile. Until then the agent will reply “Not logged in”.</p>
+            <p className="font-medium mb-1">{t('⚠️ This server cannot reach your Claude login')}</p>
+            <p className="text-amber-300/80">{rich(t('AI Maestro runs outside your login session, so it cannot read the Keychain. Start it at login ({code} from your account), or give this agent its own credential in its profile. Until then the agent will reply “Not logged in”.'), { code: <code className="bg-gray-950/50 px-1 rounded font-mono">ai-maestro start</code> })}</p>
           </div>
         )}
         {error && (
@@ -328,8 +330,8 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
         {turns.length === 0 && !error && (
           <div className="flex flex-col items-center justify-center h-full text-gray-500">
             <Zap className="w-14 h-14 mb-3 opacity-30 text-amber-400" />
-            <p className="text-base text-gray-400">Streaming chat (experimental)</p>
-            <p className="text-xs mt-1">Runs Claude directly — no terminal, no tmux. Type to start.</p>
+            <p className="text-base text-gray-400">{t('Streaming chat (experimental)')}</p>
+            <p className="text-xs mt-1">{t('Runs Claude directly — no terminal, no tmux. Type to start.')}</p>
           </div>
         )}
 
@@ -341,7 +343,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
                 <div className={`rounded-2xl px-4 py-3 ${isUser ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-200'}`}>
                   <div className="flex items-center gap-2 mb-1">
                     {isUser ? <User className="w-3.5 h-3.5" /> : <Bot className="w-3.5 h-3.5" />}
-                    <span className="text-xs opacity-70">{isUser ? 'You' : (agent.label || agent.name || 'Agent')}</span>
+                    <span className="text-xs opacity-70">{isUser ? t('You') : (agent.label || agent.name || t('Agent'))}</span>
                     {!isUser && !turn.done && <Loader2 className="w-3 h-3 animate-spin opacity-60" />}
                   </div>
 
@@ -418,7 +420,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); respondQuestion(q.requestId) }
                   }}
-                  placeholder="…or answer in your own words"
+                  placeholder={t('…or answer in your own words')}
                   rows={2}
                   className="mt-2 w-full resize-none rounded-lg bg-gray-950/40 border border-cyan-700/40 px-3 py-2 text-sm text-cyan-100 placeholder-cyan-500/50 focus:outline-none focus:border-cyan-500/70"
                 />
@@ -428,7 +430,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
                   disabled={!picks[q.requestId] && !(freeText[q.requestId] || '').trim()}
                   className="mt-2 px-3 py-1.5 text-xs font-medium rounded-lg bg-cyan-700/60 hover:bg-cyan-600/60 border border-cyan-500/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
-                  Answer
+                  {t('Answer')}
                 </button>
               </div>
             </div>
@@ -442,7 +444,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
                 <div className="flex items-center gap-2 mb-2">
                   <ShieldAlert className="w-4 h-4 text-amber-400 flex-shrink-0" />
                   <span className="text-xs font-medium text-amber-300">
-                    Allow <span className="font-mono">{p.toolName}</span>?
+                    {t('Allow')}{' '}<span className="font-mono">{p.toolName}</span>?
                   </span>
                 </div>
                 {permPreview(p) && (
@@ -455,13 +457,13 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
                     onClick={() => respondPermission(p.requestId, 'allow')}
                     className="px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-700/60 hover:bg-amber-600/60 border border-amber-500/50 transition-colors"
                   >
-                    Allow
+                    {t('Allow')}
                   </button>
                   <button
                     onClick={() => respondPermission(p.requestId, 'deny')}
                     className="px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-800/60 hover:bg-gray-700/60 border border-gray-600/50 transition-colors"
                   >
-                    Deny
+                    {t('Deny')}
                   </button>
                 </div>
               </div>
@@ -484,7 +486,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
               e.target.style.height = Math.min(e.target.scrollHeight, 160) + 'px'
             }}
             onKeyDown={onKeyDown}
-            placeholder={connected ? 'Message the agent (stream-json)… Enter to send' : 'Connecting…'}
+            placeholder={connected ? t('Message the agent (stream-json)… Enter to send') : t('Connecting…')}
             className="flex-1 bg-gray-900 text-gray-200 text-sm rounded-lg px-4 py-3 resize-none focus:outline-none focus:ring-2 focus:ring-amber-500 border border-gray-700 disabled:opacity-50"
             rows={1}
             style={{ maxHeight: '160px' }}
@@ -499,7 +501,7 @@ export default function StreamingChatView({ agent, isActive = false }: Streaming
           </button>
         </div>
         <div className="mt-2 text-xs text-gray-500">
-          Experimental · runs on your subscription · acceptEdits mode (auto-approves edits)
+          {t('Experimental · runs on your subscription · acceptEdits mode (auto-approves edits)')}
         </div>
       </div>
     </div>

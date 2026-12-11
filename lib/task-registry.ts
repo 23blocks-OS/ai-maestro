@@ -14,7 +14,7 @@ import path from 'path'
 import os from 'os'
 import { v4 as uuidv4 } from 'uuid'
 import { loadAgents } from '@/lib/agent-registry'
-import { quadrantOf, type TaskKind, type TaskOrigin, type Task, type TaskComment, type TaskScope, type TaskWithDeps, type TasksFile } from '@/types/task'
+import { normalWaitingOn, quadrantOf, type TaskKind, type TaskOrigin, type Task, type TaskComment, type TaskScope, type TaskWithDeps, type TasksFile } from '@/types/task'
 
 const AIMAESTRO_DIR = path.join(os.homedir(), '.aimaestro')
 const TEAMS_DIR = path.join(AIMAESTRO_DIR, 'teams')
@@ -57,7 +57,9 @@ export function loadScopeTasks(scope: TaskScope): Task[] {
     }
     const data = fs.readFileSync(filePath, 'utf-8')
     const parsed: TasksFile = JSON.parse(data)
-    return Array.isArray(parsed.tasks) ? parsed.tasks : []
+    const tasks = Array.isArray(parsed.tasks) ? parsed.tasks : []
+    for (const t of tasks) if (t.waitingOn) t.waitingOn = normalWaitingOn(t.waitingOn)
+    return tasks
   } catch (error) {
     console.error(`Failed to load tasks for ${scope.kind} ${scope.id}:`, error)
     return []

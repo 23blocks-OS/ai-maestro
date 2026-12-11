@@ -10,6 +10,7 @@
  * Team membership is not a tie: a team is drawn as a set (see the page), because a team of ten is
  * not forty lines.
  */
+import { OLD_OPERATOR, isWaitingOnOperator } from '@/types/task'
 
 export interface EventLike {
   id: string
@@ -48,7 +49,7 @@ export interface AgentTie {
 }
 
 /** waitingOn values that are not an agent */
-const FIXED_WAITING = new Set(['juan', 'outside', 'hold'])
+const FIXED_WAITING = new Set(['operator', OLD_OPERATOR, 'outside', 'hold'])
 
 const pairKey = (x: string, y: string, kind: TieKind) => (x < y ? `${x}|${y}|${kind}` : `${y}|${x}|${kind}`)
 
@@ -164,7 +165,7 @@ export function workByAgent(cards: CardLike[], today: string): Map<string, WorkS
     const w = out.get(id) || { open: 0, waitingOnYou: 0, overdue: 0 }
     w.open += 1
     if (c.due && c.due < today) w.overdue += 1
-    if (c.status === 'waiting' && c.waitingOn === 'juan') {
+    if (c.status === 'waiting' && isWaitingOnOperator(c.waitingOn)) {
       w.waitingOnYou += 1
       asks.set(id, [...(asks.get(id) || []), c])
     }
@@ -179,7 +180,7 @@ export function workByAgent(cards: CardLike[], today: string): Map<string, WorkS
 
 /** Every card waiting on you, most urgent first */
 export function waitingOnYou<T extends CardLike>(cards: T[]): T[] {
-  return cards.filter(c => c.status === 'waiting' && c.waitingOn === 'juan').sort(byUrgency)
+  return cards.filter(c => c.status === 'waiting' && isWaitingOnOperator(c.waitingOn)).sort(byUrgency)
 }
 
 /** Deliveries after `from` and up to `to` (the replay hands these out as its clock passes them) */

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 
 vi.mock('@/services/projects-service', () => ({ listProjects: () => ({ data: { projects: [{ id: 'p1' }] }, status: 200 }), assignedProjectCards: () => [] }))
-vi.mock('@/services/agent-tasks-service', () => ({ getOpenTasks: () => ({ data: { cards: [] }, status: 200 }), getTaskSummary: () => ({ data: { agents: { a1: { open: 1, waiting: 0, waitingOnJuan: 0 } } }, status: 200 }), coOwnedCards: () => [] }))
+vi.mock('@/services/agent-tasks-service', () => ({ getOpenTasks: () => ({ data: { cards: [] }, status: 200 }), getTaskSummary: () => ({ data: { agents: { a1: { open: 1, waiting: 0, waitingOnOperator: 0 } } }, status: 200 }), coOwnedCards: () => [] }))
 vi.mock('@/services/orgs-service', () => ({ listOrgs: () => ({ data: { organizations: [], defaultOrg: 'x' }, status: 200 }) }))
 vi.mock('@/services/teams-service', () => ({ listAllTeams: () => ({ data: { teams: [] }, status: 200 }) }))
 vi.mock('@/services/people-service', () => ({ listPeople: () => ({ data: { people: [] }, status: 200 }) }))

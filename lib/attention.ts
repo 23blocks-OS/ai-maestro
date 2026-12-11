@@ -5,7 +5,7 @@
  *  - an agent in the "Needs you" state. The status comes from the server feed through the single
  *    browser store (`presenceOf` in hooks/useSessionActivity.ts); the page passes it in as
  *    `presence`, this module never works a status out from anything else;
- *  - a card waiting on the operator (status waiting, waitingOn juan);
+ *  - a card waiting on the operator (status waiting, waitingOn operator);
  *  - a card in review.
  *
  * Multi-host: an agent id is unique across hosts, and the same card can be reported by more than one
@@ -16,6 +16,7 @@
 import { agentRoleLine } from '@/lib/agent-role-line'
 import type { AgentPresence } from '@/lib/agent-presence'
 import { dueLabel, dueState, localToday } from '@/lib/task-due'
+import { isWaitingOnOperator } from '@/types/task'
 import { USAGE_ALERT_PERCENT } from '@/lib/status-format'
 
 export type AttentionKind = 'needs-you' | 'waiting-on-you' | 'in-review' | 'overdue' | 'usage-limit' | 'messages-held'
@@ -143,7 +144,7 @@ export function buildAttention(
   // "Today" is the reader's local calendar date; a card is overdue from the start of the day after its due date
   const today = localToday(new Date(now))
   for (const c of cards.values()) {
-    const waitingOnYou = c.status === 'waiting' && c.waitingOn === 'juan'
+    const waitingOnYou = c.status === 'waiting' && isWaitingOnOperator(c.waitingOn)
     const overdue = !!c.due && c.status !== 'completed' && dueState(c.due, today).kind === 'overdue'
     if (!waitingOnYou && c.status !== 'review' && !overdue) continue
     const owner = byId.get(c.agentId)

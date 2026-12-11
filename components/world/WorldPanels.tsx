@@ -11,6 +11,7 @@ import { Pause, Pencil, Play, X } from 'lucide-react'
 import { PRESENCE_STYLE, type AgentPresence } from '@/lib/agent-presence'
 import { ManagerSection, type ManagerView } from '@/components/ReportsTo'
 import type { MeshCard } from '@/hooks/useOpenTasks'
+import { isWaitingOnOperator } from '@/types/task'
 import type { WorldTeam } from '@/hooks/useWorldTeams'
 import type { WorkSummary } from '@/lib/world/relations'
 
@@ -93,8 +94,8 @@ export function AgentPanel({ agent, name, presence, place, work, cards, partners
               const due = dueLabel(c.due, today)
               return (
                 <li key={c.id} className="truncate text-xs text-gray-300" title={c.subject}>
-                  <span className={c.status === 'waiting' && c.waitingOn === 'juan' ? 'text-sky-400' : 'text-gray-600'}>●</span> {c.subject}
-                  <span className="text-gray-600"> · {c.status === 'waiting' ? `waiting on ${c.waitingOn === 'juan' ? 'you' : c.waitingOn}` : c.status.replace('_', ' ')}</span>
+                  <span className={c.status === 'waiting' && isWaitingOnOperator(c.waitingOn) ? 'text-sky-400' : 'text-gray-600'}>●</span> {c.subject}
+                  <span className="text-gray-600"> · {c.status === 'waiting' ? `waiting on ${isWaitingOnOperator(c.waitingOn) ? 'you' : c.waitingOn}` : c.status.replace('_', ' ')}</span>
                   {due && <span className={due.late ? 'text-red-400' : 'text-gray-600'}> · {due.text}</span>}
                 </li>
               )

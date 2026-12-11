@@ -97,7 +97,7 @@ test('the AI Maestro address: the option, then AIMAESTRO_API, then localhost', a
 
 test('the count leaves out finished and backlog cards, and says how many wait on you', () => {
   const list = [card({ status: 'completed' }), card({ status: 'backlog' }), card({ status: 'pending' }),
-    card({ status: 'waiting', waitingOn: 'juan' }), card({ status: 'waiting', waitingOn: 'outside' })]
+    card({ status: 'waiting', waitingOn: 'operator' }), card({ status: 'waiting', waitingOn: 'outside' })]
   expect(summarize(list)).toEqual({ open: 3, waitingOnMe: 1 })
   expect(statusText(summarize(list))).toBe('board: 3 open, 1 waiting on you')
   expect(statusText({ open: 2, waitingOnMe: 0 })).toBe('board: 2 open')
@@ -118,7 +118,7 @@ test('false/false is q4 and a missing answer is not placed', () => {
 test('the board prints by column with the quadrant letter, what each waits on, and the team', () => {
   const text = render([
     card({ id: 'd773ef06-0000', subject: 'Ship the banner', status: 'in_progress', quadrant: 'q1' }),
-    card({ id: 'aaaaaaaa-1111', subject: 'Fix the footer', status: 'waiting', waitingOn: 'juan', waitingNote: 'final copy' }),
+    card({ id: 'aaaaaaaa-1111', subject: 'Fix the footer', status: 'waiting', waitingOn: 'operator', waitingNote: 'final copy' }),
     card({ id: 'bbbbbbbb-2222', subject: 'Team job', status: 'pending', quadrant: 'q2', scope: 'team', teamName: 'Dev' }),
     card({ id: 'cccccccc-3333', subject: 'Old news', status: 'completed' }),
   ], { who: 'pas-lola', source: 'server' })
@@ -176,7 +176,7 @@ function engine(on: On, w: ReturnType<typeof world>, statuses: Array<string | un
 
 test('at session start the command is registered and the count appears in the status line', async ($, on) => {
   const w = world({ env: { AIM_AGENT_ID: ME }, urls: { [`${API}/api/agents/${ME}/board`]: server([
-    { id: 'a1', subject: 's', status: 'pending' }, { id: 'a2', subject: 't', status: 'waiting', waitingOn: 'juan' },
+    { id: 'a1', subject: 's', status: 'pending' }, { id: 'a2', subject: 't', status: 'waiting', waitingOn: 'operator' },
   ]) } })
   const statuses: Array<string | undefined> = []
   const registered: string[] = []

@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { X, Trash2, Archive, Circle, PlayCircle, Eye, CheckCircle2, Hourglass, Lock, Send, RotateCw } from 'lucide-react'
 import type { Agent } from '@/types/agent'
-import { QUADRANTS, quadrantOf, type Quadrant, type TaskWithDeps, type TaskStatus } from '@/types/task'
+import { QUADRANTS, normalWaitingOn, quadrantOf, type Quadrant, type TaskWithDeps, type TaskStatus } from '@/types/task'
 import DependencyPicker from './DependencyPicker'
 import WaitingFields from './WaitingFields'
 import { waitingLabel } from './KanbanCard'
@@ -34,7 +34,7 @@ export default function TaskDetailView({ task, agents, allTasks, onUpdate, onDel
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [waitingDraft, setWaitingDraft] = useState<{ on: string; note: string } | null>(
-    startWaiting ? { on: task.waitingOn || 'juan', note: task.waitingNote || '' } : null
+    startWaiting ? { on: normalWaitingOn(task.waitingOn) || 'operator', note: task.waitingNote || '' } : null
   )
   const [commentText, setCommentText] = useState('')
   const [commentBusy, setCommentBusy] = useState(false)
@@ -84,7 +84,7 @@ export default function TaskDetailView({ task, agents, allTasks, onUpdate, onDel
     if (task.isBlocked && status !== 'pending' && status !== 'backlog') return
     if (status === 'waiting') {
       // Waiting needs a "waiting on": ask first
-      setWaitingDraft({ on: task.waitingOn || 'juan', note: task.waitingNote || '' })
+      setWaitingDraft({ on: normalWaitingOn(task.waitingOn) || 'operator', note: task.waitingNote || '' })
       return
     }
     setWaitingDraft(null)
@@ -230,7 +230,7 @@ export default function TaskDetailView({ task, agents, allTasks, onUpdate, onDel
         {task.status === 'waiting' && !waitingDraft && (
           <p className="text-[11px] text-orange-300/90">
             {waitingLabel(task, agentName)}{task.waitingNote ? `: ${task.waitingNote}` : ''}
-            <button onClick={() => setWaitingDraft({ on: task.waitingOn || 'juan', note: task.waitingNote || '' })} className="ml-2 text-blue-400 hover:text-blue-300">Change</button>
+            <button onClick={() => setWaitingDraft({ on: normalWaitingOn(task.waitingOn) || 'operator', note: task.waitingNote || '' })} className="ml-2 text-blue-400 hover:text-blue-300">Change</button>
           </p>
         )}
         {waitingDraft && (

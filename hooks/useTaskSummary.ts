@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import type { Host } from '@/types/host'
 import { fetchFeedFromHosts } from '@/lib/mesh-fetch'
 
-export interface TaskCounts { open: number; waiting: number; waitingOnJuan: number }
+export interface TaskCounts { open: number; waiting: number; waitingOnOperator: number }
 
 /**
  * Open cards per agent across every host: ONE call per host (not one per agent), every 30 s.
@@ -26,8 +26,10 @@ export function useTaskSummary(hosts: Host[]): Record<string, TaskCounts> {
       const total: Record<string, TaskCounts> = {}
       for (const answer of results) {
         for (const [agentId, c] of Object.entries(answer)) {
-          const t = (total[agentId] ||= { open: 0, waiting: 0, waitingOnJuan: 0 })
-          t.open += c.open; t.waiting += c.waiting; t.waitingOnJuan += c.waitingOnJuan
+          const t = (total[agentId] ||= { open: 0, waiting: 0, waitingOnOperator: 0 })
+          t.open += c.open; t.waiting += c.waiting
+          // a host before 0.107.91 calls it waitingOnJuan
+          t.waitingOnOperator += c.waitingOnOperator ?? (c as { waitingOnJuan?: number }).waitingOnJuan ?? 0
         }
       }
       setCounts(total)

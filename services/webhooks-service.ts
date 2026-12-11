@@ -20,6 +20,7 @@ import {
   deleteWebhook,
   sendTestWebhook,
 } from '@/lib/webhook-service'
+import { pendingCount } from '@/lib/webhook-queue'
 import type { CreateWebhookRequest, WebhookEventType } from '@/types/agent'
 import { type ServiceResult, missingField, notFound, invalidField, alreadyExists, operationFailed } from '@/services/service-errors'
 
@@ -32,6 +33,9 @@ const VALID_EVENTS: WebhookEventType[] = [
   'agent.created',
   'agent.deleted',
   'agent.updated',
+  'agent.needs_you.started',
+  'agent.needs_you.ended',
+  'person.message.received',
 ]
 
 // ===========================================================================
@@ -56,6 +60,7 @@ export function listAllWebhooks(): ServiceResult<{ webhooks: any[] }> {
       lastDeliveryAt: w.lastDeliveryAt,
       lastDeliveryStatus: w.lastDeliveryStatus,
       failureCount: w.failureCount,
+      pending: pendingCount(w.id),
     }))
 
     return { data: { webhooks: sanitized }, status: 200 }
@@ -144,6 +149,7 @@ export function getWebhookById(id: string): ServiceResult<any> {
         lastDeliveryAt: webhook.lastDeliveryAt,
         lastDeliveryStatus: webhook.lastDeliveryStatus,
         failureCount: webhook.failureCount,
+        pending: pendingCount(webhook.id),
       },
       status: 200,
     }

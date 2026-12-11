@@ -9,7 +9,11 @@ import type {
   CreateWebhookRequest,
   WebhookEmailChangedPayload,
   WebhookAgentPayload,
+  WebhookNeedsYouPayload,
+  WebhookPersonMessagePayload,
+  WebhookPayload,
 } from '@/types/agent'
+import { dropQueue, enqueue, sendQueued, type SendResult } from '@/lib/webhook-queue'
 
 const AIMAESTRO_DIR = path.join(os.homedir(), '.aimaestro')
 const WEBHOOKS_FILE = path.join(AIMAESTRO_DIR, 'webhooks.json')
@@ -129,6 +133,7 @@ export function deleteWebhook(id: string): boolean {
   }
 
   webhooks.splice(index, 1)
+  dropQueue(id)
   return saveWebhooks(webhooks)
 }
 
@@ -178,68 +183,64 @@ function generateSignature(payload: string, secret: string): string {
 }
 
 /**
- * Deliver a webhook payload to a subscriber
+ * POST a body to a subscriber. 'retry': it did not answer or could not take it now. 'refused': it never will
  */
-async function deliverWebhook(
-  webhook: WebhookSubscription,
-  payload: WebhookEmailChangedPayload | WebhookAgentPayload
-): Promise<boolean> {
+async function post(webhook: WebhookSubscription, body: string): Promise<SendResult> {
+  const { event } = JSON.parse(body)
   try {
-    const payloadString = JSON.stringify(payload)
-    const signature = generateSignature(payloadString, webhook.secret)
-
     const response = await fetch(webhook.url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Webhook-Signature': signature,
-        'X-Webhook-Event': payload.event,
+        'X-Webhook-Signature': generateSignature(body, webhook.secret),
+        'X-Webhook-Event': event,
         'X-Webhook-Id': webhook.id,
       },
-      body: payloadString,
+      body,
+      redirect: 'manual', // a redirect is refused: it could send the event somewhere else
       signal: AbortSignal.timeout(10000), // 10 second timeout
     })
-
-    const success = response.ok
-    updateWebhookDeliveryStatus(webhook.id, success)
-
-    if (!success) {
-      console.error(`[Webhooks] Delivery failed to ${webhook.url}: ${response.status}`)
-    } else {
-      console.log(`[Webhooks] Delivered ${payload.event} to ${webhook.url}`)
+    updateWebhookDeliveryStatus(webhook.id, response.ok)
+    if (response.ok) {
+      console.log(`[Webhooks] Delivered ${event} to ${webhook.url}`)
+      return 'sent'
     }
-
-    return success
+    console.error(`[Webhooks] Delivery failed to ${webhook.url}: ${response.status}`)
+    return response.status >= 500 || response.status === 408 || response.status === 429 ? 'retry' : 'refused'
   } catch (error) {
     console.error(`[Webhooks] Delivery error to ${webhook.url}:`, error)
     updateWebhookDeliveryStatus(webhook.id, false)
-    return false
+    return 'retry'
   }
 }
 
+const sendTo = (id: string) => sendQueued(id, async (webhookId, body) => {
+  const webhook = getWebhook(webhookId)
+  return webhook ? post(webhook, body) : 'refused'
+})
+
+/** Sends what earlier runs left in the queues (server.mjs, at start and every minute) */
+export function sendAllQueued(): void {
+  for (const w of loadWebhooks()) void sendTo(w.id)
+}
+
 /**
- * Emit an event to all subscribed webhooks
+ * Emit a webhook event to all subscribers: it goes to each one's queue, and this does not wait for it to be sent
  */
-export async function emitWebhookEvent(
-  payload: WebhookEmailChangedPayload | WebhookAgentPayload
-): Promise<void> {
-  const webhooks = loadWebhooks()
-
-  // Find webhooks subscribed to this event
-  const subscribers = webhooks.filter(w =>
-    w.events.includes(payload.event as WebhookEventType)
-  )
-
-  if (subscribers.length === 0) {
-    return
-  }
+export async function emitWebhookEvent(payload: WebhookPayload): Promise<void> {
+  const subscribers = loadWebhooks().filter(w => w.events.includes(payload.event))
+  if (subscribers.length === 0) return
 
   console.log(`[Webhooks] Emitting ${payload.event} to ${subscribers.length} subscriber(s)`)
-
-  // Deliver in parallel (fire-and-forget for now)
-  await Promise.allSettled(
-    subscribers.map(webhook => deliverWebhook(webhook, payload))
-  )
+  const id = `evt_${uuidv4()}`
+  for (const webhook of subscribers) {
+    try {
+      enqueue(webhook.id, sequence => ({ id, sequence, ...payload }))
+      void sendTo(webhook.id)
+    } catch (error) {
+      console.error(`[Webhooks] ${payload.event} could not be queued for ${webhook.url}:`, error)
+    }
+  }
 }
 
 // ============================================================================
@@ -297,6 +298,16 @@ export async function emitAgentEvent(
   await emitWebhookEvent(payload)
 }
 
+/** An agent started or stopped waiting for a person */
+export function emitNeedsYou(what: 'started' | 'ended', o: Pick<WebhookNeedsYouPayload, 'agent' | 'need'>): void {
+  void emitWebhookEvent({ event: `agent.needs_you.${what}`, timestamp: new Date().toISOString(), ...o })
+}
+
+/** A message is in a person's mailbox */
+export function emitPersonMessage(m: Omit<WebhookPersonMessagePayload, 'event' | 'timestamp'>): void {
+  void emitWebhookEvent({ event: 'person.message.received', timestamp: new Date().toISOString(), ...m })
+}
+
 /**
  * Send a test webhook to verify connectivity
  */
@@ -317,5 +328,6 @@ export async function sendTestWebhook(webhookId: string): Promise<boolean> {
     },
   }
 
-  return await deliverWebhook(webhook, testPayload)
+  // At once, not through the queue: the person waits for the answer
+  return await post(webhook, JSON.stringify(testPayload)) === 'sent'
 }

@@ -28,6 +28,8 @@ vi.mock('@/lib/message-delivery', () => ({ deliver: (...a: unknown[]) => deliver
 vi.mock('@/lib/person-keys', () => ({ personKeyFor: (...a: [string, string?]) => keyMock(...a), personHostFor: (id: string) => homeMock(id) }))
 vi.mock('@/lib/person-mailbox', () => ({ saveMessage: (...a: unknown[]) => saveMock(...a) }))
 vi.mock('@/lib/push-expo', () => ({ pushMessage: (m: unknown) => pushMock(m) }))
+const eventMock = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/webhook-service', async (orig) => ({ ...(await orig<Record<string, unknown>>()), emitPersonMessage: (m: unknown) => eventMock(m) }))
 vi.mock('@/lib/people-registry', async (orig) => ({ ...(await orig<Record<string, unknown>>()), getPerson: (id: string) => (people.has(id) ? { id, displayName: 'Ana' } : null) }))
 vi.mock('@/lib/hosts-config-server.mjs', () => ({
   getSelfHostId: () => 'mac',
@@ -80,7 +82,7 @@ describe('a person\'s message through routeMessage', () => {
     deliverMock.mockClear()
     keyMock.mockReset().mockResolvedValue(active)
     homeMock.mockReset().mockResolvedValue(null)
-    saveMock.mockClear(); pushMock.mockClear(); people.clear()
+    saveMock.mockClear(); pushMock.mockClear(); eventMock.mockClear(); people.clear()
     bob.humanManager = PERSON
     vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear()
   })
@@ -144,6 +146,8 @@ describe('a message to a person', () => {
     expect(personId).toBe(ANA)
     expect(m).toMatchObject({ box: 'inbox', from: 'lola@acme.aimaestro.local', to: expect.stringMatching(`^p-${ANA}@`), sender_kind: 'agent', verified: true, status: 'unread' })
     expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({ personId: ANA, messageId: m.id, agentAddress: 'lola@acme.aimaestro.local' }))
+    // The webhook hears who and which message, nothing of what it says (F153)
+    expect(eventMock.mock.calls).toEqual([[{ personId: ANA, messageId: m.id, from: 'lola@acme.aimaestro.local' }]])
     expect(deliverMock).not.toHaveBeenCalled()
   })
 

@@ -141,9 +141,12 @@ describe.skipIf(skip)('WebSockets of the real server', () => {
     const env = { ...process.env, TMUX: undefined } as unknown as NodeJS.ProcessEnv
     const start = () => execFileSync('tmux', ['-S', sock, '-f', '/dev/null', 'new-session', '-d', '-s', 'solo', '/bin/sh'], { env })
     start()
-    const chat = await talk('/term?name=solo&chatOnly=1', { type: 'chat:send', message: 'run me in no shell' }, has('chat:sendFailed'))
+    // tmux names the new pane's program a moment later
+    const program = () => execFileSync('tmux', ['-S', sock, 'display-message', '-p', '-t', 'solo', '#{pane_current_command}'], { env }).toString().trim()
+    for (let i = 0; i < 50 && program() !== 'sh'; i++) await new Promise(r => setTimeout(r, 100))
+    const chat = await talk('/term?name=solo&chatOnly=1', { type: 'chat:send', message: 'run me in no shell' }, has('chat:sendFailed'), 15_000)
     // A bare shell is still refused (chatPreflight)
-    expect(chat.frames.find(f => f.type === 'chat:sendFailed')).toBeTruthy()
+    expect(chat.frames.find(f => f.type === 'chat:sendFailed'), `${program()} ${JSON.stringify(chat.frames).slice(0, 500)}`).toBeTruthy()
 
     for (let round = 0; round < 2; round++) {
       if (round) start()
@@ -153,12 +156,13 @@ describe.skipIf(skip)('WebSockets of the real server', () => {
       // The quotes keep the word from the echo of the command; the chat hears what the terminal of a later session does
       term.ws.send(`printf '[1/4''18] step\\n'\r`)
       const end = Date.now() + 5000
-      while (!has('chat:activity')(chat.frames) && Date.now() < end) await new Promise(r => setTimeout(r, 50))
-      expect(chat.frames.find(f => f.type === 'chat:activity')?.data, `round ${round}`).toMatchObject({ label: 'Thinking' })
+      const activity = () => chat.frames.find(f => f.type === 'chat:activity' && f.data)
+      while (!activity() && Date.now() < end) await new Promise(r => setTimeout(r, 50))
+      expect(activity()?.data, `round ${round}`).toMatchObject({ label: 'Thinking' })
       term.ws.send('exit\r')
       expect(await closed).toBe(1000)
       expect(chat.ws.readyState).toBe(WebSocket.OPEN)
     }
     chat.ws.close()
-  }, 40_000)
+  }, 60_000)
 })

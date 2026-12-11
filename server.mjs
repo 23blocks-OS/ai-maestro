@@ -721,6 +721,11 @@ function cleanupSession(sessionName, sessionState, reason = 'unknown', ptyAlread
   // Only the terminal ended, and a chat is open: it stays live and follows the agent into its next terminal
   if (ptyAlreadyExited && endTerminal(sessionState)) {
     forgetActivity(sessionName)
+    // What the agent was doing ended with it; the next terminal's first activity is news again
+    if (sessionState._lastActivityLabel) {
+      sessionState._lastActivityLabel = null
+      for (const client of sessionState.chatClients) sendFrames(client, [{ type: 'chat:activity', data: null }])
+    }
     console.log(`[PTY] Terminal of ${sessionName} ended (reason: ${reason}); ${sessionState.chatClients.size} chat client(s) stay`)
     return
   }

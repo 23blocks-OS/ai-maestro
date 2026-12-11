@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useState, useEffect } from 'react'
 import { X, Check, AlertCircle, Terminal, AlertTriangle } from 'lucide-react'
 import CreateAgentAnimation from '../CreateAgentAnimation'
@@ -194,7 +195,7 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
               {error && (
                 <div className="flex items-start gap-2 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
                   <AlertCircle className="w-5 h-5 text-yellow-400 flex-shrink-0 mt-0.5" />
-                  <p className="text-sm text-yellow-300">{error}</p>
+                  <p className="text-sm text-yellow-300">{serverText(error)}</p>
                 </div>
               )}
             </div>
@@ -238,7 +239,7 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
               {error && (
                 <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/30 rounded-lg">
                   <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
-                  <p className="text-sm text-red-300">{error}</p>
+                  <p className="text-sm text-red-300">{serverText(error)}</p>
                 </div>
               )}
             </div>

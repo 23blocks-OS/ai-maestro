@@ -13,6 +13,7 @@ import { canWakeInOneClick, oneClickWakeOptions } from '@/lib/wake-flow'
 import { buildWakeBody } from '@/lib/wake-request'
 import type { AgentView as Agent } from '@/types/agent'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 // Dynamic import for AgentCardView
 const AgentCardView = dynamic(
@@ -165,7 +166,7 @@ function ZoomAgentContent() {
             <div className="absolute inset-0 flex items-center justify-center">
               <div className="text-center">
                 <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
-                <p className="text-gray-400">{error.message}</p>
+                <p className="text-gray-400">{serverText(error.message)}</p>
               </div>
             </div>
           )}

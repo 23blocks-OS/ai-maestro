@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { AlertCircle, ArrowRight, CheckCircle, Loader2, X } from 'lucide-react'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface MigrationStatus {
   needsMigration: boolean
@@ -110,7 +111,7 @@ export default function MigrationBanner() {
           <h3 className="text-sm font-semibold text-red-300 mb-1">
             {t('Migration Failed')}
           </h3>
-          <p className="text-sm text-red-200/80 mb-3">{error}</p>
+          <p className="text-sm text-red-200/80 mb-3">{serverText(error)}</p>
           <button
             onClick={() => setError(null)}
             className="text-sm text-red-300 hover:text-red-200 underline"

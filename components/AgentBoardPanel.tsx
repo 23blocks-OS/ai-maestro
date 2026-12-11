@@ -6,6 +6,7 @@ import { useHosts } from '@/hooks/useHosts'
 import TaskKanbanBoard from '@/components/team-meeting/TaskKanbanBoard'
 import type { Agent } from '@/types/agent'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 /**
  * The Board tab: what this agent is working on, where each card is, and what it waits for.
@@ -28,7 +29,7 @@ export default function AgentBoardPanel({
     <div className="flex-1 flex flex-col overflow-hidden" data-testid="agent-board">
       {error && (
         <div className="px-4 py-2 text-xs text-amber-300 bg-amber-500/10 border-b border-amber-500/20">
-          {t('{error}. The cards below may be out of date.', { error })}
+          {t('{error}. The cards below may be out of date.', { error: serverText(error) })}
         </div>
       )}
       {loading && tasks.length === 0 && !error ? (

@@ -14,6 +14,7 @@ import OrganizationView from '@/components/org/OrganizationView'
 import { VersionChecker } from '@/components/VersionChecker'
 import { agentDisplay, buildOrganizations, type OrgAgentInput, type OrgPersonInput } from '@/lib/organization'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 /**
  * Organization: every agent, card and project of one company across every host, grouped by the
@@ -139,7 +140,7 @@ export default function OrganizationPage() {
           <button onClick={save} disabled={!form.name.trim()} className="text-xs px-3 py-1 rounded bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-50">{t('Save')}</button>
           <button onClick={() => setForm(null)} className="text-xs px-3 py-1 rounded bg-gray-800 text-gray-300 hover:bg-gray-700">{t('Cancel')}</button>
           {!form.id && !form.newId && <span className="basis-full text-[10px] text-gray-500">{t('The id (the value of the agents\' org: tag) comes from the name: "3Metas" is org:3metas. Stored on this host.')}</span>}
-          {formError && <span className="basis-full text-xs text-red-300">{formError}</span>}
+          {formError && <span className="basis-full text-xs text-red-300">{serverText(formError)}</span>}
         </div>
       )}
 

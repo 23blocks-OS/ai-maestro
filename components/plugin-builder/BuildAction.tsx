@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Hammer, Loader2, Check, X, Copy, GitBranch, ChevronDown, ChevronUp } from 'lucide-react'
 import type { PluginBuildConfig, PluginBuildResult } from '@/types/plugin-builder'
@@ -219,7 +220,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
         )}
 
         {error && !result && (
-          <span className="text-sm text-red-400 ml-auto">{error}</span>
+          <span className="text-sm text-red-400 ml-auto">{serverText(error)}</span>
         )}
 
         {disabledReason && !building && !result && (
@@ -253,7 +254,7 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
           </div>
           {pushResult && (
             <p className={`text-sm mt-2 ${pushResult.ok ? 'text-emerald-400' : 'text-red-400'}`}>
-              {pushResult.message}
+              {serverText(pushResult.message)}
             </p>
           )}
         </div>

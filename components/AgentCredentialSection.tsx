@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { KeyRound, AlertTriangle } from 'lucide-react'
 import type { AgentCredential, CredentialCheck } from '@/types/agent'
 import { useT, msg, rich, getT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 type Kind = AgentCredential['kind']
 const KINDS: Array<{ kind: Kind; label: string; hint: string }> = [
@@ -82,7 +83,7 @@ export default function AgentCredentialSection({ agentId, baseUrl, value, onChan
 
       {check && (
         <p data-testid="credential-check" className={`text-xs rounded-lg px-3 py-2 ${check.state === 'match' ? 'bg-emerald-500/10 text-emerald-300' : check.state === 'mismatch' ? 'bg-red-500/15 text-red-300' : 'bg-amber-500/10 text-amber-300'}`}>
-          {t('Now: {detail}', { detail: check.detail })}{' '}<span className="text-gray-500">{t('(since {x})', { x: new Date(check.at).toLocaleTimeString(getT().locale()) })}</span>
+          {t('Now: {detail}', { detail: serverText(check.detail) })}{' '}<span className="text-gray-500">{t('(since {x})', { x: new Date(check.at).toLocaleTimeString(getT().locale()) })}</span>
         </p>
       )}
       {warnings.length > 0 && (

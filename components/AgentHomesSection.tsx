@@ -4,6 +4,7 @@
  * An agent's homes: the devices it owns (docs/SPEC-AGENT-DEVICES.md). Most agents have none, so nothing is loaded until
  * the section is opened. Everything here talks to the agent's own host, which holds its key.
  */
+import { serverText } from '@/lib/server-text'
 import { useCallback, useEffect, useState } from 'react'
 
 export interface AgentHome {
@@ -89,7 +90,7 @@ function AddHome({ base, onAdded }: { base: string; onAdded: () => void }) {
     return (
       <div className="mt-3">
         <button type="button" onClick={open} className="text-xs px-3 py-1.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-200" data-testid="add-home">Add a device</button>
-        {error && <p role="alert" className="mt-2 text-xs text-red-300">{error}</p>}
+        {error && <p role="alert" className="mt-2 text-xs text-red-300">{serverText(error)}</p>}
       </div>
     )
   }
@@ -114,8 +115,8 @@ function AddHome({ base, onAdded }: { base: string; onAdded: () => void }) {
         <button type="submit" className="px-3 py-1.5 rounded bg-blue-700 hover:bg-blue-600 text-white">Add</button>
         <button type="button" onClick={() => setIdentity(null)} className="px-3 py-1.5 rounded text-gray-400 hover:text-gray-200">Close</button>
       </div>
-      {note && <p role="status" className="text-amber-300 break-words">{note}</p>}
-      {error && <p role="alert" className="text-red-300 break-words">{error}</p>}
+      {note && <p role="status" className="text-amber-300 break-words">{serverText(note)}</p>}
+      {error && <p role="alert" className="text-red-300 break-words">{serverText(error)}</p>}
     </form>
   )
 }
@@ -173,7 +174,7 @@ function Networks({ base }: { base: string }) {
         <input type="password" autoComplete="new-password" aria-label="Password" placeholder="Password (empty if open)" maxLength={63} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={input} />
         <button type="submit" disabled={busy || networks.length >= 8} className={button}>Add</button>
       </form>
-      {note && <p role="status" className="mt-2 text-xs text-gray-400 break-words">{note}</p>}
+      {note && <p role="status" className="mt-2 text-xs text-gray-400 break-words">{serverText(note)}</p>}
     </div>
   )
 }
@@ -236,7 +237,7 @@ export default function AgentHomesSection({ agentId, hostUrl = '' }: { agentId: 
 
   return (
     <div data-testid="agent-homes">
-      {error && <p role="alert" className="text-xs text-red-300 mb-2">{error}</p>}
+      {error && <p role="alert" className="text-xs text-red-300 mb-2">{serverText(error)}</p>}
       {homes === null && !error && <p className="text-xs text-gray-500">Loading…</p>}
       {homes?.length === 0 && <p className="text-xs text-gray-500">No devices. An agent works fine without one.</p>}
       <ul className="space-y-3">

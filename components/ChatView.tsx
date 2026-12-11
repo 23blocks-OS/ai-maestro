@@ -36,6 +36,7 @@ import {
 } from '@/lib/question-state.mjs'
 import type { Agent, AgentView } from '@/types/agent'
 import { useT, getT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 // Collapsible thinking block
 function ThinkingBlock({ text, timestamp }: { text: string; timestamp?: string }) {
@@ -1078,7 +1079,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         {error && (
           <div className="flex items-center gap-2 px-4 py-3 bg-red-900/20 border border-red-800 rounded-lg text-sm text-red-400">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            {error}
+            {serverText(error)}
           </div>
         )}
 
@@ -1509,7 +1510,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                   </span>
                 </div>
                 <div className="text-sm whitespace-pre-wrap break-words">{pending.text}</div>
-                {pending.note && <div className="text-xs opacity-80 mt-1 break-words">{pending.note}</div>}
+                {pending.note && <div className="text-xs opacity-80 mt-1 break-words">{serverText(pending.note)}</div>}
                 {(pending.status === 'failed' || pending.status === 'quarantined' || pending.status === 'rejected') && (
                   <div className="flex items-center gap-2 mt-2">
                     {pending.status === 'failed' && (

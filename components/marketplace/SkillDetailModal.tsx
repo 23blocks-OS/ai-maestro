@@ -7,6 +7,7 @@
 
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useState, useEffect } from 'react'
 import {
   X,
@@ -243,7 +244,7 @@ export default function SkillDetailModal({
 
             {error ? (
               <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-lg text-red-400 text-sm">
-                {error}
+                {serverText(error)}
               </div>
             ) : loading ? (
               <div className="p-4 bg-gray-800/50 rounded-lg text-gray-500 text-sm text-center">

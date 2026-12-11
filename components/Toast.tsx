@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { AlertCircle, CheckCircle, AlertTriangle, Info, X } from 'lucide-react'
@@ -56,7 +57,7 @@ export default function ToastItem({ toast, onRemove }: ToastItemProps) {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-gray-100">{toast.title}</p>
           {toast.message && (
-            <p className="text-xs text-gray-400 mt-1 leading-relaxed">{toast.message}</p>
+            <p className="text-xs text-gray-400 mt-1 leading-relaxed">{serverText(toast.message)}</p>
           )}
         </div>
       </div>

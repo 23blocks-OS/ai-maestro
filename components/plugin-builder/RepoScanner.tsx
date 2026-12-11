@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useState, useRef } from 'react'
 import { GitBranch, Search, Loader2, AlertCircle, Plus } from 'lucide-react'
 import type { RepoScanResult, RepoSkillInfo, PluginSkillSelection } from '@/types/plugin-builder'
@@ -116,7 +117,7 @@ export default function RepoScanner({ onSkillsFound, onAddSkill, selectedSkillKe
       {error && (
         <div className="flex items-start gap-2 p-3 bg-red-900/20 border border-red-800/30 rounded-lg">
           <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-red-400">{error}</p>
+          <p className="text-sm text-red-400">{serverText(error)}</p>
         </div>
       )}
 

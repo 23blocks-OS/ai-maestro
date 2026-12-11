@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import {
   Brain, List, Share2, Search, Filter, Edit2, Trash2, Save, X,
@@ -436,7 +437,7 @@ export default function MemoryViewer({ agentId, hostUrl = '', isActive = false }
               {consolidationResult.error && (
                 <div className="flex items-start gap-2 text-amber-400 pl-6">
                   <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                  <span>{consolidationResult.error}</span>
+                  <span>{serverText(consolidationResult.error)}</span>
                 </div>
               )}
             </div>

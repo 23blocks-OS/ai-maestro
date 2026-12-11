@@ -20,13 +20,13 @@ It opens AI Maestro to Spanish-speaking teams, and the next languages cost a tra
 
 How it works, how to add a text or a language, and the Spanish words: [docs/SPEC-LANGUAGES.md](../docs/SPEC-LANGUAGES.md).
 
-**Done:** the language setting; Spanish for the header and sidebar, the agent list, the agent page and its tabs, chat and its cards, messages, tasks, boards, projects, the matrix, Attention, Zoom, Org, teams, agent profiles, Settings, the dialogs to create, wake and delete an agent, and the phone versions; the first-run guides and organization setup, Help and its tutorials, People, World, Marketplace and Plugin Builder, Companion and Immersive, and agent devices.
+**Done:** the language setting; Spanish for the header and sidebar, the agent list, the agent page and its tabs, chat and its cards, messages, tasks, boards, projects, the matrix, Attention, Zoom, Org, teams, agent profiles, Settings, the dialogs to create, wake and delete an agent, and the phone versions; the first-run guides and organization setup, Help and its tutorials, People, World, Marketplace and Plugin Builder, Companion and Immersive, and agent devices; the API errors people meet and the Doctor's checks (`lib/server-text.ts`).
 
 **Still English** (texts, counted in the source):
 
 - Agent page: Memory (about 85), Canvas (64), Docs (44), Graph (60), conversation detail (46), transcript export (26), Playback (22)
 - Meetings and team dialogs (116)
 - Agent profile extras: voice enrollment (69), home devices (62), transfer (53), import and export (42), email dialog (27)
-- Text from the server: phone notifications, API errors, the Doctor's checks. The server must send a code, not words, first.
+- Text from the server: phone notifications (the app must first send its language; the design is in the spec), and the rarer API errors
 
 Add each area in its own pull request. Keep a page in English until all of it can be translated.

@@ -9,6 +9,7 @@
 import { useState } from 'react'
 import { Pencil } from 'lucide-react'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 export interface ManagerView {
   /** A person id from the directory, or older free text */
@@ -88,7 +89,7 @@ export function ManagerSection({ view, onGo, onSave }: {
             </select>
           </label>
           <p className="text-[11px] text-gray-600">{t('An agent needs a person, an agent, or both.')}</p>
-          {error && <p className="text-[11px] text-red-400" role="alert">{error}</p>}
+          {error && <p className="text-[11px] text-red-400" role="alert">{serverText(error)}</p>}
           <div className="flex gap-1.5">
             <button onClick={save} disabled={busy} className="rounded bg-teal-600 px-2.5 py-1 text-xs text-white hover:bg-teal-700 disabled:opacity-50">{busy ? t('Saving…') : t('Save')}</button>
             <button onClick={() => setEditing(false)} className="rounded bg-gray-800 px-2.5 py-1 text-xs text-gray-300 hover:bg-gray-700">{t('Cancel')}</button>
@@ -102,7 +103,7 @@ export function ManagerSection({ view, onGo, onSave }: {
               {t('Use {label}', { label: view.suggestion.label })}
             </button>
           )}
-          {error && <p className="text-[11px] text-red-400" role="alert">{error}</p>}
+          {error && <p className="text-[11px] text-red-400" role="alert">{serverText(error)}</p>}
         </div>
       ) : (
         <ul className="space-y-0.5 text-xs text-gray-300">

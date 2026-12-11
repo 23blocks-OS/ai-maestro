@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
   X,
@@ -325,7 +326,7 @@ function AssistantView({ agentId, status, error, onRetry }: AssistantViewProps) 
           <AlertTriangle className="w-6 h-6 text-red-400" />
         </div>
         <p className="text-sm text-red-300 mb-1">{t('Failed to start assistant')}</p>
-        <p className="text-xs text-gray-500 mb-4">{error}</p>
+        <p className="text-xs text-gray-500 mb-4">{serverText(error)}</p>
         <button
           onClick={onRetry}
           className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors"

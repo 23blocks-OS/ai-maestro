@@ -3,6 +3,7 @@
  * and the account chip the agent header shows.
  */
 import { getT } from '@/lib/i18n/languages'
+import { serverText } from '@/lib/server-text'
 import type { AgentCredential, CredentialCheck, CredentialLogin } from '@/types/agent'
 
 /** For people: what the agent is set to use, in one line */
@@ -27,5 +28,5 @@ export function accountOf(agent: { credential?: AgentCredential | null; credenti
   const who = login?.email ? ` · ${login.email}${login.plan ? ` (${login.plan})` : ''}` : ''
   const label = (cred.account || describeCredential({ ...cred, account: undefined })) + who
   const check = agent.credentialCheck
-  return { label, state: check?.state, title: [getT()('Model access: {describeCredential}', { describeCredential: describeCredential(cred) }), login?.orgName && getT()('Organization: {name}', { name: login.orgName }), check?.detail].filter(Boolean).join('\n') }
+  return { label, state: check?.state, title: [getT()('Model access: {describeCredential}', { describeCredential: describeCredential(cred) }), login?.orgName && getT()('Organization: {name}', { name: login.orgName }), serverText(check?.detail)].filter(Boolean).join('\n') }
 }

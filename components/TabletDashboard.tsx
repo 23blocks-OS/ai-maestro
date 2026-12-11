@@ -19,6 +19,7 @@ import { useHosts } from '@/hooks/useHosts'
 import { autoPickAgent, loadLastAgent, saveLastAgent } from '@/lib/last-agent'
 import versionInfo from '@/version.json'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface TabletDashboardProps {
   agents: Agent[]
@@ -138,7 +139,7 @@ export default function TabletDashboard({
 
         {error && (
           <div className="px-4 py-2 bg-red-900/20 border-t border-red-900/50">
-            <p className="text-xs text-red-400">{error}</p>
+            <p className="text-xs text-red-400">{serverText(error)}</p>
           </div>
         )}
       </header>

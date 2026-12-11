@@ -3,6 +3,7 @@
 import { X, Package, GitBranch, Brain, Layers } from 'lucide-react'
 import type { PluginSkillSelection } from '@/types/plugin-builder'
 import { getSkillKey } from './SkillPicker'
+import { useT } from '@/lib/i18n'
 
 interface PluginComposerProps {
   name: string
@@ -29,6 +30,7 @@ export default function PluginComposer({
   onIncludeHooksChange,
   onRemoveSkill,
 }: PluginComposerProps) {
+  const t = useT()
   // Group skills by type
   const coreSkills = skills.filter(s => s.type === 'core')
   const marketplaceSkills = skills.filter(s => s.type === 'marketplace')
@@ -37,12 +39,12 @@ export default function PluginComposer({
   return (
     <div className="flex flex-col h-full">
       <div className="p-4 border-b border-gray-800">
-        <h2 className="text-lg font-semibold text-white mb-3">Plugin Configuration</h2>
+        <h2 className="text-lg font-semibold text-white mb-3">{t('Plugin Configuration')}</h2>
 
         {/* Metadata form */}
         <div className="space-y-3">
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Plugin Name</label>
+            <label className="block text-xs text-gray-400 mb-1">{t('Plugin Name')}</label>
             <input
               type="text"
               value={name}
@@ -54,7 +56,7 @@ export default function PluginComposer({
 
           <div className="flex gap-3">
             <div className="flex-1">
-              <label className="block text-xs text-gray-400 mb-1">Version</label>
+              <label className="block text-xs text-gray-400 mb-1">{t('Version')}</label>
               <input
                 type="text"
                 value={version}
@@ -71,18 +73,18 @@ export default function PluginComposer({
                   onChange={(e) => onIncludeHooksChange(e.target.checked)}
                   className="rounded border-gray-600 bg-gray-800 text-cyan-500 focus:ring-cyan-500/30"
                 />
-                <span className="text-sm text-gray-300">Include hooks</span>
+                <span className="text-sm text-gray-300">{t('Include hooks')}</span>
               </label>
             </div>
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Description (optional)</label>
+            <label className="block text-xs text-gray-400 mb-1">{t('Description (optional)')}</label>
             <input
               type="text"
               value={description}
               onChange={(e) => onDescriptionChange(e.target.value)}
-              placeholder="A custom plugin for..."
+              placeholder={t('A custom plugin for...')}
               className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/30"
             />
           </div>
@@ -93,25 +95,25 @@ export default function PluginComposer({
       <div className="flex-1 overflow-y-auto p-4">
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">
-            Selected Skills
+            {t('Selected Skills')}
           </h3>
           <span className="text-xs text-gray-500">
-            {skills.length} skill{skills.length !== 1 ? 's' : ''}
+            {t.n(skills.length, '{n} skill', '{n} skills')}
           </span>
         </div>
 
         {skills.length === 0 ? (
           <div className="text-center py-8">
             <Layers className="w-8 h-8 text-gray-700 mx-auto mb-2" />
-            <p className="text-sm text-gray-500">No skills selected yet.</p>
-            <p className="text-xs text-gray-600 mt-1">Browse skills on the left to add them.</p>
+            <p className="text-sm text-gray-500">{t('No skills selected yet.')}</p>
+            <p className="text-xs text-gray-600 mt-1">{t('Browse skills on the left to add them.')}</p>
           </div>
         ) : (
           <div className="space-y-4">
             {/* Core Skills Group */}
             {coreSkills.length > 0 && (
               <SkillGroup
-                title="Core (AI Maestro)"
+                title={t('Core (AI Maestro)')}
                 icon={<Brain className="w-3.5 h-3.5" />}
                 color="cyan"
                 skills={coreSkills}
@@ -122,7 +124,7 @@ export default function PluginComposer({
             {/* Marketplace Skills Group */}
             {marketplaceSkills.length > 0 && (
               <SkillGroup
-                title="Marketplace"
+                title={t('Marketplace')}
                 icon={<Package className="w-3.5 h-3.5" />}
                 color="amber"
                 skills={marketplaceSkills}
@@ -133,7 +135,7 @@ export default function PluginComposer({
             {/* Repo Skills Group */}
             {repoSkills.length > 0 && (
               <SkillGroup
-                title="External Repos"
+                title={t('External Repos')}
                 icon={<GitBranch className="w-3.5 h-3.5" />}
                 color="emerald"
                 skills={repoSkills}
@@ -160,6 +162,7 @@ function SkillGroup({
   skills: PluginSkillSelection[]
   onRemove: (key: string) => void
 }) {
+  const t = useT()
   const colorClasses = {
     cyan: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20',
     amber: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
@@ -193,8 +196,8 @@ function SkillGroup({
               <button
                 onClick={() => onRemove(key)}
                 className="p-1 rounded-md text-gray-600 hover:text-red-400 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-all flex-shrink-0"
-                title="Remove skill"
-                aria-label={`Remove ${displayName}`}
+                title={t('Remove skill')}
+                aria-label={t('Remove {displayName}', { displayName })}
               >
                 <X className="w-3.5 h-3.5" />
               </button>

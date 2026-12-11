@@ -18,6 +18,7 @@ import ChatView from '@/components/ChatView'
 import ChatTerminalSwitch, { useChatOrTerminal } from '@/components/ChatTerminalSwitch'
 
 import '@xterm/xterm/css/xterm.css'
+import { useT } from '@/lib/i18n'
 
 // Activity states for the avatar
 type ActivityState = 'idle' | 'active' | 'thinking' | 'offline'
@@ -31,6 +32,7 @@ const BORDER_GLOW: Record<ActivityState, string> = {
 }
 
 function CompanionContent() {
+  const t = useT()
   const searchParams = useSearchParams()
   const agentParam = searchParams.get('agent')
   const { agents, onlineAgents, loading } = useAgents()
@@ -81,8 +83,8 @@ function CompanionContent() {
 
   // Display name helpers
   const displayName = activeAgent
-    ? activeAgent.label || activeAgent.name || 'Agent'
-    : 'Agent'
+    ? activeAgent.label || activeAgent.name || t('Agent')
+    : t('Agent')
 
   const isAvatarUrl = activeAgent?.avatar &&
     (activeAgent.avatar.startsWith('http://') || activeAgent.avatar.startsWith('https://') || activeAgent.avatar.startsWith('/'))
@@ -412,7 +414,7 @@ function CompanionContent() {
                   PRESENCE_STYLE[activeAgent ? presenceOf(activeAgent) : 'offline'].dot
                 }`} />
                 <span className={`text-xs drop-shadow-lg ${isOnline ? 'text-white/70' : 'text-white/40'}`}>
-                  {isOnline ? formatDuration(callDuration) : 'Offline'}
+                  {isOnline ? formatDuration(callDuration) : t('Offline')}
                 </span>
               </div>
             </div>
@@ -436,7 +438,7 @@ function CompanionContent() {
                   }
                 }}
                 className="w-12 h-12 rounded-full bg-red-500/80 backdrop-blur-md text-white flex items-center justify-center hover:bg-red-500 transition-all"
-                title="End call"
+                title={t('End call')}
               >
                 <PhoneOff className="w-4 h-4" />
               </button>
@@ -456,7 +458,7 @@ function CompanionContent() {
               className="bg-gray-900/95 backdrop-blur-md rounded-2xl p-4 max-w-sm w-full mx-3 border border-white/10"
               onClick={(e) => e.stopPropagation()}
             >
-              <h2 className="text-lg font-semibold text-white mb-3">Switch Agent</h2>
+              <h2 className="text-lg font-semibold text-white mb-3">{t('Switch Agent')}</h2>
               <div className="space-y-1.5 max-h-60 overflow-y-auto">
                 {onlineAgents.map((agent) => (
                   <button
@@ -488,7 +490,7 @@ function CompanionContent() {
                 onClick={() => setShowAgentDialog(false)}
                 className="mt-3 w-full px-3 py-2 bg-white/5 hover:bg-white/10 text-white/60 rounded-xl transition-colors text-sm"
               >
-                Cancel
+                {t('Cancel')}
               </button>
             </motion.div>
           </div>
@@ -583,7 +585,7 @@ function CompanionContent() {
                     transition={{ duration: 0.15 }}
                     className={`text-xs drop-shadow-lg ${isOnline ? 'text-white/70' : 'text-white/40'}`}
                   >
-                    {isOnline ? formatDuration(callDuration) : 'Offline'}
+                    {isOnline ? formatDuration(callDuration) : t('Offline')}
                   </motion.span>
                 </AnimatePresence>
               </div>
@@ -596,7 +598,7 @@ function CompanionContent() {
                 <button
                   onClick={openPopout}
                   className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center text-white/80 hover:text-white hover:bg-black/60 transition-all"
-                  title="Open in floating window"
+                  title={t('Open in floating window')}
                 >
                   <ExternalLink className="w-4 h-4" />
                 </button>
@@ -605,7 +607,7 @@ function CompanionContent() {
               <button
                 onClick={() => setShowAgentDialog(true)}
                 className="w-9 h-9 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center text-white/80 hover:text-white hover:bg-black/60 transition-all"
-                title="Switch agent"
+                title={t('Switch agent')}
               >
                 <UserCircle className="w-4 h-4" />
               </button>
@@ -625,7 +627,7 @@ function CompanionContent() {
             <button
               onClick={() => setShowAgentDialog(true)}
               className="w-14 h-14 rounded-full bg-red-500/80 backdrop-blur-md text-white flex items-center justify-center hover:bg-red-500 transition-all"
-              title="Switch agent"
+              title={t('Switch agent')}
             >
               <PhoneOff className="w-5 h-5" />
             </button>
@@ -637,12 +639,12 @@ function CompanionContent() {
           <div className="absolute inset-0 flex items-center justify-center bg-black/80 z-30">
             <div className="text-center">
               <UserCircle className="w-16 h-16 mx-auto mb-4 text-gray-600" />
-              <p className="text-lg text-white/60 mb-4">No agent selected</p>
+              <p className="text-lg text-white/60 mb-4">{t('No agent selected')}</p>
               <button
                 onClick={() => setShowAgentDialog(true)}
                 className="px-6 py-2.5 bg-green-500 hover:bg-green-400 text-white rounded-full font-medium transition-colors"
               >
-                Start a Call
+                {t('Start a Call')}
               </button>
             </div>
           </div>
@@ -677,7 +679,7 @@ function CompanionContent() {
             onClick={() => setShowAgentDialog(true)}
             className="text-xs px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white rounded-full transition-colors"
           >
-            Switch
+            {t('Switch')}
           </button>
         </div>
 
@@ -702,8 +704,8 @@ function CompanionContent() {
           <div className="absolute inset-0 flex items-center justify-center bg-room-bg">
             <div className="text-center text-gray-400">
               <WifiOff className="w-12 h-12 mx-auto mb-4 text-gray-600" />
-              <p className="text-lg mb-2">Agent is offline</p>
-              <p className="text-sm">Start the agent&apos;s tmux session to connect</p>
+              <p className="text-lg mb-2">{t('Agent is offline')}</p>
+              <p className="text-sm">{t("Start the agent's tmux session to connect")}</p>
             </div>
           </div>
         )}
@@ -711,12 +713,12 @@ function CompanionContent() {
           <div className="absolute inset-0 flex items-center justify-center bg-room-bg">
             <div className="text-center text-gray-400">
               <UserCircle className="w-12 h-12 mx-auto mb-4 text-gray-600" />
-              <p className="text-lg mb-2">No agent selected</p>
+              <p className="text-lg mb-2">{t('No agent selected')}</p>
               <button
                 onClick={() => setShowAgentDialog(true)}
                 className="text-sm px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors mt-2"
               >
-                Select Agent
+                {t('Select Agent')}
               </button>
             </div>
           </div>
@@ -736,17 +738,17 @@ function CompanionContent() {
             className="bg-gray-900/95 backdrop-blur-md rounded-2xl p-6 max-w-md w-full mx-4 border border-white/10"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="text-xl font-semibold text-white mb-4">Start a Call</h2>
+            <h2 className="text-xl font-semibold text-white mb-4">{t('Start a Call')}</h2>
 
             {loading ? (
               <div className="text-center py-8">
-                <p className="text-gray-400">Loading agents...</p>
+                <p className="text-gray-400">{t('Loading agents...')}</p>
               </div>
             ) : onlineAgents.length === 0 ? (
               <div className="text-center py-8">
-                <p className="text-gray-400 mb-4">No online agents found</p>
+                <p className="text-gray-400 mb-4">{t('No online agents found')}</p>
                 <p className="text-sm text-gray-500">
-                  Start an agent&apos;s tmux session to connect
+                  {t("Start an agent's tmux session to connect")}
                 </p>
               </div>
             ) : (
@@ -796,7 +798,7 @@ function CompanionContent() {
               onClick={() => setShowAgentDialog(false)}
               className="mt-4 w-full px-4 py-2.5 bg-white/5 hover:bg-white/10 text-white/60 rounded-xl transition-colors"
             >
-              Cancel
+              {t('Cancel')}
             </button>
           </motion.div>
         </div>
@@ -806,10 +808,11 @@ function CompanionContent() {
 }
 
 export default function CompanionPage() {
+  const t = useT()
   return (
     <Suspense fallback={
       <div className="fixed inset-0 bg-black flex items-center justify-center">
-        <div className="text-gray-400">Loading...</div>
+        <div className="text-gray-400">{t('Loading...')}</div>
       </div>
     }>
       <CompanionContent />

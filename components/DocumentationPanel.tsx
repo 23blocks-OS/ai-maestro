@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import React, { useEffect, useState, useCallback } from 'react'
 import {
   FileText,
@@ -543,7 +544,7 @@ export default function DocumentationPanel({ sessionName, agentId, workingDirect
       {error && (
         <div className="flex-shrink-0 mx-4 mt-4 p-3 bg-red-900/30 border border-red-800 rounded-lg flex items-center gap-2 text-red-400">
           <AlertCircle className="w-4 h-4" />
-          <span className="text-sm">{error}</span>
+          <span className="text-sm">{serverText(error)}</span>
           <button onClick={() => setError(null)} className="ml-auto">
             <X className="w-4 h-4" />
           </button>

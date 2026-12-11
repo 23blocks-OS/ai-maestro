@@ -7,6 +7,13 @@
 /* Another language than English is loading (lib/i18n/languages.ts) */
 html[data-language-wait] body { visibility: hidden; }
 
+/* Japanese: lines break between phrases; letter-spacing and italics are for Latin letters */
+body:lang(ja) { line-break: strict; word-break: auto-phrase; }
+[class*='tracking-wid']:lang(ja) { letter-spacing: normal; }
+.italic:lang(ja) { font-style: normal; }
+/* Korean: lines break between words */
+body:lang(ko) { word-break: keep-all; overflow-wrap: break-word; }
+
 /* ══ DESIGN SYSTEM ═══════════════════════════════════════════════════════════
    Colour lives here and nowhere else. Components reference a semantic role
    (bg-surface, text-ink, border-hairline) or a themed ramp step (bg-gray-800) —

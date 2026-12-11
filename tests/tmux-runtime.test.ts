@@ -257,6 +257,12 @@ describe('attachCommand', () => {
     expect(rt.attachCommand(`${S}__call`, { readOnly: true })).toEqual({ command: TMUX, args: ['attach-session', '-t', `=${S}__call:`, '-r'] })
   })
 
+  it('gives tmux a UTF-8 locale when the server has none, so Japanese is not shown as "_"', () => {
+    expect(rt.attachEnv({ PATH: '/bin' })).toEqual({ PATH: '/bin', LC_ALL: 'en_US.UTF-8' })
+    expect(rt.attachEnv({ LC_ALL: 'C', LANG: 'ja_JP.UTF-8' }).LC_ALL).toBe('en_US.UTF-8')
+    expect(rt.attachEnv({ LANG: 'ja_JP.utf8' })).toEqual({ LANG: 'ja_JP.utf8' })
+  })
+
   it('refuses a name that is not a session name', () => {
     expect(() => rt.attachCommand(EVIL)).toThrow(/Invalid tmux session name/)
   })

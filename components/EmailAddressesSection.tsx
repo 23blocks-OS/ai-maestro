@@ -8,6 +8,7 @@ import {
 import type { EmailAddress } from '@/types/agent'
 import EmailAddressDialog from './EmailAddressDialog'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface EmailAddressesSectionProps {
   agentId: string
@@ -158,7 +159,7 @@ export default function EmailAddressesSection({
           {error && (
             <div className="flex items-center gap-2 p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-300">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{error}</span>
+              <span>{serverText(error)}</span>
               <button
                 onClick={() => setError(null)}
                 className="ml-auto hover:text-red-200"

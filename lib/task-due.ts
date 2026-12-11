@@ -9,6 +9,8 @@
  * host. They are not looked up (most live on other hosts); they are shown as given.
  */
 
+import { getT } from '@/lib/i18n/languages'
+
 const DUE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 const OWNER_RE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,99}$/
 export const MAX_OWNERS = 10
@@ -91,11 +93,12 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 /** "due Oct 25", "due today", "overdue 2d" */
 export function dueLabel(due: string, today: string): string {
+  const t = getT()
   const s = dueState(due, today)
-  if (s.kind === 'overdue') return `overdue ${-s.days}d`
-  if (s.kind === 'today') return 'due today'
-  const [, m, d] = due.split('-').map(Number)
-  return `due ${MONTHS[m - 1]} ${d}`
+  if (s.kind === 'overdue') return t('overdue {n}d', { n: -s.days })
+  if (s.kind === 'today') return t('due today')
+  const [y, m, d] = due.split('-').map(Number)
+  return t('due {date}', { date: t.lang === 'en' ? `${MONTHS[m - 1]} ${d}` : new Date(y, m - 1, d).toLocaleDateString(t.locale(), { month: 'short', day: 'numeric' }) })
 }
 
 /** Sort order for a quadrant: dated cards first by earliest due, undated after (0 = keep the current order) */

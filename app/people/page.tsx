@@ -1,5 +1,6 @@
 'use client'
 
+import { serverText } from '@/lib/server-text'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, Mic, Pencil, Phone, Plus, Search, Smartphone, UserRoundX } from 'lucide-react'
 import Header from '@/components/Header'
@@ -9,6 +10,7 @@ import Footer from '@/components/Footer'
 import { wouldLoop } from '@/lib/agent-manager'
 import { computeHash } from '@/lib/hash-utils'
 import { useVoiceHosts, VoiceStatus, VoiceEnrollPanel } from '@/components/VoiceEnrollment'
+import { useT } from '@/lib/i18n'
 
 type Form = { displayName: string; title: string; role: string; email: string; phone: string; orgs: string; managerPersonId: string }
 const EMPTY: Form = { displayName: '', title: '', role: '', email: '', phone: '', orgs: '', managerPersonId: '' }
@@ -42,6 +44,7 @@ function Avatar({ person, size = 'sm' }: { person: MeshPerson; size?: 'sm' | 'lg
  * are policy in a trusted network, not a security boundary.
  */
 export default function PeoplePage() {
+  const t = useT()
   const { hosts } = useHosts()
   const [showInactive, setShowInactive] = useState(false)
   const { people, online, devices, unreachable, loading, refresh } = usePeople(hosts, showInactive)
@@ -54,7 +57,7 @@ export default function PeoplePage() {
   const [error, setError] = useState<string | null>(null)
 
   const voiceKnown = (p: MeshPerson) => voiceHosts.some(h => h.voiceprints.some(v => v.personId === p.id))
-  const nameOf = (id?: string) => (id ? people.find(x => x.id === id)?.displayName ?? 'Someone on another host' : null)
+  const nameOf = (id?: string) => (id ? people.find(x => x.id === id)?.displayName ?? t('Someone on another host') : null)
   const phoneName = (d: MeshDevice) => d.deviceName || d.platform || d.deviceId.slice(0, 8)
   const pendingKeys = devices.filter(d => d.key?.status === 'pending')
 
@@ -81,7 +84,7 @@ export default function PeoplePage() {
   const call = async (base: string, path: string, method: string, body?: unknown) => {
     const res = await fetch(`${base}/api/people${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.message || `Failed (${res.status})`)
+    if (!res.ok) throw new Error(data.message || t('Failed ({status})', { status: res.status }))
     return data
   }
 
@@ -93,7 +96,7 @@ export default function PeoplePage() {
     // People can be stored on different hosts, so only this page sees the whole chain: refuse a loop here
     const managerOf = (id: string) => people.find(x => x.id === id)?.managerPersonId
     if (editing && form.managerPersonId && wouldLoop(editing.id, form.managerPersonId, managerOf)) {
-      setError('That would make a loop: that person already reports to this one, directly or through others')
+      setError(t('That would make a loop: that person already reports to this one, directly or through others'))
       return
     }
     const body = {
@@ -132,7 +135,7 @@ export default function PeoplePage() {
       const res = await fetch(`${d.hostBase}/api/people-devices/${d.deviceId}/key/${action}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keyId: d.key.keyId }),
       })
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || `Could not ${action} the key (${res.status})`)
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || action === 'approve' ? t('Could not approve the key ({status})', { status: res.status }) : t('Could not revoke the key ({status})', { status: res.status }))
       await refresh()
     } catch (e) {
       setError((e as Error).message)
@@ -146,23 +149,25 @@ export default function PeoplePage() {
   const editor = form && (
     <form className="space-y-4" onSubmit={e => { e.preventDefault(); save() }}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-xs text-gray-400 sm:col-span-2">Name<input value={form.displayName} autoFocus required onChange={e => setForm({ ...form, displayName: e.target.value })} className={field} /></label>
-        <label className="text-xs text-gray-400">Title<input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} className={field} /></label>
-        <label className="text-xs text-gray-400">Role<input value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} className={field} /></label>
-        <label className="text-xs text-gray-400">Email<input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className={field} /></label>
-        <label className="text-xs text-gray-400">Phone<input value={form.phone} placeholder="+34600111222" onChange={e => setForm({ ...form, phone: e.target.value })} className={field} /></label>
-        <label className="text-xs text-gray-400">Organizations<input value={form.orgs} placeholder="acme, acme-labs" onChange={e => setForm({ ...form, orgs: e.target.value })} className={field} /></label>
-        <label className="text-xs text-gray-400">Reports to
+        <label className="text-xs text-gray-400 sm:col-span-2">{t('Name')}<input value={form.displayName} autoFocus required onChange={e => setForm({ ...form, displayName: e.target.value })} className={field} /></label>
+        <label className="text-xs text-gray-400">{t('Title')}<input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} className={field} /></label>
+        <label className="text-xs text-gray-400">{t('Role')}<input value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} className={field} /></label>
+        <label className="text-xs text-gray-400">{t('Email')}<input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className={field} /></label>
+        <label className="text-xs text-gray-400">{t('Phone')}<input value={form.phone} placeholder="+34600111222" onChange={e => setForm({ ...form, phone: e.target.value })} className={field} /></label>
+        <label className="text-xs text-gray-400">{t('Organizations')}<input value={form.orgs} placeholder="acme, acme-labs" onChange={e => setForm({ ...form, orgs: e.target.value })} className={field} /></label>
+        <label className="text-xs text-gray-400">{t('Reports to')}
           <select value={form.managerPersonId} onChange={e => setForm({ ...form, managerPersonId: e.target.value })} className={field}>
-            <option value="">No one</option>
+            <option value="">{t('No one')}</option>
             {people.filter(x => x.active && (adding || x.id !== person?.id)).map(x => <option key={keyOf(x)} value={x.id}>{x.displayName}</option>)}
           </select>
         </label>
       </div>
-      <p className="text-[11px] text-gray-500">Separate organizations with commas. {adding ? 'The person is stored on this host.' : `Stored on ${person?.hostName}.`} The phone number is kept for a later phone integration; nothing calls it today.</p>
+      <p className="text-[11px] text-gray-500">{adding
+        ? t('Separate organizations with commas. The person is stored on this host. The phone number is kept for a later phone integration; nothing calls it today.')
+        : t('Separate organizations with commas. Stored on {hostName}. The phone number is kept for a later phone integration; nothing calls it today.', { hostName: person?.hostName })}</p>
       <div className="flex gap-2">
-        <button type="submit" disabled={!form.displayName.trim()} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-violet-600 text-white text-xs hover:bg-violet-700 disabled:opacity-40"><Check className="w-3.5 h-3.5" /> {adding ? 'Add person' : 'Save'}</button>
-        <button type="button" onClick={() => { setForm(null); setAdding(false); setError(null) }} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">Cancel</button>
+        <button type="submit" disabled={!form.displayName.trim()} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-violet-600 text-white text-xs hover:bg-violet-700 disabled:opacity-40"><Check className="w-3.5 h-3.5" /> {adding ? t('Add person') : t('Save')}</button>
+        <button type="button" onClick={() => { setForm(null); setAdding(false); setError(null) }} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">{t('Cancel')}</button>
       </div>
     </form>
   )
@@ -173,7 +178,7 @@ export default function PeoplePage() {
 
       {unreachable.length > 0 && (
         <div className="px-4 py-2 text-xs text-amber-200 bg-amber-500/10 border-b border-amber-500/20" role="status">
-          Could not reach {unreachable.join(', ')}: the people stored there are missing from this list.
+          {t('Could not reach {unreachable}: the people stored there are missing from this list.', { unreachable: unreachable.join(', ') })}
         </div>
       )}
 
@@ -181,45 +186,45 @@ export default function PeoplePage() {
         <aside className={`${detailOpen ? 'hidden md:flex' : 'flex'} w-full md:w-80 lg:w-96 flex-shrink-0 flex-col border-r border-gray-800 min-h-0`}>
           <div className="px-4 pt-4 pb-3 space-y-3 border-b border-gray-800">
             <div className="flex items-baseline gap-2">
-              <h1 className="text-base font-semibold">People</h1>
-              <span className="text-xs text-gray-500">{people.filter(p => p.active).length} active</span>
+              <h1 className="text-base font-semibold">{t('People')}</h1>
+              <span className="text-xs text-gray-500">{t.n(people.filter(p => p.active).length, '{n} active', '{n} active')}</span>
               <button
                 onClick={() => { choose(null); setAdding(true); setForm(EMPTY) }}
                 className="ml-auto self-center flex items-center gap-1 whitespace-nowrap text-xs px-2.5 py-1.5 rounded-md bg-violet-600 text-white hover:bg-violet-700"
               >
-                <Plus className="w-3.5 h-3.5" /> Add person
+                <Plus className="w-3.5 h-3.5" />{' '}{t('Add person')}
               </button>
             </div>
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" />
               <input
-                value={query} onChange={e => setQuery(e.target.value)} placeholder="Search by name, title or organization" aria-label="Search people"
+                value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Search by name, title or organization')} aria-label={t('Search people')}
                 className="w-full text-sm bg-gray-900 border border-gray-800 rounded-md pl-8 pr-2.5 py-1.5 placeholder:text-gray-600 focus:outline-none focus:border-violet-500"
               />
             </div>
             <label className="flex items-center gap-2 text-xs text-gray-400">
-              <input type="checkbox" checked={showInactive} onChange={e => setShowInactive(e.target.checked)} /> Show deactivated people
+              <input type="checkbox" checked={showInactive} onChange={e => setShowInactive(e.target.checked)} />{' '}{t('Show deactivated people')}
             </label>
           </div>
 
           {pendingKeys.length > 0 && (
             <div className="mx-3 mt-3 rounded-md border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-xs text-violet-100" data-testid="pending-keys">
-              <div className="font-medium mb-1.5">{pendingKeys.length === 1 ? 'A phone is' : `${pendingKeys.length} phones are`} waiting for your approval</div>
+              <div className="font-medium mb-1.5">{t.n(pendingKeys.length, 'A phone is waiting for your approval', '{n} phones are waiting for your approval')}</div>
               <div className="space-y-1.5">
                 {pendingKeys.map(d => (
                   <div key={`${d.hostName}:${d.deviceId}`} className="flex items-center gap-2">
                     <Smartphone className="w-3.5 h-3.5 text-violet-300 flex-shrink-0" />
-                    <span className="min-w-0 truncate">{phoneName(d)} for {people.find(p => p.id === d.personId)?.displayName ?? d.personName ?? d.personId}</span>
-                    <button onClick={() => setKey(d, 'approve')} className="ml-auto px-2 py-0.5 rounded bg-violet-600 text-white hover:bg-violet-700">Approve</button>
-                    <button onClick={() => setKey(d, 'revoke')} className="px-2 py-0.5 rounded bg-gray-800 text-gray-300 hover:bg-gray-700">Reject</button>
+                    <span className="min-w-0 truncate">{t('{phoneName} for {displayName}', { phoneName: phoneName(d), displayName: people.find(p => p.id === d.personId)?.displayName ?? d.personName ?? d.personId })}</span>
+                    <button onClick={() => setKey(d, 'approve')} className="ml-auto px-2 py-0.5 rounded bg-violet-600 text-white hover:bg-violet-700">{t('Approve')}</button>
+                    <button onClick={() => setKey(d, 'revoke')} className="px-2 py-0.5 rounded bg-gray-800 text-gray-300 hover:bg-gray-700">{t('Reject')}</button>
                   </div>
                 ))}
               </div>
-              <p className="mt-1.5 text-[11px] text-violet-200/70">Once approved, the person can send verified messages to agents from that phone.</p>
+              <p className="mt-1.5 text-[11px] text-violet-200/70">{t('Once approved, the person can send verified messages to agents from that phone.')}</p>
             </div>
           )}
 
-          <ul className="flex-1 overflow-y-auto py-2" aria-label="People">
+          <ul className="flex-1 overflow-y-auto py-2" aria-label={t('People')}>
             {shown.map(p => {
               const isOn = online.has(p.id)
               const isSel = selected === keyOf(p)
@@ -232,20 +237,20 @@ export default function PeoplePage() {
                   >
                     <span className="relative">
                       <Avatar person={p} />
-                      <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-gray-950 ${isOn ? 'bg-emerald-400' : 'bg-gray-600'}`} title={isOn ? 'App connected' : 'App not connected'} />
+                      <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-gray-950 ${isOn ? 'bg-emerald-400' : 'bg-gray-600'}`} title={isOn ? t('App connected') : t('App not connected')} />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm text-gray-100 truncate">{p.displayName}</span>
-                      <span className="block text-xs text-gray-500 truncate">{!p.active ? 'Deactivated' : [p.title, p.role].filter(Boolean).join(', ') || (p.orgs?.length ? p.orgs.join(', ') : 'No title')}</span>
+                      <span className="block text-xs text-gray-500 truncate">{!p.active ? t('Deactivated') : [p.title, p.role].filter(Boolean).join(', ') || (p.orgs?.length ? p.orgs.join(', ') : t('No title'))}</span>
                     </span>
-                    {voiceKnown(p) && <Mic className="w-3.5 h-3.5 text-violet-300 flex-shrink-0" aria-label="Known by voice" />}
+                    {voiceKnown(p) && <Mic className="w-3.5 h-3.5 text-violet-300 flex-shrink-0" aria-label={t('Known by voice')} />}
                   </button>
                 </li>
               )
             })}
             {shown.length === 0 && (
               <li className="px-4 py-10 text-center text-sm text-gray-500">
-                {loading ? 'Loading people…' : query ? `No one matches "${query}".` : 'No people yet. Add the people who work with your agents.'}
+                {loading ? t('Loading people…') : query ? t('No one matches "{query}".', { query }) : t('No people yet. Add the people who work with your agents.')}
               </li>
             )}
           </ul>
@@ -254,18 +259,18 @@ export default function PeoplePage() {
         <section className={`${detailOpen ? 'flex' : 'hidden md:flex'} flex-1 min-w-0 flex-col overflow-y-auto`}>
           {!detailOpen && (
             <div className="m-auto max-w-sm text-center px-6 text-sm text-gray-500">
-              Pick a person to see how they work with your agents: their organizations, their phones, and whether agents know their voice.
+              {t('Pick a person to see how they work with your agents: their organizations, their phones, and whether agents know their voice.')}
             </div>
           )}
 
           {detailOpen && (
             <div className="w-full max-w-2xl mx-auto px-4 sm:px-8 py-6 space-y-6">
-              <button onClick={() => choose(null)} className="md:hidden flex items-center gap-1 text-xs text-gray-400 hover:text-gray-200"><ArrowLeft className="w-3.5 h-3.5" /> People</button>
-              {error && <div className="rounded-md bg-red-500/10 border border-red-500/30 px-3 py-2 text-xs text-red-200" role="alert">{error}</div>}
+              <button onClick={() => choose(null)} className="md:hidden flex items-center gap-1 text-xs text-gray-400 hover:text-gray-200"><ArrowLeft className="w-3.5 h-3.5" />{' '}{t('People')}</button>
+              {error && <div className="rounded-md bg-red-500/10 border border-red-500/30 px-3 py-2 text-xs text-red-200" role="alert">{serverText(error)}</div>}
 
               {adding && (
                 <>
-                  <h2 className="text-lg font-semibold">Add a person</h2>
+                  <h2 className="text-lg font-semibold">{t('Add a person')}</h2>
                   {editor}
                 </>
               )}
@@ -276,21 +281,21 @@ export default function PeoplePage() {
                     <Avatar person={person} size="lg" />
                     <div className="min-w-0 flex-1">
                       <h2 className="text-lg font-semibold leading-tight">{person.displayName}</h2>
-                      <p className="text-sm text-gray-400">{[person.title, person.role].filter(Boolean).join(', ') || 'No title'}</p>
+                      <p className="text-sm text-gray-400">{[person.title, person.role].filter(Boolean).join(', ') || t('No title')}</p>
                       <p className="mt-1 text-xs text-gray-500">
-                        {online.has(person.id) ? <span className="text-emerald-400">App connected via {online.get(person.id)!.join(', ')}</span> : 'App not connected'}
-                        {!person.active && <span className="ml-2 text-amber-300">Deactivated</span>}
+                        {online.has(person.id) ? <span className="text-emerald-400">{t('App connected via {x}', { x: online.get(person.id)!.join(', ') })}</span> : t('App not connected')}
+                        {!person.active && <span className="ml-2 text-amber-300">{t('Deactivated')}</span>}
                       </p>
                     </div>
                     {!form && (
                       <div className="flex gap-1">
                         {person.active ? (
                           <>
-                            <button onClick={() => { setError(null); setEnrolling(false); setForm(formOf(person)) }} className="p-2 rounded-md text-gray-400 hover:text-gray-100 hover:bg-gray-800" title="Edit" aria-label="Edit"><Pencil className="w-4 h-4" /></button>
-                            <button onClick={() => setActive(person, false)} className="p-2 rounded-md text-gray-400 hover:text-red-300 hover:bg-gray-800" title="Deactivate: hidden from calls and meetings, kept on record" aria-label="Deactivate"><UserRoundX className="w-4 h-4" /></button>
+                            <button onClick={() => { setError(null); setEnrolling(false); setForm(formOf(person)) }} className="p-2 rounded-md text-gray-400 hover:text-gray-100 hover:bg-gray-800" title={t('Edit')} aria-label={t('Edit')}><Pencil className="w-4 h-4" /></button>
+                            <button onClick={() => setActive(person, false)} className="p-2 rounded-md text-gray-400 hover:text-red-300 hover:bg-gray-800" title={t('Deactivate: hidden from calls and meetings, kept on record')} aria-label={t('Deactivate')}><UserRoundX className="w-4 h-4" /></button>
                           </>
                         ) : (
-                          <button onClick={() => setActive(person, true)} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-200 text-xs hover:bg-gray-700">Reactivate</button>
+                          <button onClick={() => setActive(person, true)} className="px-3 py-1.5 rounded-md bg-gray-800 text-gray-200 text-xs hover:bg-gray-700">{t('Reactivate')}</button>
                         )}
                       </div>
                     )}
@@ -298,47 +303,47 @@ export default function PeoplePage() {
 
                   {form ? editor : (
                     <>
-                      <Block title="Voice">
+                      <Block title={t('Voice')}>
                         {enrolling
                           ? <VoiceEnrollPanel person={person} voiceHosts={voiceHosts} onClose={() => { setEnrolling(false); reloadVoice() }} />
                           : <VoiceStatus person={person} voiceHosts={voiceHosts} onEnroll={() => setEnrolling(true)} onChanged={reloadVoice} />}
                       </Block>
 
-                      <Block title="Contact">
-                        <Row label="Email" value={person.email} />
-                        <Row label="Phone" value={person.phone} icon={<Phone className="w-3 h-3" />} />
+                      <Block title={t('Contact')}>
+                        <Row label={t('Email')} value={person.email} />
+                        <Row label={t('Phone')} value={person.phone} icon={<Phone className="w-3 h-3" />} />
                       </Block>
 
-                      <Block title="Organization">
-                        <Row label="Reports to" value={nameOf(person.managerPersonId)} />
-                        <Row label="Direct reports" value={people.filter(x => x.managerPersonId === person.id).map(x => x.displayName).join(', ')} />
+                      <Block title={t('Organization')}>
+                        <Row label={t('Reports to')} value={nameOf(person.managerPersonId)} />
+                        <Row label={t('Direct reports')} value={people.filter(x => x.managerPersonId === person.id).map(x => x.displayName).join(', ')} />
                         <div className="flex gap-3 text-sm">
-                          <span className="w-28 flex-shrink-0 text-gray-500">Organizations</span>
+                          <span className="w-28 flex-shrink-0 text-gray-500">{t('Organizations')}</span>
                           <span className="flex flex-wrap gap-1.5">
                             {person.orgs?.length
                               ? person.orgs.map(o => <span key={o} className="px-2 py-0.5 rounded-full bg-gray-800 text-xs text-gray-300">{o}</span>)
-                              : <span className="text-gray-600">None</span>}
+                              : <span className="text-gray-600">{t('None')}</span>}
                           </span>
                         </div>
-                        <Row label="Stored on" value={person.hostName} />
+                        <Row label={t('Stored on')} value={person.hostName} />
                       </Block>
 
-                      <Block title="Phones">
-                        {theirPhones.length === 0 && <p className="text-xs text-gray-500">No phone is paired. The person pairs one from the AI Maestro app.</p>}
+                      <Block title={t('Phones')}>
+                        {theirPhones.length === 0 && <p className="text-xs text-gray-500">{t('No phone is paired. The person pairs one from the AI Maestro app.')}</p>}
                         {theirPhones.map(d => (
                           <div key={`${d.hostName}:${d.deviceId}`} className="flex items-center gap-2 text-sm">
                             <Smartphone className="w-3.5 h-3.5 text-gray-500" />
                             <span className="text-gray-200">{phoneName(d)}</span>
-                            <span className="text-xs text-gray-500">via {d.hostName}</span>
-                            {d.key?.status === 'active' && <span className="text-xs text-emerald-400">signs messages</span>}
+                            <span className="text-xs text-gray-500">{t('via {hostName}', { hostName: d.hostName })}</span>
+                            {d.key?.status === 'active' && <span className="text-xs text-emerald-400">{t('signs messages')}</span>}
                             {d.key?.status === 'pending' && (
                               <>
-                                <button onClick={() => setKey(d, 'approve')} className="ml-auto px-2 py-0.5 rounded bg-violet-600 text-white text-xs hover:bg-violet-700">Approve</button>
-                                <button onClick={() => setKey(d, 'revoke')} className="px-2 py-0.5 rounded bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">Reject</button>
+                                <button onClick={() => setKey(d, 'approve')} className="ml-auto px-2 py-0.5 rounded bg-violet-600 text-white text-xs hover:bg-violet-700">{t('Approve')}</button>
+                                <button onClick={() => setKey(d, 'revoke')} className="px-2 py-0.5 rounded bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">{t('Reject')}</button>
                               </>
                             )}
                             {d.key?.status === 'active' && (
-                              <button onClick={() => setKey(d, 'revoke')} className="ml-auto text-xs text-gray-500 hover:text-red-300" title="For a lost or retired phone">Revoke key</button>
+                              <button onClick={() => setKey(d, 'revoke')} className="ml-auto text-xs text-gray-500 hover:text-red-300" title={t('For a lost or retired phone')}>{t('Revoke key')}</button>
                             )}
                           </div>
                         ))}
@@ -366,10 +371,11 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
 }
 
 function Row({ label, value, icon }: { label: string; value?: string | null; icon?: React.ReactNode }) {
+  const t = useT()
   return (
     <div className="flex gap-3 text-sm">
       <span className="w-28 flex-shrink-0 text-gray-500">{label}</span>
-      <span className={`min-w-0 break-words flex items-center gap-1.5 ${value ? 'text-gray-200' : 'text-gray-600'}`}>{value ? <>{icon}{value}</> : 'None'}</span>
+      <span className={`min-w-0 break-words flex items-center gap-1.5 ${value ? 'text-gray-200' : 'text-gray-600'}`}>{value ? <>{icon}{value}</> : t('None||field')}</span>
     </div>
   )
 }

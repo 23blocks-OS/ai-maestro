@@ -10,6 +10,7 @@ import { AudioLines } from 'lucide-react'
 import { useHosts } from '@/hooks/useHosts'
 import { useVoiceHosts } from '@/components/VoiceEnrollment'
 import { useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 export default function VoiceSection() {
   const t = useT()
@@ -58,7 +59,7 @@ export default function VoiceSection() {
           <div className="flex items-center gap-2">
             <button onClick={() => save(text)} disabled={!text.trim() || text === picked.consentText} className="text-xs px-3 py-1 rounded bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-50">{t('Save')}</button>
             <button onClick={() => save('')} className="text-xs px-3 py-1 rounded bg-gray-800 text-gray-300 hover:bg-gray-700">{t('Restore the default')}</button>
-            {note && <span className="text-xs text-gray-400">{note}</span>}
+            {note && <span className="text-xs text-gray-400">{serverText(note)}</span>}
           </div>
           <div className="text-xs text-gray-500">{t.n(picked.voiceprints.length, '{n} person is enrolled on {hostName}.', '{n} people are enrolled on {hostName}.', { hostName: picked.hostName })}</div>
         </div>

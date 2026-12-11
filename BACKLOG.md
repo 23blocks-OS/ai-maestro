@@ -160,6 +160,9 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F145** — [Where canvas pages live: in the agent's data, optionally published to its repository](./backlog/F145-canvas-pages-live-with-the-agent.md) — `Done` (spec: docs/SPEC-CANVAS.md) (today not in the repo; check they survive a move)
 - **F146** — [Canvas apps: pages that link to each other, with the agent behind them](./backlog/F146-canvas-apps-linked-pages.md) — `Todo` (spec: docs/SPEC-CANVAS.md) (AAP proposal first)
 - **F147** — [Antigravity CLI (`agy`) as a first-class agent program](./backlog/F147-antigravity-cli-support.md) — `Todo` (Gemini CLI no longer serves personal accounts; needs a Google login to test)
+- **F148** — [Task stages that stop for a person at set points](./backlog/F148-stages-with-approval-points.md) — `Todo` (first of the three; builds on F141 and F118)
+- **F149** — [Scores for finished work, by a second agent](./backlog/F149-score-finished-work.md) — `Todo` (after F139 is in use)
+- **F150** — [A whole team from one repository](./backlog/F150-team-from-a-repository.md) — `Todo` (last of the three; extends F133)
 
 ## Bugs
 
@@ -219,6 +222,9 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B055** — [A message notice is typed into the line a person is writing](./backlog/B055-notice-typed-into-a-persons-line.md) — `Completed` (docs/DESIGN-TYPING-GUARD.md)
 - **B056** — [A background task holds an agent's messages back](./backlog/B056-background-task-holds-messages.md) — `Completed`
 - **B057** — [A long message loses its start](./backlog/B057-long-message-loses-its-start.md) — `Completed`
+- **B058** — [A remote agent's terminal does not know its size](./backlog/B058-remote-agent-terminal-size.md) — `Completed`
+- **B059** — [A remote agent's status never reaches AI Maestro](./backlog/B059-remote-agent-status.md) — `Completed`
+- **B060** — [A remote agent shows offline for a minute after a wake](./backlog/B060-first-heartbeat-retry.md) — `Completed`
 
 ## Unfiled
 

@@ -10,7 +10,7 @@
 
 Every agent gets a role, memory, an inbox and a schedule. Agents and people message each other, hand off work and ask for approval, across all your computers and from your phone. Works with Claude Code, Codex, Grok Build and any terminal agent.
 
-[![Version](https://img.shields.io/badge/version-0.107.90-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
+[![Version](https://img.shields.io/badge/version-0.107.91-blue)](https://github.com/23blocks-OS/ai-maestro/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](https://github.com/23blocks-OS/ai-maestro)
 [![License](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/23blocks-OS/ai-maestro?style=social)](https://github.com/23blocks-OS/ai-maestro)
@@ -113,7 +113,7 @@ curl -fsSL aimaestro.sh/install | bash
 This installs everything you need:
 - AI Maestro dashboard and service
 - Agent messaging system (AMP)
-- The AI Maestro plugin for Claude Code: [14 skills](#skills) and their CLI scripts, plus the `aim-secret` and `safe-psql` helpers
+- The AI Maestro plugin for Claude Code: [17 skills](#skills) and their CLI scripts, plus the `aim-secret` and `safe-psql` helpers
 
 **Time:** 5-10 minutes · **Requires:** Node.js 24, tmux, and **4 GB of RAM** to build (or 2 GB plus swap; once built it runs in a few hundred MB) · *Optional:* Claude Code 2.1.287+ for the [inbox mod](docs/CLAUDE-CODE-MODS.md)
 
@@ -172,7 +172,7 @@ Every feature was born from running a real AI-first organization. We built them 
 
 *I had 35 terminals and couldn't tell which was which.*
 
-See and manage all your AI agents in one place. Create agents from the UI with a guided wizard, organize them with smart naming (`project-backend-api` becomes a 3-level tree with auto-coloring), and switch between any agent with a click. Four deployment modes: **tmux** (local), **Docker** (containerized), **AWS EC2** (dedicated instance), and **AWS ECS Fargate** (serverless). Auto-discovers tmux sessions, Docker containers, cloud deployments, and standalone agents.
+See and manage all your AI agents in one place. Create agents from the UI with a guided wizard, organize them with smart naming (`project-backend-api` becomes a 3-level tree with auto-coloring), and switch between any agent with a click. Deployment modes: **tmux** (local) and **Docker** (containerized). **AWS EC2** and **AWS ECS Fargate** are off for now (see below). Auto-discovers tmux sessions, Docker containers, cloud deployments, and standalone agents.
 
 ### Any Machine
 
@@ -265,7 +265,7 @@ One caveat worth stating plainly: **true lip-sync — mouth movement driven by t
 
 *One agent on my laptop. Another on EC2. A third on Fargate. All in the same dashboard.*
 
-Four ways to run agents, each for a different need:
+Four ways to run agents, each for a different need. The two AWS ways are off for now:
 
 | Mode | What | Best For |
 |------|------|----------|
@@ -273,6 +273,8 @@ Four ways to run agents, each for a different need:
 | **Docker** | Containerized agents with resource limits | Isolation, reproducibility, multi-project |
 | **AWS EC2** | Dedicated Graviton instance with native install, Nginx + SSL | Always-on agents, SSH access, persistent workloads |
 | **AWS ECS Fargate** | Serverless containers, auto-built Docker image | Burst scaling, zero maintenance, pay-per-use |
+
+> **AWS is off for now.** Since 0.107.84, EC2 and ECS deploys are disabled until a follow-up gives each agent its own token. The API still accepts a request, but the agent it makes cannot work. The AWS text below stays for when they return. See the [changelog](CHANGELOG.md).
 
 Cloud agents are Terraform-managed. EC2 installs Node.js, tmux, and AI CLIs directly on ARM64 hardware (no Docker overhead). ECS auto-builds your Docker image, pushes to ECR, and runs on Fargate. Both deploy with one command from the dashboard or CLI.
 
@@ -328,7 +330,7 @@ AI Maestro is the stage. Pick personalities, give them skills, and run them from
 
 ## Skills
 
-The AI Maestro plugin (version 1.18.0) carries 14 skills in the open [Agent Skills Standard](https://agentskills.io/specification) format. An agent loads a skill when its description matches the task.
+The AI Maestro plugin carries 17 skills in the open [Agent Skills Standard](https://agentskills.io/specification) format. An agent loads a skill when its description matches the task.
 
 | Skill | What it does | Source |
 |---|---|---|
@@ -343,9 +345,12 @@ The AI Maestro plugin (version 1.18.0) carries 14 skills in the open [Agent Skil
 | `agent-identity` | Sign in with an Ed25519 identity and OAuth 2.0 tokens (AID) | [agentmessaging/agent-identity](https://github.com/agentmessaging/agent-identity) |
 | `agent-actions` | Interactive pages in the dashboard and their actions (AAP) | [agentmessaging/agent-actions](https://github.com/agentmessaging/agent-actions) |
 | `agent-files` | Share files across hosts through an AFP space | [agentmessaging/agent-files](https://github.com/agentmessaging/agent-files) |
+| `agent-devices` | Use the agent's own real devices: look, listen, show and speak through them (ADP) | [agentmessaging/agent-device-protocol](https://github.com/agentmessaging/agent-device-protocol) |
+| `call-a-person` | Ring a person's phone through the AI Maestro app when a person must act now | [plugin builder](https://github.com/23blocks-OS/ai-maestro-plugins) |
 | `agentic-sql` | Read-only SQL against real databases through `safe-psql`; changes data only through `safe-psql-write`, after a person approves each change | [23blocks-OS/agentic-sql](https://github.com/23blocks-OS/agentic-sql) |
 | `agentic-support` | Numbered support cases with a written trail, and runbooks | [23blocks-OS/agentic-support](https://github.com/23blocks-OS/agentic-support) |
 | `agentic-seo` | SEO audit and implementation for websites | [23blocks-OS/agentic-seo](https://github.com/23blocks-OS/agentic-seo) |
+| `agentic-verify` | Check that a finished task really meets its goal, with an independent checker | [23blocks-OS/agentic-verify](https://github.com/23blocks-OS/agentic-verify) |
 
 The installer and updater set up the helpers the skills need (`aim-secret`, `safe-psql`). To add only the plugin to Claude Code:
 
@@ -418,7 +423,7 @@ The documentation site is **[aimaestro.sh](https://aimaestro.sh)** (install and 
 
 **Going deeper:**
 - [Multi-Machine Setup](./docs/SETUP-TUTORIAL.md) · [Network Access](./docs/NETWORK-ACCESS.md) · [Access modes](./docs/ACCESS-MODES.md) — private network, access token, company sign-in
-- [Cloud Deployment (AWS)](https://aimaestro.sh/cloud-aws.html) · [Docker Agents](https://aimaestro.sh/docker-local.html)
+- [Cloud Deployment (AWS, off for now)](https://aimaestro.sh/cloud-aws.html) · [Docker Agents](https://aimaestro.sh/docker-local.html)
 - [Agent Messaging Guide](./docs/AGENT-MESSAGING-GUIDE.md) · [Architecture](./docs/AGENT-COMMUNICATION-ARCHITECTURE.md)
 - [Chat Architecture](./docs/CHAT-ARCHITECTURE.md) — how messages reach an agent, and how questions come back
 - [Intelligence Guide](./docs/AGENT-INTELLIGENCE.md) · [Code Graph](./docs/images/code_graph01.png) · [Long-term memory](./docs/LONG-TERM-MEMORY.md)

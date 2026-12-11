@@ -118,6 +118,7 @@ code,kbd{font-family:var(--mono);font-size:.9em}
   .nav-toggle{all:unset;cursor:pointer;margin-left:auto;width:44px;height:44px;display:grid;place-items:center}
   .nav-toggle span{display:block;width:22px;height:9px;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);transition:transform var(--t-ui) var(--ease)}
   .nav.open .nav-toggle span{transform:scaleX(.7)}
+  .nav-toggle:focus-visible{outline:2px solid var(--brass);outline-offset:-2px;border-radius:var(--radius)}
 }
 
 /* buttons */
@@ -133,9 +134,9 @@ code,kbd{font-family:var(--mono);font-size:.9em}
 /* the command: the signature component of both sites */
 .cmd{display:flex;align-items:center;gap:16px;min-width:0;max-width:560px;background:var(--sheet);
   border:1px solid var(--hairline);border-radius:var(--radius-lg);padding:6px 6px 6px 20px}
-.cmd code{flex:1;min-width:0;font:400 var(--t-code)/1.4 var(--mono);color:var(--ink);white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.cmd code{flex:1;min-width:0;font:400 var(--t-code)/1.4 var(--mono);color:var(--ink);white-space:nowrap;overflow-x:auto;overflow-y:hidden;padding-block:1px;scrollbar-width:none}
 .cmd code::-webkit-scrollbar{display:none}
-.cmd .pipe{color:var(--mist)}
+.cmd .pipe{color:var(--stone)}
 .cmd .prompt{color:var(--mist);user-select:none;margin-right:10px}
 .copy{all:unset;cursor:pointer;flex:none;font:520 13px/1 var(--sans);background:var(--ink);color:var(--paper);
   padding:13px 16px;border-radius:var(--radius);min-width:58px;text-align:center;transition:background var(--t-ui) var(--ease)}
@@ -222,6 +223,8 @@ code,kbd{font-family:var(--mono);font-size:.9em}
 /* Hidden states apply only when JavaScript runs, so the page reads without it. */
 .js .rv{opacity:0;transform:translateY(12px)}
 .js .rv.in,.js .in .rv{opacity:1;transform:none;transition:opacity var(--t-reveal) var(--ease) var(--d,0s),transform var(--t-reveal) var(--ease) var(--d,0s)}
+/* The first screen's words (hero, article head) are there on arrival: hiding them delays the page's largest paint. Its drawing still draws. */
+.js .hero .rv,.js .p-hero .rv,.js .article-head .rv{opacity:1;transform:none}
 .js .draw{stroke-dasharray:1;stroke-dashoffset:1}
 .js .in .draw{stroke-dashoffset:0;transition:stroke-dashoffset var(--t-draw) var(--ease) var(--d,0s)}
 .js .pop{opacity:0;transform:scale(.4);transform-box:fill-box;transform-origin:center}

@@ -69,6 +69,7 @@ const agents = [
 ]
 vi.mock('@/lib/agent-registry', () => ({
   loadAgents: () => agents,
+  getAgent: (id: string) => agents.find(a => a.id === id) ?? null,
   getAgentByName: (n: string) => agents.find(a => a.name === n),
   getAgentBySession: (n: string) => agents.find(a => a.name === n),
 }))

@@ -31,6 +31,14 @@ const agentTokenHeader = () => {
     return t ? { Authorization: `Bearer ${t}` } : {};
 };
 
+// An agent on a machine of its own (a remote agent): the one door its token opens on AI Maestro is its own heartbeat,
+// so it reports its state there and asks for nothing else (B059). Null in every other agent.
+function remoteSelf() {
+    const id = (process.env.AIM_AGENT_ID || '').trim();
+    const token = (process.env.AIMAESTRO_HOST_TOKEN || '').trim();
+    return id && token && process.env.AIM_SERVER_URL ? { id, token } : null;
+}
+
 // Claude Code's native session id for this invocation (from the hook payload).
 // Single-shot process, so a module-level value set once in main() is sufficient.
 let currentSessionId = null;
@@ -119,7 +127,7 @@ let agentsPromise = null;
 function fetchAgentsOnce() {
     if (!agentsPromise) {
         const local = readLocalRegistry();
-        agentsPromise = local
+        agentsPromise = remoteSelf() ? Promise.resolve(null) : local
             ? Promise.resolve(local)
             : fetch(`${aimBase()}/api/agents`, { signal: AbortSignal.timeout(HOOK_FETCH_TIMEOUT_MS) })
                 .then(res => (res.ok ? res.json().then(d => d.agents || []) : null));
@@ -227,6 +235,21 @@ function credentialSeen() {
 // Broadcast status update via WebSocket (non-blocking)
 async function broadcastStatusUpdate(cwd, state) {
     try {
+        const remote = remoteSelf();
+        if (remote) {
+            const res = await fetch(`${aimBase()}/api/agents/${encodeURIComponent(remote.id)}/heartbeat`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${remote.token}` },
+                body: JSON.stringify({
+                    status: state.status, hookStatus: state.status, notificationType: state.notificationType,
+                    ...(state.background && { background: state.background }),
+                    claudeSessionId: currentSessionId, credentialSeen: credentialSeen(),
+                }),
+                signal: AbortSignal.timeout(HOOK_FETCH_TIMEOUT_MS),
+            });
+            debugLog({ event: 'status_broadcast', agentId: remote.id, status: state.status, remote: res.status });
+            return;
+        }
         // Find the session name for this working directory
         const agents = await fetchAgentsOnce();
         if (!agents) return;

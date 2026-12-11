@@ -11,7 +11,7 @@ export type TaskStatus = 'backlog' | 'pending' | 'in_progress' | 'review' | 'wai
 /** Who a `waiting` card waits on: the operator, another agent (by id), someone outside, or "hold" (paused on purpose). */
 export type WaitingOn = 'operator' | 'outside' | 'hold' | (string & {})
 
-/** The operator's value was `juan` before 0.107.91: old cards, clients and hosts still say it */
+/** The operator's value was `juan` before 0.107.92: old cards, clients and hosts still say it */
 export const OLD_OPERATOR = 'juan'
 
 export function isWaitingOnOperator(on: string | null | undefined): boolean {

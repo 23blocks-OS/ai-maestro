@@ -28,7 +28,7 @@ export function useTaskSummary(hosts: Host[]): Record<string, TaskCounts> {
         for (const [agentId, c] of Object.entries(answer)) {
           const t = (total[agentId] ||= { open: 0, waiting: 0, waitingOnOperator: 0 })
           t.open += c.open; t.waiting += c.waiting
-          // a host before 0.107.91 calls it waitingOnJuan
+          // a host before 0.107.92 calls it waitingOnJuan
           t.waitingOnOperator += c.waitingOnOperator ?? (c as { waitingOnJuan?: number }).waitingOnJuan ?? 0
         }
       }

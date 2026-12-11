@@ -1562,7 +1562,7 @@ const routes: Route[] = [
   // Agent heartbeat (standalone presence)
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/heartbeat$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req).catch(() => ({}))
-    sendServiceResult(res, await heartbeat(params.id, body.status, body.claudeSessionId, body.credentialSeen, req.headers.authorization))
+    sendServiceResult(res, await heartbeat(params.id, body.status, body.claudeSessionId, body.credentialSeen, req.headers.authorization, body))
   }},
 
   // Agent CRUD (must be LAST among /api/agents/[id]/* routes)

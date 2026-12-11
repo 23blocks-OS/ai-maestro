@@ -10,8 +10,8 @@
 
 /* the place line: where you are */
 .site-place{max-width:calc(960px + 2 * var(--margin));margin:0 auto;padding:14px var(--margin) 0;font-size:14px;color:var(--stone)}
-.site-place a{color:var(--graphite);text-decoration:none}
-.site-place a:hover{color:var(--ink);text-decoration:underline}
+.site-place a{color:var(--graphite);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:3px}
+.site-place a:hover{color:var(--ink);text-decoration-color:currentColor}
 
 /* the column */
 .docs-main{max-width:calc(960px + 2 * var(--margin));margin:0 auto;padding:0 var(--margin) var(--s8)}

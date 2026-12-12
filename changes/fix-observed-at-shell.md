@@ -1,1 +1,0 @@
-- An agent whose Claude Code was killed during a permission dialog (the pane is back at a shell) no longer shows Needs you for 10 minutes; it goes to Ready on the next check. The transcript is now read only when the pane looks idle.

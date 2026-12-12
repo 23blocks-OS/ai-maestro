@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.121] - 2026-12-12
+
+### Changed
+- An agent whose Claude Code was killed during a permission dialog (the pane is back at a shell) no longer shows Needs you for 10 minutes; it goes to Ready on the next check. The transcript is now read only when the pane looks idle.
+
+### Fixed
+- **Question card for an ordinary reply** — an agent's numbered list ending "Would you like to proceed with 1 or 2?" was read as a live menu: the chat showed a question card nobody asked for and the mode button refused. A Claude menu now needs a dialog footer at the bottom of the screen (or the ❯ selector on an option); the footer rule lives in one place, `lib/pane-permission.mjs`.
+
 ## [0.107.120] - 2026-12-12
 
 ### Changed

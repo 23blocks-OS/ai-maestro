@@ -3,6 +3,32 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.104] - 2026-12-12
+
+### Added
+- **A remote agent's program starts again** — when the program a remote agent was woken with (Claude Code, Codex, Gemini CLI or another) exits, the agent server types it again with the wake's own line, after 5 s, 30 s, 2 min, then every 10 min (reset after a 5-minute run). A program that exits at once again and again leaves one plain line in the pane ("Codex is not connected for this agent. The owner connects it in Settings.") instead of a fast loop. The program, its args and folder are saved in `~/.aimaestro/agent-program.json`, so a restarted agent server keeps watching; hibernate forgets it. A person at the shell (typing in the dashboard terminal, or attached to the tmux session some other way, such as ssh) is never typed over: the shell stays theirs until the next wake. An exit is seen within about 5 s, and only a program that exits within 10 s of its start counts toward the plain line. `/exit` sent through the chat (`/api/input`) is not a person at the shell, so the program comes back after about 5 s; hibernate, or a wake with program `none`, stops it. Every start line runs the program through `env -u` (any login shell, fish included) without the agent server's tokens (`AGENT_TOKEN`, `AIMAESTRO_HOST_TOKEN`, `AMP_API_KEY`), so a program never inherits them from an older pane shell. Terminal input that is only automatic replies (focus, mouse, OSC) does not count as a person, and is matched in linear time (F157).
+- **A platform can take a remote agent out of service** — `POST /api/agents/<id>/deregister` marks a remote agent
+  stopped before its machine is suspended. The page shows it hibernated at once, with Wake, and nothing on the
+  machine is called. A wake puts it back in service (F158).
+- A wake that fails while a remote agent is deregistered keeps it stopped, so its machine does not read running again
+  without a wake.
+
+### Fixed
+- **A remote agent whose machine stopped no longer reads Ready** — the last report of its machine (F151) was kept for 15 minutes, so `GET /api/sessions/activity` and `remoteState` in `GET /api/agents` said 'idle' while the agent itself already read offline. The report now counts only while the machine's heartbeat is fresh, the same window that decides whether the agent is online.
+- **A woken remote agent reads online at once** — after a hibernate, a remote agent stayed offline for up to a minute after Wake, until its agent server's next heartbeat (hibernate deletes the heartbeat time and wake never set it). A wake that its machine answers now records the heartbeat time; a failed wake leaves the agent offline.
+- **The page no longer piles up requests while a host list fetch fails.** Each failed refresh of the hosts list started another retry chain and never ended the old one, so after N minutes down about 2N chains kept polling (444 requests in 10 minutes in the test). Now one retry chain runs at a time, with its back-off, and the 30-second refresh waits while a retry is pending.
+
+### Security
+- **A remote or Docker agent's program no longer inherits the agent server's credentials in its environment** —
+  the agent server started tmux with its own environment, so Claude, Codex or a shell in the pane had
+  `AGENT_TOKEN`, `AIMAESTRO_HOST_TOKEN` and `AMP_API_KEY` (in env dumps, child tools and logs), and after a token
+  rotation it kept the old values. tmux and the terminal clients now start without them, and at startup the agent
+  server removes them from a tmux server that already runs; a pane that already exists keeps them until its next
+  wake. This is defense in depth, not isolation: the pane runs as the same user as the agent server. Paths such as
+  `AGENT_TOKEN_FILE` stay, and so does `GITHUB_TOKEN` (the agent's own git credential). The Claude Code hook in a
+  remote agent no longer sends its own heartbeat; its state still reaches AI Maestro with the agent server's
+  minute heartbeat (up to a minute later).
+
 ## [0.107.103] - 2026-12-11
 
 ### Changed

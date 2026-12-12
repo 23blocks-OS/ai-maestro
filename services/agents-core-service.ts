@@ -86,7 +86,8 @@ import { runtimeOf, liveRuntime, lifecycleOf, canStart, lastRuntimeOf, runningOu
 import { stopStreamSessions, streamClients } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
 import { resolveProgramCommand, isNoProgram, type ResolvedProgram } from '@/lib/program-command'
-import { buildLaunchCommand } from '@/lib/launch-command'
+import { buildLaunchCommand, launchParts, REMOTE_WAKE_ENV } from '@/lib/launch-command'
+import { matchProgramName } from '@/lib/program-names'
 import { rememberLaunchChoice } from '@/lib/launch-choice'
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
 import {
@@ -260,6 +261,31 @@ export interface WakeAgentParams {
   resumeSessionId?: string
   /** The tool's declared launch choices for this wake (lib/launch-options). Validated on the server; unknown or invalid ones are dropped. */
   launchOptions?: Record<string, string | boolean>
+}
+
+/** Agents already told (once) that their agent server lacks F159's wake features */
+const remoteWakeFeaturesWarned = new Set<string>()
+
+/**
+ * What a remote wake sends besides the program (F159): the agent's settings by the local rules (lib/launch-command),
+ * without this host's credential launcher, telemetry prefix or channel flag. "Continue the last conversation" goes
+ * as `continue`, never a conversation id: the conversations are the machine's. Identity is the agent server's own.
+ */
+export function remoteWakeSettings(
+  agent: Pick<Agent, 'name' | 'alias' | 'programArgs' | 'model' | 'permissionMode' | 'launchOptions'>,
+  program: string,
+  params: Pick<WakeAgentParams, 'permissionMode' | 'launchOptions' | 'resumeSessionId'>,
+): { args: string[]; env?: Record<string, string>; continue?: true } {
+  if (program === 'none') return { args: [] }
+  const kind = matchProgramName(program)?.kind ?? null
+  const launchOptions = params.launchOptions ?? agent.launchOptions
+  const parts = launchParts({
+    command: program, kind, agentName: agent.name || agent.alias || '', programArgs: agent.programArgs, model: agent.model,
+    permissionMode: params.permissionMode || agent.permissionMode, launchOptions, shell: 'posix', remote: true,
+  })
+  const env = Object.fromEntries(Object.entries(parts.env).filter(([k]) => (REMOTE_WAKE_ENV as readonly string[]).includes(k)))
+  const cont = kind === 'claude' && (!!params.resumeSessionId || (launchOptions as Record<string, unknown> | undefined)?.continue === true)
+  return { args: parts.argv.slice(1), ...(Object.keys(env).length > 0 && { env }), ...(cont && { continue: true as const }) }
 }
 
 export interface HibernateAgentParams {
@@ -2375,7 +2401,11 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
             status: 200,
           }
         }
-        const started = await client.wake({ program, args: [], ...(agent.workingDirectory ? { cwd: agent.workingDirectory } : {}) })
+        if (program !== 'none' && !(['wake-env', 'wake-identity'].every(f => state.features?.includes(f))) && !remoteWakeFeaturesWarned.has(agentId)) {
+          remoteWakeFeaturesWarned.add(agentId)
+          console.warn(`[Wake] ${agentName} (${agentId}): its agent server is older than F159; the program starts with its arguments but without its switches, "continue" or its identity`)
+        }
+        const started = await client.wake({ program, ...remoteWakeSettings(agent, program, params), ...(agent.workingDirectory ? { cwd: agent.workingDirectory } : {}) })
         console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent woken (program ${started.program || program})`)
         updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory, true)
         setRemoteCloudStatus(agentId, 'running')

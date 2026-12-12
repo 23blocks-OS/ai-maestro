@@ -1,1 +1,0 @@
-- Plugin 1.19.61: agent-identity v0.4.4, so aid-request --poll strips newlines from its proof (GNU base64 wraps at 76 columns, so Linux hosts sent invalid JSON).

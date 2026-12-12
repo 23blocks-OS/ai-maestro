@@ -81,7 +81,7 @@ import { askPeer } from '@/lib/peer-fallback'
 import { persistSession, unpersistSession } from '@/lib/session-persistence'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
 import { initializeAllAgents, getStartupStatus } from '@/lib/agent-startup'
-import { sessionActivity, agentActivity, peerAgents, peerActivity, remoteStateOf } from '@/services/shared-state'
+import { sessionActivity, agentActivity, peerAgents, peerActivity, remoteStateOf, remoteStates } from '@/services/shared-state'
 import { runtimeOf, liveRuntime, lifecycleOf, canStart, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId, liveClaudeSessions, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
 import { stopStreamSessions, streamClients } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
@@ -2352,6 +2352,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
           updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory)
           setRemoteCloudStatus(agentId, 'running')
           agentActivity.set(agentId, Date.now())  // the machine answered: online now, not at its next beat (hibernate deleted it)
+          remoteStates.delete(agentId) // a report from before the hibernate says nothing now; the next beat brings one
           return {
             data: {
               success: true, agentId, name: agentName, sessionName, sessionIndex, workingDirectory,
@@ -2366,6 +2367,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
         updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory, true)
         setRemoteCloudStatus(agentId, 'running')
         agentActivity.set(agentId, Date.now())
+        remoteStates.delete(agentId)
         if (agent.hooks?.['on-wake'] && program !== 'none') {
           const hookVars: Record<string, string> = { projectDirectory: params.projectDirectory || workingDirectory, agentName }
           const meshPrimer = loadMeshPrimer(agent)
@@ -2794,6 +2796,7 @@ export async function hibernateAgent(agentId: string, params: HibernateAgentPara
         updateAgentSessionInRegistry(agentId, sessionIndex, 'offline')
         setRemoteCloudStatus(agentId, 'stopped')
         agentActivity.delete(agentId)
+        remoteStates.delete(agentId) // its idle report must not outlive it (a platform suspends on idle, F151)
         return {
           data: {
             success: true, agentId, name: agentName, sessionName, sessionIndex, hibernated: true,

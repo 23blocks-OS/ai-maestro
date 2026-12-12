@@ -244,6 +244,50 @@ describe('wake and hibernate through the API', () => {
     }
   })
 
+  it('merges concurrent wakes of one agent into one call; a later wake calls again; a failed wake clears the entry', async () => {
+    const d = await makeRemote('max-twice')
+    let release!: () => void
+    let fail = false
+    fetchMock.mockImplementation(async (url: string) => {
+      const p = new URL(url).pathname
+      if (p === '/api/status') return json({ session: null, running: false })
+      if (p === '/api/wake') {
+        await new Promise<void>(r => { release = r })
+        return fail ? json({ error: 'boom' }, 500) : json({ started: true, program: 'claude' })
+      }
+      return json({}, 404)
+    })
+    const wakes = () => fetchMock.mock.calls.filter(c => routeOf(c) === 'POST /api/wake').length
+    const settle = async () => { while (wakes() === 0 || !release) await new Promise(r => setTimeout(r, 1)) }
+
+    // Wake pressed twice while the first is slow: one call, the same result for both
+    const first = core.wakeAgent(d.agent.id, { startProgram: true })
+    const second = core.wakeAgent(d.agent.id, { startProgram: true })
+    await settle(); release()
+    const [a, b] = await Promise.all([first, second])
+    expect(a).toBe(b)
+    expect(a.status).toBe(200)
+    expect(wakes()).toBe(1)
+
+    // After it finished: a new call
+    fetchMock.mockClear(); release = undefined as any
+    const later = core.wakeAgent(d.agent.id, { startProgram: true })
+    await settle(); release()
+    expect((await later).status).toBe(200)
+    expect(wakes()).toBe(1)
+
+    // A failed wake does not stay in flight: the next one calls the machine again
+    fetchMock.mockClear(); release = undefined as any; fail = true
+    const failed = core.wakeAgent(d.agent.id, { startProgram: true })
+    await settle(); release()
+    expect((await failed).status).toBe(500)
+    fetchMock.mockClear(); release = undefined as any; fail = false
+    const retry = core.wakeAgent(d.agent.id, { startProgram: true })
+    await settle(); release()
+    expect((await retry).status).toBe(200)
+    expect(wakes()).toBe(1)
+  })
+
   it('reports an unreachable machine as a failure, never a host tmux fallback', async () => {
     const d = await makeRemote('max-down')
     const shared = await import('@/services/shared-state')

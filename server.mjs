@@ -15,12 +15,11 @@ import { verifierDeclared } from './lib/modules.mjs'
 import { paneSafeText } from './lib/pane-text.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
 import { cerebellumOf } from './lib/agent-brain.mjs'
-import { parsePermissionMenu } from './lib/pane-permission.mjs'
 import { resolveBindHost } from './lib/bind-host.mjs'
 import { compressJson } from './lib/json-compression.mjs'
 // Grok Build / Codex keep approval prompts in the terminal only; parse them from the pane.
-import { approvalKindForProgram, parseApprovalForProgram, needsPaneApprovalCard, cardWithPaneMenu } from './lib/pane-approval.mjs'
-import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission } from './lib/chat-verify.mjs'
+import { approvalKindForProgram, needsPaneApprovalCard, cardWithPaneMenu } from './lib/pane-approval.mjs'
+import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
 import { protocolFrame, chatFrameFailure, addChatClient, sweepChatClients, endTerminal, readWhenReady } from './lib/term-socket.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
@@ -48,7 +47,7 @@ import {
   getStreamSession,
   destroyAllStreamSessions,
 } from './lib/streaming-runtime.mjs'
-import { resumableSessionId, claimStart, releaseStart, canStart } from './lib/agent-runtime-kind.mjs'
+import { resumableSessionId, claimStart, releaseStart, canStart, isRemoteDeployment } from './lib/agent-runtime-kind.mjs'
 import {
   sessionActivity,
   terminalSessions,
@@ -227,6 +226,8 @@ async function getChatHistory(sessionName, agentId) {
   if (!agent) {
     return { messages: [], hookState: null }
   }
+  // F160: a remote agent's conversation and card are on its machine; the same frames, read through its API
+  if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).remoteChatHistory(agent)
 
   const file = resolveJsonlPath(agent)
   if (!file) {
@@ -318,6 +319,7 @@ async function getChatHistory(sessionName, agentId) {
 async function getChatHistoryPage(sessionName, agentId, before, conversationFile, through) {
   const { getAgent, getAgentByName } = await import('./lib/agent-registry.ts')
   const agent = (agentId && getAgent(agentId)) || getAgentByName(sessionName)
+  if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).remoteChatHistoryPage(agent, before, conversationFile, through)
   const file = agent && resolveJsonlPath(agent)
   const end = Number(before)
   if (!file || file.path !== conversationFile || !Number.isInteger(end) || end <= 0) {
@@ -333,6 +335,11 @@ async function sendChatSearch(ws, sessionName, parsed) {
   try {
     const { getAgent, getAgentByName } = await import('./lib/agent-registry.ts')
     const agent = (parsed.agentId && getAgent(parsed.agentId)) || getAgentByName(sessionName)
+    if (isRemoteDeployment(agent)) {
+      data = { query: parsed.query, ...(await (await import('./lib/remote-agent-chat.ts')).remoteChatSearch(agent, parsed.query)) }
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:searchResults', data }))
+      return
+    }
     const file = agent && resolveJsonlPath(agent)
     const all = file ? withSpeaking(parseJsonlLines(fs.readFileSync(file.path, 'utf-8').split('\n'), Number.MAX_SAFE_INTEGER), speakingEntries(agent.id)) : []
     data = { query: parsed.query, ...searchMessages(all, parsed.query) }
@@ -365,6 +372,10 @@ function startJsonlWatcher(sessionName, sessionState, agentId) {
     // Try agentId first, fall back to sessionName (remote hosts won't have the local agentId)
     const agent = (agentId && getAgent(agentId)) || getAgentByName(sessionName)
     if (!agent) return
+    // F160: no file here to watch; one poll of the agent's machine while a chat is open (stopped by handleClientDisconnect)
+    if (isRemoteDeployment(agent)) {
+      return import('./lib/remote-agent-chat.ts').then(({ startRemoteChatPoll }) => { startRemoteChatPoll(sessionState, agent.id) })
+    }
 
     const watchJsonlFile = (filePath) => {
       sessionState.jsonlFilePath = filePath
@@ -472,17 +483,10 @@ function startJsonlWatcher(sessionName, sessionState, agentId) {
  */
 function detectPermissionFromPane(sessionName, program) {
   try {
-    // Grok / Codex: their own menus, parsed by program. The Claude parser would
-    // either miss them or mistake a numbered list for one.
-    if (approvalKindForProgram(program)) {
-      return parseApprovalForProgram(program, tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }))
-    }
-    // Capture a generous history (-200) and let parsePermissionMenu anchor on the
-    // menu STRUCTURE. A fixed line window used to drop option 1 ("Yes") on tall
-    // prompts; the parser now finds the live menu wherever it is and rejects a
-    // truncated scrape rather than rendering a menu missing choices.
-    const raw = tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 })
-    return parsePermissionMenu(raw)
+    // Grok / Codex: their own menus, parsed by program (the Claude parser would mistake a numbered list for one).
+    // A generous history (-200): parsePermissionMenu anchors on the menu STRUCTURE, so option 1 of a tall prompt is
+    // not lost, and a truncated scrape is rejected. The remote chat (F160) reads a captured pane the same way.
+    return permissionFromPaneText(tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }), program)
   } catch { return null }
 }
 
@@ -579,6 +583,7 @@ function broadcastJsonlUpdates(sessionName, sessionState) {
   if (!sessionState.chatClients || sessionState.chatClients.size === 0) {
     return
   }
+  if (sessionState._remoteChat) return // a remote agent's poll brings its lines (F160)
   if (!sessionState.jsonlFilePath) {
     console.log(`[Chat] No JSONL path for ${sessionName}, skipping broadcast`)
     return
@@ -764,6 +769,7 @@ function cleanupSession(sessionName, sessionState, reason = 'unknown', ptyAlread
     clearInterval(sessionState._permissionPollTimer)
     sessionState._permissionPollTimer = null
   }
+  sessionState._remoteChat?.stop()
   if (sessionState.jsonlRotationTimer) {
     clearInterval(sessionState.jsonlRotationTimer)
     sessionState.jsonlRotationTimer = null
@@ -816,6 +822,8 @@ function handleClientDisconnect(ws, sessionName, sessionState, reason = 'close')
   sessionState.chatClients?.delete(ws)
 
   const chatCount = sessionState.chatClients?.size || 0
+  // The last chat of a remote agent is gone: its poll stops now, not at the session's cleanup
+  if (chatCount === 0) sessionState._remoteChat?.stop()
   console.log(`[PTY] Client disconnected from ${sessionName} (${reason}). Remaining clients: ${sessionState.clients.size} (chat: ${chatCount})`)
 
   // Only schedule cleanup when NO clients of ANY kind remain. A chat-only
@@ -1318,6 +1326,11 @@ async function sendPermissionResponse(sessionName, key) {
   if (!/^[0-9a-z]$/i.test(k)) {
     // Not a single menu key — treat as typed feedback via the normal path.
     return sendChatMessage(sessionName, key, undefined, true)
+  }
+  {
+    const { getAgentByName } = await import('./lib/agent-registry.ts')
+    const agent = getAgentByName(sessionName)
+    if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).sendRemoteKey(agent, k)
   }
   const noTerminal = await noTerminalReason(sessionName)
   if (noTerminal) return { ok: false, error: noTerminal }

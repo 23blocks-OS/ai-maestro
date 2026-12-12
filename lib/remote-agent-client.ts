@@ -32,6 +32,30 @@ export const VAULT_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/
 
 export const DEFAULT_TIMEOUT_MS = 10_000
 
+/**
+ * The most this host reads of one answer: the agent's machine is another trust domain. A whole transcript as the agent
+ * server's own cap, one from= read as its cap, the chat state small, anything else 4 MB.
+ */
+export const RESPONSE_CAPS = { transcript: 50 * 1024 * 1024, tail: 8 * 1024 * 1024, chatState: 256 * 1024, other: 4 * 1024 * 1024 }
+
+/** The body, or null when it is (or grows) over `max` bytes: Content-Length first, then counted while it streams */
+async function readCapped(res: Response, max: number): Promise<Buffer | null> {
+  const declared = Number(res.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > max) { await res.body?.cancel().catch(() => {}); return null }
+  if (!res.body) return Buffer.alloc(0)
+  const reader = res.body.getReader()
+  const parts: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > max) { await reader.cancel().catch(() => {}); return null }
+    parts.push(value)
+  }
+  return Buffer.concat(parts)
+}
+
 export type RemoteAgentErrorCode = 'config' | 'token' | 'timeout' | 'network' | 'http' | 'response'
 
 export class RemoteAgentError extends Error {
@@ -324,7 +348,7 @@ export function createRemoteAgentClient(
     return tokenRead
   }
 
-  async function call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; text?: boolean; timeoutMs?: number } = {}): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; text?: boolean; bytes?: boolean; timeoutMs?: number; maxBytes?: number } = {}): Promise<T> {
     const bearer = await token()
     const ctrl = new AbortController()
     const limit = opts.timeoutMs ?? timeoutMs
@@ -356,9 +380,19 @@ export function createRemoteAgentClient(
         await res.body?.cancel().catch(() => {})
         throw new RemoteAgentError(`${method} ${path} on ${label} answered HTTP ${res.status}`, 'http', res.status)
       }
+      const max = opts.maxBytes ?? RESPONSE_CAPS.other
+      let body: Buffer | null
       try {
-        return (opts.text ? await res.text() : await res.json()) as T
-      } catch (err) {
+        body = await readCapped(res, max)
+      } catch {
+        if (ctrl.signal.aborted) throw new RemoteAgentError(`${method} ${path} on ${label} timed out after ${limit} ms`, 'timeout')
+        throw new RemoteAgentError(`${method} ${path} on ${label} sent a body that could not be read`, 'response')
+      }
+      if (!body) throw new RemoteAgentError(`${method} ${path} on ${label} sent more than ${max} bytes`, 'response')
+      try {
+        if (opts.bytes) return { bytes: body, size: Number(res.headers.get('x-file-size')) } as T
+        return (opts.text ? body.toString('utf8') : JSON.parse(body.toString('utf8'))) as T
+      } catch {
         if (ctrl.signal.aborted) throw new RemoteAgentError(`${method} ${path} on ${label} timed out after ${limit} ms`, 'timeout')
         // Not the parser's message: V8 quotes the start of the body in it
         throw new RemoteAgentError(`${method} ${path} on ${label} sent a body that could not be read`, 'response')
@@ -396,7 +430,12 @@ export function createRemoteAgentClient(
       return r as RemoteTranscript[]
     },
     readTranscript: (relPath: string) =>
-      call<string>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}`, { text: true, timeoutMs: Math.max(timeoutMs, 30_000) }),
+      call<string>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}`, { text: true, timeoutMs: Math.max(timeoutMs, 30_000), maxBytes: RESPONSE_CAPS.transcript }),
+    /** F160 ('transcript-from' in status features): the bytes from `from` on (at most 8 MB), and the file's size now */
+    readTranscriptFrom: (relPath: string, from: number) =>
+      call<{ bytes: Buffer; size: number }>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}&from=${Math.max(0, Math.floor(from))}`, { bytes: true, maxBytes: RESPONSE_CAPS.tail }),
+    /** F160 ('chat-state' in status features): the hook state file of the Claude in the pane, or {} */
+    chatState: () => call<Record<string, unknown>>('GET', '/api/chat-state', { maxBytes: RESPONSE_CAPS.chatState }),
   }
 }
 

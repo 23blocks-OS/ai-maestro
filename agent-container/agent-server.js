@@ -466,12 +466,21 @@ async function createAgentServer(cfg) {
   let exitSeenAt = 0      // when the watcher first saw the bare shell
   let heldByPerson = false // a person typed around the exit: the shell is theirs until the next wake
   let watchTimer = null
+  let restartState = 'idle' // what the last look decided, for GET /api/status
+  let lastNote = ''
+  let noneNoted = false     // "nothing saved" is logged once, until a program is saved
+  /** One log line per watcher decision, only when it changes. Program names only: args and env may carry identity. */
+  function note(state, line) {
+    if (state) restartState = state
+    if (line && line !== lastNote) { lastNote = line; console.log(`F157: ${line}`) }
+  }
+  if (desired) console.log(`F157: ${desired.program} is saved to restart (from agent-program.json)`)
   // pids of this server's own tmux clients (its node-pty `tmux attach` processes): any other client is a person
   const ownClientPids = new Set()
   async function otherClientAttached() {
     try {
       const out = await tmux(['list-clients', '-t', `=${SESSION_NAME}`, '-F', '#{client_pid}'])
-      return out.split('\n').some((pid) => pid.trim() && !ownClientPids.has(Number(pid)))
+      return out.split('\n').map(Number).find((pid) => pid && !ownClientPids.has(pid)) || false // the person's pid
     } catch { return null } // unknown: the caller decides nothing on this look
   }
 
@@ -538,8 +547,10 @@ async function createAgentServer(cfg) {
   }
 
   /** Remember (and save) the program a wake or the start-up typed; null forgets it (hibernate, wake 'none'). */
-  function rememberProgram(d, { started = false } = {}) {
+  function rememberProgram(d, { started = false, from = 'wake' } = {}) {
     desired = d
+    restartState = 'idle'; noneNoted = false; lastNote = ''
+    console.log(d ? `F157: saved ${d.program} to restart (from ${from})` : `F157: forgot the program to restart (from ${from})`)
     starts = 0; quickExits = 0; dueAt = 0; justStarted = started; startedAt = performance.now(); heldByPerson = false
     generation++
     clearTimeout(watchTimer); watchTimer = null
@@ -575,10 +586,16 @@ async function createAgentServer(cfg) {
   async function lookAtProgram(now) {
     const g = generation
     const stale = () => g !== generation // a wake or hibernate came while this look waited
+    if (!desired && !noneNoted && !waking && await sessionExists()) {
+      const info = await paneInfo()
+      if (!stale() && !desired && info.program && !info.running) { noneNoted = true; note(null, 'the pane is at its shell and nothing is saved to restart (no wake or AI_TOOL named a program)') }
+      return
+    }
     if (!desired || waking || !(await sessionExists()) || stale()) return
     const info = await paneInfo()
     if (stale() || !info.program) return // unreadable: no decision
     if (info.running) {
+      note('running', `${desired.program} is running`)
       heldByPerson = false // started again (by the person, say): a later exit is watched as usual
       if (justStarted) quickExits = 0
       justStarted = false
@@ -590,17 +607,24 @@ async function createAgentServer(cfg) {
     if (!dueAt) {
       // A person who quit the program, or is typing at the shell (in this server's terminal, or in a tmux client of
       // their own: ssh + tmux attach), is never typed over: their half-typed line and the start line would run as one command.
-      const person = now - typedAt < quietMs || await otherClientAttached()
-      if (stale() || person === null) return // unknown: the next look asks again
-      if (person) { heldByPerson = true; justStarted = false; return }
+      const typed = now - typedAt < quietMs
+      const person = typed || await otherClientAttached()
+      if (stale()) return
+      if (person === null) return note('held-unknown', 'held: unknown (tmux list-clients failed); the next look asks again')
+      if (person) { heldByPerson = true; justStarted = false; return note('held-person', typed ? `held: a person typed in a /term terminal within the last ${quietMs / 1000} s` : `held: another tmux client is attached (pid ${person})`) }
       exitSeenAt = now
       quickExits = justStarted && now - startedAt < quickExitMs ? quickExits + 1 : 0
       justStarted = false
-      dueAt = now + backoff[Math.min(starts, backoff.length - 1)]
+      const step = Math.min(starts, backoff.length - 1)
+      dueAt = now + backoff[step]
+      note('due', `${desired.program} exited; restart due in ${backoff[step] / 1000} s (back-off step ${step + 1} of ${backoff.length})`)
       if (quickExits === QUICK_EXITS_BEFORE_LINE) { // once: later quick exits keep it on screen, not print it again
         const line = `${PROGRAM_TITLES[desired.program] || desired.program} is not connected for this agent. The owner connects it in Settings.`
         await withPaneLock(async () => {
-          if (!stale() && !waking && desired && typedAt < exitSeenAt && !(await paneInfo()).running && (await otherClientAttached()) === false) await sendText(`clear; printf '%s\\n' ${shellQuote(line)}`)
+          if (!stale() && !waking && desired && typedAt < exitSeenAt && !(await paneInfo()).running && (await otherClientAttached()) === false) {
+            await sendText(`clear; printf '%s\\n' ${shellQuote(line)}`)
+            note(null, `printed the not-connected line after ${quickExits} quick exits`)
+          }
         })
         if (stale()) return
       }
@@ -610,18 +634,30 @@ async function createAgentServer(cfg) {
       const d = desired
       if (stale() || waking || !d || (await paneInfo()).running || stale()) return false
       const person = typedAt > exitSeenAt || await otherClientAttached()
-      if (stale() || person === null) return false // unknown: still due, the next look asks again
-      if (person) { heldByPerson = true; dueAt = 0; return false } // a person came during the back-off
+      if (stale()) return false
+      if (person === null) { note('held-unknown', 'held: unknown (tmux list-clients failed); the next look asks again'); return false } // still due
+      if (person) { // a person came during the back-off
+        heldByPerson = true; dueAt = 0
+        note('held-person', person === true ? 'held: a person typed in a /term terminal since the exit' : `held: another tmux client is attached (pid ${person})`)
+        return false
+      }
       // Two agent servers live for a moment during a restart (a token rotation): only one types
-      if (!takeRestartTurn()) return false
+      if (!takeRestartTurn()) { note('due', 'another agent server has the restart turn'); return false }
       dueAt = 0
       // After a quick exit, start fresh: a conversation that --continue cannot open would fail every start
       await sendText(await lineFor(quickExits > 0 ? { ...d, continue: false } : d))
+      note('idle', `restarted ${d.program}`)
       return true
     })
     if (!typed || stale()) return
     starts++; justStarted = true; startedAt = performance.now()
     lookAgainIn(backoff[0])
+  }
+
+  function restartStatus() {
+    if (!desired) return { watching: false, program: null, state: 'none' }
+    const state = heldByPerson ? 'held-person' : dueAt && restartState !== 'held-unknown' ? 'due' : restartState
+    return { watching: true, program: desired.program, state, ...(state === 'due' && { dueInMs: Math.max(0, Math.round(dueAt - performance.now())) }) }
   }
 
   // ── Transcripts ──
@@ -992,7 +1028,7 @@ async function createAgentServer(cfg) {
       case 'GET /api/status': {
         const exists = await sessionExists()
         const info = exists ? await paneInfo() : { program: null, running: false, lastActivity: null }
-        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from'] })
+        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status'] })
       }
 
       case 'POST /api/wake': {
@@ -1016,7 +1052,7 @@ async function createAgentServer(cfg) {
           const existed = await sessionExists()
           if (!existed) await tmux(['new-session', '-d', '-s', SESSION_NAME, '-c', cwd || cfg.workspace])
           const want = command ? { program: command, args, cwd, env, continue: body.continue === true } : null
-          if (!command) { rememberProgram(null); return sendJson(res, 200, { started: !existed, program: 'none' }) }
+          if (!command) { rememberProgram(null, { from: 'wake none' }); return sendJson(res, 200, { started: !existed, program: 'none' }) }
           // Only a session that was there can run a program. A new one has only its shell, and for its first moments
           // tmux may not show the shell yet (it would look like a program, and the program would never start).
           // Read inside the pane lock: the watcher may be typing a restart this very moment
@@ -1040,7 +1076,7 @@ async function createAgentServer(cfg) {
       }
 
       case 'POST /api/hibernate': {
-        rememberProgram(null)
+        rememberProgram(null, { from: 'hibernate' })
         if (!(await sessionExists())) return sendJson(res, 200, { stopped: false })
         for (const s of sessions.values()) s.viewers.forEach((c) => c.close(1000, 'Hibernated'))
         await tmux(['kill-session', '-t', `=${SESSION_NAME}`])
@@ -1452,7 +1488,7 @@ async function initializeTmuxSession(cfg, server) {
     await tmux(['new-session', '-d', '-s', cfg.sessionName, '-c', cfg.workspace])
     console.log(`✓ Created tmux session: ${cfg.sessionName}`)
     // A new session: a program saved for the old one is not started in it (F157); AI_TOOL below may name one again
-    if (server) server.rememberProgram(null)
+    if (server) server.rememberProgram(null, { from: 'new session' })
     // Prepend the unset (UNSET_LINE) so the AI tool sees an interactive environment: the Dockerfile sets CI=true for
     // its build, and gemini-cli and Claude Code both degrade when they see it; and no agent-server token reaches it.
     if (cfg.aiTool) {
@@ -1465,7 +1501,8 @@ async function initializeTmuxSession(cfg, server) {
       await tmux(sendLiteralArgv(cfg.sessionName, line))
       await tmux(['send-keys', '-t', cfg.sessionName, 'Enter'])
       console.log(`✓ Started ${cfg.aiTool} in session (with CI unset)`)
-      if (want && server) server.rememberProgram(want, { started: true })
+      if (want && server) server.rememberProgram(want, { started: true, from: 'start-up AI_TOOL' })
+      else if (!want) console.log('F157: AI_TOOL is not plain words starting with a known program name: typed, not watched or restarted')
     }
   } catch (err) {
     console.error(`✗ Failed to create tmux session:`, err.message)

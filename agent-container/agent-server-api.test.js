@@ -1074,6 +1074,106 @@ test('a list-clients that fails decides nothing: no restart, no hold, the next l
   }
 })
 
+test('the watcher logs each decision once and reports it in /api/status: none, running, held-unknown, due, held-person (F157 diagnostics)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-diag')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  const logs = []
+  const origLog = console.log
+  console.log = (...a) => { const l = a.join(' '); if (l.startsWith('F157:')) logs.push(l); else origLog(...a) }
+  const count = (re) => logs.filter((l) => re.test(l)).length
+  const { srv, call, base } = await rig.make({ restartBackoffMs: [1500, 1500, 1500, 1500], restartLookMs: 100, quickExitMs: 1 })
+  const restart = async () => (await (await fetch(`${base}/api/status`, { headers: auth })).json()).restart
+  const waitState = async (state) => {
+    let r
+    for (let i = 0; i < 200 && (r = await restart()).state !== state; i++) await new Promise((res) => setTimeout(res, 25))
+    return r
+  }
+  const restore = tmuxWrapper(rig.dir)
+  const env = { ...process.env }
+  delete env.TMUX
+  let person
+  try {
+    assert.deepEqual(await restart(), { watching: false, program: null, state: 'none' })
+    for (let i = 0; i < 3; i++) await srv.superviseProgram()
+    assert.equal(count(/nothing is saved to restart/), 1, 'logged once, not on every look')
+
+    const SECRET = 's3cr3t-arg'
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw', args: [`--token=${SECRET}`], env: { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: 'envval1' } }), { started: true, program: 'openclaw' })
+    assert.equal(count(/^F157: saved openclaw to restart \(from wake\)$/), 1)
+    assert.equal(await rig.waitRuns(1), 1)
+    assert.deepEqual(await waitState('running'), { watching: true, program: 'openclaw', state: 'running' })
+    await new Promise((r) => setTimeout(r, 500)) // several looks while it runs
+    assert.equal(count(/openclaw is running/), 1, 'one line per change, not per look')
+
+    // list-clients fails at the exit: held, unknown
+    fs.writeFileSync(path.join(rig.dir, 'fail-list'), '')
+    fs.rmSync(path.join(rig.dir, 'stay'))
+    T(['send-keys', '-t', `${rig.S}:0.0`, 'C-c'])
+    assert.equal((await waitState('held-unknown')).state, 'held-unknown')
+    await new Promise((r) => setTimeout(r, 600))
+    assert.equal(count(/held: unknown/), 1)
+
+    // list-clients answers: the restart is due
+    fs.rmSync(path.join(rig.dir, 'fail-list'))
+    const due = await waitState('due')
+    assert.equal(due.state, 'due')
+    assert.ok(due.dueInMs > 0 && due.dueInMs <= 1500, `dueInMs: ${due.dueInMs}`)
+    assert.equal(count(/openclaw exited; restart due in 1\.5 s \(back-off step 1 of 4\)/), 1)
+    assert.equal(await rig.waitRuns(2), 2)
+    for (let i = 0; i < 100 && !count(/restarted openclaw/); i++) await new Promise((r) => setTimeout(r, 25))
+    assert.equal(count(/^F157: restarted openclaw$/), 1)
+
+    // It exits at once again; a person attaches with tmux during the back-off: held by that client
+    person = require('node-pty').spawn('tmux', ['-L', SOCKET, 'attach-session', '-t', `=${rig.S}`], { name: 'xterm-256color', cols: 120, rows: 40, env })
+    const held = await waitState('held-person')
+    assert.deepEqual(held, { watching: true, program: 'openclaw', state: 'held-person' })
+    await new Promise((r) => setTimeout(r, 600))
+    assert.equal(count(/held: another tmux client is attached \(pid \d+\)/), 1)
+    assert.equal(rig.runs(), 2, 'not started under the person')
+
+    assert.deepEqual(await call('/api/hibernate', {}), { stopped: true })
+    assert.deepEqual(await restart(), { watching: false, program: null, state: 'none' })
+    assert.equal(count(/forgot the program to restart \(from hibernate\)/), 1)
+    for (const l of logs) assert.ok(!l.includes(SECRET) && !l.includes('envval1') && !l.includes('AMP_DIR') && !l.includes('AIM_AGENT_ID'), `no args or env in: ${l}`)
+  } finally {
+    console.log = origLog
+    try { person?.kill() } catch {}
+    restore()
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('a person typing in /term holds the restart, said in the log and in /api/status (F157 diagnostics)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-diag-term')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  const logs = []
+  const origLog = console.log
+  console.log = (...a) => { const l = a.join(' '); if (l.startsWith('F157:')) logs.push(l); else origLog(...a) }
+  const { srv, call, base } = await rig.make({ restartLookMs: 100 })
+  const WebSocket = require('ws')
+  let ws
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    ws = new WebSocket(`ws://127.0.0.1:${srv.httpServer.address().port}/term?name=${rig.S}&cols=120&rows=40`, { headers: auth })
+    await new Promise((resolve, reject) => { ws.on('error', reject); ws.on('message', (m) => { if (m.toString().includes('history-complete')) resolve() }) })
+    fs.rmSync(path.join(rig.dir, 'stay'))
+    ws.send(JSON.stringify({ type: 'input', data: '\x03' }))
+    let r
+    for (let i = 0; i < 200 && (r = (await (await fetch(`${base}/api/status`, { headers: auth })).json()).restart).state !== 'held-person'; i++) await new Promise((res) => setTimeout(res, 25))
+    assert.equal(r.state, 'held-person')
+    await new Promise((res) => setTimeout(res, 500))
+    assert.equal(logs.filter((l) => /held: a person typed in a \/term terminal within the last 1 s/.test(l)).length, 1)
+  } finally {
+    console.log = origLog
+    try { ws?.close() } catch {}
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
 test('terminal reports: matched in linear time, real keys never matched (F157 ReDoS)', () => {
   const { TERMINAL_REPORTS_RE: R } = require('./agent-server')
   const t = performance.now()
@@ -1251,12 +1351,12 @@ test('start-up: a new session forgets the old program; AI_TOOL is typed with the
   try {
     // A plain AI_TOOL: the new session gets the wake's line, and it is watched
     await initializeTmuxSession(cfg('openclaw --flag'), server)
-    assert.deepEqual(forgot, [[null, undefined], [{ program: 'openclaw', args: ['--flag'], cwd: null }, { started: true }]])
+    assert.deepEqual(forgot, [[null, { from: 'new session' }], [{ program: 'openclaw', args: ['--flag'], cwd: null }, { started: true, from: 'start-up AI_TOOL' }]])
     T(['kill-session', '-t', `=${S}`])
     // A path or shell syntax: typed as it is, not watched
     forgot.length = 0
     await initializeTmuxSession(cfg('/opt/bin/openclaw --x "a b"'), server)
-    assert.deepEqual(forgot, [[null, undefined]])
+    assert.deepEqual(forgot, [[null, { from: 'new session' }]])
     // The session is there already (an agent server restart): nothing forgotten
     forgot.length = 0
     await initializeTmuxSession(cfg('openclaw'), server)
@@ -1313,7 +1413,7 @@ test('/api/wake refuses env outside the list, multi-line values, too many or too
     await no({ args: ['x'.repeat(4097)] }, /at most 4096 bytes/)
     await no({ continue: 'yes' }, /continue must be true or false/)
     assert.equal(rig.runs(), 0, 'nothing started')
-    assert.deepEqual((await (await fetch(`${base}/api/status`, { headers: auth })).json()).features, ['wake-env', 'wake-identity', 'chat-state', 'transcript-from'])
+    assert.deepEqual((await (await fetch(`${base}/api/status`, { headers: auth })).json()).features, ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status'])
   } finally {
     await srv.close()
     try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}

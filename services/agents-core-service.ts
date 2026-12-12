@@ -1693,6 +1693,10 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
       return notFound('Agent', id)
     }
     await unloadAgent(id)
+    // A hard-deleted agent's host-wide schedules have no owner and no route left to remove them
+    if (hard) {
+      try { (await import('@/lib/schedule-registry')).deleteSchedulesByAgent(id) } catch (err) { console.warn(`[Delete] schedules of ${id} not removed: ${(err as Error).message}`) }
+    }
 
     return { data: { success: true, hard }, status: 200 }
   } catch (error) {

@@ -1016,6 +1016,9 @@ export async function importAgent(
       hostName: self.name,
       hostUrl: self.url,
       workingDirectory,
+      ...(importedAgent.preferences?.defaultWorkingDirectory && {
+        preferences: { ...importedAgent.preferences, defaultWorkingDirectory: mapHomeFolder(importedAgent.preferences.defaultWorkingDirectory) },
+      }),
       deployment: {
         type: 'local',
         local: {

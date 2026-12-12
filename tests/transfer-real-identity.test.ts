@@ -577,6 +577,22 @@ describe('transfer follow-ups', () => {
     }
   })
 
+  it('maps the default working folder to this host, and a hard delete removes the agent\'s schedules', async () => {
+    const reg = path.join(home, '.aimaestro', 'agents', 'registry.json')
+    const agents = JSON.parse(fs.readFileSync(reg, 'utf8'))
+    agents[0].preferences = { defaultWorkingDirectory: OLD_CWD }
+    fs.writeFileSync(reg, JSON.stringify(agents))
+    createSchedule({ agentId: ID, name: 'nightly report', cronExpression: '0 3 * * *', prompt: 'write the report' }, 'acme-bot')
+    const zip = await exported({ sealTo: issueSealKey() })
+    wipeHost()
+    expect((await imported(zip)).status).toBe(200)
+    expect(getAgent(ID)!.preferences?.defaultWorkingDirectory).toBe(NEW_CWD)
+    expect(listSchedulesByAgent(ID)).toHaveLength(1)
+    const { deleteAgentById } = await import('@/services/agents-core-service')
+    expect((await deleteAgentById(ID, true)).status).toBe(200)
+    expect(listSchedulesByAgent(ID)).toHaveLength(0)
+  })
+
   it('adds a carried schedule with only the fields a schedule has', () => {
     wipeHost()
     const n = addAgentSchedules(ID, 'acme-bot', [{ id: 's1', agentId: 'someone-else', name: 'n', cronExpression: '0 3 * * *', prompt: 'p', lastRunAt: '2020-01-01', consecutiveFailures: 9, evil: 'x' }])

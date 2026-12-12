@@ -10,7 +10,7 @@ const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
 const crypto = require('crypto')
-const { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, startLine } = require('./agent-server')
+const { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, startLine, initializeTmuxSession } = require('./agent-server')
 
 const TOKEN = 'test-token-' + Math.random().toString(36).slice(2)
 const AMP_KEY = 'amp_live_sk_test_' + Math.random().toString(36).slice(2)
@@ -822,6 +822,8 @@ test('a program that exits is typed again with the wake\'s own line, the back-of
     for (let i = 1; i < gaps.length; i++) assert.ok(gaps[i] > gaps[i - 1], `the back-off grows: ${gaps}`)
     assert.ok(gaps[3] >= 2000, `the slow step, not a fast loop: ${gaps}`)
     assert.ok(rig.pane().includes('OpenClaw is not connected for this agent. The owner connects it in Settings.'))
+    // Printed once (the typed command and its output), not again on every later quick exit
+    assert.ok(rig.pane().split('is not connected for this agent').length - 1 <= 2, 'the line is printed once')
 
     // Hibernate forgets the program: nothing starts again
     assert.deepEqual(await call('/api/hibernate', {}), { stopped: true })
@@ -906,6 +908,59 @@ test('a person at the shell is never typed over; the next wake gives the program
     await srv.close()
     try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
   }
+})
+
+test('another agent server\'s fresh turn holds the restart; an old turn is taken over (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-turn')
+  fs.mkdirSync(path.dirname(rig.file), { recursive: true })
+  fs.writeFileSync(rig.file, JSON.stringify({ program: 'openclaw', args: [], cwd: rig.dir }))
+  const turn = `${rig.file}.turn`
+  fs.writeFileSync(turn, '999999') // another process typed it a moment ago
+  const { srv } = await rig.make()
+  try {
+    for (let i = 0; i < 4; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 0, 'not typed while the other server\'s turn is fresh')
+    const old = (Date.now() - 60_000) / 1000
+    fs.utimesSync(turn, old, old)
+    for (let i = 0; i < 4 && rig.runs() === 0; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 1, 'an old turn is taken over')
+  } finally { await srv.close() }
+  // A saved folder that is gone: the program starts in the home folder, not in a failing cd
+  fs.writeFileSync(rig.file, JSON.stringify({ program: 'openclaw', args: [], cwd: path.join(rig.dir, 'gone') }))
+  fs.rmSync(turn, { force: true })
+  const again = await rig.make()
+  try {
+    for (let i = 0; i < 6 && rig.runs() < 2; i++) { await again.srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 2, 'started without the gone folder')
+  } finally {
+    await again.srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('start-up: a new session forgets the old program; AI_TOOL is typed with the wake\'s line, a path is not watched (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const dir = path.join(tmp, 'f157-startup')
+  fs.mkdirSync(path.join(dir, '.aimaestro'), { recursive: true })
+  const file = path.join(dir, '.aimaestro', 'agent-program.json')
+  const S = `${SESSION}-f157-startup`
+  const forgot = []
+  const server = { rememberProgram: (d, o) => forgot.push([d, o]) }
+  const cfg = (aiTool) => ({ tmuxSocket: SOCKET, sessionName: S, workspace: dir, aiTool })
+  try {
+    // A plain AI_TOOL: the new session gets the wake's line, and it is watched
+    await initializeTmuxSession(cfg('openclaw --flag'), server)
+    assert.deepEqual(forgot, [[null, undefined], [{ program: 'openclaw', args: ['--flag'], cwd: null }, { started: true }]])
+    T(['kill-session', '-t', `=${S}`])
+    // A path or shell syntax: typed as it is, not watched
+    forgot.length = 0
+    await initializeTmuxSession(cfg('/opt/bin/openclaw --x "a b"'), server)
+    assert.deepEqual(forgot, [[null, undefined]])
+    // The session is there already (an agent server restart): nothing forgotten
+    forgot.length = 0
+    await initializeTmuxSession(cfg('openclaw'), server)
+    assert.deepEqual(forgot, [])
+  } finally { try { T(['kill-session', '-t', `=${S}`]) } catch {} }
+  void file
 })
 
 // ── B062: a limit on wrong tokens ──

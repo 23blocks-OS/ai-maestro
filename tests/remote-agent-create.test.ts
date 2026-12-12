@@ -173,6 +173,7 @@ describe('export and transfer refuse a remote agent (review D)', () => {
 })
 
 describe('wake and hibernate through the API', () => {
+  const listedWake = async (id: string) => ((await core.listAgents()).data as any).agents.find((a: any) => a.id === id)
   it('wakes with the mapped program, records running, hibernates and records stopped', async () => {
     const d = await makeRemote('max-wake')
     fetchMock.mockImplementation(async (url: string, init: any) => {
@@ -190,19 +191,34 @@ describe('wake and hibernate through the API', () => {
     expect(JSON.parse(wakeCall[1].body)).toMatchObject({ program: 'claude', args: [], cwd: '/workspace' })
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('running')
 
+    const shared = await import('@/services/shared-state')
+    const report = { state: 'idle' as const, idleSince: new Date().toISOString(), reportedAt: new Date().toISOString() }
+    shared.remoteStates.set(d.agent.id, report)
     const h = await core.hibernateAgent(d.agent.id, {})
     expect(h.status).toBe(200)
+    // An idle report from before the hibernate must not come back with the wake (a platform suspends on idle, F151)
+    expect(shared.remoteStates.has(d.agent.id)).toBe(false)
+    shared.remoteStates.set(d.agent.id, report)
     expect(fetchMock.mock.calls.some(c => routeOf(c) === 'POST /api/hibernate')).toBe(true)
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('stopped')
+    expect((await listedWake(d.agent.id)).session.status).toBe('offline')
+
+    // Woken again: online at once, not at the next beat of its agent server (Docker simulation, PR #1111)
+    expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).toBe(200)
+    expect((await listedWake(d.agent.id)).session).toMatchObject({ status: 'online', runtime: 'terminal' })
+    expect(shared.remoteStates.has(d.agent.id)).toBe(false)
   })
 
   it('reports an unreachable machine as a failure, never a host tmux fallback', async () => {
     const d = await makeRemote('max-down')
+    const shared = await import('@/services/shared-state')
+    shared.agentActivity.delete(d.agent.id) // no beat: a failed wake must not make it read online
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'))
     const w = await core.wakeAgent(d.agent.id, { startProgram: true })
     expect(w.status).toBe(500)
     expect(JSON.stringify(w.data)).toContain('ECONNREFUSED')
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('error')
+    expect((await listedWake(d.agent.id)).session.status).toBe('offline')
   })
 })
 

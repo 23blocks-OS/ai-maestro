@@ -200,12 +200,35 @@ describe('the report of a remote agent\'s machine', () => {
     }
   })
 
-  it('is dropped after 15 minutes', async () => {
+  it('is dropped after 15 minutes, while its machine still beats', async () => {
     await machine('idle', 0)
     at(15 * MIN)
+    await beat({})
     expect((await entry()).remote?.state).toBe('idle')
     at(15 * MIN + 1)
     expect(await entry()).toBeUndefined()
+  })
+
+  it('is dropped as soon as its machine stops beating, as the agent reads offline (HEARTBEAT_LIVE_MS)', async () => {
+    await machine('idle', 0)
+    at(30_000)
+    expect(await entry()).toMatchObject({ status: 'idle', remote: { state: 'idle' } })
+    expect(remoteStateOf(ID)?.state).toBe('idle')
+    at(200_000)
+    expect(await entry()).toBeUndefined()
+    expect(remoteStateOf(ID)).toBeUndefined()  // GET /api/agents remoteState reads it too
+  })
+
+  it('is dropped while the agent reads offline though its machine still beats (stopped: hibernated or deregistered)', async () => {
+    await machine('idle', 0)
+    at(30_000)
+    await beat({})
+    expect((await entry()).remote?.state).toBe('idle')
+    agents[ID].deployment.cloud.status = 'stopped'
+    expect(await entry()).toBeUndefined()
+    expect(remoteStateOf(ID, agents[ID])).toBeUndefined()
+    agents[ID].deployment.cloud.status = 'running'
+    expect(remoteStateOf(ID, agents[ID])?.state).toBe('idle')
   })
 
   it('is not taken when it is wrong, or with a wrong token', async () => {

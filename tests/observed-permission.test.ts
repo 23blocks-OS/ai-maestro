@@ -61,7 +61,11 @@ describe('observedPermissionVerdict', () => {
 // ── The feed: sweepObservedPermissions + getActivity ────────────────────────
 
 const capturePaneSync = vi.fn()
-vi.mock('@/lib/tmux-runtime.mjs', () => ({ capturePaneSync: (...a: any[]) => capturePaneSync(...a) }))
+const paneCurrentCommandSync = vi.fn()
+vi.mock('@/lib/tmux-runtime.mjs', () => ({
+  capturePaneSync: (...a: any[]) => capturePaneSync(...a),
+  paneCurrentCommandSync: (...a: any[]) => paneCurrentCommandSync(...a),
+}))
 
 const agents = [
   { id: 'a1', name: 'claude-agent', workingDirectory: '/repos/claude' },
@@ -100,6 +104,7 @@ beforeEach(() => {
   observedExpired.clear()
   statusSubscribers.clear()
   capturePaneSync.mockReset()
+  paneCurrentCommandSync.mockReset()
   fs.rmSync(path.join(tmpHome, '.aimaestro', 'chat-state'), { recursive: true, force: true })
 })
 
@@ -221,6 +226,45 @@ describe('the activity feed after an observed permission request', () => {
     hookStatus.set('claude-agent', { status: 'idle', at: Date.now() })
     expect((await getActivity())['claude-agent'].hookStatus).toBe('idle')
     expect(sweep()).toBe(0)
+  })
+})
+
+describe('a tool call still without a result (Claude killed mid-dialog)', () => {
+  const transcript = path.join(tmpHome, 'pending.jsonl')
+  fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } }) + '\n')
+  const shellPane = 'user@host repo % '
+  // The shared clock moves a minute per sweep, so each sweep here gets a fresh 10 s old request (under OBSERVED_PENDING_MAX_MS)
+  const sweepFresh = () => {
+    const t = Date.now() + (clock += 60_000)
+    request('claude-agent', '/repos/claude', Date.now() - t + 10_000, { transcriptPath: transcript })
+    return sweepObservedPermissions(t)
+  }
+
+  it('expires at once when the pane is back at a bare shell', async () => {
+    capturePaneSync.mockReturnValue(shellPane)
+    paneCurrentCommandSync.mockReturnValue('claude')
+    expect(sweepFresh()).toBe(0)
+    paneCurrentCommandSync.mockReturnValue('zsh')
+    expect(sweepFresh()).toBe(1)
+    expect((await getActivity())['claude-agent'].hookStatus).toBe('idle')
+  })
+
+  it('keeps the request while a program other than a shell holds the pane, or the pane cannot be read', () => {
+    capturePaneSync.mockReturnValue(shellPane)
+    paneCurrentCommandSync.mockReturnValue('node')
+    expect(sweepFresh()).toBe(0)
+    paneCurrentCommandSync.mockReturnValue('')
+    expect(sweepFresh()).toBe(0)
+    paneCurrentCommandSync.mockImplementation(() => { throw new Error('unsupported') })
+    expect(sweepFresh()).toBe(0)
+  })
+
+  it('asks tmux for the pane command only when the pending call is what keeps the request', () => {
+    capturePaneSync.mockReturnValue(pane.dialog)
+    expect(sweepFresh()).toBe(0)
+    capturePaneSync.mockReturnValue(pane.working)
+    expect(sweepFresh()).toBe(1)
+    expect(paneCurrentCommandSync).not.toHaveBeenCalled()
   })
 })
 

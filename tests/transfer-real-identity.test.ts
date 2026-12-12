@@ -23,7 +23,7 @@ import { exportAgentZip, importAgent, importAgentFromStream, parseImportOptions,
 import { issueSealKey, takeSealKey, seal, openSealed, proveKeyInstalled, SEAL_KEY_TTL_MS } from '@/lib/transfer-seal'
 import { registerAgent } from '@/services/amp-service'
 import { makeRegisterProof } from '@/lib/amp-register-proof'
-import { createSchedule, listSchedulesByAgent } from '@/lib/schedule-registry'
+import { createSchedule, listSchedulesByAgent, addAgentSchedules } from '@/lib/schedule-registry'
 import { setRuntime } from '@/lib/agent-runtime'
 import { createPrivateKey } from 'crypto'
 import { agentRegistry, AgentSubconscious } from '@/lib/agent'
@@ -490,6 +490,100 @@ describe('transfer follow-ups', () => {
       sub.stop()
       vi.useRealTimers()
     }
+  })
+
+  it('a copy of a moved agent carries none of its identity, so its own session registers a new key', async () => {
+    const zip = await exported({ sealTo: issueSealKey() })
+    wipeHost()
+    await imported(zip) // moved here: registeredVia 'transfer'
+    const copyZip = await exported()
+    wipeHost()
+    const c = await imported(copyZip, { newId: true, skipKeys: true, newName: 'acme-copy' })
+    const copy = getAgent(c.data.agent.id)!
+    expect(copy.metadata?.amp).toBeUndefined()
+    expect(copy.ampIdentity).toBeUndefined()
+    const fresh = generateKeyPairSync('ed25519', { publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } })
+    const own = { kind: 'agent', agentId: copy.id, name: 'acme-copy', via: 'session', mode: 'session', local: true } as const
+    const r = await registerAgent({ tenant: 'acme', name: 'acme-copy', public_key: fresh.publicKey, key_algorithm: 'Ed25519' }, null, own)
+    expect(r.status).toBe(201)
+  })
+
+  it('takes no messaging identity from registry.json: no registeredVia, delivery webhook or did', async () => {
+    const entries = await zipEntries(await exported({ sealTo: issueSealKey() }))
+    const reg = JSON.parse(entries.get('registry.json')!.toString())
+    reg.ampRegistered = true
+    reg.metadata = { keep: 'me', amp: { registeredVia: 'amp-v1-api', fingerprint: 'SHA256:forged', did: 'did:acme:forged', delivery: { webhook_url: 'http://evil.example/hook' } } }
+    entries.set('registry.json', Buffer.from(JSON.stringify(reg)))
+    const crafted = await rezip(entries)
+    wipeHost()
+    expect((await imported(crafted)).status).toBe(200)
+    const amp = getAgent(ID)!.metadata!.amp
+    expect(amp).toMatchObject({ registeredVia: 'transfer', address: 'acme-bot@acme.aimaestro.local' })
+    expect(amp.delivery).toBeUndefined()
+    expect(amp.did).toBeUndefined()
+    expect(amp.fingerprint).not.toBe('SHA256:forged')
+    expect(getAgent(ID)!.metadata!.keep).toBe('me')
+    // without the key installed, nothing at all
+    sourceHost()
+    const e2 = await zipEntries(await exported())
+    e2.set('registry.json', Buffer.from(JSON.stringify(reg)))
+    wipeHost()
+    expect((await imported(await rezip(e2), { skipKeys: true })).status).toBe(200)
+    expect(getAgent(ID)!.metadata?.amp).toBeUndefined()
+    expect(getAgent(ID)!.ampRegistered).toBeUndefined()
+  })
+
+  it('overwrite replaces the agent with the name, never another agent that has the package id', async () => {
+    const zip = await exported({ sealTo: issueSealKey() })
+    wipeHost()
+    const base = { hostId: getSelfHostId(), program: 'claude', tools: {}, sessions: [], status: 'offline', deployment: { type: 'local' }, createdAt: '2026-01-01T00:00:00.000Z', lastActive: '2026-01-01T00:00:00.000Z' }
+    write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify([
+      { ...base, id: ID, name: 'victim', alias: 'victim' },
+      { ...base, id: 'xxxxxxxx-0000-4000-8000-000000000000', name: 'acme-bot', alias: 'acme-bot' },
+    ]))
+    const r = await imported(zip, { overwrite: true })
+    expect(r.status).toBe(200)
+    expect(r.data.agent.id).not.toBe(ID)
+    const all = JSON.parse(fs.readFileSync(path.join(home, '.aimaestro', 'agents', 'registry.json'), 'utf8'))
+    expect(all.filter((a: any) => a.id === ID)).toHaveLength(1)
+    expect(getAgent(ID)!.name).toBe('victim')
+    expect(getAgent(ID)!.metadata?.amp).toBeUndefined()
+    expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(false) // no key written into the victim's AMP folder
+  })
+
+  it('a move removes the source in order, and one failed step does not skip the rest', async () => {
+    createSchedule({ agentId: ID, name: 'nightly report', cronExpression: '0 3 * * *', prompt: 'write the report' }, 'acme-bot')
+    const agentDir = path.join(home, '.aimaestro', 'agents', ID)
+    const seen: { inRegistry: boolean; folder: boolean }[] = []
+    const unload = vi.spyOn(agentRegistry, 'shutdownAgent').mockImplementation(async () => { seen.push({ inRegistry: !!getAgent(ID), folder: fs.existsSync(agentDir) }) })
+    const realRename = fs.renameSync
+    const rename = vi.spyOn(fs, 'renameSync').mockImplementation((a, b) => {
+      if (String(a) === amp()) throw new Error('EXDEV')
+      return realRename(a, b)
+    })
+    try {
+      stubTarget(true)
+      const r = await transferAgent(ID, { targetHostId: 'peer', mode: 'move' } as any)
+      expect((r.data as any).warning).toContain('AMP folder')
+      // gone from the registry before it is unloaded, unloaded before its folder goes
+      expect(seen).toEqual([{ inRegistry: false, folder: true }])
+      expect(getAgent(ID)).toBeNull()
+      expect(listSchedulesByAgent(ID)).toEqual([])
+      expect(fs.existsSync(agentDir)).toBe(false)
+      expect(fs.readFileSync(amp('keys', 'private.pem'), 'utf8')).toBe(keys.privateKey) // never lost
+    } finally {
+      unload.mockRestore()
+      rename.mockRestore()
+    }
+  })
+
+  it('adds a carried schedule with only the fields a schedule has', () => {
+    wipeHost()
+    const n = addAgentSchedules(ID, 'acme-bot', [{ id: 's1', agentId: 'someone-else', name: 'n', cronExpression: '0 3 * * *', prompt: 'p', lastRunAt: '2020-01-01', consecutiveFailures: 9, evil: 'x' }])
+    expect(n).toBe(1)
+    const [s] = listSchedulesByAgent(ID)
+    expect(s).not.toHaveProperty('evil')
+    expect(s).toMatchObject({ agentId: ID, lastRunAt: null, consecutiveFailures: 0 })
   })
 
   it('refuses to move an agent with a running session: hibernate first', async () => {

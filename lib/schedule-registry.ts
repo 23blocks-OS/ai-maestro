@@ -173,7 +173,27 @@ export function addAgentSchedules(agentId: string, agentName: string, schedules:
     const nextRunAt = calculateNextRun(s.cronExpression, tz)
     if (!nextRunAt) continue
     const enabled = s.enabled !== false
-    file.schedules.push({ ...(s as Schedule), agentId, agentName, timezone: tz, enabled, nextRunAt: enabled ? nextRunAt : null, consecutiveFailures: 0 })
+    const now = new Date().toISOString()
+    // The fields createSchedule sets, nothing else from the package
+    file.schedules.push({
+      id: s.id,
+      agentId,
+      agentName,
+      name: typeof s.name === 'string' ? s.name : 'Schedule',
+      description: typeof s.description === 'string' ? s.description : undefined,
+      cronExpression: s.cronExpression,
+      timezone: tz,
+      prompt: s.prompt,
+      enabled,
+      nextRunAt: enabled ? nextRunAt : null,
+      lastRunAt: null,
+      lastStatus: null,
+      consecutiveFailures: 0,
+      maxRetries: typeof s.maxRetries === 'number' ? s.maxRetries : 0,
+      timeoutMs: typeof s.timeoutMs === 'number' ? s.timeoutMs : 300_000,
+      createdAt: typeof s.createdAt === 'string' ? s.createdAt : now,
+      updatedAt: now,
+    })
     ids.add(s.id)
     added++
   }

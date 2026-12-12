@@ -253,6 +253,9 @@ unpacked copy). Options that are not a JSON object answer 400. The older multipa
   so).
 - Registrations are installed only from the sealed box; a clear `amp/registrations/` or top-level `registrations/`
   in the package is dropped.
+- `metadata.amp`, `ampIdentity` and `ampRegistered` in the package's `registry.json` are never imported. With the
+  key installed, the target writes them itself; a copy or an import without keys has none.
+- With overwrite, an agent here that has the package's id but another name is not replaced: the import gets a new id.
 - With the key installed, the registry entry's `metadata.amp` records it as registered (`registeredVia: "transfer"`,
   the address and fingerprint). A registration of the name from outside the agent's session then gets
   `proof_required` and succeeds with a proof signed by the key, as for any registered agent; another key stays
@@ -270,8 +273,9 @@ The source removes the agent and its messages only after `identityProof` verifie
 (and `stats.devicesImported` is true when it has devices). `keysImported: true` alone is not trusted. Otherwise the
 agent stays on both hosts, with a warning. Even then the AMP folder is not deleted: it moves to
 `~/.agent-messaging/agents/.transferred/<id>-<time>/` (0700), so the key is never lost. The working folder and the
-transcripts on the source are never deleted. The agent's host-wide schedules are removed, and its in-memory Agent
-(subconscious and database) is unloaded.
+transcripts on the source are never deleted. The source removes, in this order and each step on its own: the
+registry entry, the in-memory Agent (subconscious and database), its host-wide schedules, its devices, its folder and
+messages, then the AMP folder (moved aside). A step that fails is named in the warning; the others still run.
 
 `.transferred/` holds private keys (0700). Remove a folder in it once the agent works on its new host (it sends and
 peers accept it) and you will not move it back.

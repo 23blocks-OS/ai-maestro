@@ -999,9 +999,14 @@ export async function importAgent(
     }
     // An export from another host or version may carry a type this host does not know: it becomes simple. A custom type
     // stays named even when this host does not have it: the agent runs as its base until the type is installed
-    const { type: _importedType, brain: _importedBrain, customType: importedCustom, ...importedRest } = importedAgent
+    // The messaging identity is never taken from registry.json: the key block below writes it when the key is
+    // installed here. Kept, a copy would inherit the original's fingerprint (its session gets name_taken), and a
+    // crafted package could mark an agent registered, external (amp-v1-api) or give it a delivery webhook
+    const { type: _importedType, brain: _importedBrain, customType: importedCustom, ampIdentity: _ampIdentity, ampRegistered: _ampRegistered, ...importedRest } = importedAgent
+    const { amp: _packageAmp, ...importedMetadata } = importedAgent.metadata || {}
     const agentToImport: Agent = {
       ...importedRest,
+      metadata: importedMetadata,
       ...typeFields(importedAgent.type, importedAgent.brain),
       ...(typeof importedCustom === 'string' && /^[a-z][a-z0-9-]{1,31}$/.test(importedCustom) ? { customType: importedCustom } : {}),
       id: newAgentId,
@@ -1039,6 +1044,11 @@ export async function importAgent(
     }
 
     if (existingAgent && options.overwrite) {
+      // Overwrite replaces the agent with that name, never another agent that has the package's id
+      if (agents.some(a => a.id === agentToImport.id && a.id !== existingAgent.id)) {
+        agentToImport.id = uuidv4()
+        warnings.push(`Agent ID was changed to avoid conflict`)
+      }
       const filteredAgents = agents.filter(a => a.id !== existingAgent.id)
       filteredAgents.push(agentToImport)
       saveAgents(filteredAgents)
@@ -1302,11 +1312,11 @@ export async function importAgent(
         // The key is registered here, as /api/v1/register records it: without registeredVia the name counts as
         // unregistered, so only the agent's own session may claim it and amp-send from elsewhere gets name_taken
         // instead of proof_required. 'transfer', not 'amp-v1-api': that one marks an external agent (pullsFromRelay)
-        const { apiKeyHash: _oldHostKey, ...oldAmp } = agents[agentIndex].metadata?.amp || {}
+        // Only what this host vouches for: nothing from the package (no delivery webhook, did or old API key hash)
         agents[agentIndex].ampRegistered = true
         agents[agentIndex].metadata = {
           ...agents[agentIndex].metadata,
-          amp: { ...oldAmp, address, tenant: identity.org || 'default', fingerprint, registeredVia: 'transfer', registeredAt: new Date().toISOString() },
+          amp: { address, tenant: identity.org || 'default', fingerprint, registeredVia: 'transfer', registeredAt: new Date().toISOString() },
         }
         saveAgents(agents)
         agentToImport.ampIdentity = agents[agentIndex].ampIdentity
@@ -1584,42 +1594,37 @@ export async function transferAgent(
     return stayBoth('The other host did not prove it kept the agent\'s messaging identity, so the agent stays here too. Update that host, or delete the agent you do not want.')
   }
 
-  // Step 4: If move mode, delete the local agent
+  // Step 4: If move mode, remove the agent here. The registry first, then its in-memory Agent, so no subconscious
+  // tick brings a folder back; each step on its own, so one failure does not skip the rest
   if (mode === 'move') {
-    try {
-      const agentDir = path.join(AGENTS_DIR, agent.id)
-      if (fs.existsSync(agentDir)) {
-        fs.rmSync(agentDir, { recursive: true })
+    const failed: string[] = []
+    const step = async (what: string, fn: () => unknown) => {
+      try { await fn() } catch (error) {
+        console.error(`[Transfer] Move of ${agent.id}: ${what} failed:`, error)
+        failed.push(what)
       }
-
-      const sessionName = agent.name || agent.alias
-      if (sessionName) {
-        const inboxDir = path.join(MESSAGES_DIR, 'inbox', sessionName)
-        const sentDir = path.join(MESSAGES_DIR, 'sent', sessionName)
-        const archivedDir = path.join(MESSAGES_DIR, 'archived', sessionName)
-
-        if (fs.existsSync(inboxDir)) fs.rmSync(inboxDir, { recursive: true })
-        if (fs.existsSync(sentDir)) fs.rmSync(sentDir, { recursive: true })
-        if (fs.existsSync(archivedDir)) fs.rmSync(archivedDir, { recursive: true })
+    }
+    const sessionName = agent.name || agent.alias
+    await step('registry entry', () => saveAgents(loadAgents().filter(a => a.id !== agent.id)))
+    await step('in-memory agent', () => unloadAgent(agent.id)) // its subconscious runs on the other host now
+    await step('schedules', () => deleteSchedulesByAgent(agent.id)) // the other host runs them now
+    await step('devices', () => dropAgentDevices(agent.id))
+    await step('agent folder', () => fs.rmSync(path.join(AGENTS_DIR, agent.id), { recursive: true, force: true }))
+    if (sessionName) {
+      for (const box of ['inbox', 'sent', 'archived']) {
+        await step(`${box} messages`, () => fs.rmSync(path.join(MESSAGES_DIR, box, sessionName), { recursive: true, force: true }))
       }
-
-      // Its AMP dir holds the private key the other host now has: one host signs as the agent. It is kept aside
-      // (0700), not deleted, so the key is never lost even if the other host loses it
-      if (fs.existsSync(ampDir)) {
-        const aside = path.join(AMP_AGENTS_DIR, '.transferred')
-        fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
-        fs.renameSync(ampDir, path.join(aside, `${agent.id}-${Date.now()}`))
-      }
-      if (sessionName) removeFromIndex(sessionName)
-
-      const agents = loadAgents()
-      const filteredAgents = agents.filter(a => a.id !== agent.id)
-      saveAgents(filteredAgents)
-      dropAgentDevices(agent.id)
-      deleteSchedulesByAgent(agent.id) // the other host runs them now
-      await unloadAgent(agent.id) // its subconscious (indexing, inbox poll) runs on the other host now
-    } catch (deleteError) {
-      console.error('Failed to delete source agent after move:', deleteError)
+    }
+    // Its AMP dir holds the private key the other host now has: one host signs as the agent. It is kept aside
+    // (0700), not deleted, so the key is never lost even if the other host loses it
+    await step('AMP folder', () => {
+      if (!fs.existsSync(ampDir)) return
+      const aside = path.join(AMP_AGENTS_DIR, '.transferred')
+      fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
+      fs.renameSync(ampDir, path.join(aside, `${agent.id}-${Date.now()}`))
+    })
+    if (sessionName) await step('AMP index', () => removeFromIndex(sessionName))
+    if (failed.length) {
       return {
         data: {
           success: true,
@@ -1627,7 +1632,7 @@ export async function transferAgent(
           newAgentId: importResult.agent?.id,
           newAlias: importResult.agent?.alias,
           targetHost: normalizedUrl,
-          warning: 'Agent transferred but failed to delete source. Manual cleanup may be needed.',
+          warning: `Agent transferred, but removing it here did not finish (${failed.join(', ')}). Manual cleanup may be needed.`,
           importResult
         },
         status: 200

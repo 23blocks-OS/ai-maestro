@@ -20,7 +20,7 @@ A remote wake sends only `{ program, args: [], cwd }` to the agent server (`serv
    - A `--resume <id>`: the conversation list is the machine's, not ours. Send `continue: true` and the agent server adds Claude Code's `--continue` (latest conversation in `cwd`) itself.
 3. **Identity is the agent server's own.** It sets `AMP_DIR`, `AIM_AGENT_NAME`, `AIM_AGENT_ID` from its config (`cfg.agentId`, `cfg.ampDir`, `agent-server.js` ~210) and unsets `CLAUDECODE` and `CI` on the typed line. AI Maestro does not send them, so a wrong caller cannot make an agent speak as another.
 4. **No secrets in env, ever.** The agent server refuses any `env` name outside its list (400, with the name). A separate fix removes the agent server's own tokens from the pane's env; this item must not add a path back.
-5. **Validation on the agent server:** program from `matchProgramName` as today; `args` single-line, at most 64 items and 4 KB in all; each one `shellQuote`d. No flag allowlist: the bearer that can wake can already type into the pane (`/api/input`), so a list would add upkeep and no safety (open question 2).
+5. **Validation on the agent server:** program from `matchProgramName` as today; `args` single-line, at most 64 items and 4 KB in all; each one `shellQuote`d. No flag allowlist: the bearer that can wake can already type into the pane (`/api/input`), so a list would add upkeep and no safety (decision 2).
 6. **F157:** the saved command (`desiredProgram`) stores the full body (program, args, env names, continue), so a restart runs the same program with the same settings. A restart uses `continue`, never a fixed resume id.
 
 ## Backward compatibility
@@ -45,11 +45,11 @@ Platforms run fleets of remote agents for people who set a model and a permissio
 
 ## Risks
 
-- A flag the remote program's version does not know stops it at start. F157 restarts it with the same flag; the signed-out line does not cover this, so the status report must show the exit reason (open question 3).
+- A flag the remote program's version does not know stops it at start. F157 restarts it with the same flag; the signed-out line does not cover this, so the status report must show the exit reason (decision 3).
 - The env list goes stale when Claude Code adds a switch. It lives in one place, beside the builder.
 
-## Open questions for Juan
+## Decisions (Juan, 2026-12-11)
 
-1. Credential profiles (#65) on remote machines: keep them the platform's job, or send the profile name and let the agent server pick a credential it holds?
-2. Is a flag allowlist on the agent server wanted anyway, for a platform that gives its wake token to a third party?
-3. When a program exits at once after a wake, should the wake answer say so (wait a few seconds and check the pane) rather than `started: true`?
+1. Credential profiles on remote machines stay the platform's job: AI Maestro sends no profile and no vault material.
+2. No flag allowlist on the agent server: the wake bearer can already type into the pane.
+3. The wake answer reports a program that exits at once, as a follow-up after this item; F157's plain line covers it meanwhile.

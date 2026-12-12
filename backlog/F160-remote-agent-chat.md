@@ -56,11 +56,11 @@ Platforms that run remote agents give their users the chat, not a terminal (F155
 ## Risks
 
 - Polling cost across many open chats: one poll per agent, only while a chat is open, with byte offsets.
-- Codex, Grok, Copilot and Pi keep transcripts in other folders. Step 1 covers Claude Code; the others need their resolvers to take a file list (open question 2).
+- Codex, Grok, Copilot and Pi keep transcripts in other folders. Step 1 covers Claude Code; the others need their resolvers to take a file list (decision 2).
 - A suspended machine (F158) makes every poll time out: stop polling while the agent is deregistered or offline.
 
-## Open questions for Juan
+## Decisions (Juan, 2026-12-11)
 
-1. Is 2 s polling acceptable, or should the agent server push changes on its heartbeat or a socket (a later step)?
-2. Other programs on remote machines in the first release, or Claude Code only?
-3. Should `chat:send` refuse at once while the agent is deregistered (F158), rather than time out?
+1. Poll every 2 s while a chat is open; a push from the agent server can come later.
+2. Claude Code only in the first release; other programs keep the pane renderer.
+3. `chat:send` refuses at once while the agent is deregistered (F158), with a message that says to wake it.

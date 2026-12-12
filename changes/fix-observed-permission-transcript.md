@@ -1,1 +1,2 @@
-- A pending permission question no longer loses its buttons when the terminal check misses the dialog (an unfamiliar dialog, or a redraw after switching to the terminal): it stays open until the agent's transcript has the tool's result.
+- A pending permission question keeps its buttons when the chat comes back from the terminal tab: the history a reconnecting chat gets now builds the card from the pane like the live push does, and the live card is sent again to the new client.
+- A pending permission question is no longer marked over while the agent's transcript has the tool call without its result (an unfamiliar dialog, or a redraw after switching to the terminal).

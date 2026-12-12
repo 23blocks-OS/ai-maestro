@@ -13,7 +13,7 @@ vi.mock('@/lib/i18n/languages', async (original) => {
 
 import { serverText, SERVER_TEXTS } from '@/lib/server-text'
 import { fleetChecks } from '@/lib/doctor-fleet'
-import { checkAppVersion, checkCrossOrigin, checkPolicyRules, checkModules, checkAgentFolders, checkLegacyBootEntry } from '@/services/doctor-checks'
+import { checkAppVersion, checkCrossOrigin, checkPolicyRules, checkModules, checkAgentFolders, checkLegacyBootEntry, checkAddressRules } from '@/services/doctor-checks'
 import { agentNotFound, operationFailed } from '@/services/service-errors'
 import type { Agent } from '@/types/agent'
 
@@ -56,6 +56,7 @@ describe('serverText', () => {
       checkCrossOrigin({ mode: 'enforce', total: 0, entries: [] }),
       checkPolicyRules({ file: '/f', rules: [], lint: [], tests: [] }), checkPolicyRules({ file: '/f', version: 2, rules: [1], lint: [], tests: [], writable: ['/f'] }),
       checkLegacyBootEntry('darwin', ROOT),
+      checkAddressRules([], 0, '/no/such/address-warnings.jsonl', [{ home: 'host-a', names: ['lola'] }]),
     ]
     const texts = checks.flatMap(c => [c.message, ...(c.hint ? [c.hint] : []), ...(c.items || []).map(i => i.message)])
     expect(texts.length).toBeGreaterThan(15)

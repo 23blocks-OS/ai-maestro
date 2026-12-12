@@ -8,7 +8,7 @@ import { applyTypeSkills, installedBases } from './agent-types.mjs'
 import { v4 as uuidv4 } from 'uuid'
 import type { Agent, AgentView, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential, AgentType } from '@/types/agent'
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
-import { getSelfHost, getSelfHostId, isSelf } from '@/lib/hosts-config'
+import { getSelfHost, getSelfHostId, getHostById, isSelf } from '@/lib/hosts-config'
 import { agentsNamed } from '@/lib/mesh-directory'
 import { renameInIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
 import { invalidateAgentCache } from '@/lib/messageQueue'
@@ -647,14 +647,15 @@ const RUN_STATE_FIELDS = new Set(['status', 'sessions', 'lastActive', 'lastRunti
  */
 /**
  * The other computer that has an agent with this name, from the directory, or null (B061 rule 4, AMP spec 03).
- * Entries whose home is this computer are left out, so a recreate or an overwrite here still works. Best effort:
+ * Entries whose home is this computer are left out, so a recreate or an overwrite here still works, and so are homes
+ * not in hosts.json (B063 rule 1, the same filter as the message route): a retired computer does not hold a name. Best effort:
  * two computers that never meet can still both make a name; the Doctor shows those.
  */
 export function nameTakenElsewhere(name: string | undefined, sameAgentId?: string): string | null {
   if (!name) return null
   try {
     // The same agent listed on another computer is a move (transfer, re-registration), not a second agent
-    const home = agentsNamed(name).filter(a => !sameAgentId || a.id !== sameAgentId).map(a => a.home).find((h): h is string => typeof h === 'string' && !isSelf(h))
+    const home = agentsNamed(name).filter(a => !sameAgentId || a.id !== sameAgentId).map(a => a.home).find((h): h is string => typeof h === 'string' && !isSelf(h) && !!getHostById(h))
     return home || null
   } catch { return null }
 }

@@ -77,6 +77,7 @@ export const SERVER_TEXTS = [
   msg("{shared} shared name(s), and {n} message(s) refused in the last 24 hours because of their name"),
   msg("Send to the full agent name, and give agents on different computers different names (docs/design/agent-address-rules.md). A computer whose id changed can leave its old names behind. Every refusal is in ~/.aimaestro/logs/address-warnings.jsonl."),
   msg("\"{name}\" is the name of agents on {hosts}"),
+  msg("{host} is not in this computer's hosts; {n} agent entries still name it ({names})"),
   msg("To \"{to}\" from {from}, {n} time(s): {reason} ({matched})"),
   msg("To \"{to}\", {n} time(s): {reason} ({matched})"),
   msg("only part of a name matched"),

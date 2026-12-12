@@ -5,7 +5,7 @@ import os from 'os'
 import path from 'path'
 import { recordAddressWarning, readAddressWarnings } from '@/lib/address-warnings'
 import { checkAddressRules } from '@/services/doctor-checks'
-import { agentsNamed, lookupAddress, lookupAgentName, sharedAgentNames } from '@/lib/mesh-directory'
+import { agentsNamed, lookupAddress, lookupAgentName, sharedAgentNames, staleHomes } from '@/lib/mesh-directory'
 
 let dir: string, file: string
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'addr-warn-')); file = path.join(dir, 'logs', 'address-warnings.jsonl') })
@@ -44,6 +44,16 @@ describe('names in the directory', () => {
     expect(sharedAgentNames()).toEqual([{ name: 'lola', homes: ['mac', 'mini'] }])
   })
 
+  it('a home not in hosts.json is skipped by sharedAgentNames and listed by staleHomes (B063 rule 1)', () => {
+    ;(globalThis as any).__aimDirectory = Object.fromEntries([
+      agent('1', 'lola', 'mac'), agent('2', 'lola', 'host-a'), agent('3', 'backend', 'host-a'), agent('4', 'gone', 'host-a', true), agent('5', 'crm', 'mac'), agent('6', 'crm', 'mini'),
+    ])
+    const known = (h: string) => h === 'mac' || h === 'mini'
+    expect(sharedAgentNames(known)).toEqual([{ name: 'crm', homes: ['mac', 'mini'] }])
+    expect(staleHomes(known)).toEqual([{ home: 'host-a', names: ['backend', 'lola'] }])
+    expect(staleHomes(() => true)).toEqual([])
+  })
+
   it('an address two entries claim answers nobody, and a damaged entry is skipped', () => {
     const withAddr = (id: string, addr: string) => [`agent:${id}`, { type: 'agent', id, fields: { name: { value: id }, home: { value: 'mac' }, addresses: { value: [addr] } } }]
     ;(globalThis as any).__aimDirectory = Object.fromEntries([['broken', null], withAddr('1', 'lola@acme.aimaestro.local'), withAddr('2', 'lola@acme.aimaestro.local'), withAddr('3', 'crm@acme.aimaestro.local')])
@@ -68,5 +78,11 @@ describe('Doctor address-rules', () => {
       'To "crm" from bob@acme.aimaestro.local, 1 time(s): only part of a name matched (api-crm@mac-mini)',
       'To "lola@acme.aimaestro.local", 1 time(s): a name agents on several computers have (lola@mac, lola@mini)',
     ])
+  })
+
+  it('lists a stale home as information only: no fix, and it does not fail the check (B063 rule 1)', () => {
+    const r = checkAddressRules([], Date.now(), file, [{ home: 'host-a', names: ['backend', 'lola'] }])
+    expect(r.status).toBe('pass')
+    expect(r.items).toEqual([{ key: 'stale-home:host-a', status: 'pass', message: "host-a is not in this computer's hosts; 2 agent entries still name it (backend, lola)" }])
   })
 })

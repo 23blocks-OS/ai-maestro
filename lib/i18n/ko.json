@@ -3739,6 +3739,7 @@
   "{format} Export": "{format} 내보내기",
   "{from} to {to}": "{from}~{to}",
   "{hostId} · session {sessionId}": "{hostId} · 세션 {sessionId}",
+  "{host} is not in this computer's hosts; {n} agent entries still name it ({names})": "{host}은(는) 이 컴퓨터의 호스트에 없습니다. 에이전트 항목 {n}개가 아직 이 호스트를 가리킵니다({names})",
   "{h}h {n}m ago": "{h}시간 {n}분 전",
   "{label} encountered an error": "오류가 발생했습니다: {label}",
   "{label} settings": "{label} 설정",

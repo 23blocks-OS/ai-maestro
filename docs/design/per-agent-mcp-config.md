@@ -121,8 +121,9 @@ byte-identical copy in `agent-container/lib/`) by the agent server. It is the on
   - Do not add `--strict-mcp-config`: without it the agent keeps its own servers and plugins (the AMP channel among
     them). Do not use `.mcp.json` in the project, which needs a project approval and can be committed to a repo. Do
     not use the user scope (`~/.claude.json`), which every agent on the host shares.
-- **Codex:** no file. Add argv overrides `-c 'mcp_servers.<name>.url="..."'` and
-  `-c 'mcp_servers.<name>.bearer_token_env_var="AIM_MCP_<NAME>"'` (streamable HTTP). With the variable unset Codex
+- **Codex:** no file. Add argv overrides `-c mcp_servers.<name>.url='...'` and
+  `-c mcp_servers.<name>.bearer_token_env_var='AIM_MCP_<NAME>'` (streamable HTTP; TOML literal strings, because a
+  local start is sent to tmux inside one `"..."` group and a double quote would end it). With the variable unset Codex
   marks the server unavailable and the run goes on; the renderer omits it anyway, for one rule. Never write to
   `~/.codex/config.toml`, which the host shares.
 - **Others:** see the table. A program that cannot take per-agent servers starts without them, and the agent card
@@ -136,7 +137,7 @@ The program gets `AIM_MCP_<NAME>` in its process environment at start. The value
 renderer writes, the typed line, argv, the pane's scrollback or a log.
 
 - **Remote agents (their own machine, F159), the v1 case:** the wake body gets a new field, `mcp`: the
-  harness-neutral list without `auth` and `owner` (name and URL only). It holds no secret, so it can cross the wire.
+  harness-neutral list without `auth` and `owner`: name, URL, and `token: true` when the server needs a token. It holds no secret, so it can cross the wire.
   `env` stays secret-free (F159 decision 4). The agent server renders the list with the shared renderer. The token
   comes from a file that the platform places on the agent's machine at hire (decision 2):
 

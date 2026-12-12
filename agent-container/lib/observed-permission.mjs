@@ -47,8 +47,9 @@ export function observedPermissionVerdict({ ageMs, paneText, toolPending = false
   if (!paneText || !paneText.trim()) return 'keep'
   if (paneShowsDecision(paneText)) return 'keep'
   if (lastLines(paneText, 15).join('\n').toLowerCase().includes('esc to interrupt')) return 'active'
-  // Claude Code writes the tool's result the moment the dialog is answered, refused, dismissed or
-  // times out, so a call still without one means the dialog stands even when the pane check missed it
+  // Claude Code writes the tool's result when the dialog is refused, dismissed or times out, and after
+  // the tool ran when it is allowed (a running tool shows "esc to interrupt", checked above), so a call
+  // still without one means the dialog stands even when the pane check missed it
   // (an unfamiliar dialog, or a screen caught mid-redraw after a resize).
   return toolPending && ageMs < OBSERVED_PENDING_MAX_MS ? 'keep' : 'idle'
 }

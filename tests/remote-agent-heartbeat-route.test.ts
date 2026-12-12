@@ -219,6 +219,18 @@ describe('the report of a remote agent\'s machine', () => {
     expect(remoteStateOf(ID)).toBeUndefined()  // GET /api/agents remoteState reads it too
   })
 
+  it('is dropped while the agent reads offline though its machine still beats (stopped: hibernated or deregistered)', async () => {
+    await machine('idle', 0)
+    at(30_000)
+    await beat({})
+    expect((await entry()).remote?.state).toBe('idle')
+    agents[ID].deployment.cloud.status = 'stopped'
+    expect(await entry()).toBeUndefined()
+    expect(remoteStateOf(ID, agents[ID])).toBeUndefined()
+    agents[ID].deployment.cloud.status = 'running'
+    expect(remoteStateOf(ID, agents[ID])?.state).toBe('idle')
+  })
+
   it('is not taken when it is wrong, or with a wrong token', async () => {
     for (const [state, idleMs] of [['sleeping'], [1], ['idle'], ['idle', -1], ['idle', '5'], ['idle', Infinity], ['idle', NaN]]) await machine(state, idleMs)
     for (const report of [null, 'idle', [], 7]) await beat({ report })

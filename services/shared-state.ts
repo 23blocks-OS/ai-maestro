@@ -11,7 +11,7 @@
  */
 
 import type WebSocket from 'ws'
-import { HEARTBEAT_LIVE_MS } from '@/lib/agent-runtime-kind.mjs'
+import { HEARTBEAT_LIVE_MS, liveRuntime } from '@/lib/agent-runtime-kind.mjs'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -181,11 +181,13 @@ export const partStatus: Map<string, Map<string, PartStatus>> = state.partStatus
 /** agent id -> the last report of a remote agent's machine. Read it with remoteStateOf, which drops an old one and one whose machine stopped beating. */
 export const remoteStates: Map<string, RemoteState> = state.remoteStates
 export const REMOTE_STATE_TTL_MS = 15 * 60 * 1000
-export function remoteStateOf(agentId: string): RemoteState | undefined {
+export function remoteStateOf(agentId: string, agent?: Parameters<typeof liveRuntime>[0]): RemoteState | undefined {
   const r = remoteStates.get(agentId)
   const beat = agentActivity.get(agentId)
   // A machine whose beats stopped reads offline (liveRuntime): its last report must not still say 'idle' to anyone
   if (!beat || Date.now() - beat >= HEARTBEAT_LIVE_MS) return undefined
+  // Nor an agent that reads offline while its machine still beats (hibernated, or deregistered before a suspend)
+  if (agent && !liveRuntime(agent, { heartbeatTs: beat })) return undefined
   return r && Date.now() - Date.parse(r.reportedAt) <= REMOTE_STATE_TTL_MS ? r : undefined
 }
 

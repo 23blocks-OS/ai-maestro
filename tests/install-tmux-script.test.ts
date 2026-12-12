@@ -2,6 +2,7 @@
 // Fake tmux, brew and curl on PATH: nothing is installed and no real tmux server is reached.
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'child_process'
+import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -152,10 +153,18 @@ describe('install-tmux.sh --latest', () => {
     expect(r.status).toBe(0)
     expect(r.out).not.toMatch(/tmux now/)
   })
-  it('waits for a tmux restart when the new release changes major.minor', () => {
-    const r = latest({ offer: '3.9' })
-    expect(r.upgraded).toBe(false)
-    expect(r.out).toMatch(/waits/)
+  it('a server older than the client (3.6a server, 3.8 client) upgrades to 3.8a: the by-path test is the gate', () => {
+    const r = latest({ server: '3.6a' })
+    expect(r.status).toBe(0)
+    expect(r.linkedTo).toMatch(NEW)
+    expect(r.out).toMatch(/tmux now: 3\.8a/)
+  })
+  it('waits when the new release changes the installed client\'s major.minor (3.8 -> 3.9), whatever the server runs', () => {
+    for (const server of ['3.8', '3.6a']) {
+      const r = latest({ offer: '3.9', server })
+      expect(r.upgraded).toBe(false)
+      expect(r.out).toMatch(/installed 3\.8/)
+    }
   })
   it('a socket whose server answers anything (protocol mismatch) means wait; a stale one does not block', () => {
     const live = latest({ server: '', socket: 'live' })
@@ -198,10 +207,97 @@ describe('install-tmux.sh --latest', () => {
     expect(r.linkedTo).toMatch(OLD)
     expect(r.out).toMatch(/does not run/)
   })
-  it('only reports on Linux', () => {
-    const r = run(fakeBin({ tmux: 'echo "tmux 3.3a"', brew: 'echo called >&2; exit 9' }), ['--latest'], { TMUX_OS: 'Linux' })
+})
+
+/**
+ * --latest on fake Linux: the pin (a temp Dockerfile) names <pin> with the sha256 of a fake release tarball whose
+ * configure records the prefix; a fake `make install` puts a fake tmux <pin> there. The tmux on PATH is <old> at
+ * TMUX_LINK (a program file, as the old installer left /usr/local/bin/tmux), or, `elsewhere`, a /bin-like folder
+ * first on PATH. The server runs `server` (pid 4242); `newTalks` = the new client reaches it. sudo always fails.
+ */
+type LinuxOpts = { pin?: string, old?: string, server?: string, newTalks?: boolean, badSha?: boolean, elsewhere?: boolean, readOnly?: boolean }
+const linux = ({ pin = '3.8a', old = '3.8', server = '3.4', newTalks = true, badSha = false, elsewhere = false, readOnly = false }: LinuxOpts = {}) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fakelinux-')))
+  const log = path.join(root, 'log'), home = path.join(root, 'home'), linkDir = path.join(root, 'usr-local-bin')
+  const prefix = path.join(root, 'lib', 'aimaestro-tmux'), other = path.join(root, 'bin')
+  for (const d of [home, linkDir, other, path.join(root, 'src', `tmux-${pin}`), path.join(root, 'tmuxtmp')]) fs.mkdirSync(d, { recursive: true })
+  const fakeTmux = (file: string, version: string, talks: boolean) => fs.writeFileSync(file, `#!/bin/sh
+case "$1" in
+-V) echo "tmux ${version}" ;;
+display-message) [ ${talks} = true ] || exit 1; case "$3" in *pid*) echo 4242 ;; *) echo "${server}" ;; esac ;;
+list-sessions) [ ${talks} = true ] && echo "main: 1 windows" || exit 1 ;;
+*) echo "tmux $*" >> "${log}"; exit 1 ;;
+esac
+`, { mode: 0o755 })
+  fakeTmux(path.join(elsewhere ? other : linkDir, 'tmux'), old, true)
+  const newTmux = path.join(root, 'new-tmux'); fakeTmux(newTmux, pin, newTalks)
+  fs.writeFileSync(path.join(root, 'src', `tmux-${pin}`, 'configure'), '#!/bin/sh\necho "${1#--prefix=}" > .prefix\n', { mode: 0o755 })
+  const tarball = path.join(root, 'tmux.tar.gz')
+  spawnSync('tar', ['-czf', tarball, '-C', path.join(root, 'src'), `tmux-${pin}`])
+  const sha = badSha ? '0'.repeat(64) : crypto.createHash('sha256').update(fs.readFileSync(tarball)).digest('hex')
+  const dockerfile = path.join(root, 'Dockerfile')
+  fs.writeFileSync(dockerfile, `FROM debian AS tmux\nARG TMUX_VERSION=${pin}\nARG TMUX_SHA256=${sha}\n`)
+  if (readOnly) fs.chmodSync(linkDir, 0o555)
+  const bin = fakeBin({
+    curl: `echo "curl $*" >> "${log}"; while [ $# -gt 0 ]; do [ "$1" = -o ] && cp "${tarball}" "$2"; shift; done`,
+    make: `[ "$1" = install ] && { p=$(cat .prefix); mkdir -p "$p/bin"; cp "${newTmux}" "$p/bin/tmux"; }; exit 0`,
+    cc: 'exit 0', 'pkg-config': 'exit 0', bison: 'exit 0',
+    sudo: `echo "sudo $*" >> "${log}"; exit 1`,
+  })
+  const r = spawnSync('bash', ['scripts/install-tmux.sh', '--latest'], {
+    encoding: 'utf8',
+    env: { ...process.env, TMUX_OS: 'Linux', HOME: home, TMUX_TMPDIR: path.join(root, 'tmuxtmp'), TMUX_DOCKERFILE: dockerfile,
+      TMUX_LINK: path.join(linkDir, 'tmux'), TMUX_PREFIX: prefix, PATH: `${elsewhere ? `${other}:` : ''}${linkDir}:${bin}:/usr/bin:/bin` },
+  })
+  if (readOnly) fs.chmodSync(linkDir, 0o755)
+  const link = path.join(linkDir, 'tmux'), markerFile = path.join(home, '.aimaestro', 'tmux-upgrade-pending')
+  return {
+    status: r.status, out: r.stdout + r.stderr, calls: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '',
+    linkedTo: fs.existsSync(link) ? fs.realpathSync(link) : 'missing', prefix,
+    kept: fs.existsSync(path.join(home, '.aimaestro', 'bin', `tmux-${old}`)),
+    marker: fs.existsSync(markerFile) ? fs.readFileSync(markerFile, 'utf8').trim() : null,
+  }
+}
+
+describe('install-tmux.sh --latest on Linux', () => {
+  it('builds the pinned release into a versioned prefix, tests it against an older server, then swaps PATH', () => {
+    const r = linux()
     expect(r.status).toBe(0)
-    expect(r.stdout).toMatch(/3\.3a/)
-    expect(r.stderr).not.toMatch(/called/)
+    expect(r.linkedTo).toBe(path.join(r.prefix, '3.8a', 'bin', 'tmux'))
+    expect(r.kept).toBe(true) // the old program file stays for attachClient
+    expect(r.out).toMatch(/tmux now: 3\.8a/)
+    expect(r.out).not.toMatch(/tmux tmux/)
+    expect(r.calls).toMatch(/releases\/download\/3\.8a\/tmux-3\.8a\.tar\.gz/)
+    expect(r.calls).not.toMatch(/sudo|^tmux /m)
+  })
+  it('installs nothing when the download does not match the pinned sha256', () => {
+    const r = linux({ badSha: true })
+    expect(r.status).toBe(1)
+    expect(r.out).toMatch(/sha256/)
+    expect(fs.existsSync(path.join(r.prefix, '3.8a'))).toBe(false)
+    expect(r.linkedTo).toMatch(/usr-local-bin\/tmux$/)
+  })
+  it('leaves PATH as it is and writes the marker when the new client cannot reach the running server', () => {
+    const r = linux({ newTalks: false })
+    expect(r.status).toBe(1)
+    expect(r.linkedTo).toMatch(/usr-local-bin\/tmux$/)
+    expect(r.marker).toBe('3.4 4242')
+  })
+  it('does nothing when tmux is already at the pin', () => {
+    const r = linux({ old: '3.8a' })
+    expect(r.status).toBe(0)
+    expect(r.calls).not.toMatch(/curl/)
+    expect(r.out).toMatch(/^tmux 3\.8a is at least the pinned release/m)
+  })
+  it('says so when another tmux comes first on PATH (a /bin/tmux before /usr/local/bin)', () => {
+    const r = linux({ elsewhere: true })
+    expect(r.linkedTo).toBe(path.join(r.prefix, '3.8a', 'bin', 'tmux'))
+    expect(r.out).toMatch(/Note: tmux on PATH is .*\/bin\/tmux/)
+  })
+  it('waits without sudo when the install folders are not writable', () => {
+    const r = linux({ readOnly: true })
+    expect(r.status).toBe(0)
+    expect(r.out).toMatch(/needs sudo/)
+    expect(r.calls).not.toMatch(/curl/)
   })
 })

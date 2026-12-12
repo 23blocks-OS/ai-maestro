@@ -19,7 +19,7 @@ const { home } = vi.hoisted(() => {
 import { getSelfHostId, clearHostsCache } from '@/lib/hosts-config'
 import { getAgent } from '@/lib/agent-registry'
 import { Readable } from 'stream'
-import { exportAgentZip, importAgent, importAgentFromStream, removeExport, transferAgent } from '@/services/agents-transfer-service'
+import { exportAgentZip, importAgent, importAgentFromStream, parseImportOptions, removeExport, transferAgent } from '@/services/agents-transfer-service'
 import { issueSealKey, takeSealKey, seal, openSealed, proveKeyInstalled, SEAL_KEY_TTL_MS } from '@/lib/transfer-seal'
 
 const ID = '22222222-2222-4222-8222-222222222222'
@@ -290,8 +290,33 @@ describe('a transfer package', () => {
     const r = await imported(zip)
     expect(r.status).toBe(200)
     expect(r.data.stats.workingFolderImported).toBeUndefined()
-    expect(r.data.warnings.join()).toContain('leads outside the folder')
+    expect(r.data.warnings.join()).toContain('can lead outside the folder')
     expect(fs.existsSync(work)).toBe(false)
+  })
+
+  it('rolls back a symlink that only resolves later: s -> . and a -> s/../x', async () => {
+    const work = path.join(home, 'work')
+    sourceHost(work)
+    write(path.join(work, 'a.txt'), 'x')
+    fs.symlinkSync('.', path.join(work, 's'))
+    fs.symlinkSync('s/../x', path.join(work, 'a'))
+    const zip = await exported({ sealTo: issueSealKey(), workingFolder: true })
+    wipeHost()
+    const r = await imported(zip)
+    expect(r.data.stats.workingFolderImported).toBeUndefined()
+    expect(r.data.warnings.join()).toContain('can lead outside the folder')
+    expect(fs.existsSync(work)).toBe(false)
+  })
+
+  it.each([false, true])('never installs a clear top-level registrations/ folder (copy under a new id: %s)', async (newId) => {
+    const entries = await zipEntries(await exported({ sealTo: issueSealKey() }))
+    entries.set('registrations/evil.example.json', Buffer.from('{"provider":"evil.example","apiKey":"stolen"}'))
+    wipeHost()
+    const r = await imported(await rezip(entries), newId ? { newId: true, skipKeys: true, newName: 'acme-copy' } : {})
+    expect(r.status).toBe(200)
+    expect(r.data.stats.registrationsImported ?? 0).toBe(newId ? 0 : 1) // the sealed crabmail one on a move
+    const regs = path.join(home, '.aimaestro', 'agents', r.data.agent.id, 'registrations', 'evil.example.json')
+    expect(fs.existsSync(regs)).toBe(false)
   })
 
   it('installs registrations only from the sealed box, never a clear copy in the package', async () => {
@@ -310,6 +335,29 @@ describe('a transfer package', () => {
     const r = await importAgentFromStream(Readable.from([zip.subarray(0, 1000), zip.subarray(1000)]))
     expect(r.status).toBe(200)
     expect((r.data as any).stats.keysImported).toBe(true)
+  })
+
+  it('stops a streamed upload past the size limit, and refuses one the temp folder has no room for', async () => {
+    const zip = await exported()
+    wipeHost()
+    process.env.AIMAESTRO_IMPORT_MAX_BYTES = '1000'
+    try {
+      const streamed = await importAgentFromStream(Readable.from([zip.subarray(0, 800), zip.subarray(800)]))
+      expect(streamed.status).toBe(413)
+      expect(JSON.stringify(streamed.data)).toContain('AIMAESTRO_IMPORT_MAX_BYTES')
+      expect((await importAgentFromStream(Readable.from([]), {}, 5000)).status).toBe(413)
+      process.env.AIMAESTRO_IMPORT_MAX_BYTES = String(1e18)
+      expect((await importAgentFromStream(Readable.from([]), {}, 1e15)).status).toBe(507)
+    } finally {
+      delete process.env.AIMAESTRO_IMPORT_MAX_BYTES
+    }
+    expect(getAgent(ID)).toBeNull()
+  })
+
+  it('reads import options only as a JSON object', () => {
+    expect(parseImportOptions(undefined)).toEqual({})
+    expect(parseImportOptions('{"skipKeys":true}')).toEqual({ skipKeys: true })
+    for (const bad of ['{nope', '[1]', '"x"', '3', 'null']) expect(parseImportOptions(bad)).toBeNull()
   })
 
   it('does not write the package through a file planted in the temp folder', async () => {

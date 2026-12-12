@@ -2419,16 +2419,19 @@
       }
      },
      "400": {
-      "description": "No file, not an agent export, or its private key is missing, empty, does not match, or does not open (error: key_missing, key_mismatch, seal_key_unknown, seal_open_failed)"
+      "description": "No file, options that are not a JSON object (invalid_options), not an agent export, a working folder outside the home (working_folder_refused), or its private key is missing, empty, does not match, or does not open (error: key_missing, key_mismatch, seal_key_unknown, seal_open_failed)"
      },
      "409": {
       "description": "The name or the folder is already used, or the agent belongs to another organization (organization_mismatch)"
      },
      "413": {
-      "description": "A multipart upload over 400 MB: send the ZIP as the body"
+      "description": "A multipart upload over 400 MB (send the ZIP as the body), or a body past AIMAESTRO_IMPORT_MAX_BYTES (default 50 GB)"
      },
      "500": {
       "description": "The import failed"
+     },
+     "507": {
+      "description": "The temp folder has no room for the package and its unpacked copy"
      }
     }
    }

@@ -10,16 +10,16 @@
 
 import { NextResponse } from 'next/server'
 import { Readable } from 'stream'
-import { importAgent, importAgentFromStream, MULTIPART_IMPORT_CAP, MULTIPART_TOO_BIG } from '@/services/agents-transfer-service'
-import type { AgentImportOptions } from '@/types/portable'
+import { importAgent, importAgentFromStream, parseImportOptions, MULTIPART_IMPORT_CAP, MULTIPART_TOO_BIG } from '@/services/agents-transfer-service'
 
 export async function POST(request: Request) {
   try {
     const contentType = request.headers.get('content-type') || ''
     if (contentType.startsWith('application/zip')) {
       if (!request.body) return NextResponse.json({ error: 'No file provided' }, { status: 400 })
-      const options: AgentImportOptions = JSON.parse(request.headers.get('x-import-options') || '{}')
-      const result = await importAgentFromStream(Readable.fromWeb(request.body as import('stream/web').ReadableStream), options)
+      const options = parseImportOptions(request.headers.get('x-import-options'))
+      if (!options) return NextResponse.json({ error: 'invalid_options', message: 'X-Import-Options must be a JSON object' }, { status: 400 })
+      const result = await importAgentFromStream(Readable.fromWeb(request.body as import('stream/web').ReadableStream), options, Number(request.headers.get('content-length')) || undefined)
       return NextResponse.json(result.data, { status: result.status })
     }
 
@@ -34,7 +34,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
     }
 
-    const options: AgentImportOptions = optionsStr ? JSON.parse(optionsStr) : {}
+    const options = parseImportOptions(optionsStr)
+    if (!options) return NextResponse.json({ error: 'invalid_options', message: 'options must be a JSON object' }, { status: 400 })
     const arrayBuffer = await file.arrayBuffer()
     const buffer = Buffer.from(arrayBuffer)
 

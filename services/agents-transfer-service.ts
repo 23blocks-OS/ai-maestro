@@ -11,7 +11,7 @@ import { getSkillById } from '@/lib/marketplace-skills'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 
 export const REMOTE_EXPORT_REFUSED = 'A remote agent lives in its own machine and cannot be exported or transferred. Move or copy that machine instead.'
-import { getRegistrationsDir, saveKeyPair, calculateFingerprint } from '@/lib/amp-keys'
+import { saveKeyPair, calculateFingerprint } from '@/lib/amp-keys'
 import { getOrganization } from '@/lib/hosts-config'
 import { updateIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
 import { claudeProjectFolders, encodeClaudeProjectDir } from '@/lib/claude-projects'
@@ -22,6 +22,7 @@ import archiver from 'archiver'
 import yauzl from 'yauzl'
 import fs from 'fs'
 import { pipeline } from 'stream/promises'
+import { Transform } from 'stream'
 import path from 'path'
 import os from 'os'
 import { v4 as uuidv4 } from 'uuid'
@@ -149,8 +150,10 @@ export function isOrdinaryHomeFolder(dir: string, home: string = os.homedir()): 
 
 /**
  * Unpack a working-folder tar into a missing or empty folder. tar (bsdtar and GNU) refuses absolute and ".." member
- * names and creates risky symlinks last; any symlink that still leads outside the folder is caught after the unpack,
- * and then everything written is removed and this throws.
+ * names; bsdtar also refuses to extract through a symlink, and GNU tar creates risky symlinks last. After the unpack,
+ * a symlink whose target is absolute, has a ".." segment, or does not resolve is refused, since its meaning can change
+ * once later files exist (`s -> .` with `a -> s/../x` reads as <dir>/x but is <parent>/x); then everything written
+ * is removed and this throws.
  */
 function unpackWorkingFolder(tarPath: string, dir: string): void {
   const created = !fs.existsSync(dir)
@@ -162,9 +165,12 @@ function unpackWorkingFolder(tarPath: string, dir: string): void {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         const full = path.join(d, e.name)
         if (e.isSymbolicLink()) {
-          let real: string
-          try { real = fs.realpathSync(full) } catch { real = path.resolve(fs.realpathSync(d), fs.readlinkSync(full)) }
-          if (real !== root && !isInsideDir(root, real)) throw new Error(`the symlink ${path.relative(root, full)} leads outside the folder`)
+          const target = fs.readlinkSync(full)
+          let real = ''
+          try { real = fs.realpathSync(full) } catch { /* dangling: refused below */ }
+          if (path.isAbsolute(target) || target.split(/[\\/]/).includes('..') || !real || (real !== root && !isInsideDir(root, real))) {
+            throw new Error(`the symlink ${path.relative(root, full)} -> ${target} can lead outside the folder`)
+          }
         } else if (e.isDirectory()) walk(full)
       }
     }
@@ -1336,25 +1342,9 @@ export async function importAgent(
       }
     }
 
-    // Import registrations
-    const registrationsDir = path.join(tempDir, 'registrations')
-    if (fs.existsSync(registrationsDir) && !options.skipRegistrations) {
-      const targetRegistrationsDir = getRegistrationsDir(agentToImport.id)
-      ensureDir(targetRegistrationsDir)
-
-      const registrationFiles = fs.readdirSync(registrationsDir).filter(f => f.endsWith('.json'))
-      for (const file of registrationFiles) {
-        fs.copyFileSync(
-          path.join(registrationsDir, file),
-          path.join(targetRegistrationsDir, file)
-        )
-        fs.chmodSync(path.join(targetRegistrationsDir, file), 0o600)
-        stats.registrationsImported = (stats.registrationsImported || 0) + 1
-      }
-
-      if (stats.registrationsImported && stats.registrationsImported > 0) {
-        warnings.push(`Imported ${stats.registrationsImported} external provider registration(s). API keys may need to be re-validated.`)
-      }
+    // Registrations hold API keys: they travel only sealed (above). A clear copy from an older package is not trusted
+    if (fs.existsSync(path.join(tempDir, 'registrations'))) {
+      warnings.push('The package\'s provider registrations were not imported (they come only sealed in a move); the agent registers again when it first sends')
     }
 
     const result: AgentImportResult = {
@@ -1395,12 +1385,58 @@ export async function importAgent(
 export const MULTIPART_IMPORT_CAP = 400 * 1024 * 1024
 export const MULTIPART_TOO_BIG = `This package is larger than ${MULTIPART_IMPORT_CAP / 1048576} MB, more than a multipart upload carries. Send it as the request body with Content-Type: application/zip (options as JSON in X-Import-Options); the transfer and the Import dialog do.`
 
-/** Import a package sent as the request body: streamed to a private temp file, never held in memory. */
-export async function importAgentFromStream(body: NodeJS.ReadableStream, options: AgentImportOptions = {}): Promise<ServiceResult<AgentImportResult>> {
+/** The most a streamed package may hold: AIMAESTRO_IMPORT_MAX_BYTES, default 50 GB (a memory database can be GBs). */
+export function importMaxBytes(): number {
+  const n = Number(process.env.AIMAESTRO_IMPORT_MAX_BYTES)
+  return Number.isFinite(n) && n > 0 ? n : 50 * 1024 ** 3
+}
+
+/** X-Import-Options / the form's options: a JSON object, else null (the routes answer 400). */
+export function parseImportOptions(text: string | null | undefined): AgentImportOptions | null {
+  if (!text) return {}
+  try {
+    const v = JSON.parse(text)
+    return v && typeof v === 'object' && !Array.isArray(v) ? v as AgentImportOptions : null
+  } catch {
+    return null
+  }
+}
+
+const tooLarge = (message: string, status = 413): ServiceResult<AgentImportResult> =>
+  ({ data: { success: false, error: status === 413 ? 'too_large' : 'no_space', message, warnings: [], errors: [message], stats: { registryImported: false, databaseImported: false, messagesImported: { inbox: 0, sent: 0, archived: 0 } } } as AgentImportResult, status })
+
+/**
+ * Import a package sent as the request body: streamed to a private temp file, never held in memory. Stops past
+ * importMaxBytes(), and refuses before reading when the temp folder lacks room for the zip and its unpacked copy.
+ */
+export async function importAgentFromStream(body: NodeJS.ReadableStream, options: AgentImportOptions = {}, contentLength?: number): Promise<ServiceResult<AgentImportResult>> {
+  const max = importMaxBytes()
+  const tooBig = `This package is larger than ${Math.round(max / 1048576)} MB, the most this host takes (set AIMAESTRO_IMPORT_MAX_BYTES to raise it).`
+  if (contentLength && contentLength > max) return tooLarge(tooBig)
+  if (contentLength) {
+    // the zip, then its unpacked copy, both in the temp folder
+    const { bavail, bsize } = fs.statfsSync(os.tmpdir())
+    const need = 2 * contentLength + 512 * 1024 * 1024
+    if (bavail * bsize < need) return tooLarge(`Not enough free space in ${os.tmpdir()} for this package: it needs about ${Math.round(need / 1048576)} MB.`, 507)
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aimaestro-upload-'))
   try {
     const file = path.join(dir, 'package.zip')
-    await pipeline(body, fs.createWriteStream(file, { mode: 0o600 }))
+    let seen = 0
+    let over = false
+    const count = new Transform({
+      transform(chunk: Buffer, _enc, done) {
+        seen += chunk.length
+        if (seen > max) { over = true; return done(new Error('too large')) }
+        done(null, chunk)
+      }
+    })
+    try {
+      await pipeline(body, count, fs.createWriteStream(file, { mode: 0o600 }))
+    } catch (error) {
+      if (over) return tooLarge(tooBig)
+      throw error
+    }
     return await importAgent(file, options)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })

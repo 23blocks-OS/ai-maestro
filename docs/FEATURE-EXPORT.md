@@ -219,7 +219,10 @@ and makes its own identity when it wakes. Agent names are unique across hosts, s
 
 The source sends the ZIP as the body of `POST /api/agents/import`, `Content-Type: application/zip`, with the import
 options as JSON in the `X-Import-Options` header. The target streams it to a private temp file, so a large
-`agent.db` never sits in memory. The older multipart form still works up to 400 MB (both routes read it into memory).
+`agent.db` never sits in memory. It stops with 413 past `AIMAESTRO_IMPORT_MAX_BYTES` (default 50 GB), and answers 507
+before reading when the temp folder has less free space than twice the `Content-Length` plus 512 MB (the zip and its
+unpacked copy). Options that are not a JSON object answer 400. The older multipart form still works up to 400 MB
+(both routes read it into memory).
 
 ### Sealing
 
@@ -244,9 +247,11 @@ options as JSON in the `X-Import-Options` header. The target streams it to a pri
   key there, the wake does not run `amp-init`.
 - The working folder must be under this user's home and not inside a dot-folder (`~/.ssh`, `~/.config` ...), else the
   import is refused (`working_folder_refused`). It is unpacked only into a missing or empty folder, before any clone,
-  with `--no-same-owner --no-same-permissions`; if a symlink in it leads outside the folder, everything unpacked is
-  removed (a warning says so).
-- Registrations are installed only from the sealed box; a clear `amp/registrations/` in the package is dropped.
+  with `--no-same-owner --no-same-permissions`. A symlink whose target is absolute, has a `..` segment, does not
+  resolve, or resolves outside the folder makes the unpack roll back: everything unpacked is removed (a warning says
+  so).
+- Registrations are installed only from the sealed box; a clear `amp/registrations/` or top-level `registrations/`
+  in the package is dropped.
 - After installing the key, the target signs `aimaestro-transfer-proof-1|<keyId>|<agent id>` with it (Ed25519) and
   returns the signature as `identityProof`. Transcripts go to the folder
   that the new working directory encodes to; a conversation already there is kept.
@@ -258,3 +263,6 @@ The source removes the agent and its messages only after `identityProof` verifie
 agent stays on both hosts, with a warning. Even then the AMP folder is not deleted: it moves to
 `~/.agent-messaging/agents/.transferred/<id>-<time>/` (0700), so the key is never lost. The working folder and the
 transcripts on the source are never deleted.
+
+`.transferred/` holds private keys (0700). Remove a folder in it once the agent works on its new host (it sends and
+peers accept it) and you will not move it back.

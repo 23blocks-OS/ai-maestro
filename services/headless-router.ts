@@ -118,6 +118,7 @@ import {
   createTranscriptExportJob,
   importAgent,
   importAgentFromStream,
+  parseImportOptions,
   MULTIPART_IMPORT_CAP,
   MULTIPART_TOO_BIG,
   transferAgent,
@@ -887,8 +888,9 @@ const routes: Route[] = [
       const contentType = getHeader(req, 'content-type') || ''
       // The package as the body: streamed to disk (an agent.db can be GBs)
       if (contentType.startsWith('application/zip')) {
-        const options = JSON.parse(getHeader(req, 'x-import-options') || '{}')
-        sendServiceResult(res, await importAgentFromStream(req, options))
+        const options = parseImportOptions(getHeader(req, 'x-import-options'))
+        if (!options) { sendJson(res, 400, { error: 'invalid_options', message: 'X-Import-Options must be a JSON object' }); return }
+        sendServiceResult(res, await importAgentFromStream(req, options, Number(getHeader(req, 'content-length')) || undefined))
         return
       }
       // The older multipart form is read into memory, and a latin1 string fails near 512 MB
@@ -904,7 +906,8 @@ const routes: Route[] = [
         return
       }
 
-      const options = optionsStr ? JSON.parse(optionsStr) : {}
+      const options = parseImportOptions(optionsStr)
+      if (!options) { sendJson(res, 400, { error: 'invalid_options', message: 'options must be a JSON object' }); return }
       const result = await importAgent(file, options)
       sendServiceResult(res, result)
     } catch (error) {

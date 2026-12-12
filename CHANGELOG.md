@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.120] - 2026-12-12
+
+### Changed
+- An answer tapped on an old card no longer answers the next question (a second device, a late tap). Each card carries which question it answers (its menu as read from the pane, or Claude Code's request), the chat sends it with the answer, and the server refuses the answer when the question on screen has changed; the current card comes back. Clients that send no card id keep the old behaviour. Known limit: two questions with identical text and options look the same.
+
 ## [0.107.119] - 2026-12-12
 
 ### Changed

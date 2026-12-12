@@ -215,6 +215,9 @@ describe('the verifier module', () => {
     // the health body's counts are for a caller the gate accepts: checked with the open paths ignored
     expect(await g.check(req({ url: '/api/v1/health' }), { ignoreOpen: true })).toMatchObject({ allow: false, why: 'missing' })
     expect(await g.check(req({ url: '/api/v1/health', headers: { authorization: 'Bearer member-1' } }), { ignoreOpen: true })).toMatchObject({ allow: true, why: 'verifier' })
+    // asking only whether a credential is good never counts a miss
+    expect(await g.check(req({ url: '/api/v1/health', headers: { authorization: 'Bearer amp_live_sk_x' } }), { ignoreOpen: true, count: false })).toMatchObject({ allow: false, why: 'wrong' })
+    expect(g._failures().get('100.70.0.9').times.length).toBe(1)
     expect(await g.check(req({ socket: { remoteAddress: '127.0.0.1' } }))).toMatchObject({ allow: true, why: 'loopback' })
     expect(await g.accepts('member-1')).toBe(true)
     expect(await g.accepts('stranger')).toBe(false)

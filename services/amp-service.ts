@@ -579,7 +579,7 @@ function isOnline(agent: any): boolean {
 // GET /api/v1/health
 // ---------------------------------------------------------------------------
 
-export function getHealthStatus({ full = true }: { full?: boolean } = {}): ServiceResult<AMPHealthResponse | { status: 'healthy' }> {
+export function getHealthStatus({ full = false }: { full?: boolean } = {}): ServiceResult<AMPHealthResponse | { status: 'healthy' }> {
   // F058: behind the access gate, a caller without a credential learns only that the provider answers
   if (!full) return { data: { status: 'healthy' }, status: 200, headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' } }
   const organization = getOrganization() || undefined

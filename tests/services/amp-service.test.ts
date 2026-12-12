@@ -182,7 +182,7 @@ describe('getHealthStatus', () => {
     })
     mockAgentRegistry.loadAgents.mockReturnValue([onlineAgent, offlineAgent])
 
-    const result = getHealthStatus()
+    const result = getHealthStatus({ full: true })
 
     expect(result.status).toBe(200)
     expect((result.data as any)?.status).toBe('healthy')
@@ -201,7 +201,7 @@ describe('getHealthStatus', () => {
   it('counts a remote agent by its heartbeat, not by the stored session', () => {
     const remote = makeAgent({ sessions: [{ index: 0, status: 'online', createdAt: '', lastActive: '' }], deployment: { type: 'cloud', cloud: { provider: 'remote' } } as any })
     mockAgentRegistry.loadAgents.mockReturnValue([remote])
-    const online = () => (getHealthStatus().data as any).agents_online
+    const online = () => (getHealthStatus({ full: true }).data as any).agents_online
 
     expect(online()).toBe(0)
     agentActivity.set(remote.id, Date.now() - 60_000)
@@ -214,7 +214,7 @@ describe('getHealthStatus', () => {
   it('returns unhealthy on error', () => {
     mockAgentRegistry.loadAgents.mockImplementation(() => { throw new Error('boom') })
 
-    const result = getHealthStatus()
+    const result = getHealthStatus({ full: true })
 
     expect(result.status).toBe(503)
     expect((result.data as any)?.status).toBe('unhealthy')
@@ -223,7 +223,7 @@ describe('getHealthStatus', () => {
 
   it('includes no-cache headers', () => {
     mockAgentRegistry.loadAgents.mockReturnValue([])
-    const result = getHealthStatus()
+    const result = getHealthStatus({ full: true })
     expect(result.headers?.['Cache-Control']).toBe('no-cache, no-store, must-revalidate')
   })
 })

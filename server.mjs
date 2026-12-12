@@ -1556,7 +1556,7 @@ async function startServer(handleRequest) {
         const gate = await accessGate.check(req)
         if (gate.allow && gate.why === 'verifier') req.headers[SUBJECT_HEADER] = JSON.stringify({ subject: gate.subject, role: gate.role })
         // The health route is open so a load balancer needs no token, but its counts are only for a caller the gate accepts
-        if (gate.allow && (gate.why !== 'open-path' || (/health/i.test(pathOnly) && (await accessGate.check(req, { ignoreOpen: true })).allow))) req.headers[HEALTH_FULL_HEADER] = '1'
+        if (gate.allow && (gate.why !== 'open-path' || (/health/i.test(pathOnly) && (await accessGate.check(req, { ignoreOpen: true, count: false })).allow))) req.headers[HEALTH_FULL_HEADER] = '1'
         if (!gate.allow) {
           if (gate.why === 'too-many') { await tooMany(res, gate.delay); return }
           if (gate.why === 'verifier-unavailable') {

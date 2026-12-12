@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.114] - 2026-12-12
+
+### Changed
+- Plugin 1.19.60: agent-identity v0.4.3, so AID registrations store the server's oidc_issuer and token_endpoint and the proof of possession uses the real issuer.
+
 ## [0.107.113] - 2026-12-12
 
 ### Changed

@@ -10,7 +10,7 @@ import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
 import { installPeerTokens, parsePeerPath, forwardToPeer } from './lib/peer-calls.mjs'
-import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER } from './lib/access-token.mjs'
+import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER, HEALTH_FULL_HEADER } from './lib/access-token.mjs'
 import { verifierDeclared } from './lib/modules.mjs'
 import { paneSafeText } from './lib/pane-text.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
@@ -1495,6 +1495,8 @@ async function startServer(handleRequest) {
     try {
       callerIdentity.stripCallerHeader(req)
       delete req.headers[SUBJECT_HEADER]
+      delete req.headers[HEALTH_FULL_HEADER]
+      if (!accessGate.enabled) req.headers[HEALTH_FULL_HEADER] = '1'
       if (!originGuard.check(req).allow) {
         res.writeHead(403, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: 'cross-origin request refused', origin: req.headers.origin || null }))
@@ -1553,6 +1555,8 @@ async function startServer(handleRequest) {
         }
         const gate = await accessGate.check(req)
         if (gate.allow && gate.why === 'verifier') req.headers[SUBJECT_HEADER] = JSON.stringify({ subject: gate.subject, role: gate.role })
+        // The health route is open so a load balancer needs no token, but its counts are only for a caller the gate accepts
+        if (gate.allow && (gate.why !== 'open-path' || (/health/i.test(pathOnly) && (await accessGate.check(req, { ignoreOpen: true, count: false })).allow))) req.headers[HEALTH_FULL_HEADER] = '1'
         if (!gate.allow) {
           if (gate.why === 'too-many') { await tooMany(res, gate.delay); return }
           if (gate.why === 'verifier-unavailable') {

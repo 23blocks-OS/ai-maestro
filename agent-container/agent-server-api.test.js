@@ -148,6 +148,10 @@ test('/api/wake refuses an unknown program, a path and bad args', async () => {
   assert.equal((await post('/api/wake', { program: 'none', args: 'x' })).status, 400)
   assert.equal((await post('/api/wake', { program: 'claude', args: ['a\nb'] })).status, 400)
   assert.equal((await post('/api/wake', { program: 'none', cwd: 'relative' })).status, 400)
+  // A folder that is there but has a newline in its name: tmux would send the newline as Enter
+  const odd = path.join(tmp, 'odd\ndir')
+  fs.mkdirSync(odd, { recursive: true })
+  assert.equal((await post('/api/wake', { program: 'none', cwd: odd })).status, 400)
 })
 
 // ── AMP delivery ──
@@ -831,7 +835,7 @@ test('a program that exits is typed again with the wake\'s own line, the back-of
       if (n === 2) {
         // The restart typed byte for byte the wake's line (one function builds both)
         const line = startLine(want, true)
-        assert.equal(line, `cd '${rig.dir}' && unset CI && openclaw 'a b' 'it'\\''s'`)
+        assert.equal(line, `cd '${rig.dir}' && unset CI AGENT_TOKEN AIMAESTRO_HOST_TOKEN AMP_API_KEY && openclaw 'a b' 'it'\\''s'`)
         assert.equal(rig.pane().split(line).length - 1, 2, 'the wake line, then the same line again')
         assert.ok(!rig.pane().includes('is not connected'), 'no line before the quick exits')
       }
@@ -863,8 +867,9 @@ test('the desired program survives a new agent server and is never typed over a 
     assert.deepEqual(await first.call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
     assert.equal(await rig.waitRuns(1), 1)
     for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
-    // Only program, args and cwd are saved
+    // Only program, args and cwd are saved, in a folder only the owner reads
     assert.deepEqual(JSON.parse(fs.readFileSync(rig.file, 'utf8')), { program: 'openclaw', args: [], cwd: null })
+    assert.equal(fs.statSync(path.dirname(rig.file)).mode & 0o777, 0o700)
     const before = rig.pane()
     await first.srv.superviseProgram()
     await new Promise((r) => setTimeout(r, 800))
@@ -1017,10 +1022,11 @@ test('a list-clients that fails decides nothing: no restart, no hold, the next l
   }
 })
 
-test('an open, idle dashboard terminal and its focus reports do not hold the restart (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+test('an open, idle dashboard terminal and its focus reports (JSON or raw) do not hold the restart; raw keys do (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
   const rig = await programRig('f157-idle')
   fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
-  const { srv, call } = await rig.make({ restartLookMs: 200 })
+  // A flat back-off, and the test's quick kills are not quick exits (no not-connected line in the pane)
+  const { srv, call } = await rig.make({ restartLookMs: 200, restartBackoffMs: [300, 300, 300, 300], quickExitMs: 1 })
   const WebSocket = require('ws')
   let ws
   const exitNow = async () => {
@@ -1040,6 +1046,17 @@ test('an open, idle dashboard terminal and its focus reports do not hold the res
     await new Promise((r) => setTimeout(r, 100))
     await exitNow()
     assert.equal(await rig.waitRuns(3, 5000), 3, 'focus reports are not a person typing')
+    // The dashboard sends keys as raw frames (TerminalView sendMessage → a string, forwarded unchanged by server.mjs)
+    ws.send('\x1b[I')
+    await new Promise((r) => setTimeout(r, 100))
+    await exitNow()
+    assert.equal(await rig.waitRuns(4, 5000), 4, 'a raw focus report is not a person typing')
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    ws.send('echo raw')
+    await new Promise((r) => setTimeout(r, 100))
+    await exitNow()
+    await new Promise((r) => setTimeout(r, 2000))
+    assert.equal(rig.runs(), 4, 'raw keys are a person: held')
   } finally {
     try { ws?.close() } catch {}
     await srv.close()
@@ -1104,8 +1121,19 @@ test('another agent server\'s fresh turn holds the restart; an old turn is taken
   try {
     for (let i = 0; i < 6 && rig.runs() < 2; i++) { await again.srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
     assert.equal(rig.runs(), 2, 'started without the gone folder')
+  } finally { await again.srv.close() }
+  // A saved folder with a newline in its name is not typed (the newline would be Enter): the home folder instead
+  const odd = path.join(rig.dir, 'odd\nname')
+  fs.mkdirSync(odd)
+  fs.writeFileSync(rig.file, JSON.stringify({ program: 'openclaw', args: [], cwd: odd }))
+  fs.rmSync(turn, { force: true })
+  const third = await rig.make()
+  try {
+    for (let i = 0; i < 6 && rig.runs() < 3; i++) { await third.srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 3, 'started without the folder')
+    assert.ok(!rig.pane().includes('odd'), 'the folder is never typed')
   } finally {
-    await again.srv.close()
+    await third.srv.close()
     try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
   }
 })

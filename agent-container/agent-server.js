@@ -99,8 +99,12 @@ const TERMINAL_REPORTS_RE = /^(\x1b\[[IO]|\x1b\[[\d;?>]*[cRnMm]|\x1b\[<[\d;]*[Mm
  * CI is unset so the program sees an interactive environment (the image sets CI=true for its build).
  */
 function startLine({ program, args = [], cwd = null }, cd = true) {
-  return `${cd && cwd ? `cd ${shellQuote(cwd)} && ` : ''}unset CI && ${[program, ...args.map(shellQuote)].join(' ')}`
+  return `${cd && cwd ? `cd ${shellQuote(cwd)} && ` : ''}${UNSET_LINE} && ${[program, ...args.map(shellQuote)].join(' ')}`
 }
+// A pane shell started by an older agent server may still hold its tokens: every start line drops them
+const UNSET_LINE = 'unset CI AGENT_TOKEN AIMAESTRO_HOST_TOKEN AMP_API_KEY'
+// A control character in a typed word (a newline is Enter to tmux)
+const CONTROL_RE = /[\x00-\x1f\x7f]/
 
 /** Single-quote one word for a POSIX shell. */
 function shellQuote(s) {
@@ -365,9 +369,9 @@ async function createAgentServer(cfg) {
     try {
       const d = JSON.parse(fs.readFileSync(desiredFile, 'utf8'))
       const program = matchProgramName(d.program)
-      const args = Array.isArray(d.args) && d.args.every((a) => typeof a === 'string' && !/[\x00-\x1f\x7f]/.test(a)) ? d.args : null
+      const args = Array.isArray(d.args) && d.args.every((a) => typeof a === 'string' && !CONTROL_RE.test(a)) ? d.args : null
       // A folder that is gone would make every start fail as a quick exit: start in the home folder instead
-      const cwd = typeof d.cwd === 'string' && path.isAbsolute(d.cwd) && fs.statSync(d.cwd, { throwIfNoEntry: false })?.isDirectory() ? d.cwd : null
+      const cwd = typeof d.cwd === 'string' && path.isAbsolute(d.cwd) && !CONTROL_RE.test(d.cwd) && fs.statSync(d.cwd, { throwIfNoEntry: false })?.isDirectory() ? d.cwd : null
       return program && args ? { program, args, cwd } : null
     } catch { return null }
   })()
@@ -419,7 +423,7 @@ async function createAgentServer(cfg) {
   /** The wake types the program itself: its turn, whoever held one, so no watcher types it again meanwhile. */
   function claimRestartTurn() {
     const tmp = `${turnFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
-    try { fs.mkdirSync(path.dirname(turnFile), { recursive: true }); fs.writeFileSync(tmp, TURN_ID, { mode: 0o600 }); fs.renameSync(tmp, turnFile) } catch { fs.rmSync(tmp, { force: true }) }
+    try { fs.mkdirSync(path.dirname(turnFile), { recursive: true, mode: 0o700 }); fs.writeFileSync(tmp, TURN_ID, { mode: 0o600 }); fs.renameSync(tmp, turnFile) } catch { fs.rmSync(tmp, { force: true }) }
   }
 
   function lookAgainIn(ms) {
@@ -440,7 +444,7 @@ async function createAgentServer(cfg) {
     try {
       if (!d) fs.rmSync(desiredFile, { force: true })
       else {
-        fs.mkdirSync(path.dirname(desiredFile), { recursive: true })
+        fs.mkdirSync(path.dirname(desiredFile), { recursive: true, mode: 0o700 })
         const tmp = `${desiredFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
         fs.writeFileSync(tmp, JSON.stringify({ program: d.program, args: d.args, cwd: d.cwd || null }), { mode: 0o600 })
         fs.renameSync(tmp, desiredFile)
@@ -892,12 +896,12 @@ async function createAgentServer(cfg) {
         const command = none ? null : matchProgramName(name)
         if (!none && !command) throw new HttpError(400, 'Unknown program')
         const args = body.args === undefined ? [] : body.args
-        if (!Array.isArray(args) || args.some((a) => typeof a !== 'string' || /[\x00-\x1f\x7f]/.test(a))) {
+        if (!Array.isArray(args) || args.some((a) => typeof a !== 'string' || CONTROL_RE.test(a))) {
           throw new HttpError(400, 'args must be an array of single-line strings')
         }
         let cwd = null
         if (body.cwd !== undefined) {
-          if (typeof body.cwd !== 'string' || !path.isAbsolute(body.cwd)) throw new HttpError(400, 'cwd must be an absolute path')
+          if (typeof body.cwd !== 'string' || !path.isAbsolute(body.cwd) || CONTROL_RE.test(body.cwd)) throw new HttpError(400, 'cwd must be an absolute path on one line')
           const st = await fsp.stat(body.cwd).catch(() => null)
           if (!st || !st.isDirectory()) throw new HttpError(400, 'cwd is not a directory')
           cwd = body.cwd
@@ -1322,15 +1326,15 @@ async function initializeTmuxSession(cfg, server) {
     console.log(`✓ Created tmux session: ${cfg.sessionName}`)
     // A new session: a program saved for the old one is not started in it (F157); AI_TOOL below may name one again
     if (server) server.rememberProgram(null)
-    // Prepend `unset CI` so the AI tool sees an interactive environment: the Dockerfile sets CI=true for its build,
-    // and gemini-cli and Claude Code both degrade when they see it.
+    // Prepend the unset (UNSET_LINE) so the AI tool sees an interactive environment: the Dockerfile sets CI=true for
+    // its build, and gemini-cli and Claude Code both degrade when they see it; and no agent-server token reaches it.
     if (cfg.aiTool) {
       // Plain words whose first is a known program's own name: typed with the wake's line and watched (F157).
       // Anything else (a path, quotes, shell syntax) is typed as it is and not watched.
       const words = cfg.aiTool.trim().split(/\s+/)
       const program = /^[\w./=:@,+-]+$/.test(words.join('')) && matchProgramName(words[0]) === words[0] ? words[0] : null
       const want = program ? { program, args: words.slice(1), cwd: null } : null
-      const line = want ? startLine(want) : `unset CI && ${cfg.aiTool}`
+      const line = want ? startLine(want) : `${UNSET_LINE} && ${cfg.aiTool}`
       await run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), ...sendLiteralArgv(cfg.sessionName, line)])
       await run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), 'send-keys', '-t', cfg.sessionName, 'Enter'])
       console.log(`✓ Started ${cfg.aiTool} in session (with CI unset)`)

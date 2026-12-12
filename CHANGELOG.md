@@ -3,6 +3,15 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.116] - 2026-12-12
+
+### Added
+- **Upload your own picture as an agent's avatar** — `POST /api/agents/<id>/avatar` takes a PNG, JPEG, WebP or HEIC/HEIF picture (multipart field `file`, at most 5 MB, recognised by its content). It is re-encoded to WebP without metadata, cropped to a centred square and stored in the agent's own directory at full size (up to 1024 px), 256 px and 128 px. The agent's avatar becomes `/api/agents/<id>/avatar?v=<time>`, and `GET` serves it, with `?size=128|256` for the small copies, which the dashboard picks the same way it picks the small built-in avatars. Agents on other hosts show their uploaded picture from their own host, and the picture moves with the agent on export and import. HEIC photos from an iPhone need an HEVC decoder that sharp's prebuilt libvips does not include, so they are refused with a clear 415 for now.
+
+### Changed
+- A pending permission question keeps its buttons when the chat comes back from the terminal tab: the history a reconnecting chat gets now builds the card from the pane like the live push does, and the live card is sent again to the new client.
+- A pending permission question is no longer marked over while the agent's transcript has the tool call without its result (an unfamiliar dialog, or a redraw after switching to the terminal).
+
 ## [0.107.115] - 2026-12-12
 
 ### Changed

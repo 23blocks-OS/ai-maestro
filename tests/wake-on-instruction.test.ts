@@ -32,8 +32,6 @@ vi.mock('@/lib/session-idle', () => ({ waitUntilReady: (...a: unknown[]) => read
 
 import { createAgentTask, addAgentTaskComment, listAgentTasks, receiveInstruction } from '@/services/agent-tasks-service'
 
-const flush = () => new Promise(r => setTimeout(r, 0))
-
 describe('a board instruction wakes an opted-in agent (F073)', () => {
   beforeEach(() => {
     for (const k of Object.keys(fsStore)) delete fsStore[k]
@@ -49,9 +47,9 @@ describe('a board instruction wakes an opted-in agent (F073)', () => {
     expect((r.data as any).delivered).toBe(false)
     expect((r.data as any).reason).toMatch(/starting/)
     expect(wake).toHaveBeenCalledOnce()
-    await flush(); await flush()
+    // The delivery runs in the background: wait for it rather than count event-loop ticks (flaky on a busy CI runner)
+    await vi.waitFor(() => expect(inject).toHaveBeenCalledOnce(), { timeout: 2000 })
     expect(ready).toHaveBeenCalledWith('alpha', expect.any(Number))
-    expect(inject).toHaveBeenCalledOnce()
     expect((listAgentTasks('a1').data as any).tasks[0].comments[0].deliveredAt).not.toBeNull()
   })
 
@@ -73,7 +71,6 @@ describe('a board instruction wakes an opted-in agent (F073)', () => {
   it('a forwarded instruction to an asleep agent is taken by its host', async () => {
     const r = await receiveInstruction('alpha', { text: 'Go' })
     expect((r.data as any).delivered).toBe(true)
-    await flush(); await flush()
-    expect(inject).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(inject).toHaveBeenCalledOnce(), { timeout: 2000 })
   })
 })

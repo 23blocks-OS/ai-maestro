@@ -6,7 +6,7 @@ prog=$(basename "$0")
 variant=$(cat "$HOME/sim-variant" 2>/dev/null || echo A)
 node -e '
 const crypto = require("crypto")
-const plain = ["AIM_AGENT_ID","AIM_AGENT_NAME","AMP_DIR","AMP_AGENT_ADDRESS","CLAUDE_CONFIG_DIR","CLAUDECODE","CI","ANTHROPIC_MODEL","TMUX","AIMAESTRO_HOST_URL","AGENT_ID","TMUX_SESSION_NAME","SIM_GEN"]
+const plain = ["AIM_AGENT_ID","AIM_AGENT_NAME","AMP_DIR","AMP_AGENT_ADDRESS","CLAUDE_CONFIG_DIR","CLAUDECODE","CI","ANTHROPIC_MODEL","TMUX","AIMAESTRO_HOST_URL","AGENT_ID","TMUX_SESSION_NAME","SIM_GEN","CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN"]
 const secret = /TOKEN|KEY|SECRET|PASS/
 const env = {}
 for (const [k, v] of Object.entries(process.env)) {

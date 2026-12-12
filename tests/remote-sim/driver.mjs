@@ -201,32 +201,56 @@ scenarios.s2 = async (S) => {
 }
 
 scenarios.s3 = async (S) => {
+  // A wake reaches the machine only once it beats (a fresh run starts here, before s1)
+  await waitFor(async () => (await agentRecord(S.id))?.session === 'online', { timeout: 90_000, every: 2000 })
+  setVariant('A')
   const patch = await api('PATCH', `/api/agents/${S.id}`, { model: 'sonnet', permissionMode: 'trustEdits', programArgs: '--verbose --add-dir /tmp' })
   await hibernate(S.id)
   const n = launches().length
   const w = await wake(S.id)
   await waitFor(() => launches().length > n, { timeout: 15_000 })
-  const rec = launches().at(-1)
-  // What a local wake builds for the same record: lib/launch-command.ts, inside the maestro container
-  const localLine = dx(`cd /app && node_modules/.bin/tsx -e '
-    const { buildLaunchCommand } = require("./lib/launch-command.ts")
-    console.log(buildLaunchCommand({ command: "claude", kind: "claude", agentName: ${JSON.stringify(NAME)}, model: "sonnet", permissionMode: "trustEdits", programArgs: "--verbose --add-dir /tmp", shell: "posix" }))
+  const rec = launches().length > n ? launches().at(-1) : null
+  // What a local wake builds for the same settings: launchParts (lib/launch-command.ts, F159), inside the maestro container
+  const local = dx(`cd /app && node_modules/.bin/tsx -e '
+    const { launchParts, buildLaunchCommand } = require("./lib/launch-command.ts")
+    const input = { command: "claude", kind: "claude", agentName: ${JSON.stringify(NAME)}, model: "sonnet", permissionMode: "trustEdits", programArgs: "--verbose --add-dir /tmp", shell: "posix" }
+    console.log(JSON.stringify({ parts: launchParts({ ...input, remote: true }), line: buildLaunchCommand(input) }))
   '`, { container: MAESTRO_C, allowFail: true }).trim()
+  let expect = null
+  try { expect = JSON.parse(local.split('\n').at(-1)) } catch { /* reported below */ }
   const pane = capture(60)
-  const typedLine = (pane.match(/^.*unset CI && claude.*$/m) || [''])[0]
-  const t = S.tokens
-  const leaks = Object.entries({ AGENT_TOKEN: t.AGENT_TOKEN, AIMAESTRO_HOST_TOKEN: t.AIMAESTRO_HOST_TOKEN, AMP_API_KEY: t.AMP_API_KEY })
-    .filter(([k, v]) => rec.env[k] === sha(v)).map(([k]) => k)
-  const localEnv = ['AMP_DIR', 'AIM_AGENT_NAME', 'AIM_AGENT_ID']
-  const missingEnv = localEnv.filter((k) => !rec.env[k])
-  const argvHasModel = rec.argv.includes('--model'), argvHasPerm = rec.argv.includes('--permission-mode')
-  record('s3', 'What the remote program receives vs a local wake', {
-    steps: 'PATCH model=sonnet, permissionMode=trustEdits, programArgs="--verbose --add-dir /tmp" -> hibernate -> wake -> fake records argv + env',
-    expected: 'same line as local (model, permission mode, programArgs, AI Maestro additions) and AMP_DIR/AIM_AGENT_NAME/AIM_AGENT_ID set, CLAUDECODE unset; no AI Maestro secret in the env',
-    observed: `PATCH ${patch.status}; wake ${w.status}; typed: ${JSON.stringify(typedLine)}; argv: ${JSON.stringify(rec.argv)}; env: ${JSON.stringify(rec.env)}; local wake would type: ${JSON.stringify(localLine)}`,
-    pass: missingEnv.length === 0 && argvHasModel && argvHasPerm && leaks.length === 0,
-    evidence: `argv=${JSON.stringify(rec.argv)} (local: ${localLine.slice(0, 160)}); missing env ${missingEnv.join(',') || 'none'}; secrets in program env: ${leaks.join(', ') || 'none'}`,
-    data: { rec, localLine, typedLine, leaks, missingEnv },
+  const typedLine = (pane.match(/^.*env -u CI .*claude.*$/m) || [''])[0]
+  const observed = `PATCH ${patch.status}; wake ${w.status} ${JSON.stringify(w.json).slice(0, 300)}; typed: ${JSON.stringify(typedLine)}; launch: ${JSON.stringify(rec ? { argv: rec.argv, env: rec.env } : null)}; local: ${local.slice(0, 600)}`
+  if (!rec || !expect) {
+    return record('s3', 'What the remote program receives vs a local wake (F159)', {
+      steps: 'PATCH settings -> hibernate -> wake -> launch record', expected: 'one launch record', observed, pass: false,
+      evidence: !rec ? `no launch record: wake HTTP ${w.status} ${JSON.stringify(w.json).slice(0, 200)}; pane: ${JSON.stringify(pane.trim().split('\n').slice(-4))}` : `local launchParts failed: ${local.slice(0, 200)}`,
+      data: { wake: w.json, pane, local },
+    })
+  }
+  const want = expect.parts.argv.slice(1)
+  const argvSame = JSON.stringify(rec.argv) === JSON.stringify(want)
+  const identity = { AMP_DIR: rec.env.AMP_DIR, AIM_AGENT_NAME: rec.env.AIM_AGENT_NAME, AIM_AGENT_ID: rec.env.AIM_AGENT_ID }
+  const identityOk = !!identity.AMP_DIR && identity.AIM_AGENT_NAME === NAME && identity.AIM_AGENT_ID === S.id
+  const switchOk = Object.entries(expect.parts.env).every(([k, v]) => rec.env[k] === v) && rec.env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN === '1'
+  const secrets = ['AGENT_TOKEN', 'AIMAESTRO_HOST_TOKEN', 'AMP_API_KEY'].filter((k) => rec.envNames.includes(k))
+  const unwanted = rec.envNames.filter((k) => k === 'CI' || k === 'CLAUDECODE' || /^OTEL_|TELEMETRY/.test(k))
+  const launcher = /aim-launch|aim-secret|OTEL_|TELEMETRY/.test(typedLine)
+  const fails = [
+    !argvSame && `argv ${JSON.stringify(rec.argv)} != local ${JSON.stringify(want)}`,
+    !identityOk && `identity ${JSON.stringify(identity)}`,
+    !switchOk && `switch env ${JSON.stringify({ CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: rec.env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN })}`,
+    secrets.length && `secrets in env: ${secrets.join(',')}`,
+    unwanted.length && `unwanted env: ${unwanted.join(',')}`,
+    launcher && 'launcher/telemetry on the start line',
+  ].filter(Boolean)
+  record('s3', 'What the remote program receives vs a local wake (F159)', {
+    steps: 'PATCH model=sonnet, permissionMode=trustEdits, programArgs="--verbose --add-dir /tmp" -> hibernate -> wake -> fake records argv + env; launchParts in the maestro for the same settings',
+    expected: 'argv = launchParts(remote).argv.slice(1); env has AMP_DIR, AIM_AGENT_NAME=<name>, AIM_AGENT_ID=<id>, CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1; no AGENT_TOKEN/AIMAESTRO_HOST_TOKEN/AMP_API_KEY, no CI/CLAUDECODE, no OTEL/telemetry; no credential launcher on the start line',
+    observed,
+    pass: fails.length === 0,
+    evidence: fails.length ? fails.join('; ') : `argv ${JSON.stringify(rec.argv)} = local; identity ${JSON.stringify(identity)}; CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1; no secrets, no CI, no telemetry, no launcher; typed ${JSON.stringify(typedLine.slice(0, 220))}`,
+    data: { rec, expect, typedLine, secrets, unwanted },
   })
   await api('PATCH', `/api/agents/${S.id}`, { model: '', permissionMode: 'supervised', programArgs: '' })
 }
@@ -480,24 +504,89 @@ scenarios.s7 = async (S) => {
   })
 }
 
+// A chat socket the driver talks to step by step: send a frame, wait for a frame that matches
+function chatSocket(query) {
+  const frames = []
+  const ws = new WebSocket(`${MAESTRO.replace(/^http/, 'ws')}/term?${query}`)
+  const opened = new Promise((resolve) => { ws.onopen = () => resolve(true); ws.onerror = () => resolve(false) })
+  ws.onmessage = (e) => { try { const j = JSON.parse(typeof e.data === 'string' ? e.data : Buffer.from(e.data).toString('utf8')); if (j && typeof j === 'object') frames.push({ at: now(), ...j }) } catch { /* terminal bytes */ } }
+  const next = async (pred, timeout, from = 0) => (await waitFor(() => frames.slice(from).find(pred), { timeout, every: 100 })).value || null
+  return { frames, opened, next, send: (f) => ws.send(JSON.stringify(f)), close: () => { try { ws.close() } catch { /* gone */ } } }
+}
+const framesText = (f) => JSON.stringify(f)
+const newestTranscriptPath = () => dx("ls -t ~/.claude/projects/-workspace/*.jsonl 2>/dev/null | head -1").trim()
+
 scenarios.s8 = async (S) => {
+  await waitFor(async () => (await agentRecord(S.id))?.session === 'online', { timeout: 90_000, every: 2000 })
   await ensureRunning(S)
-  const since = new Date().toISOString()
-  const text = `chat-probe-${Date.now().toString(36)}`
-  const n = typed().length
-  const r = await openWs(`name=${NAME}&chatOnly=1`, { holdMs: 25_000, send: [{ at: 300, frame: { type: 'chat:requestHistory' } }, { at: 1500, frame: { type: 'chat:send', message: text } }] })
-  const types = jsonFrames(r.frames).map((f) => f.type)
-  const arrived = typed().slice(n).filter((t) => t.line.includes(text))
-  const logs = maestroLogsSince(since).split('\n').filter((l) => /Chat|chat|Remote|remote/.test(l)).slice(0, 12)
-  const stub = logs.some((l) => /new stub/.test(l))
-  const sentOk = types.includes('chat:sent')
-  record('s8', 'Chat: /term?chatOnly=1 for a remote agent', {
-    steps: 'open /term?name=<agent>&chatOnly=1 -> chat:requestHistory -> chat:send',
-    expected: 'the socket reaches the agent machine (history from its transcript, send typed there, confirmed)',
-    observed: `frames ${JSON.stringify(types)}; text in remote pane: ${arrived.length}; maestro log: ${JSON.stringify(logs)}`,
-    pass: arrived.length === 1 && sentOk && !stub,
-    evidence: `socket handled as a local ${stub ? 'stub (no remote branch)' : 'session'}; chat:send -> ${sentOk ? 'chat:sent' : types.filter((t) => /send|error/i.test(t)).join(',') || 'no answer'}; text arrived in remote program ${arrived.length}x; history frame ${JSON.stringify(jsonFrames(r.frames).find((f) => f.type === 'chat:history')?.data ?? null).slice(0, 80)}`,
-    data: { types, arrived, logs, frames: r.frames.slice(0, 10) },
+  const file = newestTranscriptPath()
+  const tag = Date.now().toString(36)
+  const out = {}
+  const c = chatSocket(`name=${NAME}&chatOnly=1`)
+  out.opened = await c.opened
+  // 1. history: the fake's transcript lines
+  c.send({ type: 'chat:requestHistory' })
+  const hist = await c.next((f) => f.type === 'chat:history', 15_000)
+  const histText = framesText(hist?.data?.messages ?? [])
+  out.history = { count: hist?.data?.messages?.length ?? null, file: hist?.data?.conversationFile ?? null, hasHello: histText.includes('sim: hello from the simulation'), hasReady: /sim: ready, pid/.test(histText) }
+  // 2. live: a line appended to the transcript reaches the socket as chat:messages
+  const live = `sim-live-${tag}`
+  let mark = c.frames.length
+  const lineJson = JSON.stringify({ parentUuid: null, isSidechain: false, userType: 'external', cwd: '/workspace', sessionId: path.basename(file, '.jsonl'), version: '2.1.0', gitBranch: '', type: 'assistant', requestId: 'req_simlive', uuid: crypto.randomUUID(), timestamp: new Date().toISOString(), message: { id: 'msg_simlive', type: 'message', role: 'assistant', model: 'claude-sonnet-4-5', content: [{ type: 'text', text: live }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } })
+  const appendedAt = now()
+  dx(`cat >> ${JSON.stringify(file)}`, { input: lineJson + '\n' })
+  const liveFrame = await c.next((f) => f.type === 'chat:messages' && framesText(f.data).includes(live), 10_000, mark)
+  out.live = { ms: liveFrame ? liveFrame.at - appendedAt : null }
+  // 3. send: typed in the remote pane, confirmed, and in the transcript (the fake writes it) back as chat:messages
+  const text = `chat-probe-${tag}`
+  const nTyped = typed().length
+  mark = c.frames.length
+  c.send({ type: 'chat:send', message: text })
+  const sent = await c.next((f) => (f.type === 'chat:sent' || f.type === 'chat:sendFailed' || f.type === 'chat:error'), 30_000, mark)
+  const echoed = await c.next((f) => f.type === 'chat:messages' && framesText(f.data).includes(`sim: got \\"${text}\\"`), 10_000, mark)
+  out.send = { answer: sent?.type ?? null, error: sent?.error, arrived: typed().slice(nTyped).filter((t) => t.line.includes(text)).length, echoed: !!echoed }
+  // 4. card: a permission menu in the pane -> chat:hookState with its options; answering presses the key in the pane
+  mark = c.frames.length
+  const nAns = Number(dx('cat /tmp/sim-out/answers.jsonl 2>/dev/null | wc -l').trim())
+  const askedAt = now()
+  dx('echo "ls /workspace" > ~/sim-ask')
+  const card = await c.next((f) => f.type === 'chat:hookState' && f.data?.options?.some((o) => o.key === '1'), 15_000, mark)
+  out.card = { ms: card ? card.at - askedAt : null, options: card?.data?.options?.map((o) => `${o.key}:${o.label}`) ?? null, source: card?.data?.source ?? null }
+  if (card) {
+    mark = c.frames.length
+    c.send({ type: 'chat:permissionResponse', key: '1' })
+    const ans = await c.next((f) => f.type === 'chat:permissionAnswered' || f.type === 'chat:error', 10_000, mark)
+    await waitFor(() => Number(dx('cat /tmp/sim-out/answers.jsonl 2>/dev/null | wc -l').trim()) > nAns, { timeout: 5000, every: 250 })
+    const answers = dx('cat /tmp/sim-out/answers.jsonl 2>/dev/null || true').split('\n').filter(Boolean).slice(nAns).map((l) => JSON.parse(l))
+    out.answer = { frame: ans?.type ?? null, error: ans?.error, keysPressed: answers.map((a) => a.key) }
+  }
+  // 5. deregistered: chat:send is refused at once with the stopped message, nothing typed
+  const dr = await api('POST', `/api/agents/${S.id}/deregister`, {})
+  const stoppedText = `chat-stopped-${tag}`
+  const nTyped2 = typed().length
+  mark = c.frames.length
+  const sentAt = now()
+  c.send({ type: 'chat:send', message: stoppedText })
+  const refused = await c.next((f) => f.type === 'chat:sendFailed' || f.type === 'chat:error' || f.type === 'chat:sent', 30_000, mark)
+  await sleep(1500)
+  out.stopped = { deregister: dr.status, frame: refused?.type ?? null, error: refused?.error ?? null, ms: refused ? refused.at - sentAt : null, typed: typed().slice(nTyped2).filter((t) => t.line.includes(stoppedText)).length }
+  c.close()
+  await wake(S.id) // back in service for the scenarios after this one
+  const checks = {
+    history: out.history.hasHello && out.history.hasReady,
+    live: out.live.ms !== null && out.live.ms <= 5500,
+    send: out.send.answer === 'chat:sent' && out.send.arrived === 1,
+    card: !!out.card.options,
+    answer: !!out.answer && out.answer.frame === 'chat:permissionAnswered' && out.answer.keysPressed.join() === '1',
+    stopped: out.stopped.frame !== 'chat:sent' && /is stopped\. Wake it/.test(out.stopped.error || '') && out.stopped.ms !== null && out.stopped.ms < 2000 && out.stopped.typed === 0,
+  }
+  record('s8', 'Chat for a remote agent (F160): history, live lines, send, card, deregistered', {
+    steps: 'fake claude writes ~/.claude/projects/-workspace/<uuid>.jsonl -> /term?chatOnly=1: chat:requestHistory; append a line; chat:send; ~/sim-ask shows a permission menu, chat:permissionResponse 1; POST deregister, chat:send',
+    expected: 'history has the transcript lines; the appended line arrives as chat:messages within ~5 s; the send is typed once and chat:sent; the menu shows as a card and the answer presses 1 in the pane; while deregistered chat:send is refused at once with "is stopped. Wake it"',
+    observed: JSON.stringify(out),
+    pass: Object.values(checks).every(Boolean),
+    evidence: `history ${out.history.count} messages (transcript lines ${checks.history ? 'present' : 'MISSING'}); live line after ${out.live.ms} ms; send -> ${out.send.answer}${out.send.error ? ' ' + out.send.error : ''}, typed ${out.send.arrived}x, echoed=${out.send.echoed}; card ${out.card.options ? 'after ' + out.card.ms + ' ms ' + JSON.stringify(out.card.options) : 'NONE'}; answer ${out.answer ? out.answer.frame + ', keys pressed ' + JSON.stringify(out.answer.keysPressed) : '-'}; deregistered send -> ${out.stopped.frame} in ${out.stopped.ms} ms ${JSON.stringify(out.stopped.error)}, typed ${out.stopped.typed}x; failed: ${Object.entries(checks).filter(([, v]) => !v).map(([k]) => k).join(',') || 'none'}`,
+    data: { out, checks, frames: c.frames.slice(0, 40).map((f) => framesText(f).slice(0, 400)) },
   })
 }
 

@@ -26,7 +26,10 @@ http. Everything carries the label `aim-sim=1` or a name `aim-sim-*`; `run.sh cl
 The fake `claude` and `codex` (`fake/`) record their argv, cwd, every environment variable name and a short sha256 of
 anything that looks secret (never the value) to `/tmp/sim-out/launches.jsonl`. Variant A (`~/sim-variant`) keeps
 running, writes a hook-like state file so the agent server reports `idle`, and logs every line typed into it to
-`/tmp/sim-out/typed.jsonl`. Variant B prints `Not logged in` and exits.
+`/tmp/sim-out/typed.jsonl`. The fake `claude` also writes a Claude Code transcript (`~/.claude/projects/-workspace/<uuid>.jsonl`,
+a new one per start, one user and one assistant line per typed line), and `~/sim-ask` makes it show a permission menu
+with the hook state of a permission prompt; the key that answers it goes to `/tmp/sim-out/answers.jsonl`. Variant B
+prints `Not logged in` and exits.
 
 ## Safety
 
@@ -40,12 +43,12 @@ running, writes a hook-like state file so the agent server reports `idle`, and l
 |---|------|
 | s1 | Create a remote agent through the API, start its machine with the tokens, heartbeat, visible in `/api/agents` and `/api/sessions/activity` |
 | s2 | Wake into a new session 20 times with hibernate between |
-| s3 | What the remote program receives (argv, env) against what a local wake builds; AI Maestro secrets in the program's env |
+| s3 | F159: the remote program's argv against `launchParts` for the same settings; identity env and the allowed switch; no AI Maestro secret, CI, telemetry or credential launcher |
 | s4a | `docker pause` without deregister: how long it reads running; `/term` and `/term?chatOnly=1` meanwhile |
 | s4b | Deregister, pause, wake while paused, resume, wake: no second program |
 | s5 | Rotate tokens (F154), restart only the agent server: heartbeat with the new token; env of programs started later |
 | s6 | F157 restarts: exit, quick exits (variant B), hibernate, agent-server restart, and a person typing in the shell |
 | s7 | AMP message while running, while paused and deregistered, after resume |
-| s8 | Chat socket (`chatOnly=1`) for a remote agent |
+| s8 | F160 chat socket (`chatOnly=1`): history from the transcript, a live line, send, permission card and its answer, send refused while deregistered |
 | s9 | F156 `noResize=1` through AI Maestro |
 | s10 | `docker stop` without deregister: time to offline |

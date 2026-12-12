@@ -3,6 +3,14 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.113] - 2026-12-12
+
+### Changed
+- **Design: clearing stale mesh directory entries (B063)** — a design for review, no code: readers skip entries of computers that left the mesh, a move writes the new home at once, and the Doctor can forget a retired computer's entries on every computer.
+
+### Fixed
+- **A retired computer no longer holds an agent name (B063 rule 1)** — the `409 name_taken` check and the Doctor's shared names count only directory entries whose home is this computer or a host in `hosts.json`, the same filter the message route uses. The Doctor's `address-rules` lists each retired home as information ("host-a is not in this computer's hosts; 2 agent entries still name it"), with no fix and no writes to the directory.
+
 ## [0.107.112] - 2026-12-12
 
 ### Security

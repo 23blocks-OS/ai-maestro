@@ -1,2 +1,0 @@
-### Added
-- **Remote-agent simulation** — `tests/remote-sim/run.sh` runs AI Maestro (headless) and a remote agent's machine in Docker, with fake programs, and reports what works end to end: create, heartbeat, wake, deregister and pause, token rotation, program restarts, messages, chat and the phone terminal. The repository is mounted read-only; it stops when the disk has less than 25 GB free, and `run.sh clean` removes only what it made.

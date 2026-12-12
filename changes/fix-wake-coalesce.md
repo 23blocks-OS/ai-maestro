@@ -1,3 +1,0 @@
-### Fixed
-- **Wake pressed twice** — a second wake of the same agent while the first was still running got "This agent is being started right now" (409). Now it gets the first wake's result, and only one wake reaches the agent's machine or tmux. A wake with a different program or settings waits for the first, then runs.
-- **A remote agent's start line typed twice** — a wake that came just after another, before the program showed in the pane, typed the start line into the program that was starting. The agent server now answers "The program is starting" for a start typed less than 10 seconds ago (by itself before its first look, or by another agent server), keeps the newer wake's settings, and types nothing.

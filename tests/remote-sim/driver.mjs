@@ -334,13 +334,16 @@ scenarios.s6 = async (S) => {
   const out = {}
   // 6a: variant A exits -> restarted, with the same line as wake
   await ensureRunning(S)
-  const wakeLine = (capture(80).match(/^.*unset CI && claude.*$/m) || [''])[0].replace(/^.*?(cd |unset)/, '$1')
+  // The program part of the line (a wake into a new session has no `cd`: tmux made the session in that folder)
+  const prog = (l) => (l.match(/unset CI && claude[^\n]*?(?=claude@|$)/) || [''])[0].trim()
+  const wakeLine = prog((capture(80).match(/^.*unset CI && claude.*$/m) || [''])[0])
   let n = launches().length
   let k = now()
   killFake()
   let r = await waitFor(() => launches().length > n, { timeout: 100_000, every: 1000 })
-  const restartLine = (capture(20).match(/^.*unset CI && claude.*$/gm) || []).at(-1)?.replace(/^.*?(cd |unset)/, '$1') || ''
-  out.a = { restartedAfterS: r.value ? Math.round(r.ms / 1000) : null, wakeLine, restartLine }
+  const restartFull = (capture(20).match(/^.*unset CI && claude.*$/gm) || []).at(-1) || ''
+  const restartLine = prog(restartFull)
+  out.a = { restartedAfterS: r.value ? Math.round(r.ms / 1000) : null, wakeLine, restartLine, restartFull }
   // second exit: the next back-off step
   await waitFor(() => fakes().length === 1, { timeout: 10_000 })
   n = launches().length
@@ -348,13 +351,17 @@ scenarios.s6 = async (S) => {
   r = await waitFor(() => launches().length > n, { timeout: 160_000, every: 1000 })
   out.a.secondRestartAfterS = r.value ? Math.round(r.ms / 1000) : null
 
-  // 6b: variant B: exits at once. Expect three tries, then one plain line, no fast loop
+  // 6a': the plain line after three quick exits counts any quick exit: a program a person quit within 5 s counts too
+  out.a.lineAfterQuickKills = /is not connected for this agent/.test(capture(60))
+
+  // 6b: variant B from a fresh wake: exits at once. Expect three tries, then one plain line, no fast loop
   setVariant('B')
+  await hibernate(S.id)
   n = launches().length
   k = now()
-  killFake()
+  await wake(S.id)
   const lineSeen = await waitFor(() => /is not connected for this agent/.test(capture(40)), { timeout: 420_000, every: 3000 })
-  await sleep(15_000)
+  await sleep(40_000)
   const tries = launches().slice(n)
   out.b = { lineAfterS: lineSeen.value ? Math.round(lineSeen.ms / 1000) : null, tries: tries.length, triesAt: tries.map((x) => Math.round((Date.parse(x.at) - k) / 1000)), lineCount: (capture(80).match(/is not connected for this agent/g) || []).length }
 
@@ -505,7 +512,8 @@ scenarios.s9 = async (S) => {
   const winDuring = dx(`tmux display-message -p -t =${NAME}: '#{window_width}x#{window_height}'`).trim()
   const r = await p
   const winAfter = dx(`tmux display-message -p -t =${NAME}: '#{window_width}x#{window_height}'`).trim()
-  const first = jsonFrames(r.frames)[0]
+  // AI Maestro's own proxy frames (status, connected) come first; the agent server's first frame is the one to check
+  const first = jsonFrames(r.frames).find((f) => f.type !== 'status' && f.type !== 'connected')
   const own = /ignore-size/.test(clientsDuring)
   record('s9', 'F156 /term?noResize=1 through AI Maestro', {
     steps: 'open /term?name=<agent>&noResize=1&cols=50&rows=15, send resize 40x10, list tmux clients and window size in the machine',
@@ -545,12 +553,17 @@ scenarios.s10 = async (S) => {
 }
 
 // ── Main ──
+// Every scenario's latest result in out/ (a partial re-run keeps the others)
 function report() {
-  const rows = results.map((r) => `| ${r.id} | ${r.title} | ${r.result} | ${String(r.evidence).replace(/\|/g, '\\|')} |`)
-  fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, null, 2))
+  const order = Object.keys(scenarios).flatMap((k) => k === 's4' ? ['s4a', 's4b'] : [k])
+  const all = fs.readdirSync(OUT).filter((f) => /^result-.*\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(path.join(OUT, f), 'utf8')))
+    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+  const rows = all.map((r) => `| ${r.id} | ${r.title} | ${r.result} | ${String(r.evidence).replace(/\|/g, '\\|')} |`)
+  fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(all, null, 2))
   fs.writeFileSync(path.join(OUT, 'report.md'), `| # | Scenario | Result | Evidence |\n|---|---|---|---|\n${rows.join('\n')}\n`)
 }
 
+if (process.argv[2] === 'report') { report(); process.exit(0) }
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(scenarios)
 const S = await setup()
 log(`agent ${S.id} (${S.address})`)

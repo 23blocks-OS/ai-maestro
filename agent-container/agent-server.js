@@ -101,8 +101,6 @@ const TERMINAL_REPORTS_RE = /^(\x1b\[[IO]|\x1b\[[\d;?>]*[cRnMm]|\x1b\[<[\d;]*[Mm
 function startLine({ program, args = [], cwd = null }, cd = true) {
   return `${cd && cwd ? `cd ${shellQuote(cwd)} && ` : ''}${UNSET_LINE} && ${[program, ...args.map(shellQuote)].join(' ')}`
 }
-// A pane shell started by an older agent server may still hold its tokens: every start line drops them
-const UNSET_LINE = 'unset CI AGENT_TOKEN AIMAESTRO_HOST_TOKEN AMP_API_KEY'
 // A control character in a typed word (a newline is Enter to tmux)
 const CONTROL_RE = /[\x00-\x1f\x7f]/
 
@@ -262,12 +260,30 @@ function configFromEnv(env = process.env) {
 
 const FORWARDED = ['x-forwarded-for', 'forwarded', 'x-real-ip']
 
+/**
+ * The agent server's own credentials, as values. The program in the pane never gets them: tmux and its clients start
+ * without them, and a tmux server started before (an older agent server, a token rotation) has them unset. Paths stay:
+ * AGENT_TOKEN_FILE is how the Claude Code hook in a Docker agent reads its token (fresh after a rotation).
+ */
+const PANE_SECRET_NAMES = ['AGENT_TOKEN', 'AIMAESTRO_HOST_TOKEN', 'AMP_API_KEY']
+// A pane shell started by an older agent server may still hold them: every start line drops them (and CI)
+const UNSET_LINE = `unset CI ${PANE_SECRET_NAMES.join(' ')}`
+
+/** The environment for tmux and the pane: this process's, without PANE_SECRET_NAMES */
+function paneEnv(env = process.env) {
+  const out = { ...env }
+  for (const name of PANE_SECRET_NAMES) delete out[name]
+  return out
+}
+
 async function createAgentServer(cfg) {
   const { access, origin, observed, approval } = await loadLibs()
   const SESSION_NAME = cfg.sessionName
   if (!SESSION_NAME_RE.test(SESSION_NAME || '')) throw new Error('TMUX_SESSION_NAME must match ^[a-zA-Z0-9_-]+$ and not start with -')
   const SOCKET = tmuxSocketArgs(cfg.tmuxSocket)
-  const tmux = (args, opts) => run('tmux', [...SOCKET, ...args], opts)
+  const tmux = (args, opts) => run('tmux', [...SOCKET, ...args], { ...opts, env: paneEnv(opts?.env) })
+  // A tmux server already running keeps the environment it started with: new sessions and panes would inherit it
+  for (const name of PANE_SECRET_NAMES) await tmux(['set-environment', '-g', '-u', name]).catch(() => {})
   const token = cfg.token || ''
 
   // The dashboard's pages: this machine's names, the host's URL and any extra origins the operator trusts.
@@ -1036,7 +1052,7 @@ async function createAgentServer(cfg) {
         console.log(`  → Spawning PTY at ${cols}x${rows}`)
         const pty = require('node-pty')
         ptyProcess = pty.spawn('tmux', [...SOCKET, 'attach-session', '-t', `=${sessionKey}`], {
-          name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: process.env,
+          name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: paneEnv(),
         })
         const ownPid = ptyProcess.pid
         ownClientPids.add(ownPid)
@@ -1089,7 +1105,7 @@ async function createAgentServer(cfg) {
       if (ws.readyState !== 1) return
       const pty = require('node-pty')
       ptyProcess = pty.spawn('tmux', [...SOCKET, 'attach-session', '-f', 'ignore-size', '-t', `=${sessionKey}`], {
-        name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: process.env,
+        name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: paneEnv(),
       })
       ownPty = ptyProcess
       const ownPid = ptyProcess.pid
@@ -1316,13 +1332,14 @@ async function configureGit() {
 }
 
 async function initializeTmuxSession(cfg, server) {
+  const tmux = (args) => run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), ...args], { env: paneEnv() })
   try {
-    await run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), 'has-session', '-t', `=${cfg.sessionName}`])
+    await tmux(['has-session', '-t', `=${cfg.sessionName}`])
     console.log(`✓ tmux session "${cfg.sessionName}" already exists`)
     return
   } catch { /* create it */ }
   try {
-    await run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), 'new-session', '-d', '-s', cfg.sessionName, '-c', cfg.workspace])
+    await tmux(['new-session', '-d', '-s', cfg.sessionName, '-c', cfg.workspace])
     console.log(`✓ Created tmux session: ${cfg.sessionName}`)
     // A new session: a program saved for the old one is not started in it (F157); AI_TOOL below may name one again
     if (server) server.rememberProgram(null)
@@ -1335,8 +1352,8 @@ async function initializeTmuxSession(cfg, server) {
       const program = /^[\w./=:@,+-]+$/.test(words.join('')) && matchProgramName(words[0]) === words[0] ? words[0] : null
       const want = program ? { program, args: words.slice(1), cwd: null } : null
       const line = want ? startLine(want) : `${UNSET_LINE} && ${cfg.aiTool}`
-      await run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), ...sendLiteralArgv(cfg.sessionName, line)])
-      await run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), 'send-keys', '-t', cfg.sessionName, 'Enter'])
+      await tmux(sendLiteralArgv(cfg.sessionName, line))
+      await tmux(['send-keys', '-t', cfg.sessionName, 'Enter'])
       console.log(`✓ Started ${cfg.aiTool} in session (with CI unset)`)
       if (want && server) server.rememberProgram(want, { started: true })
     }

@@ -1190,3 +1190,47 @@ test('wrong tokens from one address get 429 with Retry-After; no token is not co
   assert.notEqual((await get('/api/status', auth)).status, 401)
   assert.notEqual((await get('/api/status', auth)).status, 429)
 })
+
+// ── The pane never gets the agent server's credentials ──
+
+test('the pane has no AGENT_TOKEN, AIMAESTRO_HOST_TOKEN or AMP_API_KEY, also on a tmux server started with them', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const SECRETS = { AGENT_TOKEN: 'leak-agent', AIMAESTRO_HOST_TOKEN: 'leak-host', AMP_API_KEY: 'leak-amp' }
+  // A plain sh with no rc file in the pane: the user's shell and its rc files never run here
+  const SHELL_ENV = { SHELL: '/bin/sh', ENV: '/dev/null' }
+  const saved = Object.fromEntries([...Object.keys(SECRETS), ...Object.keys(SHELL_ENV)].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, SECRETS, SHELL_ENV)
+  const dir = fs.mkdtempSync(path.join(tmp, 'pane-env-'))
+  const sockets = []
+  const paneEnvOf = async (socket, fresh) => {
+    sockets.push(socket)
+    // fresh: the agent server starts the tmux server; else one already runs with the secrets (older server, rotation)
+    if (!fresh) execFileSync('tmux', ['-L', socket, 'new-session', '-d', '-s', 'older', '/bin/sh'], { env: { ...process.env } })
+    const s = await createAgentServer({ port: 0, agentId: 'p', sessionName: 'p', workspace: dir, token: TOKEN, home: dir, ampDir: path.join(dir, 'amp'), tmuxSocket: socket })
+    const url = `http://127.0.0.1:${(await s.listen(0)).port}`
+    try {
+      await fetch(url + '/api/wake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ program: 'none' }) })
+      const out = path.join(dir, `${socket}.env`)
+      for (let i = 0; i < 100 && !fs.existsSync(out); i++) {
+        execFileSync('tmux', ['-L', socket, 'send-keys', '-t', 'p:0.0', '-l', '--', `env > ${out}.tmp && mv ${out}.tmp ${out}`])
+        execFileSync('tmux', ['-L', socket, 'send-keys', '-t', 'p:0.0', 'Enter'])
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const names = fs.readFileSync(out, 'utf8').split('\n').map((l) => l.split('=')[0])
+      const global = execFileSync('tmux', ['-L', socket, 'show-environment', '-g'], { encoding: 'utf8' })
+      return { names, global }
+    } finally { await s.close() }
+  }
+  try {
+    for (const fresh of [true, false]) {
+      const { names, global } = await paneEnvOf(`${SOCKET}-env${fresh ? 'a' : 'b'}`, fresh)
+      for (const name of Object.keys(SECRETS)) {
+        assert.ok(!names.includes(name), `${name} in the pane (fresh server: ${fresh})`)
+        assert.ok(!new RegExp(`^${name}=`, 'm').test(global), `${name} in tmux's global environment (fresh server: ${fresh})`)
+      }
+      assert.ok(names.includes('PATH') && names.includes('HOME'), 'the rest of the environment is there')
+    }
+  } finally {
+    for (const socket of sockets) { try { execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }) } catch {} }
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+  }
+})

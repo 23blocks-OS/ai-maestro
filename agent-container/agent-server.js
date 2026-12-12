@@ -506,7 +506,7 @@ async function createAgentServer(cfg) {
     try {
       const d = JSON.parse(fs.readFileSync(desiredFile, 'utf8'))
       const program = matchProgramName(d.program)
-      const args = Array.isArray(d.args) && d.args.every((a) => typeof a === 'string' && !CONTROL_RE.test(a)) ? d.args : null
+      const args = Array.isArray(d.args) && d.args.every((a) => typeof a === 'string' && !CONTROL_RE.test(a)) ? mcp.dropMcpWords(d.args) : null
       // A folder that is gone would make every start fail as a quick exit: start in the home folder instead
       const cwd = typeof d.cwd === 'string' && path.isAbsolute(d.cwd) && !CONTROL_RE.test(d.cwd) && fs.statSync(d.cwd, { throwIfNoEntry: false })?.isDirectory() ? d.cwd : null
       const servers = d.mcp === undefined ? [] : mcp.checkMcpList(d.mcp)
@@ -1112,6 +1112,7 @@ async function createAgentServer(cfg) {
         if (!none && !command) throw new HttpError(400, 'Unknown program')
         let args, env
         try { args = wakeArgs(body.args); env = wakeEnv(body.env) } catch (err) { throw new HttpError(400, err.message) }
+        args = mcp.dropMcpWords(args) // MCP servers come only from the wake's checked mcp list and the token files
         // The agent's MCP servers: names and URLs only, never a token (the token is the machine's own file)
         const servers = body.mcp === undefined ? [] : mcp.checkMcpList(body.mcp)
         if (typeof servers === 'string') throw new HttpError(400, `mcp: ${servers}`)

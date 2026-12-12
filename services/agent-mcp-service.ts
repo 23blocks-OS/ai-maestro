@@ -84,6 +84,29 @@ export function setAgentMcp(agentId: string, body: unknown, owner = 'api', calle
   return { data: view(saved), status: 200 }
 }
 
+/**
+ * An imported record's servers (a transfer from another host): each entry is checked again as a REST write is, and
+ * kept as the `api` owner only when it has no token or names an AIM_MCP_ vault entry. Anything else is dropped: on
+ * this host a module's declared name or another vault name may mean another secret. `dropped` names what was left out.
+ */
+export function importedMcp(raw: unknown): { mcp?: Agent['mcp']; dropped: string[] } {
+  const list = (raw as { servers?: unknown } | null)?.servers
+  if (!Array.isArray(list)) return { dropped: [] }
+  const servers: AgentMcpServer[] = []
+  const dropped: string[] = []
+  for (const s of list.slice(0, MCP_MAX_SERVERS)) {
+    const { owner: _owner, ...entry } = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>
+    const e = parseEntry(entry)
+    if (typeof e === 'string' || (e.auth && !e.auth.bearerSecret.startsWith(API_BEARER_PREFIX)) || servers.some(x => x.name === e.name)) {
+      dropped.push(typeof (entry as { name?: unknown }).name === 'string' ? String(entry.name).slice(0, 32) : '?')
+      continue
+    }
+    servers.push({ ...e, owner: 'api' })
+  }
+  dropped.push(...list.slice(MCP_MAX_SERVERS).map(() => '?'))
+  return { ...(servers.length && { mcp: { servers, updatedAt: new Date().toISOString() } }), dropped }
+}
+
 /** DELETE: remove this owner's servers */
 export function deleteAgentMcp(agentId: string, owner = 'api', caller?: PolicyParty): ServiceResult<AgentMcpView> {
   if (!MCP_OWNER_RE.test(owner)) return invalidRequest('owner is api or module:<name>')
@@ -126,7 +149,9 @@ export async function localMcpLaunch(
     for (const s of all) {
       if (typeof checkMcpServer({ name: s.name, url: s.url }) === 'string') { omitted.push(s.name); continue }
       if (!s.auth) { present.push({ name: s.name, url: s.url }); continue }
-      if (!BEARER_SECRET_RE.test(s.auth.bearerSecret) || !(await hasSecret(s.auth.bearerSecret).catch(() => false))) { omitted.push(s.name); continue }
+      // The REST writer's rule again at start, for a record written by hand or by an older import
+      const apiWithoutPrefix = s.owner === 'api' && !s.auth.bearerSecret.startsWith(API_BEARER_PREFIX)
+      if (apiWithoutPrefix || !BEARER_SECRET_RE.test(s.auth.bearerSecret) || !(await hasSecret(s.auth.bearerSecret).catch(() => false))) { omitted.push(s.name); continue }
       present.push({ name: s.name, url: s.url, token: true })
       uses.push(`${mcpEnvName(s.name)}=${s.auth.bearerSecret}`)
     }

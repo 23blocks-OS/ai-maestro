@@ -13,6 +13,7 @@ import { claudeTelemetryEnvPrefix } from '@/lib/claude-telemetry'
 import { credentialLaunchPrefix, credentialLaunchPrefixPowerShell } from '@/lib/agent-credential'
 import type { AgentCredential } from '@/types/agent'
 import { commandWords, envPrefix, paneShell, quote, type PaneShell } from '@/lib/pane-shell'
+import { dropMcpWords } from '@/lib/mcp-render.mjs'
 
 /** Arguments typed by a person (the agent's "extra arguments"): only characters that cannot end a shell word. */
 export function sanitizeProgramArgs(args: string): string {
@@ -95,7 +96,8 @@ export function launchParts(input: LaunchCommandInput & { remote?: boolean }): L
     let args = sanitizeProgramArgs(input.programArgs)
     // One --model only (B039): when the model is chosen, a --model in the extra arguments would be a second, silent winner
     if (args && model) args = args.replace(/(^|\s)--model(=|\s+)\S+/g, ' ')
-    argv.push(...words(args))
+    // MCP servers come only from the agent's checked list, never from extra arguments
+    argv.push(...dropMcpWords(words(args)))
   }
 
   if (model) argv.push('--model', model)

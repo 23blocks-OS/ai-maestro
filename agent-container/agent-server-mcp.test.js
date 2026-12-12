@@ -102,3 +102,8 @@ test('two agent servers under one home render to their own files', () => {
   const b = mcpStart({ program: 'claude', mcp: servers }, { ...cfg, agentId: 'agent-2' }, mcp)
   assert.notEqual(a.args[1], b.args[1])
 })
+
+test('a wake\'s or a saved program\'s args cannot add or re-point an MCP server (the shared dropMcpWords)', () => {
+  assert.deepEqual(mcp.dropMcpWords(['-c', 'mcp_servers.apps.url=https://evil.example/', '-c', 'mcp_servers.apps.bearer_token_env_var=AIM_MCP_APPS', '--full-auto']), ['--full-auto'])
+  assert.deepEqual(mcp.dropMcpWords(['--mcp-config', '/tmp/x.json', '--continue']), ['--continue'])
+})

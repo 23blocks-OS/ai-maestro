@@ -106,6 +106,16 @@ On the agent's registry record, as a new optional field `mcp`:
   - sending a vault name to a URL it was not sent to before for that agent (a new name, or a known name with a new
     URL) is `secret.grant`, checked by `governanceCheck` as a new credential is. Writing the same name to the same URL
     again, or a server without `auth`, is no grant.
+
+  **What this means by default.** With no policy rules file (`~/.aimaestro/policy.json`), the `secret.grant` check
+  allows everything. So in the default configuration the fence is the `AIM_MCP_` prefix and the module's declared
+  names: a REST caller can send any `AIM_MCP_*` vault entry to any https URL, as a REST caller can give an agent any
+  credential today. A host that wants more adds a `secret.grant` rule.
+- The agent's extra arguments (`programArgs`, which `PATCH` sets with no grant check) never carry MCP words. The
+  launch builder (`launchParts`, local and remote) and the agent server (wake and saved program) drop
+  `--mcp-config` and its values, `--strict-mcp-config`, a `-c` / `--config` whose value starts with `mcp_servers` (in
+  the `-c v`, `-cv`, `-c=v` and `--config=v` forms) and any word that names `AIM_MCP_` (`dropMcpWords` in the shared
+  renderer). Otherwise `-c mcp_servers.x.bearer_token_env_var=AIM_MCP_APPS` would send the token to another URL.
 - `owner`: who wrote the entry (`module:<name>` or `api`). A writer replaces only its own entries, so a module never
   removes a server that a person added, or the reverse.
 - At most 32 servers for each agent.
@@ -158,7 +168,8 @@ renderer writes, the typed line, argv, the pane's scrollback or a log.
   URL on the first line. The token is the platform's, for the gateway the platform chose; the wake comes from the
   host, and whoever can reach the host's route could otherwise keep the name and point the URL at their own server.
   So the agent server leaves a server out unless `<name>.url` exists and its first line equals the wake's URL
-  exactly.
+  exactly. **For platforms:** write the URL as AI Maestro stores it, which is the normalised form (`new URL(url).href`,
+  for example with the trailing `/` of `https://gw.example/`). `GET /api/agents/<id>/mcp` shows it.
 
   At each start the agent server checks that the token file exists, is a regular file (a symlink is refused) and is
   not empty, and warns when its mode is not 0600 (it never reads the value into the line). A trailing CR on either
@@ -244,8 +255,11 @@ rule as the permission flags. Native Windows (PowerShell panes) is later.
 - **Two writers:** each one replaces only its own `owner` entries, under the registry's write lock.
 - **Render file left behind:** the file holds no secret. It is rewritten at each start and removed with the agent.
 - **Transfer to another host:** the record moves with export and import, and `mcp` moves with it: vault **names**,
-  not values. On the target host a name can mean another secret, or a secret the target's owner never meant for this
-  agent. This is the same as `credential` today. A transfer does not run the `secret.grant` check.
+  not values. On the target host a name can mean another secret. So the import checks each entry again as a REST
+  write: it keeps an entry only when it is valid and has no token or an `AIM_MCP_*` vault name, makes its owner
+  `api`, and drops the rest with a warning (a module's declared names mean nothing on another host). The import does
+  not run the `secret.grant` check, the same as `credential` today. At start, the local launch again leaves out an
+  `api` entry whose vault name does not start with `AIM_MCP_`.
 
 ## Security
 

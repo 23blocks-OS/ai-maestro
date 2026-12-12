@@ -36,6 +36,7 @@ import type { AgentExportManifest, AgentImportOptions, AgentImportResult, Portab
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { type ServiceResult, notFound, missingField, invalidField, invalidRequest, operationFailed, isServiceError, serviceError } from '@/services/service-errors'
+import { importedMcp } from '@/services/agent-mcp-service'
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -1009,10 +1010,17 @@ export async function importAgent(
     // The messaging identity is never taken from registry.json: the key block below writes it when the key is
     // installed here. Kept, a copy would inherit the original's fingerprint (its session gets name_taken), and a
     // crafted package could mark an agent registered, external (amp-v1-api) or give it a delivery webhook
-    const { type: _importedType, brain: _importedBrain, customType: importedCustom, ampIdentity: _ampIdentity, ampRegistered: _ampRegistered, ...importedRest } = importedAgent
+    const { type: _importedType, brain: _importedBrain, customType: importedCustom, ampIdentity: _ampIdentity, ampRegistered: _ampRegistered, mcp: rawMcp, ...importedRest } = importedAgent
+    // MCP servers pass the REST writer's checks again: vault names only, AIM_MCP_ ones, owned by api here
+    const mcpIn = importedMcp(rawMcp)
+    if (mcpIn.dropped.length) {
+      console.warn(`[Import] ${importedAgentName}: MCP servers left out: ${mcpIn.dropped.join(', ')}`)
+      warnings.push(`MCP servers left out (a token name that is not AIM_MCP_, or an invalid entry): ${mcpIn.dropped.join(', ')}`)
+    }
     const { amp: _packageAmp, ...importedMetadata } = importedAgent.metadata || {}
     const agentToImport: Agent = {
       ...importedRest,
+      ...(mcpIn.mcp && { mcp: mcpIn.mcp }),
       metadata: importedMetadata,
       ...typeFields(importedAgent.type, importedAgent.brain),
       ...(typeof importedCustom === 'string' && /^[a-z][a-z0-9-]{1,31}$/.test(importedCustom) ? { customType: importedCustom } : {}),

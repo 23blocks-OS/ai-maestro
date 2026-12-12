@@ -66,7 +66,7 @@ describe('the renderer', () => {
 
 describe('a local start', () => {
   const agent = { id: 'a1', name: 'ada', mcp: { servers: [
-    { ...apps, owner: 'api' },
+    { ...apps, owner: 'module:integrations' },
     { name: 'docs', url: 'https://docs.example/mcp', auth: { bearerSecret: 'DOCS_GW' }, owner: 'api' }, // not in the vault
     { name: 'open', url: 'http://localhost:9/mcp', owner: 'api' },
   ] } }
@@ -101,6 +101,16 @@ describe('a local start', () => {
     expect(buildLaunchCommand({ ...base, command: 'codex', kind: 'codex', mcp: { args: ['-c', 'x'], uses: [] } })).toBe("codex '-c' 'x'")
     expect(buildLaunchCommand({ ...base, shell: 'powershell', command: 'codex', kind: 'codex', mcp })).toBe('codex')
     expect(launchParts({ ...base, command: 'claude', kind: 'claude', mcp, remote: true }).argv).not.toContain('--mcp-config')
+  })
+
+  it('at start, an api entry whose vault name is not AIM_MCP_ is left out; a module entry keeps its declared name', async () => {
+    const mixed = { id: 'a3', name: 'ada', mcp: { servers: [
+      { name: 'cred', url: 'https://c.example/', auth: { bearerSecret: 'APPS_GW' }, owner: 'api' },
+      { name: 'mod', url: 'https://m.example/', auth: { bearerSecret: 'APPS_GW' }, owner: 'module:integrations' },
+    ] } }
+    const r = await localMcpLaunch(mixed, 'codex', { hasSecret: async () => true, home })
+    expect(r.omitted).toEqual(['cred'])
+    expect(r.uses).toEqual(['AIM_MCP_MOD=APPS_GW'])
   })
 
   it('aim-launch.sh runs the exact words, with the token in the environment only', () => {

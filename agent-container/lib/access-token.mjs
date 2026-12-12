@@ -202,6 +202,7 @@ export function tokenTransportSafe(req) {
  */
 export function isOpenPath(pathname, { amp = 'open', extra = [] } = {}) {
   const p = String(pathname || '')
+  if (!plainPath(p)) return false
   if (p === ACCESS_PATH || p === `${ACCESS_PATH}/` || p === LOGOUT_PATH || p === PAIR_PATH) return true
   if (amp === 'open' && (p.startsWith('/api/v1/') || p === '/api/v1' || p.startsWith('/.well-known/'))) return true
   for (const r of extra || []) {
@@ -209,6 +210,15 @@ export function isOpenPath(pathname, { amp = 'open', extra = [] } = {}) {
     if (p === r || p.startsWith(r.endsWith('/') ? r : `${r}/`)) return true
   }
   return false
+}
+
+/**
+ * True when the path is what a router serves as sent: no `.` or `..` segment, no encoded dot, slash or backslash, no
+ * backslash, no empty segment. The gate opens a path by its prefix, so `/api/v1/../agents` must not count as /api/v1
+ * (Next and the headless router answer 404 to it today; this keeps the gate right if a router ever resolves it).
+ */
+export function plainPath(p) {
+  return !/(^|\/)\.{1,2}(\/|$)|%2e|%2f|%5c|\\|\/\//i.test(String(p || ''))
 }
 
 /** The one path an agent's own token opens, for that agent only; matched as sent, so an encoded path is not one */
@@ -368,7 +378,7 @@ export function createAccessGate({ getToken = readToken, getVerifier = () => nul
       if (!(t && sameToken(p.value, t))) {
         // An AMP client's own key on /api/v1/*: never counted, valid or not (AMP clients share a load balancer's address,
         // and the AMP route refuses a bad key itself); accepted only under amp 'require', where the route would otherwise be shut
-        if (p.why === 'bearer' && AMP_KEY_SHAPE.test(p.value) && (pathname === '/api/v1' || pathname.startsWith('/api/v1/'))) {
+        if (p.why === 'bearer' && AMP_KEY_SHAPE.test(p.value) && (pathname === '/api/v1' || pathname.startsWith('/api/v1/')) && plainPath(pathname)) {
           // Decided by checkAmpKey alone, never the verifier: a refusal is 401 (or 429 past the cap), never a 503
           if (amp === 'require' && await Promise.resolve().then(() => checkAmpKey(p.value)).catch(() => false)) return { allow: true, why: 'amp-key', subject: null, role: null }
           if (!count) return { allow: false, why: 'wrong' }

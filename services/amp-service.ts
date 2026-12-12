@@ -96,7 +96,7 @@ import { getPerson } from '@/lib/people-registry'
 import { pushApproval, pushMessage } from '@/lib/push-expo'
 import { checkPersonSend, personNonces, rawKeyToHex } from '@/lib/person-signing'
 import { findContactByAddress, isHttpUrl, isOneLine } from '@/services/contacts-service'
-import { isApprovalRequired } from '@/services/amp-registrations-service'
+import { isApprovalRequired, pendingRegistrationCount, MAX_PENDING_REGISTRATIONS } from '@/services/amp-registrations-service'
 import { type Caller, refusal } from '@/lib/caller-identity'
 import { checkRegisterProof } from '@/lib/amp-register-proof'
 
@@ -939,6 +939,13 @@ export async function registerAgent(
           status: 409,
         }
       }
+      // With register open to anyone behind the gate (F058), the waiting list must stay something the owner can review
+      if (isApprovalRequired() && pendingRegistrationCount() >= MAX_PENDING_REGISTRATIONS) {
+        return {
+          data: { error: 'pending_limit', message: `${MAX_PENDING_REGISTRATIONS} registrations are already waiting for the owner's approval; try again later` } as any,
+          status: 429,
+        }
+      }
       // An AMP identity needs no folder; one another agent owns is left out rather than refusing the registration.
       // An assistant lives elsewhere: no folder here is its own.
       let ampFolder = kind === 'assistant' ? undefined : body.metadata?.working_directory as string || undefined
@@ -1106,8 +1113,15 @@ export async function routeMessage(
   signatureHeader: string | null,
   contentLength: string | null,
   /** Who server.mjs found calling (lib/caller-identity.ts); absent for this host's own in-process calls */
-  caller?: Caller
+  caller?: Caller,
+  /**
+   * The HTTP routes pass whether server.mjs set MESH_OK_HEADER (the gate is off, or the request passed it with the shared
+   * token, a verifier credential or loopback). Without it X-Forwarded-From is ignored and the caller authenticates as an
+   * agent like any other (docs/design/F058-AMP-BEHIND-THE-GATE.md, B). In-process calls are this host's own.
+   */
+  meshOk = true
 ): Promise<ServiceResult<AMPRouteResponse>> {
+  if (!meshOk) forwardedFrom = null
   const refused = meshClaimRefused(caller, forwardedFrom)
   const result = refused
     ? refused as ServiceResult<AMPRouteResponse>

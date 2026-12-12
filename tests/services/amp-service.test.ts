@@ -6,7 +6,7 @@
  * not filesystem I/O (which lib tests already cover).
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { makeAgent, resetFixtureCounter } from '../test-utils/fixtures'
 
 // ============================================================================
@@ -27,6 +27,8 @@ const {
 } = vi.hoisted(() => ({
   mockAgentRegistry: {
     loadAgents: vi.fn().mockReturnValue([]),
+    nameTakenElsewhere: vi.fn().mockReturnValue(null),
+    folderOwner: vi.fn().mockReturnValue(null),
     createAgent: vi.fn(),
     getAgent: vi.fn(),
     getAgentByName: vi.fn(),
@@ -86,6 +88,12 @@ const {
 }))
 
 vi.mock('@/lib/agent-registry', () => mockAgentRegistry)
+// The owner's approval setting, without reading the real ~/.aimaestro
+const regSetting = vi.hoisted(() => ({ approvalRequired: false }))
+vi.mock('@/services/amp-registrations-service', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>('@/services/amp-registrations-service')
+  return { ...actual, isApprovalRequired: () => regSetting.approvalRequired }
+})
 vi.mock('@/lib/amp-auth', () => mockAmpAuth)
 vi.mock('@/lib/amp-keys', () => mockAmpKeys)
 vi.mock('@/lib/amp-relay', () => mockAmpRelay)
@@ -974,5 +982,45 @@ describe('registerAgent — duplicate key rejection', () => {
     const result = await registerAgent(validRegBody, null)
 
     expect(result.status).not.toBe(409)
+  })
+})
+
+// ============================================================================
+// POST /api/v1/register: the waiting list has a cap (F058, register is open behind the gate while approval is on)
+// ============================================================================
+
+describe('registerAgent — pending registrations cap', () => {
+  const body = { tenant: 'testorg', name: 'newcomer', public_key: TEST_ED25519_PEM, key_algorithm: 'Ed25519' as const }
+  const waiting = (n: number) => Array.from({ length: n }, (_, i) => makeAgent({ name: `w${i}`, registrationStatus: 'pending' } as any))
+
+  function setup(pending: number) {
+    mockAmpKeys.calculateFingerprint.mockReturnValue('SHA256:newcomer')
+    mockHostsConfig.getSelfHost.mockReturnValue({ id: 'test-host', name: 'Test Host', url: 'http://localhost:23000' })
+    mockHostsConfig.getSelfHostId.mockReturnValue('test-host')
+    mockHostsConfig.getOrganization.mockReturnValue('testorg')
+    mockAgentRegistry.getAMPRegisteredAgents.mockReturnValue([])
+    mockAgentRegistry.getAgentByName.mockReturnValue(null)
+    mockAgentRegistry.loadAgents.mockReturnValue(waiting(pending))
+    mockAgentRegistry.createAgent.mockImplementation((data: any) => ({ ...data, id: 'new-id' }))
+    mockAmpAuth.createApiKey.mockReturnValue('amp_live_sk_x')
+  }
+  afterEach(() => { regSetting.approvalRequired = false })
+
+  it('refuses a new registration with 429 pending_limit when 50 are already waiting', async () => {
+    regSetting.approvalRequired = true
+    setup(50)
+    const r = await registerAgent(body, null)
+    expect(r.status).toBe(429)
+    expect(r.data).toHaveProperty('error', 'pending_limit')
+    expect(mockAgentRegistry.createAgent).not.toHaveBeenCalled()
+  })
+
+  it('takes it below the cap, and the cap does not apply with approval off', async () => {
+    regSetting.approvalRequired = true
+    setup(49)
+    expect((await registerAgent(body, null)).status).toBeLessThan(300)
+    regSetting.approvalRequired = false
+    setup(80)
+    expect((await registerAgent(body, null)).status).toBeLessThan(300)
   })
 })

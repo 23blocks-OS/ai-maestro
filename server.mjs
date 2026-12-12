@@ -10,7 +10,7 @@ import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
 import { installPeerTokens, parsePeerPath, forwardToPeer } from './lib/peer-calls.mjs'
-import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER, HEALTH_FULL_HEADER } from './lib/access-token.mjs'
+import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER, MESH_OK_WHY, stripInternalHeaders, setInternalHeader } from './lib/access-token.mjs'
 import { verifierDeclared } from './lib/modules.mjs'
 import { paneSafeText } from './lib/pane-text.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
@@ -1468,6 +1468,9 @@ async function startServer(handleRequest) {
     // only the verifier module's declared sign-in routes (its start page, an OAuth callback) are open; nothing else of a module is
     getOpenPaths: () => globalThis._privateParts?.verifierOpenPaths || [],
     checkAgentBearer: async (agentId, bearer) => (await import('./services/sessions-service.ts')).isAgentBearer(agentId, bearer),
+    // amp 'require' (docs/design/F058-AMP-BEHIND-THE-GATE.md): an approved AMP key opens /api/v1/*; validateApiKey refuses pending and revoked keys
+    checkAmpKey: async (bearer) => !!(await import('./lib/amp-auth.ts')).validateApiKey(bearer),
+    getApprovalRequired: async () => (await import('./services/amp-registrations-service.ts')).isApprovalRequired(),
   })
   globalThis._accessGate = accessGate
   console.log(`[access-token] ${accessGate.enabled ? `on (loopback ${accessGate.loopback}, amp ${accessGate.amp}${verifierDeclaredBy.length ? `; verifier declared by ${verifierDeclaredBy.join(', ')}: module credentials are refused until it loads` : ''})` : 'off: no token set and no module declares a verifier'}`)
@@ -1494,9 +1497,8 @@ async function startServer(handleRequest) {
   const server = createServer(async (req, res) => {
     try {
       callerIdentity.stripCallerHeader(req)
-      delete req.headers[SUBJECT_HEADER]
-      delete req.headers[HEALTH_FULL_HEADER]
-      if (!accessGate.enabled) req.headers[HEALTH_FULL_HEADER] = '1'
+      stripInternalHeaders(req)
+      if (!accessGate.enabled) { setInternalHeader(req, HEALTH_FULL_HEADER, '1'); setInternalHeader(req, MESH_OK_HEADER, '1') }
       if (!originGuard.check(req).allow) {
         res.writeHead(403, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: 'cross-origin request refused', origin: req.headers.origin || null }))
@@ -1554,9 +1556,14 @@ async function startServer(handleRequest) {
           return
         }
         const gate = await accessGate.check(req)
-        if (gate.allow && gate.why === 'verifier') req.headers[SUBJECT_HEADER] = JSON.stringify({ subject: gate.subject, role: gate.role })
+        if (gate.allow && gate.why === 'verifier') setInternalHeader(req, SUBJECT_HEADER, JSON.stringify({ subject: gate.subject, role: gate.role }))
+        // On an open path, what the caller's credential alone would get (a miss is never counted)
+        const behind = gate.allow && gate.why === 'open-path' && (/health/i.test(pathOnly) || pathOnly === '/api/v1/route')
+          ? await accessGate.check(req, { ignoreOpen: true, count: false }) : gate
         // The health route is open so a load balancer needs no token, but its counts are only for a caller the gate accepts
-        if (gate.allow && (gate.why !== 'open-path' || (/health/i.test(pathOnly) && (await accessGate.check(req, { ignoreOpen: true, count: false })).allow))) req.headers[HEALTH_FULL_HEADER] = '1'
+        if (gate.allow && (gate.why !== 'open-path' || (/health/i.test(pathOnly) && behind.allow))) setInternalHeader(req, HEALTH_FULL_HEADER, '1')
+        // X-Forwarded-From counts as a mesh host only for the shared token, a verifier credential or loopback (the mesh's own calls)
+        if (behind.allow && MESH_OK_WHY.has(behind.why)) setInternalHeader(req, MESH_OK_HEADER, '1')
         if (!gate.allow) {
           if (gate.why === 'too-many') { await tooMany(res, gate.delay); return }
           if (gate.why === 'verifier-unavailable') {
@@ -2308,7 +2315,7 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
     }
     // F058: the access token covers every WebSocket too (the browser's cookie, a Bearer from apps and peers). The
     // subject header is stripped and set here as on HTTP, so both paths behave the same
-    delete request.headers[SUBJECT_HEADER]
+    stripInternalHeaders(request)
     if (accessGate.enabled) {
       const gate = await accessGate.check(request, { upgrade: true })
       if (!gate.allow) {
@@ -2317,7 +2324,7 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
           : 'HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
         return
       }
-      if (gate.why === 'verifier') request.headers[SUBJECT_HEADER] = JSON.stringify({ subject: gate.subject, role: gate.role })
+      if (gate.why === 'verifier') setInternalHeader(request, SUBJECT_HEADER, JSON.stringify({ subject: gate.subject, role: gate.role }))
     }
 
     if (pathname === '/mesh') {

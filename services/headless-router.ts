@@ -361,7 +361,7 @@ import { unknownAgentResult } from '@/services/agent-guard'
 import { etagJson } from '@/lib/etag'
 import { callerFromHeaders, checkMailbox, agentIdOfSession } from '@/lib/caller-identity'
 import { getCaller } from '@/services/caller-service'
-import { HEALTH_FULL_HEADER } from '@/lib/access-token.mjs'
+import { HEALTH_FULL_HEADER, MESH_OK_HEADER } from '@/lib/access-token.mjs'
 
 // ---------------------------------------------------------------------------
 // Utility helpers
@@ -1694,6 +1694,7 @@ const routes: Route[] = [
       getHeader(req, 'X-AMP-Signature'),
       getHeader(req, 'Content-Length'),
       callerFromHeaders(req.headers),
+      req.headers[MESH_OK_HEADER] === '1',
     )
     sendServiceResult(res, result)
   }},

@@ -41,6 +41,13 @@ export function isApprovalRequired(): boolean {
   }
 }
 
+/** Registrations that may wait at once: past it a new one is refused (429 pending_limit), so the list stays reviewable */
+export const MAX_PENDING_REGISTRATIONS = 50
+
+export function pendingRegistrationCount(): number {
+  return loadAgents().filter(a => a.registrationStatus === 'pending' && !a.deletedAt).length
+}
+
 export interface PendingRegistration {
   id: string
   name: string

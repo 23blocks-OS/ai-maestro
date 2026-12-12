@@ -5,7 +5,7 @@ import os from 'os'
 import path from 'path'
 import {
   createAccessGate, readToken, sameToken, bearerOf, cookieOf, isOpenPath, wantsPage, cookieHeader, clearCookieHeader, accessPage, parseForm,
-  safeNext, hostAuthHeaders, tokenSafeUrl, urlTransport, tokenTransportSafe, isTailscaleAddress, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH, SUBJECT_HEADER, VERIFIER_TIMEOUT_MS,
+  safeNext, hostAuthHeaders, tokenSafeUrl, urlTransport, tokenTransportSafe, isTailscaleAddress, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH, SUBJECT_HEADER, VERIFIER_TIMEOUT_MS, MESH_OK_WHY, MESH_OK_HEADER, HEALTH_FULL_HEADER, AMP_REFUSALS_PER_MINUTE, stripInternalHeaders, setInternalHeader,
 } from '@/lib/access-token.mjs'
 
 const TOKEN = 'tk_' + 'a'.repeat(40)
@@ -394,5 +394,142 @@ describe('an agent on another machine checks in with its own token (B054)', () =
     const g = make()
     for (let i = 0; i < 60; i++) expect((await g.check(at())).allow).toBe(true)
     expect((await make({ checkAgentBearer: async () => { throw new Error('vault') } }).check(at())).allow).toBe(false)
+  })
+})
+
+describe('AMP behind the gate (docs/design/F058-AMP-BEHIND-THE-GATE.md)', () => {
+  const GOOD = 'amp_live_sk_' + 'g'.repeat(64)
+  const PENDING = 'amp_live_sk_' + 'p'.repeat(64)
+  const ampGate = (env: Record<string, string> = { AIMAESTRO_ACCESS_TOKEN_AMP: 'require' }, approval = false) =>
+    createAccessGate({ getToken: () => TOKEN, env, log: () => {}, now: () => 1_000_000,
+      checkAmpKey: (k: string) => k === GOOD, getApprovalRequired: async () => approval })
+  const bearer = (key: string, url = '/api/v1/route', method = 'POST') => req({ url, method, headers: { authorization: `Bearer ${key}` } })
+
+  it('accepts an approved AMP key on /api/v1/* under require, with no subject and no role', async () => {
+    expect(await ampGate().check(bearer(GOOD))).toEqual({ allow: true, why: 'amp-key', subject: null, role: null })
+    expect(await ampGate().check(bearer(GOOD, '/api/v1/messages/pending', 'GET'))).toMatchObject({ allow: true, why: 'amp-key' })
+  })
+
+  it('refuses a pending or unknown key and never counts an AMP-shaped Bearer', async () => {
+    const g = ampGate()
+    for (let i = 0; i < FAILS_BEFORE_DELAY * 2; i++) expect(await g.check(bearer(PENDING))).toEqual({ allow: false, why: 'wrong' })
+    expect(g._failures().size).toBe(0)
+    expect(await g.check(bearer(GOOD))).toMatchObject({ allow: true, why: 'amp-key' })
+  })
+
+  it('does not accept an AMP key off /api/v1 (a non-AMP path or the well-known prefix)', async () => {
+    const g = ampGate()
+    expect(await g.check(bearer(GOOD, '/api/agents', 'GET'))).toMatchObject({ allow: false, why: 'wrong' })
+    expect(await g.check(bearer(GOOD, '/.well-known/other', 'GET'))).toMatchObject({ allow: false })
+    expect(await g.check(bearer(GOOD, '/api/v1x', 'GET'))).toMatchObject({ allow: false })
+  })
+
+  it('register passes with no credential only while approvalRequired is on; federation/deliver passes', async () => {
+    const reg = req({ url: '/api/v1/register', method: 'POST' })
+    expect(await ampGate(undefined, false).check(reg)).toMatchObject({ allow: false, why: 'missing' })
+    expect(await ampGate(undefined, true).check(reg)).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await ampGate(undefined, true).check(req({ url: '/api/v1/register', method: 'GET' }))).toMatchObject({ allow: false })
+    expect(await ampGate().check(req({ url: '/api/v1/federation/deliver', method: 'POST' }))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await ampGate().check(req({ url: '/api/v1/federation/deliver/x', method: 'POST' }))).toMatchObject({ allow: false })
+  })
+
+  it('health, info and the well-known document need no credential under require (AMP 08-api), GET only', async () => {
+    const g = ampGate()
+    for (const url of ['/api/v1/health', '/api/v1/info', '/.well-known/agent-messaging.json']) {
+      expect(await g.check(req({ url }))).toMatchObject({ allow: true, why: 'open-path' })
+      expect(await g.check(req({ url, method: 'POST' }))).toMatchObject({ allow: false })
+    }
+    expect(await g.check(req({ url: '/api/v1/agents' }))).toMatchObject({ allow: false, why: 'missing' })
+  })
+
+  it('under amp open an AMP key adds nothing (the path is open anyway) and is not counted when asked behind the open path', async () => {
+    const g = ampGate({})
+    expect(await g.check(bearer(GOOD))).toMatchObject({ allow: true, why: 'open-path' })
+    expect(await g.check(bearer(GOOD), { ignoreOpen: true })).toEqual({ allow: false, why: 'wrong' })
+    expect(g._failures().size).toBe(0)
+  })
+
+  it('the mesh marker reasons: the shared token, a verifier credential or loopback, never an AMP key', async () => {
+    expect([...MESH_OK_WHY].sort()).toEqual(['bearer', 'cookie', 'loopback', 'verifier'])
+    const g = ampGate({})
+    // what server.mjs asks on the open /api/v1/route: the caller's credential alone
+    expect((await g.check(req({ url: '/api/v1/route', method: 'POST' }), { ignoreOpen: true, count: false })).allow).toBe(false)
+    expect(await g.check(req({ url: '/api/v1/route', method: 'POST', socket: { remoteAddress: '127.0.0.1' } }), { ignoreOpen: true, count: false })).toMatchObject({ why: 'loopback' })
+    expect(await g.check(bearer(TOKEN), { ignoreOpen: true, count: false })).toMatchObject({ allow: true, why: 'bearer' })
+  })
+
+  it('a pending key never becomes a 503 while a declared verifier is not loaded: checkAmpKey alone decides', async () => {
+    const g = createAccessGate({ getToken: () => TOKEN, env: { AIMAESTRO_ACCESS_TOKEN_AMP: 'require' }, log: () => {}, now: () => 1_000_000,
+      getVerifierExpected: () => true, checkAmpKey: (k: string) => k === GOOD })
+    expect(await g.check(bearer(PENDING))).toEqual({ allow: false, why: 'wrong' })
+    expect(await g.check(bearer(GOOD))).toMatchObject({ allow: true, why: 'amp-key' })
+  })
+
+  it('caps refused AMP-shaped Bearers per minute for the whole process (429), never a valid key, and resets each minute', async () => {
+    let t = 60_000 * 1000
+    const g = createAccessGate({ getToken: () => TOKEN, env: { AIMAESTRO_ACCESS_TOKEN_AMP: 'require' }, log: () => {}, now: () => t,
+      checkAmpKey: (k: string) => k === GOOD })
+    const from = (n: number) => ({ ...bearer(PENDING), socket: { remoteAddress: `100.70.0.${n % 250}` } })
+    for (let i = 0; i < AMP_REFUSALS_PER_MINUTE; i++) expect(await g.check(from(i))).toEqual({ allow: false, why: 'wrong' })
+    expect(await g.check(from(7))).toMatchObject({ allow: false, why: 'too-many' })
+    expect(await g.check(bearer(GOOD))).toMatchObject({ allow: true, why: 'amp-key' })
+    expect(await g.check(from(7), { ignoreOpen: true, count: false })).toEqual({ allow: false, why: 'wrong' })
+    expect(g._failures().size).toBe(0)
+    t += 60_000
+    expect(await g.check(from(7))).toEqual({ allow: false, why: 'wrong' })
+  })
+
+  it('approving a registration needs an accepted credential: an AMP key or nothing is refused, the token or loopback pass', async () => {
+    const g = ampGate(undefined, true)
+    const url = '/api/registrations/abc/approve'
+    expect(await g.check(req({ url, method: 'POST' }))).toMatchObject({ allow: false, why: 'missing' })
+    expect(await g.check(bearer(GOOD, url))).toMatchObject({ allow: false })
+    expect(await g.check(bearer(TOKEN, url))).toMatchObject({ allow: true, why: 'bearer' })
+    expect(await g.check(req({ url, method: 'POST', socket: { remoteAddress: '127.0.0.1' } }))).toMatchObject({ allow: true, why: 'loopback' })
+  })
+
+  it('gate off: unchanged, everything passes', async () => {
+    const g = createAccessGate({ getToken: () => '', env: { AIMAESTRO_ACCESS_TOKEN_AMP: 'require' }, log: () => {}, checkAmpKey: () => false })
+    expect(await g.check(bearer(PENDING))).toEqual({ allow: true, why: 'off' })
+    expect(await g.check(req({ url: '/api/v1/register', method: 'POST' }))).toEqual({ allow: true, why: 'off' })
+  })
+})
+
+describe('internal headers the server sets for the routes', () => {
+  const sent = () => ({
+    headers: { [MESH_OK_HEADER]: '1', [HEALTH_FULL_HEADER]: '1', [SUBJECT_HEADER]: '{"subject":"x"}', host: 'h' } as Record<string, string>,
+    rawHeaders: ['Host', 'h', 'X-AImaestro-Mesh-OK', '1', 'X-AImaestro-Health-Full', '1', 'X-AImaestro-Access-Subject', '{}'],
+  })
+
+  it('a client-sent mesh marker is stripped before the gate', () => {
+    const r = sent()
+    stripInternalHeaders(r)
+    expect(r.headers[MESH_OK_HEADER]).toBeUndefined()
+    expect(r.rawHeaders.map((h) => h.toLowerCase())).not.toContain(MESH_OK_HEADER)
+  })
+
+  it('a client-sent health-full header and subject header are stripped too', () => {
+    const r = sent()
+    stripInternalHeaders(r)
+    expect(r.headers).toEqual({ host: 'h' })
+    expect(r.rawHeaders).toEqual(['Host', 'h'])
+  })
+
+  it('server.mjs strips them first on every request and upgrade, before the gate, and sets them only through setInternalHeader', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'server.mjs'), 'utf8')
+    const http = src.slice(src.indexOf('const server = createServer(async (req, res) => {'))
+    expect(http.indexOf('stripInternalHeaders(req)')).toBeGreaterThan(-1)
+    expect(http.indexOf('stripInternalHeaders(req)')).toBeLessThan(http.indexOf('accessGate.check(req)'))
+    const upgrade = src.slice(src.indexOf("server.on('upgrade'"))
+    expect(upgrade.indexOf('stripInternalHeaders(request)')).toBeGreaterThan(-1)
+    expect(upgrade.indexOf('stripInternalHeaders(request)')).toBeLessThan(upgrade.indexOf('accessGate.check(request'))
+    expect(src).not.toMatch(/req(uest)?\.headers\[(MESH_OK_HEADER|HEALTH_FULL_HEADER|SUBJECT_HEADER)\]\s*=/)
+  })
+
+  it('setInternalHeader writes headers and rawHeaders', () => {
+    const r = { headers: {} as Record<string, string>, rawHeaders: [] as string[] }
+    setInternalHeader(r, MESH_OK_HEADER, '1')
+    expect(r.headers[MESH_OK_HEADER]).toBe('1')
+    expect(r.rawHeaders).toEqual([MESH_OK_HEADER, '1'])
   })
 })

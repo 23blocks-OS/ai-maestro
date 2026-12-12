@@ -43,7 +43,7 @@ describe('mesh-forwarded mail is verified and the result recorded', () => {
     fs.rmSync(ledger, { recursive: true, force: true })
   })
 
-  async function forward(opts: { withKey?: boolean; unsigned?: boolean; tamper?: boolean; keys?: Awaited<ReturnType<typeof generateKeyPair>> } = {}) {
+  async function forward(opts: { withKey?: boolean; unsigned?: boolean; tamper?: boolean; keys?: Awaited<ReturnType<typeof generateKeyPair>>; meshOk?: boolean } = {}) {
     const k = opts.keys || await generateKeyPair()
     const from = 'pas-lola@acme.aimaestro.local'
     const fullTo = 'bob@acme.aimaestro.local'
@@ -56,7 +56,7 @@ describe('mesh-forwarded mail is verified and the result recorded', () => {
       ...(opts.withKey === false ? {} : { sender_public_key: k.publicPem }),
       _forwarded: { original_from: from, original_to: fullTo, forwarded_by: 'mini' },
     }
-    const r = await routeMessage(body, null, 'mini', null, signature || null, null)
+    const r = await routeMessage(body, null, 'mini', null, signature || null, null, undefined, opts.meshOk ?? true)
     const call = deliverMock.mock.calls[0] as any[] | undefined
     return { r, verification: call?.[0]?.verification, envelope: call?.[0]?.envelope, keys: k }
   }
@@ -70,6 +70,18 @@ describe('mesh-forwarded mail is verified and the result recorded', () => {
   it('the stored recipient is the full address the sender signed, not the forward\'s short name (AMP 04, 06a)', async () => {
     const { envelope } = await forward()
     expect(envelope.to).toBe('bob@acme.aimaestro.local')
+  })
+
+  it('without the mesh marker (the gate is on and the caller passed it with no host credential) X-Forwarded-From is ignored (F058 B)', async () => {
+    const { r } = await forward({ meshOk: false })
+    expect(r.status).toBe(401)
+    expect(deliverMock).not.toHaveBeenCalled()
+  })
+
+  it('with the mesh marker the same forward is accepted as mesh', async () => {
+    const { r, verification } = await forward({ meshOk: true })
+    expect(r.status).toBe(200)
+    expect(verification).toMatchObject({ method: 'mesh-forwarded' })
   })
 
   it('a changed message is refused', async () => {

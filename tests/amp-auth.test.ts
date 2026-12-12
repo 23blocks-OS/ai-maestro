@@ -1,4 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import {
   hashApiKey,
   verifyApiKeyHash,
@@ -126,5 +129,35 @@ describe('extractApiKeyFromHeader', () => {
 
   it('returns null for empty string', () => {
     expect(extractApiKeyFromHeader('')).toBeNull()
+  })
+})
+
+// ============================================================================
+// validateApiKey: what the access gate asks under AIMAESTRO_ACCESS_TOKEN_AMP=require (F058)
+// ============================================================================
+
+describe('validateApiKey', () => {
+  it('accepts an active key and refuses a pending or revoked one', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'amp-auth-home-'))
+    const oldHome = process.env.HOME
+    process.env.HOME = home
+    vi.resetModules()
+    try {
+      const auth = await import('@/lib/amp-auth')
+      const active = auth.createApiKey('a1', 'acme', 'a1@acme.aimaestro.local')
+      const pending = auth.createApiKey('p1', 'acme', 'p1@acme.aimaestro.local', 'pending')
+      const revoked = auth.createApiKey('r1', 'acme', 'r1@acme.aimaestro.local')
+      auth.revokeApiKey(revoked)
+      expect(fs.existsSync(path.join(home, '.aimaestro', 'amp-api-keys.json'))).toBe(true)
+      expect(auth.validateApiKey(active)).not.toBeNull()
+      expect(auth.validateApiKey(pending)).toBeNull()
+      expect(auth.validateApiKey(revoked)).toBeNull()
+      auth.activatePendingKeys('p1')
+      expect(auth.validateApiKey(pending)).not.toBeNull()
+    } finally {
+      process.env.HOME = oldHome
+      vi.resetModules()
+      fs.rmSync(home, { recursive: true, force: true })
+    }
   })
 })

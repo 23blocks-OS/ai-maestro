@@ -31,6 +31,7 @@ import { PolicyDeniedError, type PolicyParty } from '@/lib/policy'
 import type { Message } from '@/lib/messageQueue'
 import type { SenderVia } from '@/lib/caller-identity'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
+import { hostAuthHeaders } from '@/lib/access-token.mjs'
 
 // Re-export Message type for consumers
 export type { Message } from '@/lib/messageQueue'
@@ -343,6 +344,7 @@ export async function sendFromUI(options: SendFromUIOptions): Promise<SendOutcom
           'Content-Type': 'application/json',
           'X-Forwarded-From': selfHostId,
           'X-AMP-Envelope-Id': remoteEnvelope.id,
+          ...hostAuthHeaders(getHostById(targetHostId!)),
         },
         body: JSON.stringify({
           from: remoteEnvelope.from,
@@ -564,6 +566,7 @@ export async function forwardFromUI(options: ForwardFromUIOptions): Promise<Send
           'Content-Type': 'application/json',
           'X-Forwarded-From': selfHostId,
           'X-AMP-Envelope-Id': fwdEnvelope.id,
+          ...hostAuthHeaders(getHostById(targetHostId!)),
         },
         body: JSON.stringify({
           from: fwdEnvelope.from,

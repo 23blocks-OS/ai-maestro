@@ -12,6 +12,7 @@ import { routeMessage } from '@/services/amp-service'
 import { toResponse } from '@/app/api/_helpers'
 import { callerFromHeaders } from '@/lib/caller-identity'
 import type { AMPRouteRequest } from '@/lib/types/amp'
+import { MESH_OK_HEADER } from '@/lib/access-token.mjs'
 
 export async function POST(request: NextRequest) {
   const authHeader = request.headers.get('Authorization')
@@ -22,6 +23,6 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json() as AMPRouteRequest
 
-  const result = await routeMessage(body, authHeader, forwardedFrom, envelopeIdHeader, signatureHeader, contentLength, callerFromHeaders(request.headers))
+  const result = await routeMessage(body, authHeader, forwardedFrom, envelopeIdHeader, signatureHeader, contentLength, callerFromHeaders(request.headers), request.headers.get(MESH_OK_HEADER) === '1')
   return toResponse(result)
 }

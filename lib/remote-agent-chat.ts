@@ -68,7 +68,7 @@ export async function sendRemoteKey(agent: Pick<Agent, 'id' | 'name' | 'deployme
     // A card the browser still shows may be over: press the key only while the pane shows a menu, or it is typed as text
     const pressed = await withPaneLock(`remote:${agent.id}`, async () => {
       if (!permissionFromPaneText(await remote.capture(200), agent.program)) return false
-      await remote.input(key, { literal: true, enter: false })
+      await remote.input(key, { literal: key !== 'Escape', enter: false })
       return true
     })
     return pressed ? { ok: true } : { ok: false, error: NO_MENU_MESSAGE }

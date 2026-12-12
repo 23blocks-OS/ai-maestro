@@ -1331,6 +1331,23 @@ globalThis.__chatQuarantineOutcome = (quarantineId, outcome, text) => {
  */
 async function sendPermissionResponse(sessionName, key) {
   const k = String(key ?? '').trim()
+  // Esc cancels any approval menu; the chat's fallback "No" sends it when no menu could be read
+  if (k.toLowerCase() === 'escape') {
+    const { getAgentByName } = await import('./lib/agent-registry.ts')
+    const agent = getAgentByName(sessionName)
+    if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).sendRemoteKey(agent, 'Escape')
+    const noTerminal = await noTerminalReason(sessionName)
+    if (noTerminal) return { ok: false, error: noTerminal }
+    exitCopyMode(sessionName)
+    try {
+      tmuxRt.sendKeySync(sessionName, 'Escape', { timeout: 3000 })
+    } catch (err) {
+      return { ok: false, error: 'Failed to send response: ' + err.message }
+    }
+    const sessionState = terminalSessions.get(sessionName)
+    if (sessionState) sessionState._lastPermission = null
+    return { ok: true }
+  }
   if (!/^[0-9a-z]$/i.test(k)) {
     // Not a single menu key — treat as typed feedback via the normal path.
     return sendChatMessage(sessionName, key, undefined, true)

@@ -1095,16 +1095,18 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                 ))}
               </div>
             ) : (
+              // No menu read from the pane: "1" is Yes in every numbered approval menu, and Esc cancels it.
+              // y/n are not keys of Claude Code's menu (tested on 2.1.346): they did nothing.
               <div className="flex gap-2">
                 <button
-                  onClick={() => sendQuickResponse('y')}
+                  onClick={() => sendQuickResponse('1')}
                   disabled={sending}
                   className="px-4 py-1.5 text-xs font-medium rounded-md bg-green-700 hover:bg-green-600 text-white transition-colors disabled:opacity-50"
                 >
                   {t('Yes')}
                 </button>
                 <button
-                  onClick={() => sendQuickResponse('n')}
+                  onClick={() => sendQuickResponse('escape')}
                   disabled={sending}
                   className="px-4 py-1.5 text-xs font-medium rounded-md bg-red-700 hover:bg-red-600 text-white transition-colors disabled:opacity-50"
                 >

@@ -1,0 +1,1 @@
+- The chat's fallback Yes/No buttons, shown when the pane menu could not be read, now answer Claude Code: they sent y/n, which its numbered menu ignores (tested on 2.1.346). Yes sends 1, No sends Esc, on this host and on remote agents.

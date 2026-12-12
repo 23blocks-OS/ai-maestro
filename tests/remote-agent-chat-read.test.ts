@@ -126,6 +126,12 @@ describe('answering a card on a remote agent (F160)', () => {
     expect(await sendRemoteKey(agent(), '1', client)).toEqual({ ok: true })
     expect(client.input).toHaveBeenCalledWith('1', { literal: true, enter: false })
   })
+
+  it('Esc (the fallback "No") goes as a key name, not typed text', async () => {
+    const { client } = fakeClient({ pane: MENU })
+    expect(await sendRemoteKey(agent(), 'Escape', client)).toEqual({ ok: true })
+    expect(client.input).toHaveBeenCalledWith('Escape', { literal: false, enter: false })
+  })
 })
 
 describe('the remote chat cache and the poll\'s back-off (F160)', () => {

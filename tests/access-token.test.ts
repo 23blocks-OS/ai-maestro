@@ -526,6 +526,16 @@ describe('internal headers the server sets for the routes', () => {
     expect(src).not.toMatch(/req(uest)?\.headers\[(MESH_OK_HEADER|HEALTH_FULL_HEADER|SUBJECT_HEADER)\]\s*=/)
   })
 
+  it('X-Forwarded-From is dropped (headers and rawHeaders) when the marker is not set, so no route makes an anonymous caller a peer host', () => {
+    const r = { headers: { host: 'h', 'x-forwarded-from': 'peer-1' } as Record<string, string>, rawHeaders: ['Host', 'h', 'X-Forwarded-From', 'peer-1'] }
+    stripInternalHeaders(r, ['x-forwarded-from'])
+    expect(r.headers).toEqual({ host: 'h' })
+    expect(r.rawHeaders).toEqual(['Host', 'h'])
+    const src = fs.readFileSync(path.join(__dirname, '..', 'server.mjs'), 'utf8')
+    expect(src).toMatch(/if \(behind\.allow && MESH_OK_WHY\.has\(behind\.why\)\) setInternalHeader\(req, MESH_OK_HEADER, '1'\)\n\s*\/\/[^\n]*\n\s*else stripInternalHeaders\(req, \['x-forwarded-from'\]\)/)
+    expect(src).toContain("pathOnly === '/api/v1/route' || req.headers['x-forwarded-from']")
+  })
+
   it('setInternalHeader writes headers and rawHeaders', () => {
     const r = { headers: {} as Record<string, string>, rawHeaders: [] as string[] }
     setInternalHeader(r, MESH_OK_HEADER, '1')

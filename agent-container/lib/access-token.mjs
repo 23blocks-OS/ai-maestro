@@ -67,8 +67,7 @@ export const AMP_REFUSALS_PER_MINUTE = 300
  * Remove every header the server sets for the routes (SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER) that a client
  * sent itself, from headers and rawHeaders (Next may read either). server.mjs calls it first on every request and upgrade.
  */
-export function stripInternalHeaders(req) {
-  const names = [SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER]
+export function stripInternalHeaders(req, names = [SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER]) {
   for (const n of names) delete req.headers[n]
   const raw = req.rawHeaders
   if (Array.isArray(raw)) for (let i = raw.length - 2; i >= 0; i -= 2) if (names.includes(String(raw[i]).toLowerCase())) raw.splice(i, 2)

@@ -1558,12 +1558,14 @@ async function startServer(handleRequest) {
         const gate = await accessGate.check(req)
         if (gate.allow && gate.why === 'verifier') setInternalHeader(req, SUBJECT_HEADER, JSON.stringify({ subject: gate.subject, role: gate.role }))
         // On an open path, what the caller's credential alone would get (a miss is never counted)
-        const behind = gate.allow && gate.why === 'open-path' && (/health/i.test(pathOnly) || pathOnly === '/api/v1/route')
+        const behind = gate.allow && gate.why === 'open-path' && (/health/i.test(pathOnly) || pathOnly === '/api/v1/route' || req.headers['x-forwarded-from'])
           ? await accessGate.check(req, { ignoreOpen: true, count: false }) : gate
         // The health route is open so a load balancer needs no token, but its counts are only for a caller the gate accepts
         if (gate.allow && (gate.why !== 'open-path' || (/health/i.test(pathOnly) && behind.allow))) setInternalHeader(req, HEALTH_FULL_HEADER, '1')
         // X-Forwarded-From counts as a mesh host only for the shared token, a verifier credential or loopback (the mesh's own calls)
         if (behind.allow && MESH_OK_WHY.has(behind.why)) setInternalHeader(req, MESH_OK_HEADER, '1')
+        // Without the marker no route may read X-Forwarded-From (the quarantine routes made such a caller a peer host)
+        else stripInternalHeaders(req, ['x-forwarded-from'])
         if (!gate.allow) {
           if (gate.why === 'too-many') { await tooMany(res, gate.delay); return }
           if (gate.why === 'verifier-unavailable') {

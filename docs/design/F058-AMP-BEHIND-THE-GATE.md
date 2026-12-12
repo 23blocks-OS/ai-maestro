@@ -50,7 +50,7 @@ Partner review (2026-12-12), folded in:
   is never capped (it is still checked, so the cap bounds the refusals, not the lookups). Guessing is not the worry: a
   key is 32 random bytes (lib/amp-auth.ts `KEY_LENGTH`).
 - **A cap on waiting registrations.** While `approvalRequired` is on, a registration that would create a new record is
-  refused with 429 `pending_limit` when 50 are already waiting (`MAX_PENDING_REGISTRATIONS`, counted from the registry's
+  refused with 429 `pending_limit` when about 50 are already waiting (read, then written: parallel registrations can pass it by one or two) (`MAX_PENDING_REGISTRATIONS`, counted from the registry's
   `registrationStatus: 'pending'` records), so an anonymous caller cannot flood the owner's list.
 - **Approval needs a credential.** `POST /api/registrations/<id>/approve` is not under `/api/v1/` and is no open path:
   with the gate on it needs the shared token, a verifier credential or loopback. An AMP key does not open it.
@@ -59,7 +59,7 @@ Partner review (2026-12-12), folded in:
 
 When the gate is on, `/api/v1/route` treats a request as mesh-forwarded only when it passed the gate with the shared
 token, a verifier credential or loopback (the mesh's own calls send the shared token through `hostAuthHeaders`).
-Otherwise `X-Forwarded-From` is ignored and the request must authenticate as an agent like any other. server.mjs strips
+Otherwise `X-Forwarded-From` is ignored and the request must authenticate as an agent like any other. Without the marker server.mjs also drops `X-Forwarded-From` itself, so no other route (the quarantine routes' `askerOf` made such a caller a peer host) can read it (partner review, 2026-12-12). server.mjs strips
 an internal marker header (`x-aimaestro-mesh-ok`) from every request, in `headers` and `rawHeaders`, before the gate runs,
 and sets it only in that case; the route reads the marker, never the caller's headers. The same strip covers the
 other internal headers (health-full, subject). Gate off: the marker is always set, so nothing changes. Mesh forwards

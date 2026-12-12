@@ -48,5 +48,8 @@ export function getAvatarUrl(id: string): string {
  */
 export function getAvatarThumbUrl(url: string, px: number): string {
   const size = px <= 64 ? 128 : px <= 128 ? 256 : 0
-  return size ? url.replace(/^\/avatars\/((?:men|women|robots)_\d{2})\.png$/, `/avatars/${size}/$1.webp`) : url
+  if (!size) return url
+  // An uploaded avatar (services/agent-avatar-service), here or on the agent's own host: that host serves the sizes
+  if (/^(https?:\/\/[^/]+)?\/api\/agents\/[^/?]+\/avatar\?v=\d+$/.test(url)) return `${url}&size=${size}`
+  return url.replace(/^\/avatars\/((?:men|women|robots)_\d{2})\.png$/, `/avatars/${size}/$1.webp`)
 }

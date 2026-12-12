@@ -110,7 +110,16 @@ This means that **whoever can open a host that holds the token can also reach th
 - The check-in of an agent on another machine, `POST /api/agents/<id>/heartbeat`, **with that agent's own token**. The token opens nothing else.
 - The access page, `/access`, and the phone pairing endpoint, `/access/pair` (a wrong code counts like a wrong token).
 
-`AIMAESTRO_ACCESS_TOKEN_AMP=require` closes the AMP routes too. `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require` closes the loopback rule. **Today the local tools do not send the token yet**, so with `LOOPBACK=require` the hook and the AMP scripts of the agents on that host stop working. Use it only on a host where that is acceptable, until the plugin reads the token file.
+`AIMAESTRO_ACCESS_TOKEN_AMP=require` closes the AMP routes too, with these exceptions ([design](design/F058-AMP-BEHIND-THE-GATE.md)):
+
+- An approved AMP API key opens `/api/v1/*` (not other paths), so the AMP scripts on remote agents, the agent container and the gateways keep working. A pending, revoked or unknown key gets 401. These keys are never counted toward an address's slow-down (behind a load balancer every client shares one address); instead, past 300 refused AMP keys a minute for the whole server, a refused one gets 429 until the minute ends. A flood of bad keys can make other bad keys wait; a valid key is checked first and never gets 429.
+- `GET /api/v1/health` (status only), `GET /api/v1/info` and `GET /.well-known/agent-messaging.json` need no credential: AMP 08-api says so.
+- `POST /api/v1/federation/deliver` needs no credential: it checks the sending provider's signature.
+- `POST /api/v1/register` needs no credential only while registration approval is on (`~/.aimaestro/amp-registrations.json`): the new key works nowhere until the owner approves it, which needs the token, a sign-in credential or loopback. At about 50 waiting registrations a new one gets 429 `pending_limit` (the count is read before the write, so two registrations at the same moment can pass it by one or two).
+
+With the gate on (either AMP mode), `X-Forwarded-From` counts as another host only when the request passed with the shared token, a sign-in credential or loopback; otherwise the server drops the header before any route reads it (`/api/v1/route` and the quarantine routes included). Hosts that talk to this one send its token from Settings → Hosts, so the mesh keeps working.
+
+ `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require` closes the loopback rule. **Today the local tools do not send the token yet**, so with `LOOPBACK=require` the hook and the AMP scripts of the agents on that host stop working. Use it only on a host where that is acceptable, until the plugin reads the token file.
 
 ### A proxy on the same machine
 

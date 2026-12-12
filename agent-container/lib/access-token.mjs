@@ -11,7 +11,10 @@
  *   same machine adds X-Forwarded-For, so its requests do not. `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require` turns the
  *   allowance off for hosts whose local tools read the token file.
  * - AMP federation (`/api/v1/`, `/.well-known/`) stays open by default: those messages are signed, and another
- *   provider has no token. `AIMAESTRO_ACCESS_TOKEN_AMP=require` closes it. The health route is under it, so a
+ *   provider has no token. `AIMAESTRO_ACCESS_TOKEN_AMP=require` closes it, except: GET health, info and the well-known
+ *   document (AMP 08-api: no authentication), POST federation/deliver (signed by the provider), POST register while
+ *   `approvalRequired` is on, and on /api/v1/* an AMP API key that validateApiKey accepts (why 'amp-key'; an AMP-shaped
+ *   Bearer there is never counted toward the slow-down). The health route is under it, so a
  *   load balancer's health check needs no token; but a caller without a credential the gate accepts gets only
  *   `{status:'healthy'}`, no agent count or version (HEALTH_FULL_HEADER, set by server.mjs).
  *
@@ -45,6 +48,37 @@ export const LOGOUT_PATH = '/access/logout'
 export const PAIR_PATH = '/access/pair'
 export const PAIR_TTL_MS = 10 * 60_000
 const MAX_PAIR_CODES = 20
+/**
+ * Set by server.mjs (stripped from every request first) when `/api/v1/route` may treat X-Forwarded-From as a mesh host:
+ * the gate is off, or the request passed it with the shared token, a verifier credential or loopback (MESH_OK_WHY)
+ */
+export const MESH_OK_HEADER = 'x-aimaestro-mesh-ok'
+export const MESH_OK_WHY = new Set(['bearer', 'cookie', 'verifier', 'loopback'])
+/** The shape of an AMP API key (lib/amp-auth.ts); the gate asks checkAmpKey about it on /api/v1/* only */
+export const AMP_KEY_SHAPE = /^amp_(live|test)_sk_/
+const AMP_OPEN_GETS = new Set(['/api/v1/health', '/api/v1/info', '/.well-known/agent-messaging.json'])
+/**
+ * Refused AMP-shaped Bearers per minute, for the whole process: they are not counted per address, so this bounds the
+ * work. Past it a refused one gets 429 until the minute rolls over; a valid key is never capped. Guessing is not the
+ * worry: a key is 32 random bytes (lib/amp-auth.ts KEY_LENGTH).
+ */
+export const AMP_REFUSALS_PER_MINUTE = 300
+/**
+ * Remove every header the server sets for the routes (SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER) that a client
+ * sent itself, from headers and rawHeaders (Next may read either). server.mjs calls it first on every request and upgrade.
+ */
+export function stripInternalHeaders(req, names = [SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER]) {
+  for (const n of names) delete req.headers[n]
+  const raw = req.rawHeaders
+  if (Array.isArray(raw)) for (let i = raw.length - 2; i >= 0; i -= 2) if (names.includes(String(raw[i]).toLowerCase())) raw.splice(i, 2)
+}
+
+/** Set one of those headers for the routes, in headers and rawHeaders */
+export function setInternalHeader(req, name, value) {
+  req.headers[name] = value
+  if (Array.isArray(req.rawHeaders)) req.rawHeaders.push(name, value)
+}
+
 /** Set by the server after the verifier accepted a credential: JSON { subject, role }. Stripped from every incoming request first */
 export const SUBJECT_HEADER = 'x-aimaestro-access-subject'
 export const TOKEN_FILE = () => path.join(process.env.AIMAESTRO_HOME || path.join(os.homedir(), '.aimaestro'), 'access-token')
@@ -219,14 +253,15 @@ export function clearCookieHeader() {
  * The gate as the server uses it. getToken() returns the token in force ('' = off); the gate caches it for
  * FILE_TTL_MS. check(req, { upgrade }) returns { allow, why, delay }:
  *   allow: true  why: 'off' | 'open-path' | 'loopback' | 'bearer' | 'cookie' | 'verifier' | 'agent-heartbeat'
+ *               | 'amp-key' (amp 'require': an AMP API key that checkAmpKey accepts, on /api/v1/* only)
  *   allow: false why: 'missing' | 'wrong' | 'too-many' (delay: ms the caller waits before answering 429)
  *               | 'insecure-transport' (a token over plain HTTP from a LAN or the internet: tokenTransportSafe)
  * getVerifierExpected() is true when a module on disk declares a verifier (lib/modules.mjs verifierDeclared): the gate is
  * then on from the first request, and until the module is loaded a credential the shared token does not match is
  * refused with why 'verifier-unavailable' (503 on HTTP, 401 on an upgrade), never let in.
- * @param {{ getToken?: () => string, getVerifier?: () => (null | ((credential: string, req: any) => any)), getVerifierExpected?: () => boolean, getOpenPaths?: () => string[], checkAgentBearer?: (agentId: string, bearer: string) => Promise<boolean>, verifierTimeoutMs?: number, env?: Record<string, string | undefined>, log?: (m: string) => void, now?: () => number }} [opts]
+ * @param {{ getToken?: () => string, getVerifier?: () => (null | ((credential: string, req: any) => any)), getVerifierExpected?: () => boolean, getOpenPaths?: () => string[], checkAgentBearer?: (agentId: string, bearer: string) => Promise<boolean>, checkAmpKey?: (bearer: string) => boolean | Promise<boolean>, getApprovalRequired?: () => boolean | Promise<boolean>, verifierTimeoutMs?: number, env?: Record<string, string | undefined>, log?: (m: string) => void, now?: () => number }} [opts]
  */
-export function createAccessGate({ getToken = readToken, getVerifier = () => null, getVerifierExpected = () => false, getOpenPaths = () => [], checkAgentBearer = async () => false, verifierTimeoutMs = VERIFIER_TIMEOUT_MS, env = process.env, log = (m) => console.warn(m), now = Date.now } = {}) {
+export function createAccessGate({ getToken = readToken, getVerifier = () => null, getVerifierExpected = () => false, getOpenPaths = () => [], checkAgentBearer = async () => false, checkAmpKey = () => false, getApprovalRequired = () => false, verifierTimeoutMs = VERIFIER_TIMEOUT_MS, env = process.env, log = (m) => console.warn(m), now = Date.now } = {}) {
   const loopback = loopbackMode(env)
   const amp = ampMode(env)
   let token = null, tokenAt = -Infinity
@@ -234,6 +269,7 @@ export function createAccessGate({ getToken = readToken, getVerifier = () => nul
   let warnedPlainHttp = -Infinity
   let warnedVerifier = -Infinity
   const pairCodes = new Map() // sha256(code) -> expiry
+  let ampRefused = { minute: -1, n: 0 }
   const hashCode = (c) => crypto.createHash('sha256').update(c).digest('hex')
 
   function current() {
@@ -305,6 +341,13 @@ export function createAccessGate({ getToken = readToken, getVerifier = () => nul
       if (!t && !getVerifier() && !getVerifierExpected()) return { allow: true, why: 'off' }
       const pathname = String(req.url || '').split('?')[0]
       if (!ignoreOpen && isOpenPath(pathname, { amp, extra: getVerifier() ? getOpenPaths() : [] })) return { allow: true, why: 'open-path' }
+      // amp 'require' (docs/design/F058-AMP-BEHIND-THE-GATE.md): health (status-only), info and the well-known document need
+      // no authentication (AMP 08-api); register (while every new key waits for approval) and federation/deliver (a signed
+      // provider) check their caller themselves
+      if (!ignoreOpen && amp === 'require' && (
+        ((req.method === 'GET' || req.method === 'HEAD') && AMP_OPEN_GETS.has(pathname)) ||
+        (req.method === 'POST' && (pathname === '/api/v1/federation/deliver' ||
+          (pathname === '/api/v1/register' && await Promise.resolve().then(getApprovalRequired).catch(() => false)))))) return { allow: true, why: 'open-path' }
       const address = normalise(req.socket?.remoteAddress)
       if (loopback === 'allow' && isLoopback(address) && !forwarded(req.headers)) return { allow: true, why: 'loopback' }
 
@@ -323,6 +366,16 @@ export function createAccessGate({ getToken = readToken, getVerifier = () => nul
       }
       let why = p.why, subject = null, role = null
       if (!(t && sameToken(p.value, t))) {
+        // An AMP client's own key on /api/v1/*: never counted, valid or not (AMP clients share a load balancer's address,
+        // and the AMP route refuses a bad key itself); accepted only under amp 'require', where the route would otherwise be shut
+        if (p.why === 'bearer' && AMP_KEY_SHAPE.test(p.value) && (pathname === '/api/v1' || pathname.startsWith('/api/v1/'))) {
+          // Decided by checkAmpKey alone, never the verifier: a refusal is 401 (or 429 past the cap), never a 503
+          if (amp === 'require' && await Promise.resolve().then(() => checkAmpKey(p.value)).catch(() => false)) return { allow: true, why: 'amp-key', subject: null, role: null }
+          if (!count) return { allow: false, why: 'wrong' }
+          const minute = Math.floor(now() / 60_000)
+          if (ampRefused.minute !== minute) ampRefused = { minute, n: 0 }
+          return ++ampRefused.n > AMP_REFUSALS_PER_MINUTE ? { allow: false, why: 'too-many', delay: 0 } : { allow: false, why: 'wrong' }
+        }
         // An agent on another machine checks in with its own token (B054): good for its own heartbeat and nothing else,
         // with no subject and no role. The route checks it again
         const beat = !upgrade && req.method === 'POST' && p.why === 'bearer' ? HEARTBEAT_PATH.exec(pathname) : null

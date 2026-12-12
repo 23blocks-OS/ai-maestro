@@ -7,7 +7,10 @@
 # an installed program that matches the running server (lib/tmux-runtime.mjs attachClient): /usr/bin/tmux, Homebrew's
 # Cellar, or the copy this script saves in ~/.aimaestro/bin before it replaces /usr/local/bin/tmux. New features (OSC
 # 7501 status, tmux 3.9) arrive when a new server starts.
-# Usage: scripts/install-tmux.sh [--check]   (--check: only says whether an update is needed; exit 1 if it is)
+# Usage: scripts/install-tmux.sh [--check|--latest]   (--check: only says whether an update is needed; exit 1 if it is)
+#   --latest (update-aimaestro.sh, every deploy): on macOS, Homebrew's newest tmux, but only when the running server
+#   speaks the same client protocol (PROTOCOL_VERSION) as the new release; otherwise it waits for a tmux restart.
+#   Never stops or kills a tmux server. On Linux it only reports (the newest release is not packaged there).
 set -euo pipefail
 TMUX_MIN=${TMUX_MIN:-3.8}
 TMUX_BUILD=${TMUX_BUILD:-3.8}
@@ -15,6 +18,46 @@ TMUX_BUILD=${TMUX_BUILD:-3.8}
 ver() { tmux -V 2>/dev/null | sed -E 's/^tmux (next-)?([0-9]+\.[0-9]+).*/\2/'; }
 # true when $1 >= $2 (numbers like 3.6, 3.10)
 at_least() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
+
+# PROTOCOL_VERSION of a tmux release tag (tmux-protocol.h since 3.3, tmux.h before); empty when unknown
+protocol_of() {
+  local base="https://raw.githubusercontent.com/tmux/tmux/$1"
+  { curl -fsSL --max-time 10 "$base/tmux-protocol.h" || curl -fsSL --max-time 10 "$base/tmux.h"; } 2>/dev/null |
+    sed -nE 's/^#define PROTOCOL_VERSION ([0-9]+).*/\1/p' | head -1 || true
+}
+
+latest() {
+  case "${TMUX_OS:-$(uname -s)}" in
+    Darwin) ;;
+    Linux) echo "tmux $(tmux -V 2>/dev/null || echo missing): Linux hosts keep tmux >= $TMUX_MIN (this script); a newer release is up to you"; return 0 ;;
+    *) return 0 ;;
+  esac
+  command -v brew >/dev/null && brew list tmux >/dev/null 2>&1 || { echo "tmux is not from Homebrew: not upgraded"; return 0; }
+  local line new server a b
+  line=$(brew outdated --verbose tmux 2>/dev/null || true) # "tmux (3.8) < 3.8a"
+  [ -n "$line" ] || { echo "tmux $(tmux -V | sed 's/^tmux //') is Homebrew's newest"; return 0; }
+  new=$(echo "$line" | sed -E 's/.*< *//; s/_[0-9]+$//')
+  # What must keep working is the server already running (it keeps its program), not the installed one
+  server=$(tmux display-message -p '#{version}' 2>/dev/null || true)
+  if [ -n "$server" ]; then
+    a=$(protocol_of "$server"); b=$(protocol_of "$new")
+    if [ -z "$a" ] || [ "$a" != "$b" ]; then
+      echo "tmux $new waits: the running tmux server ($server, protocol ${a:-unknown}) may not take a $new client (protocol ${b:-unknown})."
+      echo "  It upgrades on the first update after tmux restarts (next reboot). Nothing was stopped."
+      return 0
+    fi
+  fi
+  # Keep the old version in the Cellar: lib/tmux-runtime.mjs attaches with it if the new client cannot attach
+  HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade tmux || { echo "brew upgrade tmux failed" >&2; return 1; }
+  hash -r
+  if [ -n "$server" ] && ! tmux list-sessions >/dev/null 2>&1; then
+    echo "!!!!! WARNING: the running tmux server ($server) does not answer the new tmux $new client. !!!!!" >&2
+    echo "!!!!! Your sessions were not touched. AI Maestro attaches with the kept $server program; restart tmux when you can. !!!!!" >&2
+    return 1
+  fi
+  echo "tmux now: $(tmux -V)${server:+ (running server stays on $server until tmux restarts)}"
+}
+[ "${1:-}" = "--latest" ] && { latest; exit; }
 
 current=$(ver || true)
 if [ -n "$current" ] && at_least "$current" "$TMUX_MIN"; then echo "tmux $current is new enough (>= $TMUX_MIN)"; exit 0; fi

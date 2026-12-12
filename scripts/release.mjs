@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const ORDER = ['Added', 'Changed', 'Fixed', 'Removed', 'Security']
@@ -44,6 +44,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const level = process.argv[2]
   if (!level) { console.error('Usage: node scripts/release.mjs patch|minor|major|X.Y.Z'); process.exit(1) }
   execFileSync(path.join(root, 'scripts', 'bump-version.sh'), [level], { stdio: 'inherit' })
+  // A warning, never a stop: the agent-container tmux pin should follow the newest tmux release
+  if (spawnSync(process.execPath, [path.join(root, 'scripts', 'check-tmux-latest.mjs'), '--strict'], { stdio: 'inherit' }).status !== 0) {
+    console.warn('WARNING: agent-container/Dockerfile pins an older tmux than the newest release (see above).')
+  }
   const version = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8')).version
   const body = foldNotes(files.map(f => fs.readFileSync(path.join(dir, f), 'utf8')))
   const p = path.join(root, 'CHANGELOG.md')

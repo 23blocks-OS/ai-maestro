@@ -1,0 +1,4 @@
+### Changed
+- **Agent containers run the newest tmux (3.8a)** — `agent-container/Dockerfile` builds tmux from the official release tarball (pinned version and sha256) instead of Debian bookworm's 3.3a.
+- **Hosts stay on the newest tmux** — `update-aimaestro.sh` shows the newest tmux release against the host's, and on macOS upgrades Homebrew's tmux (`scripts/install-tmux.sh --latest`) when the running tmux server speaks the same client protocol as the new release; otherwise it waits for a tmux restart. It never stops a tmux server and checks that the running one still answers after the upgrade. Linux hosts get a report.
+- **Every release says when the container's tmux pin is behind** — `scripts/release.mjs` runs the new `scripts/check-tmux-latest.mjs` and prints a warning (never a failure).

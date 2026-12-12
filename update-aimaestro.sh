@@ -277,6 +277,11 @@ if [ -x scripts/install-tmux.sh ] && ! scripts/install-tmux.sh --check >/dev/nul
     print_step "$BUILD" "Updating tmux..."
     scripts/install-tmux.sh </dev/null || print_warning "tmux not updated (run scripts/install-tmux.sh yourself)"
 fi
+# Then the newest tmux: macOS upgrades through Homebrew when the running server can take the new client; Linux reports
+if [ -x scripts/install-tmux.sh ] && [ "$IS_WINDOWS" != true ]; then
+    node scripts/check-tmux-latest.mjs 2>/dev/null | grep -v 'agent-container' || true
+    scripts/install-tmux.sh --latest </dev/null || print_warning "tmux: see the message above (no tmux server was stopped)"
+fi
 
 print_step "$ROCKET" "Reinstalling scripts and skills..."
 

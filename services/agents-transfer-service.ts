@@ -840,6 +840,13 @@ export function createTranscriptExportJob(
 /**
  * Import an agent from a ZIP: a buffer, or the path of a file on disk (a large upload streamed there; the caller deletes it).
  */
+/** An uploaded avatar is a path with the agent's id in it; an import under a new id points it at the new id. */
+export function avatarForImportedId(avatar: string | undefined, oldId: string, newId: string): string | undefined {
+  if (!avatar || oldId === newId) return avatar
+  const prefix = `/api/agents/${oldId}/avatar`
+  return avatar.startsWith(prefix + '?') || avatar === prefix ? `/api/agents/${newId}/avatar${avatar.slice(prefix.length)}` : avatar
+}
+
 export async function importAgent(
   zip: Buffer | string,
   options: AgentImportOptions = {}
@@ -1052,6 +1059,7 @@ export async function importAgent(
         agentToImport.id = uuidv4()
         warnings.push(`Agent ID was changed to avoid conflict`)
       }
+      agentToImport.avatar = avatarForImportedId(agentToImport.avatar, importedAgent.id, agentToImport.id)
       const filteredAgents = agents.filter(a => a.id !== existingAgent.id)
       filteredAgents.push(agentToImport)
       saveAgents(filteredAgents)
@@ -1062,6 +1070,7 @@ export async function importAgent(
         agentToImport.id = uuidv4()
         warnings.push(`Agent ID was changed to avoid conflict`)
       }
+      agentToImport.avatar = avatarForImportedId(agentToImport.avatar, importedAgent.id, agentToImport.id)
       agents.push(agentToImport)
       saveAgents(agents)
     }

@@ -279,7 +279,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `DELETE /api/webhooks/{id}` | Delete a webhook |
 | `POST /api/webhooks/{id}/test` | Send a test event to a webhook |
 
-## Internal (91)
+## Internal (92)
 
 These can change in any release.
 
@@ -294,6 +294,7 @@ These can change in any release.
 | `POST /api/agents/directory/sync` | Rebuild this host's agent directory |
 | `POST /api/agents/docker/create` | Create an agent in a Docker container |
 | `POST /api/agents/health` | Fetch a health URL from the server |
+| `POST /api/agents/import/seal-key` | A one-time key for an incoming transfer |
 | `GET /api/agents/manager-links` | Preview linking agents to their managers |
 | `POST /api/agents/manager-links` | Link agents to the people or agents that manage them |
 | `GET /api/agents/normalize-hosts` | Report agents with a non-standard host id |

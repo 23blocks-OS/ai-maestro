@@ -3563,16 +3563,57 @@
    }
   }
  },
+ "/api/agents/import/seal-key": {
+  "post": {
+   "tags": [
+    "Agents"
+   ],
+   "x-internal": true,
+   "summary": "A one-time key for an incoming transfer",
+   "description": "An X25519 key kept in memory for five minutes and used once. The source host seals the agent's private key to it (docs/FEATURE-EXPORT.md, Transfer package).",
+   "responses": {
+    "200": {
+     "description": "The key",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "keyId": {
+          "type": "string"
+         },
+         "publicKey": {
+          "type": "string",
+          "description": "X25519 public key, SPKI DER in base64"
+         },
+         "expiresAt": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
  "/api/agents/import": {
   "post": {
    "tags": [
     "Agents"
    ],
    "summary": "Import an agent from an export ZIP",
-   "description": "Writes the agent's data on this host. Can clone its git repositories.",
+   "description": "Writes the agent's data on this host. Can clone its git repositories. Send the ZIP as the body (application/zip, options in X-Import-Options); the multipart form takes at most 400 MB. A package that carries an AMP identity is refused unless its private key opens from amp/sealed.json with this host's one-time key and matches the agent's public key (or skipKeys is set), and a package from another organization unless renameOrganization is set.",
    "requestBody": {
     "required": true,
     "content": {
+     "application/zip": {
+      "schema": {
+       "type": "string",
+       "format": "binary",
+       "description": "The package as the body, streamed to disk; options as JSON in the X-Import-Options header"
+      }
+     },
      "multipart/form-data": {
       "schema": {
        "type": "object",
@@ -3584,7 +3625,7 @@
         },
         "options": {
          "type": "string",
-         "description": "JSON text with any of: newName, newId, overwrite, skipMessages, skipSkills, skipHooks, skipKeys, skipRegistrations, cloneRepositories (booleans except newName), and repositoryMappings (list)"
+         "description": "JSON text with any of: newName, newId, overwrite, skipMessages, skipSkills, skipHooks, skipKeys, skipRegistrations, renameOrganization, cloneRepositories (booleans except newName), and repositoryMappings (list)"
         }
        },
        "required": [
@@ -3843,10 +3884,20 @@
            },
            "registrationsImported": {
             "type": "integer"
-           }
+           },
+          "workingFolderImported": {
+           "type": "boolean"
+          },
+          "transcriptsImported": {
+           "type": "boolean"
+          }
           }
          },
-         "repositoryResults": {
+         "identityProof": {
+         "type": "string",
+         "description": "After a sealed import: an Ed25519 signature by the installed key over the transfer's key id and the agent id"
+        },
+        "repositoryResults": {
           "type": "array",
           "items": {
            "type": "object",
@@ -3881,10 +3932,16 @@
      }
     },
     "400": {
-     "description": "No file, or it is not an agent export"
+     "description": "No file, options that are not a JSON object (invalid_options), not an agent export, a working folder outside the home (working_folder_refused), or its private key is missing, empty, does not match, or does not open (error: key_missing, key_mismatch, seal_key_unknown, seal_open_failed)"
     },
     "409": {
-     "description": "The name or the folder is already used"
+     "description": "The name or the folder is already used, or the agent belongs to another organization (organization_mismatch)"
+    },
+    "413": {
+     "description": "A multipart upload over 400 MB (send the ZIP as the body), or a body past AIMAESTRO_IMPORT_MAX_BYTES (default 50 GB)"
+    },
+    "507": {
+     "description": "The temp folder has no room for the package and its unpacked copy"
     },
     "500": {
      "description": "The import failed"
@@ -3909,7 +3966,7 @@
     "Agents"
    ],
    "summary": "Download an agent as a ZIP",
-   "description": "The ZIP holds the agent's private keys. Keep it safe.",
+   "description": "The ZIP never holds the agent's private key (only a transfer seals it to the target). It holds its memory database, messages and AMP address: keep it safe.",
    "parameters": [
     {
      "name": "devices",
@@ -3921,6 +3978,17 @@
       ]
      },
      "description": "Also include its devices and their key"
+    },
+    {
+     "name": "workingFolder",
+     "in": "query",
+     "schema": {
+      "type": "string",
+      "enum": [
+       "true"
+      ]
+     },
+     "description": "Also include the working folder's files (workdir.tar, without node_modules and .next, at most 2 GB)"
     }
    ],
    "responses": {
@@ -4018,7 +4086,7 @@
     "Agents"
    ],
    "summary": "Copy or move an agent to another host",
-   "description": "Calls the other host. With mode move, deletes the agent and its messages here after the copy.",
+   "description": "Sends the agent to a peer in hosts.json (a URL in the request is ignored). A move asks the peer for a one-time key, seals the agent's private key to it, and removes the agent here only after the peer signs this transfer with the installed key; the AMP folder is kept in ~/.agent-messaging/agents/.transferred/. A clone carries no private key: it gets a new id and a new identity, so give it another name.",
    "requestBody": {
     "required": true,
     "content": {
@@ -4026,9 +4094,9 @@
       "schema": {
        "type": "object",
        "properties": {
-        "targetHostUrl": {
+        "targetHostId": {
          "type": "string",
-         "description": "Base URL of the other host"
+         "description": "Id of a peer in hosts.json"
         },
         "mode": {
          "type": "string",
@@ -4044,10 +4112,14 @@
         },
         "cloneRepositories": {
          "type": "boolean"
+        },
+        "workingFolder": {
+         "type": "boolean",
+         "description": "Carry the working folder's files (default true); false leaves them, for a clone with cloneRepositories"
         }
        },
        "required": [
-        "targetHostUrl"
+        "targetHostId"
        ]
       }
      }

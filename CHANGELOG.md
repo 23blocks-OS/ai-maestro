@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.115] - 2026-12-12
+
+### Changed
+- Plugin 1.19.61: agent-identity v0.4.4, so aid-request --poll strips newlines from its proof (GNU base64 wraps at 76 columns, so Linux hosts sent invalid JSON).
+
 ## [0.107.114] - 2026-12-12
 
 ### Changed

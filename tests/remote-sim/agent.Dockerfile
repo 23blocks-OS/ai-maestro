@@ -1,6 +1,7 @@
 # A remote agent's machine for the simulation: agent-server.js and fake programs (no real credentials).
 # Build context: the repository root.
 FROM node:24-bookworm-slim
+LABEL aim-sim=1
 RUN apt-get update && apt-get install -y --no-install-recommends tmux procps python3 build-essential ca-certificates curl && rm -rf /var/lib/apt/lists/*
 RUN groupmod -n claude node && usermod -l claude -d /home/claude -m node
 WORKDIR /app

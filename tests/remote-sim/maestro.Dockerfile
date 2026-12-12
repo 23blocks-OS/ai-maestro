@@ -1,13 +1,12 @@
-# AI Maestro (headless) for the remote-agent simulation. Build context: the repository root.
-FROM node:24-bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends tmux procps python3 build-essential jq && rm -rf /var/lib/apt/lists/*
+# AI Maestro (headless) for the remote-agent simulation: tools only. The source is mounted read-only at /app and
+# its Linux node_modules live in one labelled named volume (run.sh), so no repo or node_modules is baked in.
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends tmux procps python3 build-essential jq curl ca-certificates git \
+ && rm -rf /var/lib/apt/lists/*
+LABEL aim-sim=1
 WORKDIR /app
-COPY package.json yarn.lock ./
-COPY scripts/postinstall-node-pty.js scripts/
-RUN yarn install --frozen-lockfile --network-timeout 600000 && yarn cache clean
-COPY . .
 # Its own HOME: its registry, vault and AMP folders live only in this container
-ENV HOME=/home/sim MAESTRO_MODE=headless NODE_ENV=production AIM_VAULT_BACKEND=file PORT=23000
+ENV HOME=/home/sim MAESTRO_MODE=headless NODE_ENV=production AIM_VAULT_BACKEND=file PORT=23000 NEXT_TELEMETRY_DISABLED=1
 RUN mkdir -p /home/sim
 EXPOSE 23000
-CMD ["npx", "tsx", "server.mjs"]
+CMD ["node_modules/.bin/tsx", "server.mjs"]

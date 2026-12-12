@@ -1,1 +1,0 @@
-- An agent imported under a new id keeps its uploaded avatar: the avatar path now points at the new id.

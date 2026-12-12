@@ -191,11 +191,12 @@ the same agent, with the same key and address, on a new host.
 | `registry.json` | The registry entry |
 | `agent.db` | The memory database |
 | `schedule.json` | The agent's scheduled tasks |
+| `host-schedules.json` | Its entries in the host-wide `~/.aimaestro/schedules.json` (`/api/agents/{id}/schedules`). Added on import for the same agent id only; a copy under a new id does not get them |
 | `amp/config.json`, `amp/IDENTITY.md`, `amp/keys/public.pem` | The AMP identity in clear (address, tenant, public key) |
 | `amp/messages/inbox/`, `amp/messages/sent/`, `amp/attachments/` | The AMP mailbox |
 | `amp/sealed.json` | **Move only.** The private key and external provider registrations, sealed to the target |
 | `transcripts/` | `~/.claude/projects/<encoded working folder>/`, Claude Code's conversations |
-| `workdir.tar` | The working folder's files, including `.git`, without `node_modules` and `.next`. Transfer always, Export with `?workingFolder=true`. At most 2 GB, else the export is refused |
+| `workdir.tar` | The working folder's files, including `.git`, without `node_modules` and `.next` (packed with `COPYFILE_DISABLE=1`: no macOS `._*` files). Transfer always, Export with `?workingFolder=true`. At most 2 GB, else the export is refused |
 | `messages/`, `skills/`, `hooks/`, `canvas/`, `avatar/`, `devices/` | As before (`devices/` only when asked) |
 
 Left out on purpose: `amp/keys/private.pem` in clear (never), and registrations with a `.local` provider (they
@@ -252,17 +253,29 @@ unpacked copy). Options that are not a JSON object answer 400. The older multipa
   so).
 - Registrations are installed only from the sealed box; a clear `amp/registrations/` or top-level `registrations/`
   in the package is dropped.
+- `metadata.amp`, `ampIdentity` and `ampRegistered` in the package's `registry.json` are never imported. With the
+  key installed, the target writes them itself; a copy or an import without keys has none.
+- With overwrite, an agent here that has the package's id but another name is not replaced: the import gets a new id.
+- With the key installed, the registry entry's `metadata.amp` records it as registered (`registeredVia: "transfer"`,
+  the address and fingerprint). A registration of the name from outside the agent's session then gets
+  `proof_required` and succeeds with a proof signed by the key, as for any registered agent; another key stays
+  `name_taken`. Not `amp-v1-api`: that marks an external agent, which pulls its messages from the relay.
 - After installing the key, the target signs `aimaestro-transfer-proof-1|<keyId>|<agent id>` with it (Ed25519) and
   returns the signature as `identityProof`. Transcripts go to the folder
   that the new working directory encodes to; a conversation already there is kept.
 
 ### Move order
 
+A move of an agent with a running tmux session is refused (409, "Hibernate it first"): the package is a snapshot,
+and a session still running would keep working here.
+
 The source removes the agent and its messages only after `identityProof` verifies against the agent's public key
 (and `stats.devicesImported` is true when it has devices). `keysImported: true` alone is not trusted. Otherwise the
 agent stays on both hosts, with a warning. Even then the AMP folder is not deleted: it moves to
 `~/.agent-messaging/agents/.transferred/<id>-<time>/` (0700), so the key is never lost. The working folder and the
-transcripts on the source are never deleted.
+transcripts on the source are never deleted. The source removes, in this order and each step on its own: the
+registry entry, the in-memory Agent (subconscious and database), its host-wide schedules, its devices, its folder and
+messages, then the AMP folder (moved aside). A step that fails is named in the warning; the others still run.
 
 `.transferred/` holds private keys (0700). Remove a folder in it once the agent works on its new host (it sends and
 peers accept it) and you will not move it back.

@@ -18,6 +18,10 @@ import { claudeProjectFolders, encodeClaudeProjectDir } from '@/lib/claude-proje
 import { seal, openSealed, takeSealKey, ed25519PublicHex, ed25519PublicHexOfPrivate, proveKeyInstalled, checkKeyProof, type SealedBox } from '@/lib/transfer-seal'
 import { getSelfHost, getHostById, isSelfHost } from '@/lib/hosts-config'
 import { isSafeAgentId } from '@/lib/safe-ids'
+import { listSchedulesByAgent, addAgentSchedules, deleteSchedulesByAgent } from '@/lib/schedule-registry'
+import { getRuntime } from '@/lib/agent-runtime'
+import { unloadAgent } from '@/services/agents-core-service'
+import { computeSessionName } from '@/types/agent'
 import archiver from 'archiver'
 import yauzl from 'yauzl'
 import fs from 'fs'
@@ -31,7 +35,7 @@ import type { Agent, Repository } from '@/types/agent'
 import type { AgentExportManifest, AgentImportOptions, AgentImportResult, PortableRepository, RepositoryImportResult } from '@/types/portable'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
-import { type ServiceResult, notFound, missingField, invalidField, invalidRequest, operationFailed, isServiceError } from '@/services/service-errors'
+import { type ServiceResult, notFound, missingField, invalidField, invalidRequest, operationFailed, isServiceError, serviceError } from '@/services/service-errors'
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -630,6 +634,9 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
   const schedulePath = path.join(agentDbDir, 'schedule.json')
   const hasSchedule = fs.existsSync(schedulePath)
   manifest.contents.hasSchedule = hasSchedule
+  // Schedules made through /api/agents/{id}/schedules live in the host-wide schedules.json (lib/schedule-registry)
+  const hostSchedules = listSchedulesByAgent(agent.id)
+  if (hostSchedules.length) manifest.contents.hostSchedules = hostSchedules.length
 
   const transcriptsDir = workingDir ? claudeProjectFolders(CLAUDE_PROJECTS_DIR(), [workingDir])[0] : undefined
   if (transcriptsDir) manifest.contents.transcriptsFrom = workingDir
@@ -643,8 +650,10 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
         fs.rmSync(tempDir, { recursive: true, force: true })
         return invalidRequest(`The working folder ${workingDir} holds more than ${Math.round(cap / 1048576)} MB (without node_modules and .next), more than a transfer carries. Make it smaller, or commit and push it and transfer with workingFolder: false and cloneRepositories: true.`)
       }
-      // argv, no shell. .git goes too: uncommitted work, stashes and unpushed branches live only there
-      execFileSync('tar', ['-cf', path.join(tempDir, 'workdir.tar'), ...TAR_EXCLUDES.flatMap(e => ['--exclude', e]), '-C', workingDir, '.'], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 600000 })
+      // argv, no shell. .git goes too: uncommitted work, stashes and unpushed branches live only there.
+      // COPYFILE_DISABLE: macOS bsdtar adds a ._<name> AppleDouble file per file with metadata; GNU tar ignores it
+      // (--no-mac-metadata does the same on macOS, but GNU tar refuses the flag)
+      execFileSync('tar', ['-cf', path.join(tempDir, 'workdir.tar'), ...TAR_EXCLUDES.flatMap(e => ['--exclude', e]), '-C', workingDir, '.'], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 600000, env: { ...process.env, COPYFILE_DISABLE: '1' } })
       manifest.contents.workingFolder = workingDir
     }
 
@@ -666,6 +675,7 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
       archive.file(agentDbFile, { name: 'agent.db' })
     }
     if (hasSchedule) archive.file(schedulePath, { name: 'schedule.json' })
+    if (hostSchedules.length) archive.append(JSON.stringify(hostSchedules, null, 2), { name: 'host-schedules.json' })
 
     // Living-avatar loops (lib/avatar-loops.ts): precompiled once, on a machine
     // that can render them, then they travel with the agent. The destination
@@ -989,9 +999,14 @@ export async function importAgent(
     }
     // An export from another host or version may carry a type this host does not know: it becomes simple. A custom type
     // stays named even when this host does not have it: the agent runs as its base until the type is installed
-    const { type: _importedType, brain: _importedBrain, customType: importedCustom, ...importedRest } = importedAgent
+    // The messaging identity is never taken from registry.json: the key block below writes it when the key is
+    // installed here. Kept, a copy would inherit the original's fingerprint (its session gets name_taken), and a
+    // crafted package could mark an agent registered, external (amp-v1-api) or give it a delivery webhook
+    const { type: _importedType, brain: _importedBrain, customType: importedCustom, ampIdentity: _ampIdentity, ampRegistered: _ampRegistered, ...importedRest } = importedAgent
+    const { amp: _packageAmp, ...importedMetadata } = importedAgent.metadata || {}
     const agentToImport: Agent = {
       ...importedRest,
+      metadata: importedMetadata,
       ...typeFields(importedAgent.type, importedAgent.brain),
       ...(typeof importedCustom === 'string' && /^[a-z][a-z0-9-]{1,31}$/.test(importedCustom) ? { customType: importedCustom } : {}),
       id: newAgentId,
@@ -1029,6 +1044,11 @@ export async function importAgent(
     }
 
     if (existingAgent && options.overwrite) {
+      // Overwrite replaces the agent with that name, never another agent that has the package's id
+      if (agents.some(a => a.id === agentToImport.id && a.id !== existingAgent.id)) {
+        agentToImport.id = uuidv4()
+        warnings.push(`Agent ID was changed to avoid conflict`)
+      }
       const filteredAgents = agents.filter(a => a.id !== existingAgent.id)
       filteredAgents.push(agentToImport)
       saveAgents(filteredAgents)
@@ -1289,8 +1309,18 @@ export async function importAgent(
           ampAddress: address,
           tenant: identity.org || 'default'
         }
+        // The key is registered here, as /api/v1/register records it: without registeredVia the name counts as
+        // unregistered, so only the agent's own session may claim it and amp-send from elsewhere gets name_taken
+        // instead of proof_required. 'transfer', not 'amp-v1-api': that one marks an external agent (pullsFromRelay)
+        // Only what this host vouches for: nothing from the package (no delivery webhook, did or old API key hash)
+        agents[agentIndex].ampRegistered = true
+        agents[agentIndex].metadata = {
+          ...agents[agentIndex].metadata,
+          amp: { address, tenant: identity.org || 'default', fingerprint, registeredVia: 'transfer', registeredAt: new Date().toISOString() },
+        }
         saveAgents(agents)
         agentToImport.ampIdentity = agents[agentIndex].ampIdentity
+        agentToImport.metadata = agents[agentIndex].metadata
       }
       stats.keysImported = true
       // The source deletes its copy only on this proof that the key is installed here (lib/transfer-seal)
@@ -1306,6 +1336,17 @@ export async function importAgent(
     if (fs.existsSync(path.join(tempDir, 'schedule.json'))) {
       ensureDir(path.join(AGENTS_DIR, agentToImport.id))
       fs.copyFileSync(path.join(tempDir, 'schedule.json'), path.join(AGENTS_DIR, agentToImport.id, 'schedule.json'))
+    }
+    // Its schedules from the old host's schedules.json. Only for the same agent: a copy under a new id would run the
+    // same prompts a second time, so they are left out (it can be given its own)
+    const hostSchedules = readJsonFile(path.join(tempDir, 'host-schedules.json'))
+    if (Array.isArray(hostSchedules) && hostSchedules.length) {
+      if (agentToImport.id === importedAgent.id) {
+        stats.schedulesImported = addAgentSchedules(agentToImport.id, newAgentName, hostSchedules)
+        if (stats.schedulesImported < hostSchedules.length) warnings.push(`${hostSchedules.length - stats.schedulesImported} of the agent's schedules were not added: already here, or not valid`)
+      } else {
+        warnings.push(`The agent's ${hostSchedules.length} schedule(s) were not copied: this is another agent (a new id), and it would run them a second time`)
+      }
     }
 
     // Claude Code transcripts, renamed to the folder the new working directory gives (lib/claude-projects)
@@ -1473,6 +1514,18 @@ export async function transferAgent(
   }
   const normalizedUrl = targetHost.url.replace(/\/+$/, '')
 
+  // A move packs the agent as it is now: a session still running would go on working here after the snapshot, and
+  // that work would stay behind in an orphan session. Refused, rather than stopped mid-turn once the package has left
+  if (mode === 'move') {
+    const name = agent.name || agent.alias || ''
+    for (const i of new Set([0, ...(agent.sessions || []).map(s => s.index ?? 0)])) {
+      const sessionName = computeSessionName(name, i)
+      if (name && await getRuntime().sessionExists(sessionName)) {
+        return serviceError('invalid_state', `"${name}" is running (session ${sessionName}). Hibernate it first, then move it.`, 409)
+      }
+    }
+  }
+
   // Step 1, a move only: a one-time key from the target; the agent's private key is sealed to it and to nothing else.
   // A clone is another agent: it gets a new id and makes its own identity when it wakes
   let sealTo: { keyId: string; publicKey: string } | undefined
@@ -1541,40 +1594,37 @@ export async function transferAgent(
     return stayBoth('The other host did not prove it kept the agent\'s messaging identity, so the agent stays here too. Update that host, or delete the agent you do not want.')
   }
 
-  // Step 4: If move mode, delete the local agent
+  // Step 4: If move mode, remove the agent here. The registry first, then its in-memory Agent, so no subconscious
+  // tick brings a folder back; each step on its own, so one failure does not skip the rest
   if (mode === 'move') {
-    try {
-      const agentDir = path.join(AGENTS_DIR, agent.id)
-      if (fs.existsSync(agentDir)) {
-        fs.rmSync(agentDir, { recursive: true })
+    const failed: string[] = []
+    const step = async (what: string, fn: () => unknown) => {
+      try { await fn() } catch (error) {
+        console.error(`[Transfer] Move of ${agent.id}: ${what} failed:`, error)
+        failed.push(what)
       }
-
-      const sessionName = agent.name || agent.alias
-      if (sessionName) {
-        const inboxDir = path.join(MESSAGES_DIR, 'inbox', sessionName)
-        const sentDir = path.join(MESSAGES_DIR, 'sent', sessionName)
-        const archivedDir = path.join(MESSAGES_DIR, 'archived', sessionName)
-
-        if (fs.existsSync(inboxDir)) fs.rmSync(inboxDir, { recursive: true })
-        if (fs.existsSync(sentDir)) fs.rmSync(sentDir, { recursive: true })
-        if (fs.existsSync(archivedDir)) fs.rmSync(archivedDir, { recursive: true })
+    }
+    const sessionName = agent.name || agent.alias
+    await step('registry entry', () => saveAgents(loadAgents().filter(a => a.id !== agent.id)))
+    await step('in-memory agent', () => unloadAgent(agent.id)) // its subconscious runs on the other host now
+    await step('schedules', () => deleteSchedulesByAgent(agent.id)) // the other host runs them now
+    await step('devices', () => dropAgentDevices(agent.id))
+    await step('agent folder', () => fs.rmSync(path.join(AGENTS_DIR, agent.id), { recursive: true, force: true }))
+    if (sessionName) {
+      for (const box of ['inbox', 'sent', 'archived']) {
+        await step(`${box} messages`, () => fs.rmSync(path.join(MESSAGES_DIR, box, sessionName), { recursive: true, force: true }))
       }
-
-      // Its AMP dir holds the private key the other host now has: one host signs as the agent. It is kept aside
-      // (0700), not deleted, so the key is never lost even if the other host loses it
-      if (fs.existsSync(ampDir)) {
-        const aside = path.join(AMP_AGENTS_DIR, '.transferred')
-        fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
-        fs.renameSync(ampDir, path.join(aside, `${agent.id}-${Date.now()}`))
-      }
-      if (sessionName) removeFromIndex(sessionName)
-
-      const agents = loadAgents()
-      const filteredAgents = agents.filter(a => a.id !== agent.id)
-      saveAgents(filteredAgents)
-      dropAgentDevices(agent.id)
-    } catch (deleteError) {
-      console.error('Failed to delete source agent after move:', deleteError)
+    }
+    // Its AMP dir holds the private key the other host now has: one host signs as the agent. It is kept aside
+    // (0700), not deleted, so the key is never lost even if the other host loses it
+    await step('AMP folder', () => {
+      if (!fs.existsSync(ampDir)) return
+      const aside = path.join(AMP_AGENTS_DIR, '.transferred')
+      fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
+      fs.renameSync(ampDir, path.join(aside, `${agent.id}-${Date.now()}`))
+    })
+    if (sessionName) await step('AMP index', () => removeFromIndex(sessionName))
+    if (failed.length) {
       return {
         data: {
           success: true,
@@ -1582,7 +1632,7 @@ export async function transferAgent(
           newAgentId: importResult.agent?.id,
           newAlias: importResult.agent?.alias,
           targetHost: normalizedUrl,
-          warning: 'Agent transferred but failed to delete source. Manual cleanup may be needed.',
+          warning: `Agent transferred, but removing it here did not finish (${failed.join(', ')}). Manual cleanup may be needed.`,
           importResult
         },
         status: 200

@@ -1,0 +1,1 @@
+- A pending permission question no longer loses its buttons when the terminal check misses the dialog (an unfamiliar dialog, or a redraw after switching to the terminal): it stays open until the agent's transcript has the tool's result.

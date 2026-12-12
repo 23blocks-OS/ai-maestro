@@ -10,7 +10,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import crypto from 'crypto'
-import { observedPermissionVerdict, paneShowsDecision, OBSERVED_GRACE_MS } from '../lib/observed-permission.mjs'
+import { observedPermissionVerdict, paneShowsDecision, transcriptToolPending, OBSERVED_GRACE_MS } from '../lib/observed-permission.mjs'
 
 const pane = JSON.parse(fs.readFileSync(new URL('./fixtures/claude-hooks/pane-observed-permission.json', import.meta.url), 'utf8'))
 const OLD = OBSERVED_GRACE_MS + 500
@@ -254,5 +254,25 @@ describe('everything else is unaffected', () => {
     const a = await getActivity()
     expect(a['claude-agent'].hookStatus).toBe('idle')
     expect(a['codex-agent'].hookStatus).toBe('permission_request')
+  })
+})
+
+describe('transcriptToolPending', () => {
+  const use = (id: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: {} }] } })
+  const result = (id: string) => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
+
+  it('is true while the last tool call has no result', () => {
+    expect(transcriptToolPending([use('a'), result('a'), use('b')].join('\n'))).toBe(true)
+  })
+  it('is false once the result is written, and for an empty or cut tail', () => {
+    expect(transcriptToolPending([use('a'), result('a')].join('\n'))).toBe(false)
+    expect(transcriptToolPending('')).toBe(false)
+    expect(transcriptToolPending('{"cut line\n' + result('x'))).toBe(false)
+  })
+  it('keeps the request while the call is pending, even when the pane check sees no dialog', () => {
+    const OLD = OBSERVED_GRACE_MS + 1000
+    expect(observedPermissionVerdict({ ageMs: OLD, paneText: '> \n? for shortcuts', toolPending: true })).toBe('keep')
+    expect(observedPermissionVerdict({ ageMs: OLD, paneText: '> \n? for shortcuts', toolPending: false })).toBe('idle')
+    expect(observedPermissionVerdict({ ageMs: OLD, paneText: 'Running…\nesc to interrupt', toolPending: true })).toBe('active')
   })
 })

@@ -23,7 +23,7 @@ import { queueMessage as queueToAMPRelay } from '@/lib/amp-relay'
 import { resolveAgentIdentifier, getMessage } from '@/lib/messageQueue'
 import { getAgent } from '@/lib/agent-registry'
 import { verifySignature } from '@/lib/amp-keys'
-import { canonicalStringify } from '@/lib/amp-canonical-json'
+import { canonicalStringify, legacyCanonicalStringify } from '@/lib/amp-canonical-json'
 import { getHostById, getSelfHost, getSelfHostId, isSelf } from '@/lib/hosts-config-server.mjs'
 import type { AMPEnvelope, AMPPayload } from '@/lib/types/amp'
 import { agentParty, checkPolicy, holdForApproval, resolveParty } from '@/lib/policy-check'
@@ -247,19 +247,17 @@ export async function sendFromUI(options: SendFromUIOptions): Promise<SendOutcom
   let signatureVerified = false
   if (options.amp?.signature && options.amp?.senderPublicKey) {
     try {
-      const payloadHash = crypto
-        .createHash('sha256')
-        .update(canonicalStringify(content))
-        .digest('base64')
-      const signatureData = [
-        options.amp.ampAddress || (fromAgent?.alias || from),
+      const signatureData = (stringify: (v: unknown) => string) => [
+        options.amp!.ampAddress || (fromAgent?.alias || from),
         options.toAlias || toResolved.alias || to,
         subject,
         options.priority || 'normal',
         options.inReplyTo || '',
-        payloadHash
+        crypto.createHash('sha256').update(stringify(content)).digest('base64')
       ].join('|')
-      signatureVerified = verifySignature(signatureData, options.amp.signature, options.amp.senderPublicKey)
+      // shortcut: accepts the pre-0.107.111 key order so hosts can upgrade one at a time; remove after 2027-03-01
+      signatureVerified = [canonicalStringify, legacyCanonicalStringify].some(stringify =>
+        verifySignature(signatureData(stringify), options.amp!.signature!, options.amp!.senderPublicKey!))
       if (signatureVerified) {
         isFromVerified = true
       }

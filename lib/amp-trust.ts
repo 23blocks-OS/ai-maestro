@@ -12,7 +12,7 @@
  */
 
 import crypto from 'crypto'
-import { canonicalStringify } from '@/lib/amp-canonical-json'
+import { canonicalStringify, legacyCanonicalStringify } from '@/lib/amp-canonical-json'
 import { verifySignature, calculateFingerprint } from '@/lib/amp-keys'
 
 /** How the check came out. `unverified` = nothing to check against; `bad` = checked and wrong. */
@@ -50,13 +50,13 @@ export interface SignedFields {
   payload: unknown
 }
 
-export function payloadHash(payload: unknown): string {
-  return crypto.createHash('sha256').update(canonicalStringify(payload)).digest('base64')
+export function payloadHash(payload: unknown, stringify: (v: unknown) => string = canonicalStringify): string {
+  return crypto.createHash('sha256').update(stringify(payload)).digest('base64')
 }
 
 /** The text a sender signs: from|to|subject|priority|in_reply_to|sha256(payload). */
-export function signingString(f: SignedFields): string {
-  return [f.from, f.to, f.subject, f.priority || 'normal', f.in_reply_to || '', payloadHash(f.payload)].join('|')
+export function signingString(f: SignedFields, stringify: (v: unknown) => string = canonicalStringify): string {
+  return [f.from, f.to, f.subject, f.priority || 'normal', f.in_reply_to || '', payloadHash(f.payload, stringify)].join('|')
 }
 
 export type SignatureCheck = 'verified' | 'bad' | 'unsigned' | 'no_key'
@@ -64,7 +64,9 @@ export type SignatureCheck = 'verified' | 'bad' | 'unsigned' | 'no_key'
 export function checkSignature(f: SignedFields, signature: string | undefined | null, publicHex: string | undefined | null): SignatureCheck {
   if (!signature) return 'unsigned'
   if (!publicHex) return 'no_key'
-  return verifySignature(signingString(f), signature, publicHex) ? 'verified' : 'bad'
+  if (verifySignature(signingString(f), signature, publicHex)) return 'verified'
+  // shortcut: accepts the pre-0.107.111 key order so hosts can upgrade one at a time; remove after 2027-03-01
+  return verifySignature(signingString(f, legacyCanonicalStringify), signature, publicHex) ? 'verified' : 'bad'
 }
 
 /** The tenant part of `name@tenant.provider`, lower-cased; '' when it does not parse. */

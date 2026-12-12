@@ -1029,6 +1029,8 @@ async function runChatFrame(ws, sessionName, sessionState, parsed) {
         if (result.ok) ws.send(JSON.stringify({ type: 'chat:permissionAnswered', key: parsed.key }))
         else ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
       }
+      // The client hid the card when it answered: on a refusal, forget the sent card so the next push brings it back
+      if (!result.ok) sessionState._lastHookState = null
       for (const delay of [400, 1000, 2000, 4000, 8000]) {
         setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
       }

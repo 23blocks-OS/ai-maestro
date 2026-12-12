@@ -269,7 +269,7 @@ export function remoteProgramName(program: string | undefined | null): RemotePro
 
 export interface RemoteHealth { status?: string }
 /** GET /api/status. `session` is the session's name when it exists (an object {exists} or a boolean is read too) */
-export interface RemoteStatus { session?: string | boolean | { exists?: boolean; name?: string } | null; program?: string | null; running?: boolean; lastActivity?: string | number | null }
+export interface RemoteStatus { session?: string | boolean | { exists?: boolean; name?: string } | null; program?: string | null; running?: boolean; lastActivity?: string | number | null; features?: string[] }
 
 /** Does the agent's tmux session exist, by its /api/status answer */
 export function remoteSessionExists(s: RemoteStatus | null | undefined): boolean {
@@ -324,7 +324,7 @@ export function createRemoteAgentClient(
     return tokenRead
   }
 
-  async function call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; text?: boolean; timeoutMs?: number } = {}): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; text?: boolean; bytes?: boolean; timeoutMs?: number } = {}): Promise<T> {
     const bearer = await token()
     const ctrl = new AbortController()
     const limit = opts.timeoutMs ?? timeoutMs
@@ -357,6 +357,7 @@ export function createRemoteAgentClient(
         throw new RemoteAgentError(`${method} ${path} on ${label} answered HTTP ${res.status}`, 'http', res.status)
       }
       try {
+        if (opts.bytes) return { bytes: Buffer.from(await res.arrayBuffer()), size: Number(res.headers.get('x-file-size')) } as T
         return (opts.text ? await res.text() : await res.json()) as T
       } catch (err) {
         if (ctrl.signal.aborted) throw new RemoteAgentError(`${method} ${path} on ${label} timed out after ${limit} ms`, 'timeout')
@@ -376,7 +377,8 @@ export function createRemoteAgentClient(
       return remoteSessionExists(await call<RemoteStatus>('GET', '/api/status'))
     },
     /** Starting a program can take longer than a plain call */
-    wake: (body: { program: RemoteProgram; args?: string[]; cwd?: string }) =>
+    /** `env`: names from REMOTE_WAKE_ENV only; `continue`: the agent server adds the program's own continue flag (F159) */
+    wake: (body: { program: RemoteProgram; args?: string[]; cwd?: string; env?: Record<string, string>; continue?: boolean }) =>
       call<{ started?: boolean; program?: string }>('POST', '/api/wake', { body: { args: [], ...body }, timeoutMs: Math.max(timeoutMs, 30_000) }),
     hibernate: () => call<{ stopped?: boolean }>('POST', '/api/hibernate', { body: {}, timeoutMs: Math.max(timeoutMs, 30_000) }),
     /** `repeat` sends the key that many times in one call (clearing an input box); the agent server caps it */
@@ -396,6 +398,11 @@ export function createRemoteAgentClient(
     },
     readTranscript: (relPath: string) =>
       call<string>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}`, { text: true, timeoutMs: Math.max(timeoutMs, 30_000) }),
+    /** F160 ('transcript-from' in status features): the bytes from `from` on (at most 8 MB), and the file's size now */
+    readTranscriptFrom: (relPath: string, from: number) =>
+      call<{ bytes: Buffer; size: number }>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}&from=${Math.max(0, Math.floor(from))}`, { bytes: true }),
+    /** F160 ('chat-state' in status features): the hook state file of the Claude in the pane, or {} */
+    chatState: () => call<Record<string, unknown>>('GET', '/api/chat-state'),
   }
 }
 

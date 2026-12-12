@@ -3747,6 +3747,7 @@
   "{name} is running as a streaming session. Switch it to terminal mode instead, which stops the stream first.": "{name} はストリーミングセッションで動作しています。代わりにターミナルモードに切り替えてください。ストリームは先に停止します。",
   "{name} is running in its terminal. Switch it to streaming mode, which stops the terminal first.": "{name} はターミナルで動作しています。ストリーミングモードに切り替えてください。ターミナルは先に停止します。",
   "{name} is running outside AI Maestro (its own terminal or app). Close that session first.": "{name} は AI Maestro の外（専用のターミナルまたはアプリ）で動作しています。先にそのセッションを閉じてください。",
+  "{name} is stopped. Wake it, then send your message again.": "{name} は停止しています。起動してから、もう一度メッセージを送信してください。",
   "{name} is working…": "{name} が作業中…",
   "{name} moved to {short} (version {version}). Restart AI Maestro to load it.": "{name} を {short} に更新しました（バージョン {version}）。読み込むには AI Maestro を再起動してください。",
   "{name} needs you": "{name} は要対応です",

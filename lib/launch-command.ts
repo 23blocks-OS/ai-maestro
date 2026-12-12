@@ -62,11 +62,29 @@ export function streamLaunchSettings(agent: { model?: string; launchOptions?: un
   return { ...(model && { model }), permissionMode }
 }
 
-export function buildLaunchCommand(input: LaunchCommandInput): string {
+/**
+ * The tool's switches that may cross to a remote agent server with a wake (F159): never a secret. The agent server
+ * keeps the same list (agent-container/agent-server.js WAKE_ENV) and refuses any other name.
+ */
+export const REMOTE_WAKE_ENV = ['CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN'] as const
+
+export interface LaunchParts {
+  /** Variables the program starts with, only names from REMOTE_WAKE_ENV (no telemetry, no credential) */
+  env: Record<string, string>
+  /** The program and its arguments, one word each */
+  argv: string[]
+}
+
+/**
+ * The agent's settings as words (F159): the rules of buildLaunchCommand, without what belongs to this host (the
+ * credential launcher, the telemetry prefix). A remote wake sends `argv.slice(1)` and `env`; `remote` also leaves
+ * out the channel flag, which names a plugin of this host. A remote caller passes no `resumeSessionId`.
+ */
+export function launchParts(input: LaunchCommandInput & { remote?: boolean }): LaunchParts {
   const env = input.env ?? process.env
-  const shell = input.shell ?? paneShell()
   const kind = input.kind
-  let full = input.command
+  const argv = [input.command]
+  const words = (s: string) => s.split(/\s+/).filter(Boolean)
 
   const options = sanitizeLaunchOptions(kind, input.launchOptions)
   const model = launchModel(kind, input.launchOptions, input.model)
@@ -74,59 +92,58 @@ export function buildLaunchCommand(input: LaunchCommandInput): string {
   if (input.programArgs) {
     let args = sanitizeProgramArgs(input.programArgs)
     // One --model only (B039): when the model is chosen, a --model in the extra arguments would be a second, silent winner
-    if (args && model) args = args.replace(/(^|\s)--model(=|\s+)\S+/g, ' ').replace(/\s+/g, ' ').trim()
-    if (args) full = `${full} ${args}`
+    if (args && model) args = args.replace(/(^|\s)--model(=|\s+)\S+/g, ' ')
+    argv.push(...words(args))
   }
 
-  if (model) full = `${full} --model ${model}`
+  if (model) argv.push('--model', model)
 
   // Grok Build, Copilot CLI and Codex have their own permission flags. None of the Claude-only additions below apply.
-  if (kind === 'grok') {
-    const flags = grokPermissionFlags(input.permissionMode)
-    if (flags) full = `${full} ${flags}`
-  }
-  if (kind === 'copilot') {
-    const flags = copilotPermissionFlags(input.permissionMode)
-    if (flags) full = `${full} ${flags}`
-  }
-
-  if (kind === 'codex') {
-    const flags = codexPermissionFlags(input.permissionMode)
-    if (flags) full = `${full} ${flags}`
-  }
+  if (kind === 'grok') argv.push(...words(grokPermissionFlags(input.permissionMode)))
+  if (kind === 'copilot') argv.push(...words(copilotPermissionFlags(input.permissionMode)))
+  if (kind === 'codex') argv.push(...words(codexPermissionFlags(input.permissionMode)))
 
   // The tool's declared choices (continue, effort, extra folder...). Claude Code has only the model.
-  if (kind !== 'claude') {
-    const args = launchOptionArgs(kind, options)
-    if (args.length > 0) full = `${full} ${args.join(' ')}`
-  }
+  if (kind !== 'claude') argv.push(...launchOptionArgs(kind, options))
 
+  const vars: Record<string, string> = {}
   // Keyed off the resolved KIND, not the literal command, so a wrapper named claude-sandboxed.sh still gets
   // Claude Code's flags: losing --permission-mode on a sandboxed agent would be a silent downgrade.
   if (kind === 'claude') {
     const mode = (input.permissionMode || 'supervised') as AgentPermissionMode
     if (mode !== 'supervised') {
       const cli = PERMISSION_MODE_TO_CLI[mode]
-      if (cli) full = `${full} --permission-mode ${cli}`
+      if (cli) argv.push('--permission-mode', cli)
     }
 
-    if (input.resumeSessionId && /^[A-Za-z0-9-]+$/.test(input.resumeSessionId)) full = `${full} --resume ${input.resumeSessionId}`
+    if (input.resumeSessionId && /^[A-Za-z0-9-]+$/.test(input.resumeSessionId)) argv.push('--resume', input.resumeSessionId)
 
     // Claude Code's native session name (opt-in via AIMAESTRO_SESSION_NAME).
-    full = `${full}${claudeSessionNameFlag(input.agentName, 'claude')}`
+    argv.push(...words(claudeSessionNameFlag(input.agentName, 'claude')))
 
     // Channels: reliable idle-agent wake via MCP turn-injection. Off until AIMAESTRO_CHANNEL_FLAG is set.
-    if (env.AIMAESTRO_CHANNEL_FLAG) full = `${full} ${env.AIMAESTRO_CHANNEL_FLAG}`
+    if (env.AIMAESTRO_CHANNEL_FLAG && !input.remote) argv.push(...words(env.AIMAESTRO_CHANNEL_FLAG))
+
+    // Inline renderer so terminal SCROLLBACK works (the fullscreen renderer keeps no tmux history).
+    if (env.AIMAESTRO_KEEP_ALT_SCREEN !== 'true') vars.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN = '1'
   }
+
+  return { env: vars, argv }
+}
+
+export function buildLaunchCommand(input: LaunchCommandInput): string {
+  const shell = input.shell ?? paneShell()
+  const kind = input.kind
+  const parts = launchParts(input)
+  let full = parts.argv.join(' ')
 
   // The words so far are written for POSIX; PowerShell needs some of them quoted (F041)
   full = commandWords(shell, full)
 
   if (kind === 'claude') {
-    // Inline renderer so terminal SCROLLBACK works (the fullscreen renderer keeps no tmux history).
     let prefix = ''
-    if (env.AIMAESTRO_KEEP_ALT_SCREEN !== 'true') {
-      prefix = shell === 'powershell' ? envPrefix(shell, { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1' }) : 'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 '
+    if (Object.keys(parts.env).length > 0) {
+      prefix = shell === 'powershell' ? envPrefix(shell, parts.env) : Object.entries(parts.env).map(([k, v]) => `${k}=${v} `).join('')
     }
 
     // Opt-in OTLP telemetry env prefix (off by default).

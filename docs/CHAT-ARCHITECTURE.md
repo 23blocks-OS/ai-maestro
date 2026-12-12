@@ -161,6 +161,26 @@ Neither Codex nor Grok writes an approval request to its transcript, so their ca
 
 ---
 
+## A remote agent (another machine, F160)
+
+A remote agent (`deployment.cloud.provider: 'remote'`) has no transcript, hook file or pane on this host. Its chat socket is still the `chatOnly` socket of `server.mjs` with the same `chat:*` frames; there is no proxy and no second chat protocol. The chat functions take a remote branch (`isRemoteDeployment(agent)`) into `lib/remote-agent-chat.ts`, which reads the agent's machine through `remoteClientFor` (bearer from the vault, never logged):
+
+| Frame or need | Function | Remote source |
+|---|---|---|
+| `chat:history` | `getChatHistory` → `remoteChatHistory` | newest `.jsonl` in `.claude/projects/<encodeProjectDirName(cwd)>/` from `GET /api/transcripts`, read whole, `parseJsonlLines` + `pageOfMessages` |
+| `chat:historyPage`, `chat:search` | `remoteChatHistoryPage`, `remoteChatSearch` | the copy read for the history (no second read) |
+| `chat:messages`, `chat:hookState` | `startJsonlWatcher` → `startRemoteChatPoll` | one poll per agent every 2 s, only while a chat socket for it is open |
+| the card (renderer 3) | `remoteHookState` | `GET /api/chat-state` (the hook file whose pid is the Claude in the pane), then `capture(200)` through `permissionFromPaneText`, the text form of `detectPermissionFromPane` |
+| `chat:send` | `sendChatMessageNow` → `sendRemoteChat` | `chatPreflight` + `deliverAndVerify` through `/api/input` |
+| `chat:permissionResponse` | `sendPermissionResponse` → `sendRemoteKey` | one key through `/api/input` |
+
+The poll: every tick reads new bytes with `from=<offset>` (`X-File-Size` says the size; a smaller size is a rewrite and sends the history again). The offset never passes the last newline, so a half-written line is read again whole. Every 5th tick it asks `/api/status` for `features` and lists transcripts to find a new conversation (only once the watched one has been quiet for 60 s, like the local rotation). The pane is captured only when the hook asks, the heartbeat report says `waiting`, the agent server has no `chat-state`, or the program is not Claude Code. New messages make the next card push again, so a card the browser dropped comes back. A tick does nothing while `liveRuntime` reads the agent offline or stopped; `handleClientDisconnect` stops the poll with the last chat socket, and a tick with no socket stops it too.
+
+- An agent server without `chat-state` and `transcript-from` (older than F160): whole reads at most every 5th tick when the listed size changed, and the pane card only.
+- Claude Code only. Codex, Grok, Copilot and Pi keep their transcripts elsewhere: they get the pane card and no history yet.
+- A stopped agent (F158, `deployment.cloud.status: 'stopped'`): `sendRemoteChat` and `sendRemoteKey` refuse at once with "… is stopped. Wake it, then send your message again." (`lib/server-text.ts`, translated where it shows).
+- `chat:cycleMode` still refuses for a remote agent.
+
 ## Cards that are not messages (secret requests, SQL write requests)
 
 Two cards are not chat messages and not questions. Each comes from its own endpoint, polled every 3 seconds, and is rendered in both `ChatView.tsx` and `MobileChatView.tsx`: `SecretRequestCard` (F033, `docs/SECRETS.md`) and `SqlWriteRequestCard` (F037).

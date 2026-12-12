@@ -52,6 +52,16 @@ export function fakeHost(opts = {}) {
       registerHolds: async (holds) => { host.holds = holds },
       runWakeChain: async () => ({ status: 'sent' }),
       avatarLoopPath: async () => null,
+      setMcpServers: async (agentId, servers) => {
+        const a = agents.find(x => x.id === agentId)
+        if (!a) throw new Error(`no agent ${agentId}`)
+        const undeclared = servers.map(s => s?.auth?.bearerSecret).find(n => n !== undefined && !(n in secrets))
+        if (undeclared !== undefined) throw new Error(`${name} did not declare the secret ${undeclared} in aimaestro-module.json`)
+        const owner = `module:${name}`
+        a.mcp = { servers: [...(a.mcp?.servers || []).filter(s => s.owner !== owner), ...servers.map(s => ({ ...s, owner }))] }
+        return a.mcp.servers.filter(s => s.owner === owner)
+      },
+      getMcpServers: async (agentId) => { const a = agents.find(x => x.id === agentId); return a ? (a.mcp?.servers || []).filter(s => s.owner === `module:${name}`) : null },
     },
     chat: { append: (agentId, entry) => { said.push({ chat: agentId, ...entry }); return entry } },
     speaking: { handle: (agent, event) => { said.push({ speaking: agent?.id, ...event }); return !!opts.speakingTakes } },

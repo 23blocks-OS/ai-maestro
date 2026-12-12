@@ -98,15 +98,18 @@ export function credentialLaunchPrefixPowerShell(cred: AgentCredential | undefin
   return `& ${quote('powershell', node)} ${quote('powershell', launcher)} ${c.kind} ${args.map(a => quote('powershell', a)).join(' ')} -- `
 }
 
-export function credentialLaunchPrefix(cred: AgentCredential | undefined | null, launcher: string): string {
-  if (!cred || cred.kind === 'host-login') return ''
+export function credentialLaunchPrefix(cred: AgentCredential | undefined | null, launcher: string, uses: string[] = []): string {
+  // `--use VAR=<vault name>` for the agent's MCP servers (agent-mcp-service localMcpLaunch checked both words)
+  const useWords = uses.flatMap(u => ['--use', u])
+  const none = useWords.length ? `${launcher} ${useWords.join(' ')} none -- ` : ''
+  if (!cred || cred.kind === 'host-login') return none
   const p = parseCredential(cred)
-  if ('error' in p || !p.credential) return '' // a bad record launches on the host login rather than a broken command
+  if ('error' in p || !p.credential) return none // a bad record launches on the host login rather than a broken command
   const c = p.credential
   const args = c.kind === 'config-dir' ? [c.dir!]
     : c.kind === 'gateway' ? [c.secret!, c.baseUrl!, ...(c.model ? [c.model] : [])]
       : [c.secret!]
-  return `${launcher} ${c.kind} ${args.join(' ')} -- `
+  return `${launcher} ${[...useWords, c.kind, ...args].join(' ')} -- `
 }
 
 const IGNORED_THERE = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR'] // Claude Code ignores these in project/local settings

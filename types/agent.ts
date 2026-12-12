@@ -280,6 +280,8 @@ export interface Agent {
   /** Which account or key the agent calls its model with (#65). Unset = the host's own login. */
   credential?: AgentCredential
   credentialSwitch?: CredentialSwitch // F128: the last automatic move to a fallback credential
+  /** Its own MCP servers (docs/design/per-agent-mcp-config.md), applied at program start. Vault names only, never a token */
+  mcp?: AgentMcp
   crashRestarts?: string[]           // F044: automatic restarts after a crash in the last 30 minutes (ISO times)
   crashFailedAt?: string             // F044: set after too many crashes; no more automatic restarts until the program runs again
   /** F103: paired devices that speak for one person, by device key. Set by the operator only; a device can never claim it */
@@ -1033,6 +1035,19 @@ export interface CreateDomainRequest {
 export interface CredentialLogin { email?: string; orgName?: string; plan?: string }
 
 export interface CredentialCheck { state: 'match' | 'unverified' | 'mismatch'; detail: string; at: string }
+
+/** One of an agent's own MCP servers. `auth.bearerSecret` names a vault entry; `owner` is who wrote it (module:<name> or api) */
+export interface AgentMcpServer {
+  name: string
+  url: string
+  auth?: { bearerSecret: string }
+  owner: string
+}
+
+export interface AgentMcp {
+  servers: AgentMcpServer[]
+  updatedAt?: string
+}
 
 export interface AgentCredential {
   kind: 'host-login' | 'oauth-token' | 'api-key' | 'gateway' | 'config-dir'

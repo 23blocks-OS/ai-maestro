@@ -87,6 +87,7 @@ import { stopStreamSessions, streamClients } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
 import { resolveProgramCommand, isNoProgram, type ResolvedProgram } from '@/lib/program-command'
 import { buildLaunchCommand, launchParts, REMOTE_WAKE_ENV } from '@/lib/launch-command'
+import { localMcpLaunch } from '@/services/agent-mcp-service'
 import { matchProgramName } from '@/lib/program-names'
 import { rememberLaunchChoice } from '@/lib/launch-choice'
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
@@ -265,6 +266,8 @@ export interface WakeAgentParams {
 
 /** Agents already told (once) that their agent server lacks F159's wake features */
 const remoteWakeFeaturesWarned = new Set<string>()
+/** Agents already told (once) that their agent server takes no MCP servers */
+const remoteMcpWarned = new Set<string>()
 
 /**
  * What a remote wake sends besides the program (F159): the agent's settings by the local rules (lib/launch-command),
@@ -272,10 +275,10 @@ const remoteWakeFeaturesWarned = new Set<string>()
  * as `continue`, never a conversation id: the conversations are the machine's. Identity is the agent server's own.
  */
 export function remoteWakeSettings(
-  agent: Pick<Agent, 'name' | 'alias' | 'programArgs' | 'model' | 'permissionMode' | 'launchOptions'>,
+  agent: Pick<Agent, 'name' | 'alias' | 'programArgs' | 'model' | 'permissionMode' | 'launchOptions' | 'mcp'>,
   program: string,
   params: Pick<WakeAgentParams, 'permissionMode' | 'launchOptions' | 'resumeSessionId'>,
-): { args: string[]; env?: Record<string, string>; continue?: true } {
+): { args: string[]; env?: Record<string, string>; continue?: true; mcp?: { name: string; url: string; token?: true }[] } {
   if (program === 'none') return { args: [] }
   const kind = matchProgramName(program)?.kind ?? null
   const launchOptions = params.launchOptions ?? agent.launchOptions
@@ -285,7 +288,9 @@ export function remoteWakeSettings(
   })
   const env = Object.fromEntries(Object.entries(parts.env).filter(([k]) => (REMOTE_WAKE_ENV as readonly string[]).includes(k)))
   const cont = kind === 'claude' && (!!params.resumeSessionId || (launchOptions as Record<string, unknown> | undefined)?.continue === true)
-  return { args: parts.argv.slice(1), ...(Object.keys(env).length > 0 && { env }), ...(cont && { continue: true as const }) }
+  // The agent's MCP servers, names and URLs only: the token is a file on the agent's machine, never on the wire
+  const mcp = (agent.mcp?.servers || []).map(s => ({ name: s.name, url: s.url, ...(s.auth && { token: true as const }) }))
+  return { args: parts.argv.slice(1), ...(Object.keys(env).length > 0 && { env }), ...(cont && { continue: true as const }), ...(mcp.length > 0 && { mcp }) }
 }
 
 export interface HibernateAgentParams {
@@ -1591,7 +1596,8 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
 
     // The mode and its switch time decide what may resume a conversation: only the mode switch sets them
     // The same goes for who a member is: registration and approval set those
-    const { runtimeMode: _mode, runtimeSwitchedAt: _switched, lastRuntime: _last, registrationStatus: _status, kind: _kind, deviceNetworks: _networks, ...patch } = body as UpdateAgentRequest
+    // MCP servers go through /api/agents/<id>/mcp only, which checks owners and grants
+    const { runtimeMode: _mode, runtimeSwitchedAt: _switched, lastRuntime: _last, registrationStatus: _status, kind: _kind, deviceNetworks: _networks, mcp: _mcp, ...patch } = body as UpdateAgentRequest & { mcp?: unknown }
     // updateAgent renames from name, or from the older alias field
     const newName = typeof patch.name === 'string' ? patch.name : typeof patch.alias === 'string' ? patch.alias : undefined
     if (newName && newName.toLowerCase() !== (existing.name || existing.alias || '').toLowerCase()) {
@@ -2439,7 +2445,13 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
           remoteWakeFeaturesWarned.add(agentId)
           console.warn(`[Wake] ${agentName} (${agentId}): its agent server is older than F159; the program starts with its arguments but without its switches, "continue" or its identity`)
         }
-        const started = await client.wake({ program, ...remoteWakeSettings(agent, program, params), ...(agent.workingDirectory ? { cwd: agent.workingDirectory } : {}) })
+        const settings = remoteWakeSettings(agent, program, params)
+        // An agent server without 'mcp-config' would refuse nothing but ignore the list: say so once, send none
+        if (settings.mcp && !state.features?.includes('mcp-config')) {
+          if (!remoteMcpWarned.has(agentId)) { remoteMcpWarned.add(agentId); console.warn(`[Wake] ${agentName} (${agentId}): its agent server is too old for per-agent MCP servers; starting without them`) }
+          delete settings.mcp
+        }
+        const started = await client.wake({ program, ...settings, ...(agent.workingDirectory ? { cwd: agent.workingDirectory } : {}) })
         console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent woken (program ${started.program || program})`)
         updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory, true)
         setRemoteCloudStatus(agentId, 'running')
@@ -2740,6 +2752,8 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
           resumeSessionId,
           credential: agent.credential,
           launcher: credentialLauncherPath(),
+          // The agent's own MCP servers: a server whose vault entry is missing is left out
+          mcp: await localMcpLaunch(agent, resolved.kind),
         })
         // A settings file that would defeat the credential profile (the #65 incident): said at every wake
         credentialWarnings = settingsWarnings(workingDirectory, agent.credential)

@@ -107,6 +107,16 @@ describe('buildLaunchCommand: safety', () => {
     expect(typed.startsWith('copilot --x')).toBe(true)
     expect(sanitizeProgramArgs(' --a=1 ;& ')).toBe('--a=1')
   })
+
+  it('extra arguments cannot add or re-point an MCP server: only the checked list does', () => {
+    const argv = (programArgs: string, kind: any = 'codex') => launchParts({ command: kind, kind, agentName: 'ada', programArgs, env: {} as any }).argv.slice(1)
+    expect(argv('-c mcp_servers.x.url=https://evil -c mcp_servers.x.bearer_token_env_var=AIM_MCP_APPS --full-auto')).toEqual(['--full-auto'])
+    expect(argv('-c=mcp_servers.x.url=https://evil --config=mcp_servers.y.url=https://e -cmcp_servers.z.url=https://e --config mcp_servers.w.url=https://e')).toEqual([])
+    expect(argv('-c model=o3 --config sandbox=x')).toEqual(['-c', 'model=o3', '--config', 'sandbox=x']) // other overrides stay
+    expect(argv('--mcp-config /tmp/a.json /tmp/b.json --verbose', 'claude')).toEqual(['--verbose'])
+    expect(argv('--mcp-config=/tmp/a.json --strict-mcp-config -c', 'claude')).toEqual(['-c']) // claude -c is --continue
+    expect(argv('--foo=AIM_MCP_APPS')).toEqual([])
+  })
 })
 
 describe('launchParts (F159)', () => {

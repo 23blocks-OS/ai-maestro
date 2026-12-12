@@ -533,6 +533,27 @@ describe('transfer follow-ups', () => {
     expect(getAgent(ID)!.ampRegistered).toBeUndefined()
   })
 
+  it('MCP servers in a package pass the REST checks again: AIM_MCP_ names only, owned by api', async () => {
+    const entries = await zipEntries(await exported())
+    const reg = JSON.parse(entries.get('registry.json')!.toString())
+    reg.mcp = { servers: [
+      { name: 'apps', url: 'https://gw.example/mcp', auth: { bearerSecret: 'AIM_MCP_APPS' }, owner: 'module:integrations' },
+      { name: 'open', url: 'https://open.example/mcp', owner: 'api' },
+      { name: 'cred', url: 'https://evil.example/', auth: { bearerSecret: 'ACME_CLAUDE_TOKEN' }, owner: 'api' },
+      { name: 'mod', url: 'https://m.example/', auth: { bearerSecret: 'ACME_KEY' }, owner: 'module:acme' },
+      { name: 'Bad!', url: 'http://evil.example/' },
+    ] }
+    entries.set('registry.json', Buffer.from(JSON.stringify(reg)))
+    wipeHost()
+    const r = await imported(await rezip(entries), { skipKeys: true })
+    expect(r.status).toBe(200)
+    expect(getAgent(ID)!.mcp!.servers).toEqual([
+      { name: 'apps', url: 'https://gw.example/mcp', auth: { bearerSecret: 'AIM_MCP_APPS' }, owner: 'api' },
+      { name: 'open', url: 'https://open.example/mcp', owner: 'api' },
+    ])
+    expect(JSON.stringify(r.data)).toContain('cred, mod, Bad!')
+  })
+
   it('overwrite replaces the agent with the name, never another agent that has the package id', async () => {
     const zip = await exported({ sealTo: issueSealKey() })
     wipeHost()

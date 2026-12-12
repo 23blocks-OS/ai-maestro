@@ -6,7 +6,7 @@ import { hostAuthHeaders } from '@/lib/access-token.mjs'
 import { migrateExperiments, typeFields } from './agent-brain.mjs'
 import { applyTypeSkills, installedBases } from './agent-types.mjs'
 import { v4 as uuidv4 } from 'uuid'
-import type { Agent, AgentView, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential, AgentType } from '@/types/agent'
+import type { Agent, AgentView, AgentSummary, AgentSession, CreateAgentRequest, UpdateAgentRequest, UpdateAgentMetricsRequest, DeploymentType, AgentCredential, AgentType, AgentMcpServer } from '@/types/agent'
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
 import { getSelfHost, getSelfHostId, getHostById, isSelf } from '@/lib/hosts-config'
 import { agentsNamed } from '@/lib/mesh-directory'
@@ -863,6 +863,21 @@ export function setRemoteRotation(id: string, rotation: { since: string; until: 
   else delete cloud.rotation
   saveAgents(agents)
   return true
+}
+
+/**
+ * Replace one owner's MCP servers on an agent (per-agent MCP config): the other owners' entries stay. Read, change and
+ * save in one synchronous step, so two writers cannot interleave. Null when the agent is not here.
+ */
+export function setAgentMcpServers(id: string, owner: string, servers: AgentMcpServer[]): Agent | null {
+  const agents = loadAgents()
+  const a = agents.find(x => x.id === id && !x.deletedAt)
+  if (!a) return null
+  const kept = (a.mcp?.servers || []).filter(s => s.owner !== owner)
+  const all = [...kept, ...servers.map(s => ({ ...s, owner }))]
+  if (all.length) a.mcp = { servers: all, updatedAt: new Date().toISOString() }
+  else delete a.mcp
+  return saveAgents(agents) ? a : null
 }
 
 /**

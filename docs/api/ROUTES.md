@@ -2,7 +2,7 @@
 
 Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are in `openapi.json`. What public and internal mean: [README](README.md).
 
-## Public (274)
+## Public (277)
 
 | Route | What it does |
 |---|---|
@@ -67,6 +67,9 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `POST /api/agents/{id}/files` | Give files to the agent |
 | `POST /api/agents/{id}/heartbeat` | Report that an agent is alive |
 | `POST /api/agents/{id}/hibernate` | Stop the agent's program and close its terminal |
+| `GET /api/agents/{id}/mcp` | List the agent's own MCP servers |
+| `PUT /api/agents/{id}/mcp` | Replace the MCP servers this caller (owner api) set on the agent; applied at the next program start |
+| `DELETE /api/agents/{id}/mcp` | Remove the MCP servers this caller (owner api) set on the agent |
 | `GET /api/agents/{id}/memory/entity` | Get what the agent knows about a name |
 | `GET /api/agents/{id}/memory/long-term` | List or search long-term memories |
 | `PATCH /api/agents/{id}/memory/long-term` | Change a memory |

@@ -93,6 +93,7 @@ import { isRemoteAgent, checkRemoteAgentBearer } from '@/lib/remote-agent-client
 import { liveRuntime, canStart } from '@/lib/agent-runtime-kind.mjs'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { recordCredentialSeen, parseCredential, credentialLauncherPath } from '@/lib/agent-credential'
+import { localMcpLaunch } from '@/services/agent-mcp-service'
 import { agentEnvLine, paneShell } from '@/lib/pane-shell'
 import { typeProblem } from '@/lib/agent-brain.mjs'
 import { installedBases } from '@/lib/agent-types.mjs'
@@ -1467,6 +1468,7 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
         launchOptions: Object.keys(chosenOptions).length > 0 ? chosenOptions : registeredAgent?.launchOptions,
         credential: registeredAgent?.credential,
         launcher: credentialLauncherPath(),
+        mcp: registeredAgent ? await localMcpLaunch(registeredAgent, resolved.kind) : undefined,
       })
 
       await new Promise(resolve => setTimeout(resolve, 300))

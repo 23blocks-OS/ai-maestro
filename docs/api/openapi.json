@@ -11248,6 +11248,232 @@
     }
    }
   },
+  "/api/agents/{id}/mcp": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Agent id",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "List the agent's own MCP servers",
+    "responses": {
+     "200": {
+      "description": "The servers; vault names only, never a token",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "servers": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string",
+              "description": "1 to 32 lower-case letters, digits or dashes"
+             },
+             "url": {
+              "type": "string",
+              "description": "https, or http to localhost"
+             },
+             "auth": {
+              "type": "object",
+              "properties": {
+               "bearerSecret": {
+                "type": "string",
+                "description": "Name of a vault entry, never the token"
+               }
+              }
+             },
+             "owner": {
+              "type": "string",
+              "description": "api or module:<name>"
+             }
+            }
+           }
+          },
+          "updatedAt": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such agent"
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Replace the MCP servers this caller (owner api) set on the agent; applied at the next program start",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "servers"
+        ],
+        "properties": {
+         "servers": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+           "type": "object",
+           "required": [
+            "name",
+            "url"
+           ],
+           "properties": {
+            "name": {
+             "type": "string",
+             "description": "1 to 32 lower-case letters, digits or dashes"
+            },
+            "url": {
+             "type": "string",
+             "description": "https, or http to localhost"
+            },
+            "auth": {
+             "type": "object",
+             "properties": {
+              "bearerSecret": {
+               "type": "string",
+               "description": "Name of a vault entry, never the token. The REST writer names only entries that start with AIM_MCP_"
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The servers; vault names only, never a token",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "servers": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string",
+              "description": "1 to 32 lower-case letters, digits or dashes"
+             },
+             "url": {
+              "type": "string",
+              "description": "https, or http to localhost"
+             },
+             "auth": {
+              "type": "object",
+              "properties": {
+               "bearerSecret": {
+                "type": "string",
+                "description": "Name of a vault entry, never the token"
+               }
+              }
+             },
+             "owner": {
+              "type": "string",
+              "description": "api or module:<name>"
+             }
+            }
+           }
+          },
+          "updatedAt": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Invalid server, a token value, or a name another owner uses"
+     },
+     "404": {
+      "description": "No such agent"
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Remove the MCP servers this caller (owner api) set on the agent",
+    "responses": {
+     "200": {
+      "description": "The servers; vault names only, never a token",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "servers": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string",
+              "description": "1 to 32 lower-case letters, digits or dashes"
+             },
+             "url": {
+              "type": "string",
+              "description": "https, or http to localhost"
+             },
+             "auth": {
+              "type": "object",
+              "properties": {
+               "bearerSecret": {
+                "type": "string",
+                "description": "Name of a vault entry, never the token"
+               }
+              }
+             },
+             "owner": {
+              "type": "string",
+              "description": "api or module:<name>"
+             }
+            }
+           }
+          },
+          "updatedAt": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "No such agent"
+     }
+    }
+   }
+  },
   "/api/agents/{id}/memory": {
    "parameters": [
     {

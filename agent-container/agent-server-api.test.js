@@ -200,6 +200,10 @@ test('/api/wake refuses an unknown program, a path and bad args', async () => {
   const odd = path.join(tmp, 'odd\ndir')
   fs.mkdirSync(odd, { recursive: true })
   assert.equal((await post('/api/wake', { program: 'none', cwd: odd })).status, 400)
+  // MCP servers: a safe name and an https (or loopback http) url, nothing else
+  for (const mcp of ['x', [{ name: 'Bad!', url: 'https://g.example' }], [{ name: 'apps', url: 'http://g.example' }], [{ name: 'apps', url: 'file:///etc/passwd' }], [{ name: 'apps', url: 'https://u:p@g.example' }]]) {
+    assert.equal((await post('/api/wake', { program: 'claude', mcp })).status, 400, JSON.stringify(mcp))
+  }
 })
 
 // ── AMP delivery ──
@@ -1468,7 +1472,7 @@ test('/api/wake refuses env outside the list, multi-line values, too many or too
     await no({ args: ['x'.repeat(4097)] }, /at most 4096 bytes/)
     await no({ continue: 'yes' }, /continue must be true or false/)
     assert.equal(rig.runs(), 0, 'nothing started')
-    assert.deepEqual((await (await fetch(`${base}/api/status`, { headers: auth })).json()).features, ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status'])
+    assert.deepEqual((await (await fetch(`${base}/api/status`, { headers: auth })).json()).features, ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config'])
   } finally {
     await srv.close()
     try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}

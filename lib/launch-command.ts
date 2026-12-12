@@ -12,7 +12,8 @@ import { claudeSessionNameFlag } from '@/lib/claude-session-name'
 import { claudeTelemetryEnvPrefix } from '@/lib/claude-telemetry'
 import { credentialLaunchPrefix, credentialLaunchPrefixPowerShell } from '@/lib/agent-credential'
 import type { AgentCredential } from '@/types/agent'
-import { commandWords, envPrefix, paneShell, type PaneShell } from '@/lib/pane-shell'
+import { commandWords, envPrefix, paneShell, quote, type PaneShell } from '@/lib/pane-shell'
+import { dropMcpWords } from '@/lib/mcp-render.mjs'
 
 /** Arguments typed by a person (the agent's "extra arguments"): only characters that cannot end a shell word. */
 export function sanitizeProgramArgs(args: string): string {
@@ -39,6 +40,8 @@ export interface LaunchCommandInput {
   env?: NodeJS.ProcessEnv
   /** The pane's shell (lib/pane-shell); PowerShell on native Windows. Defaults to this platform's. */
   shell?: PaneShell
+  /** The agent's own MCP servers for this start (services/agent-mcp-service localMcpLaunch); local POSIX starts only */
+  mcp?: { args: string[]; uses: string[] }
 }
 
 /** The model a start uses: one chosen among the launch options, else the agent's stored one. */
@@ -93,7 +96,8 @@ export function launchParts(input: LaunchCommandInput & { remote?: boolean }): L
     let args = sanitizeProgramArgs(input.programArgs)
     // One --model only (B039): when the model is chosen, a --model in the extra arguments would be a second, silent winner
     if (args && model) args = args.replace(/(^|\s)--model(=|\s+)\S+/g, ' ')
-    argv.push(...words(args))
+    // MCP servers come only from the agent's checked list, never from extra arguments
+    argv.push(...dropMcpWords(words(args)))
   }
 
   if (model) argv.push('--model', model)
@@ -140,6 +144,11 @@ export function buildLaunchCommand(input: LaunchCommandInput): string {
   // The words so far are written for POSIX; PowerShell needs some of them quoted (F041)
   full = commandWords(shell, full)
 
+  // MCP servers go LAST: --mcp-config takes several values and would swallow a prompt after it.
+  // shortcut: no MCP servers in PowerShell panes (native Windows) yet; add when a Windows agent needs them
+  const mcp = shell === 'posix' && input.mcp?.args.length ? input.mcp : null
+  if (mcp) full = `${full} ${mcp.args.map(a => quote('posix', a)).join(' ')}`
+
   if (kind === 'claude') {
     let prefix = ''
     if (Object.keys(parts.env).length > 0) {
@@ -156,8 +165,11 @@ export function buildLaunchCommand(input: LaunchCommandInput): string {
     } else {
       full = `${prefix}${full}`
       // The credential profile goes outermost: the launcher reads the secret from the vault and runs all of the above
-      if (input.launcher) full = `${credentialLaunchPrefix(input.credential, input.launcher)}${full}`
+      if (input.launcher) full = `${credentialLaunchPrefix(input.credential, input.launcher, mcp?.uses)}${full}`
     }
+  } else if (mcp?.uses.length && input.launcher) {
+    // Another program with MCP tokens: the same launcher, with no credential (kind `none`)
+    full = `${credentialLaunchPrefix(null, input.launcher, mcp.uses)}${full}`
   }
 
   return full

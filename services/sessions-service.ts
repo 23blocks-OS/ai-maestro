@@ -911,7 +911,7 @@ export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<R
   // the entry of an agent that has been quiet. 'unknown' and 'signed_out' are no status: they add no entry.
   for (const agent of agents) {
     const sessionName = agent.name || agent.alias
-    const remote = isRemoteAgent(agent) && !agent.deletedAt ? remoteStateOf(agent.id) : undefined
+    const remote = isRemoteAgent(agent) && !agent.deletedAt ? remoteStateOf(agent.id, agent) : undefined
     if (!sessionName || !remote) continue
     const status = REMOTE_STATUS[remote.state]
     const current = activity[sessionName]

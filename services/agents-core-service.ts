@@ -81,7 +81,7 @@ import { askPeer } from '@/lib/peer-fallback'
 import { persistSession, unpersistSession } from '@/lib/session-persistence'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
 import { initializeAllAgents, getStartupStatus } from '@/lib/agent-startup'
-import { sessionActivity, agentActivity, peerAgents, peerActivity, remoteStateOf } from '@/services/shared-state'
+import { sessionActivity, agentActivity, peerAgents, peerActivity, remoteStateOf, remoteStates } from '@/services/shared-state'
 import { runtimeOf, liveRuntime, lifecycleOf, canStart, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId, liveClaudeSessions, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
 import { stopStreamSessions, streamClients } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
@@ -1061,7 +1061,7 @@ export async function listAgents(): Promise<ServiceResult<{
 
       const room = meetingOf(agent.id)
       if (room) updatedAgent.inMeeting = room
-      const remoteState = isRemoteAgent(agent) ? remoteStateOf(agent.id) : undefined
+      const remoteState = isRemoteAgent(agent) ? remoteStateOf(agent.id, agent) : undefined
       if (remoteState) updatedAgent.remoteState = remoteState
       const heldSince = wakesHeldSince(agent.id)
       if (heldSince) updatedAgent.messagesHeldSince = heldSince
@@ -1324,6 +1324,19 @@ export async function createRemoteAgent(
     await undo()
     return operationFailed('register the remote agent with AMP', (error as Error).message)
   }
+}
+
+/**
+ * The platform takes a remote agent out of service before it suspends the agent's machine (F158): its stored state
+ * becomes 'stopped', so it reads hibernated at once, with Wake. Nothing on the machine is touched or called; a wake
+ * puts it back in service.
+ */
+export function deregisterRemoteAgent(id: string): ServiceResult<{ agentId: string; status: 'stopped' }> {
+  const agent = getAgent(id)
+  if (!agent) return notFound('Agent', id)
+  if (!isRemoteAgent(agent)) return invalidRequest('Only a remote agent can be deregistered')
+  setRemoteCloudStatus(agent.id, 'stopped')
+  return { data: { agentId: agent.id, status: 'stopped' }, status: 200 }
 }
 
 // ---------------------------------------------------------------------------
@@ -2351,6 +2364,8 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
           console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent already running`)
           updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory)
           setRemoteCloudStatus(agentId, 'running')
+          agentActivity.set(agentId, Date.now())  // the machine answered: online now, not at its next beat (hibernate deleted it)
+          remoteStates.delete(agentId) // a report from before the hibernate says nothing now; the next beat brings one
           return {
             data: {
               success: true, agentId, name: agentName, sessionName, sessionIndex, workingDirectory,
@@ -2364,6 +2379,8 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
         console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent woken (program ${started.program || program})`)
         updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory, true)
         setRemoteCloudStatus(agentId, 'running')
+        agentActivity.set(agentId, Date.now())
+        remoteStates.delete(agentId)
         if (agent.hooks?.['on-wake'] && program !== 'none') {
           const hookVars: Record<string, string> = { projectDirectory: params.projectDirectory || workingDirectory, agentName }
           const meshPrimer = loadMeshPrimer(agent)
@@ -2388,7 +2405,8 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
         }
       } catch (err) {
         console.error(`[Wake] Remote agent ${agentName} (${agentId}) could not be woken: ${(err as Error).message}`)
-        setRemoteCloudStatus(agentId, 'error')
+        // A deregistered (suspended) machine stays out of service: 'error' would let its next beat read it running (F158)
+        if (agent.deployment?.cloud?.status !== 'stopped') setRemoteCloudStatus(agentId, 'error')
         return operationFailed(`wake remote agent ${agentName}`, (err as Error).message)
       }
     }
@@ -2792,6 +2810,7 @@ export async function hibernateAgent(agentId: string, params: HibernateAgentPara
         updateAgentSessionInRegistry(agentId, sessionIndex, 'offline')
         setRemoteCloudStatus(agentId, 'stopped')
         agentActivity.delete(agentId)
+        remoteStates.delete(agentId) // its idle report must not outlive it (a platform suspends on idle, F151)
         return {
           data: {
             success: true, agentId, name: agentName, sessionName, sessionIndex, hibernated: true,

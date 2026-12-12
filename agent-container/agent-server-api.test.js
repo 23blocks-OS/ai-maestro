@@ -10,7 +10,7 @@ const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
 const crypto = require('crypto')
-const { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat } = require('./agent-server')
+const { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, startLine, initializeTmuxSession } = require('./agent-server')
 
 const TOKEN = 'test-token-' + Math.random().toString(36).slice(2)
 const AMP_KEY = 'amp_live_sk_test_' + Math.random().toString(36).slice(2)
@@ -148,6 +148,10 @@ test('/api/wake refuses an unknown program, a path and bad args', async () => {
   assert.equal((await post('/api/wake', { program: 'none', args: 'x' })).status, 400)
   assert.equal((await post('/api/wake', { program: 'claude', args: ['a\nb'] })).status, 400)
   assert.equal((await post('/api/wake', { program: 'none', cwd: 'relative' })).status, 400)
+  // A folder that is there but has a newline in its name: tmux would send the newline as Enter
+  const odd = path.join(tmp, 'odd\ndir')
+  fs.mkdirSync(odd, { recursive: true })
+  assert.equal((await post('/api/wake', { program: 'none', cwd: odd })).status, 400)
 })
 
 // ── AMP delivery ──
@@ -765,6 +769,409 @@ setInterval(() => {}, 1000)
   await srv.close()
 })
 
+// ── F157: the agent's program starts again ──
+
+/**
+ * A session on the private server whose shell is sh (no rc file) with a fake `openclaw` (a name no test machine has installed) first on PATH: each start adds a
+ * line to runs.log, then it exits at once, or runs `sleep` for the seconds in the file `stay`. Nothing real starts.
+ */
+async function programRig(name) {
+  const dir = path.join(tmp, name)
+  const bin = path.join(dir, 'bin')
+  fs.mkdirSync(bin, { recursive: true })
+  const log = path.join(dir, 'runs.log')
+  fs.writeFileSync(path.join(bin, 'openclaw'), `#!/bin/sh\necho run >> '${log}'\n[ -f '${dir}/stay' ] && exec sleep "$(cat '${dir}/stay')"\nexit 1\n`, { mode: 0o755 })
+  const S = `${SESSION}-${name}`
+  // More than one word: tmux runs it directly, not through $SHELL -c, whose rc files could change PATH
+  T(['new-session', '-d', '-s', S, '-x', '120', '-y', '40', 'env', `PATH=${bin}:${process.env.PATH}`, 'ENV=/dev/null', '/bin/sh'])
+  const paneCommand = () => T(['display-message', '-p', '-t', `${S}:0.0`, '#{pane_current_command}']).trim()
+  for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
+  const make = async (over = {}) => {
+    const srv = await createAgentServer({
+      port: 0, agentId: name, sessionName: S, workspace: dir, home: dir, ampDir: path.join(dir, 'amp'), token: TOKEN,
+      tmuxSocket: SOCKET, restartBackoffMs: [300, 600, 1200, 2000], restartSteadyMs: 60_000, restartQuietMs: 1000, ...over,
+    })
+    const b = `http://127.0.0.1:${(await srv.listen(0)).port}`
+    const call = async (p, body) => (await fetch(b + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: JSON.stringify(body) })).json()
+    return { srv, call }
+  }
+  const runs = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length : 0)
+  const waitRuns = async (n, ms = 15_000) => {
+    for (const end = Date.now() + ms; runs() < n && Date.now() < end;) await new Promise((r) => setTimeout(r, 25))
+    return runs()
+  }
+  const pane = () => T(['capture-pane', '-p', '-J', '-t', `${S}:0.0`, '-S', '-200'])
+  return { dir, S, make, runs, waitRuns, pane, paneCommand, file: path.join(dir, '.aimaestro', 'agent-program.json') }
+}
+
+/**
+ * A tmux wrapper first on PATH for one test: list-clients fails while the file fail-list exists; the next
+ * display-message waits 0.8 s while slow-once exists. Everything else goes to the real tmux. Returns a restore().
+ */
+function tmuxWrapper(dir) {
+  const real = execFileSync('/bin/sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim()
+  const bin = path.join(dir, 'wrap')
+  fs.mkdirSync(bin, { recursive: true })
+  fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh
+case " $* " in *" list-clients "*) [ -f '${dir}/fail-list' ] && exit 1 ;; esac
+case " $* " in *" display-message "*) [ -f '${dir}/slow-once' ] && rm -f '${dir}/slow-once' && sleep 0.8 ;; esac
+exec '${real}' "$@"
+`, { mode: 0o755 })
+  const before = process.env.PATH
+  process.env.PATH = `${bin}:${before}`
+  return () => { process.env.PATH = before }
+}
+
+test('a program that exits is typed again with the wake\'s own line, the back-off grows, and a quick exit shows one line (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-loop')
+  const { srv, call } = await rig.make()
+  try {
+    const want = { program: 'openclaw', args: ['a b', "it's"], cwd: rig.dir }
+    assert.deepEqual(await call('/api/wake', want), { started: true, program: 'openclaw' })
+    const times = []
+    for (let n = 1; n <= 5; n++) {
+      assert.equal(await rig.waitRuns(n), n, `start ${n}`)
+      times.push(Date.now())
+      if (n === 2) {
+        // The restart typed byte for byte the wake's line (one function builds both)
+        const line = startLine(want, true)
+        assert.equal(line, `cd '${rig.dir}' && env -u CI -u AGENT_TOKEN -u AIMAESTRO_HOST_TOKEN -u AMP_API_KEY openclaw 'a b' 'it'\\''s'`)
+        assert.equal(rig.pane().split(line).length - 1, 2, 'the wake line, then the same line again')
+        assert.ok(!rig.pane().includes('is not connected'), 'no line before the quick exits')
+      }
+    }
+    const gaps = times.slice(1).map((t, i) => t - times[i])
+    for (let i = 1; i < gaps.length; i++) assert.ok(gaps[i] > gaps[i - 1], `the back-off grows: ${gaps}`)
+    assert.ok(gaps[3] >= 2000, `the slow step, not a fast loop: ${gaps}`)
+    assert.ok(rig.pane().includes('OpenClaw is not connected for this agent. The owner connects it in Settings.'))
+    // Printed once (the typed command and its output), not again on every later quick exit
+    assert.ok(rig.pane().split('is not connected for this agent').length - 1 <= 2, 'the line is printed once')
+
+    // Hibernate forgets the program: nothing starts again
+    assert.deepEqual(await call('/api/hibernate', {}), { stopped: true })
+    assert.equal(fs.existsSync(rig.file), false)
+    const after = rig.runs()
+    await new Promise((r) => setTimeout(r, 2500))
+    assert.equal(rig.runs(), after)
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('the desired program survives a new agent server and is never typed over a running program (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-keep')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  const first = await rig.make()
+  try {
+    assert.deepEqual(await first.call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    // Only program, args and cwd are saved, in a folder only the owner reads
+    assert.deepEqual(JSON.parse(fs.readFileSync(rig.file, 'utf8')), { program: 'openclaw', args: [], cwd: null })
+    assert.equal(fs.statSync(path.dirname(rig.file)).mode & 0o777, 0o700)
+    const before = rig.pane()
+    await first.srv.superviseProgram()
+    await new Promise((r) => setTimeout(r, 800))
+    assert.equal(rig.runs(), 1)
+    assert.equal(rig.pane(), before, 'nothing typed while the program runs')
+  } finally { await first.srv.close() }
+
+  // The agent server restarts (a token rotation) while the program runs; then the program exits
+  const second = await rig.make()
+  try {
+    fs.rmSync(path.join(rig.dir, 'stay'))
+    T(['send-keys', '-t', `${rig.S}:0.0`, 'C-c'])
+    for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(rig.paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
+    await second.srv.superviseProgram() // the heartbeat's tick
+    assert.equal(await rig.waitRuns(2), 2, 'started again by the new server')
+    assert.deepEqual(await second.call('/api/wake', { program: 'none' }), { started: false, program: 'none' })
+    assert.equal(fs.existsSync(rig.file), false, "wake 'none' forgets the program")
+  } finally {
+    await second.srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('a person at the shell is never typed over; the next wake gives the program back to the watcher (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-person')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  const { srv, call } = await rig.make()
+  const WebSocket = require('ws')
+  let ws
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    // The person opens the terminal, quits the program and starts typing a command
+    const base = `ws://127.0.0.1:${srv.httpServer.address().port}`
+    ws = new WebSocket(`${base}/term?name=${rig.S}&cols=120&rows=40`, { headers: auth })
+    await new Promise((resolve, reject) => { ws.on('error', reject); ws.on('message', (m) => { if (m.toString().includes('history-complete')) resolve() }) })
+    fs.rmSync(path.join(rig.dir, 'stay'))
+    ws.send(JSON.stringify({ type: 'input', data: '\x03' }))
+    for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(rig.paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
+    ws.send(JSON.stringify({ type: 'input', data: 'echo half-typed' }))
+    for (let i = 0; i < 100 && !rig.pane().includes('echo half-typed'); i++) await new Promise((r) => setTimeout(r, 50))
+    // Several back-off windows pass, and the quiet time too: the watcher stays out
+    for (let i = 0; i < 6; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 700)) }
+    assert.equal(rig.runs(), 1, 'not started again')
+    const last = rig.pane().trimEnd().split('\n').at(-1)
+    assert.ok(last.endsWith('echo half-typed'), `the person's line is untouched: ${JSON.stringify(last)}`)
+    assert.ok(!rig.pane().includes('is not connected'), 'no line printed over the person')
+
+    // The person clears the line and leaves; a wake hands the program back to the watcher
+    ws.send(JSON.stringify({ type: 'input', data: '\x15' }))
+    ws.close()
+    await new Promise((r) => setTimeout(r, 1200)) // past the quiet time
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(2), 2, 'the wake starts it')
+    assert.equal(await rig.waitRuns(3), 3, 'and its exit is watched again')
+  } finally {
+    try { ws?.close() } catch {}
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('a person in a tmux client of their own (ssh + tmux attach) is never typed over; the next wake gives the program back (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-attached')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  const { srv, call } = await rig.make({ restartLookMs: 200 })
+  const env = { ...process.env }
+  delete env.TMUX
+  let person
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    // The person attaches with tmux itself, not through the agent server, then the program exits
+    person = require('node-pty').spawn('tmux', ['-L', SOCKET, 'attach-session', '-t', `=${rig.S}`], { name: 'xterm-256color', cols: 120, rows: 40, env })
+    const clients = () => T(['list-clients', '-t', `=${rig.S}`, '-F', '#{client_pid}']).trim().split('\n').filter(Boolean).length
+    for (let i = 0; i < 100 && clients() < 1; i++) await new Promise((r) => setTimeout(r, 50))
+    assert.equal(clients(), 1, 'the person is attached')
+    fs.rmSync(path.join(rig.dir, 'stay'))
+    T(['send-keys', '-t', `${rig.S}:0.0`, 'C-c'])
+    for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(rig.paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 3000)) // many looks and back-off windows
+    assert.equal(rig.runs(), 1, 'not started again under the person')
+    assert.ok(!rig.pane().includes('is not connected'), 'no line printed over the person')
+
+    // The person detaches; the shell stays theirs until a wake gives the program back
+    person.kill()
+    for (let i = 0; i < 100 && clients() > 0; i++) await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 1000))
+    assert.equal(rig.runs(), 1, 'held until the next wake')
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(2), 2, 'the wake starts it')
+    assert.equal(await rig.waitRuns(3), 3, 'and its exit is watched again')
+  } finally {
+    try { person?.kill() } catch {}
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('a look already running when a wake types the program changes nothing: the line is typed once (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-race')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  // No timer of the server's own in this window: only the looks the test starts
+  const { srv, call } = await rig.make({ restartBackoffMs: [60_000, 60_000, 60_000, 60_000], restartLookMs: 60_000 })
+  const restore = tmuxWrapper(rig.dir)
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    fs.rmSync(path.join(rig.dir, 'stay')) // from now on every start exits at once: the pane is back at the shell
+    T(['send-keys', '-t', `${rig.S}:0.0`, 'C-c'])
+    for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(rig.paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
+    await srv.superviseProgram() // the exit is seen; the restart is due in a minute
+    // A look for which the restart is due waits on tmux; meanwhile a wake types the program
+    fs.writeFileSync(path.join(rig.dir, 'slow-once'), '')
+    const look = srv.superviseProgram(performance.now() + 120_000)
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    await look
+    await new Promise((r) => setTimeout(r, 800))
+    assert.equal(rig.runs(), 2, 'the wake started it, the old look did not start it again')
+  } finally {
+    restore()
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('a list-clients that fails decides nothing: no restart, no hold, the next look asks again (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-listfail')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  const { srv, call } = await rig.make({ restartLookMs: 200 })
+  const restore = tmuxWrapper(rig.dir)
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    fs.writeFileSync(path.join(rig.dir, 'fail-list'), '')
+    fs.rmSync(path.join(rig.dir, 'stay'))
+    T(['send-keys', '-t', `${rig.S}:0.0`, 'C-c'])
+    await new Promise((r) => setTimeout(r, 2000))
+    assert.equal(rig.runs(), 1, 'not typed while it cannot tell whether a person is attached')
+    fs.rmSync(path.join(rig.dir, 'fail-list'))
+    assert.equal(await rig.waitRuns(2, 5000), 2, 'not held: started again once list-clients answers, without a wake')
+  } finally {
+    restore()
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('terminal reports: matched in linear time, real keys never matched (F157 ReDoS)', () => {
+  const { TERMINAL_REPORTS_RE: R } = require('./agent-server')
+  const t = performance.now()
+  R.test('\x1b]' + 'a\x1b\\\x1b]'.repeat(50000) + 'a')
+  assert.ok(performance.now() - t < 500, 'a long crafted OSC frame must not freeze the server')
+  for (const s of ['\x1b[I', '\x1b[O\x1b[I', '\x1b]11;rgb:0/0/0\x07', '\x1b]11;rgb:0/0/0\x1b\\', '\x1b[<0;3;4M', '\x1b[?1;2c']) assert.ok(R.test(s), JSON.stringify(s))
+  for (const s of ['\x1b', '\x1b[A', '\x1bOA', '\x1bx', 'ls\r']) assert.ok(!R.test(s), JSON.stringify(s))
+})
+
+test('an open, idle dashboard terminal and its focus reports (JSON or raw) do not hold the restart; raw keys do (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-idle')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  // A flat back-off, and the test's quick kills are not quick exits (no not-connected line in the pane)
+  const { srv, call } = await rig.make({ restartLookMs: 200, restartBackoffMs: [300, 300, 300, 300], quickExitMs: 1 })
+  const WebSocket = require('ws')
+  let ws
+  const exitNow = async () => {
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    T(['send-keys', '-t', `${rig.S}:0.0`, 'C-c'])
+  }
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    ws = new WebSocket(`ws://127.0.0.1:${srv.httpServer.address().port}/term?name=${rig.S}&cols=120&rows=40`, { headers: auth })
+    await new Promise((resolve, reject) => { ws.on('error', reject); ws.on('message', (m) => { if (m.toString().includes('history-complete')) resolve() }) })
+    await exitNow()
+    assert.equal(await rig.waitRuns(2, 5000), 2, 'an idle terminal does not hold it')
+    // The tab gets and loses focus (Claude Code turns focus reports on), then the program exits
+    ws.send(JSON.stringify({ type: 'input', data: '\x1b[I' }))
+    ws.send(JSON.stringify({ type: 'input', data: '\x1b[O\x1b[I' }))
+    await new Promise((r) => setTimeout(r, 100))
+    await exitNow()
+    assert.equal(await rig.waitRuns(3, 5000), 3, 'focus reports are not a person typing')
+    // The dashboard sends keys as raw frames (TerminalView sendMessage → a string, forwarded unchanged by server.mjs)
+    ws.send('\x1b[I')
+    await new Promise((r) => setTimeout(r, 100))
+    await exitNow()
+    assert.equal(await rig.waitRuns(4, 5000), 4, 'a raw focus report is not a person typing')
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    ws.send('echo raw')
+    await new Promise((r) => setTimeout(r, 100))
+    await exitNow()
+    await new Promise((r) => setTimeout(r, 2000))
+    assert.equal(rig.runs(), 4, 'raw keys are a person: held')
+  } finally {
+    try { ws?.close() } catch {}
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('an exit is seen by the watcher\'s own look, not only on the heartbeat (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-look')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '1')
+  const { srv, call } = await rig.make({ restartLookMs: 200 })
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    // It runs past the first look after the start, then exits: nobody calls superviseProgram
+    assert.equal(await rig.waitRuns(2, 5000), 2, 'started again without a heartbeat')
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('programs that ran a while before they exited are not quick exits: no not-connected line (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-ran')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '1')
+  // The first look after a start comes after the program is gone: only its run time tells it from a failed start
+  const { srv, call } = await rig.make({ restartBackoffMs: [1500, 1500, 1500, 1500], quickExitMs: 500 })
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(4, 25_000), 4, 'three exits, three restarts')
+    await new Promise((r) => setTimeout(r, 300))
+    assert.ok(!rig.pane().includes('is not connected'), 'no line for programs that ran')
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('another agent server\'s fresh turn holds the restart; an old turn is taken over (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-turn')
+  fs.mkdirSync(path.dirname(rig.file), { recursive: true })
+  fs.writeFileSync(rig.file, JSON.stringify({ program: 'openclaw', args: [], cwd: rig.dir }))
+  const turn = `${rig.file}.turn`
+  fs.writeFileSync(turn, '999999') // another process typed it a moment ago
+  const { srv } = await rig.make()
+  try {
+    for (let i = 0; i < 4; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 0, 'not typed while the other server\'s turn is fresh')
+    // A process before this one that had the same pid (PID 1 in a container): its fresh turn is not this one's
+    fs.writeFileSync(turn, String(process.pid))
+    for (let i = 0; i < 3; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 0, 'a fresh turn with the same pid from another process holds it too')
+    const old = (Date.now() - 60_000) / 1000
+    fs.utimesSync(turn, old, old)
+    for (let i = 0; i < 4 && rig.runs() === 0; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 1, 'an old turn is taken over')
+  } finally { await srv.close() }
+  // A saved folder that is gone: the program starts in the home folder, not in a failing cd
+  fs.writeFileSync(rig.file, JSON.stringify({ program: 'openclaw', args: [], cwd: path.join(rig.dir, 'gone') }))
+  fs.rmSync(turn, { force: true })
+  const again = await rig.make()
+  try {
+    for (let i = 0; i < 6 && rig.runs() < 2; i++) { await again.srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 2, 'started without the gone folder')
+  } finally { await again.srv.close() }
+  // A saved folder with a newline in its name is not typed (the newline would be Enter): the home folder instead
+  const odd = path.join(rig.dir, 'odd\nname')
+  fs.mkdirSync(odd)
+  fs.writeFileSync(rig.file, JSON.stringify({ program: 'openclaw', args: [], cwd: odd }))
+  fs.rmSync(turn, { force: true })
+  const third = await rig.make()
+  try {
+    for (let i = 0; i < 6 && rig.runs() < 3; i++) { await third.srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 3, 'started without the folder')
+    assert.ok(!rig.pane().includes('odd'), 'the folder is never typed')
+  } finally {
+    await third.srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('start-up: a new session forgets the old program; AI_TOOL is typed with the wake\'s line, a path is not watched (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const dir = path.join(tmp, 'f157-startup')
+  fs.mkdirSync(path.join(dir, '.aimaestro'), { recursive: true })
+  const file = path.join(dir, '.aimaestro', 'agent-program.json')
+  const S = `${SESSION}-f157-startup`
+  const forgot = []
+  const server = { rememberProgram: (d, o) => forgot.push([d, o]) }
+  const cfg = (aiTool) => ({ tmuxSocket: SOCKET, sessionName: S, workspace: dir, aiTool })
+  try {
+    // A plain AI_TOOL: the new session gets the wake's line, and it is watched
+    await initializeTmuxSession(cfg('openclaw --flag'), server)
+    assert.deepEqual(forgot, [[null, undefined], [{ program: 'openclaw', args: ['--flag'], cwd: null }, { started: true }]])
+    T(['kill-session', '-t', `=${S}`])
+    // A path or shell syntax: typed as it is, not watched
+    forgot.length = 0
+    await initializeTmuxSession(cfg('/opt/bin/openclaw --x "a b"'), server)
+    assert.deepEqual(forgot, [[null, undefined]])
+    // The session is there already (an agent server restart): nothing forgotten
+    forgot.length = 0
+    await initializeTmuxSession(cfg('openclaw'), server)
+    assert.deepEqual(forgot, [])
+  } finally { try { T(['kill-session', '-t', `=${S}`]) } catch {} }
+  void file
+})
+
 // ── B062: a limit on wrong tokens ──
 
 test('the wrong-token limit counts per address and window, then gives the seconds to wait', () => {
@@ -791,4 +1198,48 @@ test('wrong tokens from one address get 429 with Retry-After; no token is not co
   assert.ok(Number(limited.headers.get('retry-after')) > 0)
   assert.notEqual((await get('/api/status', auth)).status, 401)
   assert.notEqual((await get('/api/status', auth)).status, 429)
+})
+
+// ── The pane never gets the agent server's credentials ──
+
+test('the pane has no AGENT_TOKEN, AIMAESTRO_HOST_TOKEN or AMP_API_KEY, also on a tmux server started with them', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const SECRETS = { AGENT_TOKEN: 'leak-agent', AIMAESTRO_HOST_TOKEN: 'leak-host', AMP_API_KEY: 'leak-amp' }
+  // A plain sh with no rc file in the pane: the user's shell and its rc files never run here
+  const SHELL_ENV = { SHELL: '/bin/sh', ENV: '/dev/null' }
+  const saved = Object.fromEntries([...Object.keys(SECRETS), ...Object.keys(SHELL_ENV)].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, SECRETS, SHELL_ENV)
+  const dir = fs.mkdtempSync(path.join(tmp, 'pane-env-'))
+  const sockets = []
+  const paneEnvOf = async (socket, fresh) => {
+    sockets.push(socket)
+    // fresh: the agent server starts the tmux server; else one already runs with the secrets (older server, rotation)
+    if (!fresh) execFileSync('tmux', ['-L', socket, 'new-session', '-d', '-s', 'older', '/bin/sh'], { env: { ...process.env } })
+    const s = await createAgentServer({ port: 0, agentId: 'p', sessionName: 'p', workspace: dir, token: TOKEN, home: dir, ampDir: path.join(dir, 'amp'), tmuxSocket: socket })
+    const url = `http://127.0.0.1:${(await s.listen(0)).port}`
+    try {
+      await fetch(url + '/api/wake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ program: 'none' }) })
+      const out = path.join(dir, `${socket}.env`)
+      for (let i = 0; i < 100 && !fs.existsSync(out); i++) {
+        execFileSync('tmux', ['-L', socket, 'send-keys', '-t', 'p:0.0', '-l', '--', `env > ${out}.tmp && mv ${out}.tmp ${out}`])
+        execFileSync('tmux', ['-L', socket, 'send-keys', '-t', 'p:0.0', 'Enter'])
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const names = fs.readFileSync(out, 'utf8').split('\n').map((l) => l.split('=')[0])
+      const global = execFileSync('tmux', ['-L', socket, 'show-environment', '-g'], { encoding: 'utf8' })
+      return { names, global }
+    } finally { await s.close() }
+  }
+  try {
+    for (const fresh of [true, false]) {
+      const { names, global } = await paneEnvOf(`${SOCKET}-env${fresh ? 'a' : 'b'}`, fresh)
+      for (const name of Object.keys(SECRETS)) {
+        assert.ok(!names.includes(name), `${name} in the pane (fresh server: ${fresh})`)
+        assert.ok(!new RegExp(`^${name}=`, 'm').test(global), `${name} in tmux's global environment (fresh server: ${fresh})`)
+      }
+      assert.ok(names.includes('PATH') && names.includes('HOME'), 'the rest of the environment is there')
+    }
+  } finally {
+    for (const socket of sockets) { try { execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }) } catch {} }
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+  }
 })

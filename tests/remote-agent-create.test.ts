@@ -173,6 +173,7 @@ describe('export and transfer refuse a remote agent (review D)', () => {
 })
 
 describe('wake and hibernate through the API', () => {
+  const listedWake = async (id: string) => ((await core.listAgents()).data as any).agents.find((a: any) => a.id === id)
   it('wakes with the mapped program, records running, hibernates and records stopped', async () => {
     const d = await makeRemote('max-wake')
     fetchMock.mockImplementation(async (url: string, init: any) => {
@@ -190,19 +191,34 @@ describe('wake and hibernate through the API', () => {
     expect(JSON.parse(wakeCall[1].body)).toMatchObject({ program: 'claude', args: [], cwd: '/workspace' })
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('running')
 
+    const shared = await import('@/services/shared-state')
+    const report = { state: 'idle' as const, idleSince: new Date().toISOString(), reportedAt: new Date().toISOString() }
+    shared.remoteStates.set(d.agent.id, report)
     const h = await core.hibernateAgent(d.agent.id, {})
     expect(h.status).toBe(200)
+    // An idle report from before the hibernate must not come back with the wake (a platform suspends on idle, F151)
+    expect(shared.remoteStates.has(d.agent.id)).toBe(false)
+    shared.remoteStates.set(d.agent.id, report)
     expect(fetchMock.mock.calls.some(c => routeOf(c) === 'POST /api/hibernate')).toBe(true)
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('stopped')
+    expect((await listedWake(d.agent.id)).session.status).toBe('offline')
+
+    // Woken again: online at once, not at the next beat of its agent server (Docker simulation, PR #1111)
+    expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).toBe(200)
+    expect((await listedWake(d.agent.id)).session).toMatchObject({ status: 'online', runtime: 'terminal' })
+    expect(shared.remoteStates.has(d.agent.id)).toBe(false)
   })
 
   it('reports an unreachable machine as a failure, never a host tmux fallback', async () => {
     const d = await makeRemote('max-down')
+    const shared = await import('@/services/shared-state')
+    shared.agentActivity.delete(d.agent.id) // no beat: a failed wake must not make it read online
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'))
     const w = await core.wakeAgent(d.agent.id, { startProgram: true })
     expect(w.status).toBe(500)
     expect(JSON.stringify(w.data)).toContain('ECONNREFUSED')
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('error')
+    expect((await listedWake(d.agent.id)).session.status).toBe('offline')
   })
 })
 
@@ -458,5 +474,55 @@ describe('F154: a remote agent gets new tokens without being re-created', () => 
     const again = (await core.rotateRemoteTokens(d.agent.id, {})).data as any
     expect(await beat(now0.remoteTokens.AIMAESTRO_HOST_TOKEN)).toBe(401) // the expired rotation's old pair
     expect(again.remoteTokens.AIMAESTRO_HOST_TOKEN).toBeTruthy()
+  })
+})
+
+describe('F158: deregister takes a remote agent out of service before its machine is suspended', () => {
+  const listed = async (id: string) => ((await core.listAgents()).data as any).agents.find((a: any) => a.id === id)
+
+  it('reads hibernated at once while it still beats, calls nothing on the machine, and a wake puts it back', async () => {
+    const d = await makeRemote('max-dereg')
+    const sessions = await import('@/services/sessions-service')
+    const beat = () => sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${d.remoteTokens.AIMAESTRO_HOST_TOKEN}`)
+    await beat()
+    expect((await listed(d.agent.id)).lifecycle).toBe('running')
+
+    const r = core.deregisterRemoteAgent(d.agent.id)
+    expect(r.status).toBe(200)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('stopped')
+    await beat()
+    const a = await listed(d.agent.id)
+    expect(a.session.status).toBe('offline')
+    expect(a.lifecycle).toBe('hibernated')
+
+    fetchMock.mockImplementation(async (url: string) => {
+      const p = new URL(url).pathname
+      if (p === '/api/status') return json({ session: 'max-dereg', program: 'claude', running: true })
+      if (p === '/api/wake') return json({ started: false, program: 'claude' })
+      return json({}, 404)
+    })
+    const woke = await core.wakeAgent(d.agent.id, { startProgram: true })
+    expect(woke.status).toBe(200)
+    expect((woke.data as any).alreadyRunning).toBe(true)
+    // The program still runs in the resumed machine: no second one is typed
+    expect(fetchMock.mock.calls.some(([u]) => new URL(String(u)).pathname === '/api/wake')).toBe(false)
+    expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('running')
+    expect((await listed(d.agent.id)).lifecycle).toBe('running')
+  })
+
+  it('a wake that fails while deregistered keeps the agent stopped', async () => {
+    const d = await makeRemote('max-dereg-fail')
+    expect(core.deregisterRemoteAgent(d.agent.id).status).toBe(200)
+    fetchMock.mockImplementation(async () => { throw new Error('machine suspended') })
+    expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).not.toBe(200)
+    expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('stopped')
+  })
+
+  it('refuses an agent that is not remote, and an unknown id', () => {
+    const local = core.createNewAgent({ name: 'dereg-local', program: 'claude', taskDescription: 't', workingDirectory: fs.mkdtempSync(path.join(home, 'dereg-')) } as any)
+    expect(local.status, JSON.stringify(local.data)).toBe(201)
+    expect(core.deregisterRemoteAgent((local.data as any).agent.id).status).toBe(400)
+    expect(core.deregisterRemoteAgent('no-such-agent').status).toBe(404)
   })
 })

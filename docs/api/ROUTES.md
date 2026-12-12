@@ -2,7 +2,7 @@
 
 Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are in `openapi.json`. What public and internal mean: [README](README.md).
 
-## Public (271)
+## Public (272)
 
 | Route | What it does |
 |---|---|
@@ -42,6 +42,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `DELETE /api/agents/{id}/chat/reactions` | Remove a reaction from a chat message |
 | `GET /api/agents/{id}/commits` | List the commits and pull requests the agent made |
 | `GET /api/agents/{id}/credential` | Show which account or key the agent uses |
+| `POST /api/agents/{id}/deregister` | Take a remote agent out of service (F158) |
 | `GET /api/agents/{id}/devices` | List the agent's devices |
 | `POST /api/agents/{id}/devices` | Pair a device with the agent |
 | `GET /api/agents/{id}/devices/identity` | Get the agent's key and address for pairing |

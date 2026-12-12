@@ -1,2 +1,0 @@
-- A hard delete now removes the agent's host-wide schedules (they were left with no owner and no route to remove them).
-- An imported or moved agent's default working folder is mapped to the new host, like its working directory.

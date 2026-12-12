@@ -5,7 +5,7 @@ import * as fsSync from 'fs'
 import path from 'path'
 import os from 'os'
 import { getSelfHost, getSelfHostId, isSelf } from './hosts-config-server.mjs'
-import { getAgentBySession, getAgentByName, getAgentByNameAnyHost, getAgentByAlias, getAgentByAliasAnyHost, getAgentByPartialName, getAgent } from './agent-registry'
+import { getAgentBySession, getAgentByName, getAgentByNameAnyHost, getAgentByAlias, getAgentByAliasAnyHost, getAgent } from './agent-registry'
 import { parseSessionName, computeSessionName } from '@/types/agent'
 import type { Agent } from '@/types/agent'
 
@@ -479,7 +479,8 @@ setInterval(() => {
  *
  * Results are cached in-memory for 5 minutes to speed up reply routing.
  *
- * Priority: 1) cache hit, 2) name@host, 3) exact ID match, 4) name on self host, 5) session name, 6) partial match
+ * Priority: 1) cache hit, 2) name@host, 3) exact ID match, 4) name on self host, 5) session name. Never part of a
+ * name: AMP's short address is the whole name (spec 02, B061)
  */
 function resolveAgent(identifier: string): ResolvedAgent | null {
   // Normalize cache key to lowercase since all getAgentBy* functions use case-insensitive matching;
@@ -534,11 +535,6 @@ function resolveAgent(identifier: string): ResolvedAgent | null {
     if (!agent) {
       agent = getAgentByNameAnyHost(agentName)
     }
-  }
-
-  // 5. Try partial match in name's LAST segment (e.g., "crm" matches "23blocks-api-crm")
-  if (!agent) {
-    agent = getAgentByPartialName(identifier)
   }
 
   if (!agent) return null

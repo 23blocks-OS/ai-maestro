@@ -1,0 +1,23 @@
+#!/bin/bash
+# Fake program (no credentials, no network). Records what it was started with: argv, cwd, every env NAME, plain values
+# of the launch variables, and a short sha256 of anything that looks secret (never the value). Then it keeps running
+# (variant A) or exits at once (variant B). The variant comes from ~/sim-variant (A or B), switched without a restart.
+prog=$(basename "$0")
+variant=$(cat "$HOME/sim-variant" 2>/dev/null || echo A)
+node -e '
+const crypto = require("crypto")
+const plain = ["AIM_AGENT_ID","AIM_AGENT_NAME","AMP_DIR","AMP_AGENT_ADDRESS","CLAUDE_CONFIG_DIR","CLAUDECODE","CI","ANTHROPIC_MODEL","TMUX","AIMAESTRO_HOST_URL","AGENT_ID","TMUX_SESSION_NAME","SIM_GEN","CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN"]
+const secret = /TOKEN|KEY|SECRET|PASS/
+const env = {}
+for (const [k, v] of Object.entries(process.env)) {
+  if (secret.test(k)) env[k] = "sha256:" + crypto.createHash("sha256").update(v).digest("hex").slice(0, 12)
+  else if (plain.includes(k)) env[k] = v
+}
+const rec = { at: new Date().toISOString(), program: process.argv[1], variant: process.argv[2], pid: Number(process.argv[3]), cwd: process.cwd(), argv: process.argv.slice(4), env, envNames: Object.keys(process.env).sort() }
+require("fs").appendFileSync("/tmp/sim-out/launches.jsonl", JSON.stringify(rec) + "\n")
+' "$prog" "$variant" "$$" "$@"
+if [ "$variant" = B ]; then
+  echo "Not logged in · Please run /login"
+  exit 1
+fi
+exec -a "$prog" node /opt/sim/fake-program.js "$prog" "$@"

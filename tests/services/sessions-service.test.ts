@@ -46,6 +46,7 @@ const {
       loadAgents: vi.fn().mockReturnValue([]),
       folderOwner: vi.fn().mockReturnValue(null),
       folderTakenMessage: vi.fn((dir: string, owner: { name: string }) => `The folder ${dir} already belongs to agent "${owner.name}".`),
+      nameTakenElsewhere: vi.fn(() => null),
     },
     mockHostsConfig: {
       getHosts: vi.fn().mockReturnValue([{ id: 'test-host', name: 'Test Host', url: 'http://localhost:23000' }]),

@@ -173,6 +173,7 @@ describe('export and transfer refuse a remote agent (review D)', () => {
 })
 
 describe('wake and hibernate through the API', () => {
+  const listedWake = async (id: string) => ((await core.listAgents()).data as any).agents.find((a: any) => a.id === id)
   it('wakes with the mapped program, records running, hibernates and records stopped', async () => {
     const d = await makeRemote('max-wake')
     fetchMock.mockImplementation(async (url: string, init: any) => {
@@ -190,19 +191,113 @@ describe('wake and hibernate through the API', () => {
     expect(JSON.parse(wakeCall[1].body)).toMatchObject({ program: 'claude', args: [], cwd: '/workspace' })
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('running')
 
+    const shared = await import('@/services/shared-state')
+    const report = { state: 'idle' as const, idleSince: new Date().toISOString(), reportedAt: new Date().toISOString() }
+    shared.remoteStates.set(d.agent.id, report)
     const h = await core.hibernateAgent(d.agent.id, {})
     expect(h.status).toBe(200)
+    // An idle report from before the hibernate must not come back with the wake (a platform suspends on idle, F151)
+    expect(shared.remoteStates.has(d.agent.id)).toBe(false)
+    shared.remoteStates.set(d.agent.id, report)
     expect(fetchMock.mock.calls.some(c => routeOf(c) === 'POST /api/hibernate')).toBe(true)
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('stopped')
+    expect((await listedWake(d.agent.id)).session.status).toBe('offline')
+
+    // Woken again: online at once, not at the next beat of its agent server (Docker simulation, PR #1111)
+    expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).toBe(200)
+    expect((await listedWake(d.agent.id)).session).toMatchObject({ status: 'online', runtime: 'terminal' })
+    expect(shared.remoteStates.has(d.agent.id)).toBe(false)
+  })
+
+  it('sends the agent\'s settings by the local rules, continue instead of a conversation id, and no identity or secret (F159)', async () => {
+    const d = await makeRemote('max-settings')
+    reg.updateAgent(d.agent.id, { model: 'opus', permissionMode: 'trustEdits', programArgs: '--chrome --add-dir /data', launchOptions: { continue: true }, credential: { kind: 'oauth-token', secret: 'KEY_NAME' } } as any)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const before = { tel: process.env.AIMAESTRO_TELEMETRY, chan: process.env.AIMAESTRO_CHANNEL_FLAG }
+    process.env.AIMAESTRO_TELEMETRY = 'on'
+    process.env.AIMAESTRO_CHANNEL_FLAG = '--channels plugin:amp@x'
+    try {
+      fetchMock.mockImplementation(async (url: string) => {
+        const p = new URL(url).pathname
+        if (p === '/api/status') return json({ session: null, running: false }) // an agent server older than F159: no features
+        if (p === '/api/wake') return json({ started: true, program: 'claude' })
+        return json({}, 404)
+      })
+      expect((await core.wakeAgent(d.agent.id, { startProgram: true, resumeSessionId: 'abcd-1234' })).status).toBe(200)
+      expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).toBe(200)
+      const bodies = fetchMock.mock.calls.filter(c => routeOf(c) === 'POST /api/wake').map(c => JSON.parse(c[1].body))
+      expect(bodies[0]).toEqual({
+        program: 'claude', cwd: '/workspace', continue: true,
+        args: ['--chrome', '--add-dir', '/data', '--model', 'opus', '--permission-mode', 'acceptEdits'],
+        env: { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1' },
+      })
+      expect(bodies[1]).toEqual(bodies[0])
+      const wire = JSON.stringify(bodies)
+      for (const never of ['abcd-1234', '--resume', 'aim-launch', 'KEY_NAME', 'OTEL', 'AIM_AGENT', 'AMP_DIR', '--channels']) expect(wire).not.toContain(never)
+      // Told once per agent that its agent server lacks the features; the wake still succeeded
+      expect(warn.mock.calls.filter(c => String(c[0]).includes('older than F159'))).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+      for (const [k, v] of [['AIMAESTRO_TELEMETRY', before.tel], ['AIMAESTRO_CHANNEL_FLAG', before.chan]] as const) {
+        if (v === undefined) delete process.env[k]; else process.env[k] = v
+      }
+    }
+  })
+
+  it('merges concurrent wakes of one agent into one call; a later wake calls again; a failed wake clears the entry', async () => {
+    const d = await makeRemote('max-twice')
+    let release!: () => void
+    let fail = false
+    fetchMock.mockImplementation(async (url: string) => {
+      const p = new URL(url).pathname
+      if (p === '/api/status') return json({ session: null, running: false })
+      if (p === '/api/wake') {
+        await new Promise<void>(r => { release = r })
+        return fail ? json({ error: 'boom' }, 500) : json({ started: true, program: 'claude' })
+      }
+      return json({}, 404)
+    })
+    const wakes = () => fetchMock.mock.calls.filter(c => routeOf(c) === 'POST /api/wake').length
+    const settle = async () => { while (wakes() === 0 || !release) await new Promise(r => setTimeout(r, 1)) }
+
+    // Wake pressed twice while the first is slow: one call, the same result for both
+    const first = core.wakeAgent(d.agent.id, { startProgram: true })
+    const second = core.wakeAgent(d.agent.id, { startProgram: true })
+    await settle(); release()
+    const [a, b] = await Promise.all([first, second])
+    expect(a).toBe(b)
+    expect(a.status).toBe(200)
+    expect(wakes()).toBe(1)
+
+    // After it finished: a new call
+    fetchMock.mockClear(); release = undefined as any
+    const later = core.wakeAgent(d.agent.id, { startProgram: true })
+    await settle(); release()
+    expect((await later).status).toBe(200)
+    expect(wakes()).toBe(1)
+
+    // A failed wake does not stay in flight: the next one calls the machine again
+    fetchMock.mockClear(); release = undefined as any; fail = true
+    const failed = core.wakeAgent(d.agent.id, { startProgram: true })
+    await settle(); release()
+    expect((await failed).status).toBe(500)
+    fetchMock.mockClear(); release = undefined as any; fail = false
+    const retry = core.wakeAgent(d.agent.id, { startProgram: true })
+    await settle(); release()
+    expect((await retry).status).toBe(200)
+    expect(wakes()).toBe(1)
   })
 
   it('reports an unreachable machine as a failure, never a host tmux fallback', async () => {
     const d = await makeRemote('max-down')
+    const shared = await import('@/services/shared-state')
+    shared.agentActivity.delete(d.agent.id) // no beat: a failed wake must not make it read online
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'))
     const w = await core.wakeAgent(d.agent.id, { startProgram: true })
     expect(w.status).toBe(500)
     expect(JSON.stringify(w.data)).toContain('ECONNREFUSED')
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('error')
+    expect((await listedWake(d.agent.id)).session.status).toBe('offline')
   })
 })
 
@@ -351,5 +446,162 @@ describe('hard delete', () => {
     expect(tmux.kill).toHaveBeenCalledWith('max-delete')
     expect(fetchMock.mock.calls.some(c => routeOf(c) === 'POST /api/hibernate')).toBe(true)
     expect([...store.keys()].filter(k => k.includes(d.agent.id.toUpperCase().replace(/-/g, '_')))).toHaveLength(0)
+  })
+})
+
+describe('F154: a remote agent gets new tokens without being re-created', () => {
+  const bearerSent = async (agentId: string) => {
+    const { remoteClientFor } = await import('@/lib/remote-agent-client')
+    fetchMock.mockResolvedValueOnce(json({ session: null }))
+    await remoteClientFor(reg.getAgent(agentId)!).status()
+    return (fetchMock.mock.calls.at(-1)![1] as any).headers.Authorization
+  }
+
+  it('the old tokens work until the agent heartbeats with the new host token; then they are deleted', async () => {
+    const d = await makeRemote('rot-a')
+    const sessions = await import('@/services/sessions-service')
+    const beat = async (token: string) => (await sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${token}`)).status
+    const first = d.remoteTokens
+
+    const r = await core.rotateRemoteTokens(d.agent.id, {})
+    expect(r.status, JSON.stringify(r.data)).toBe(200)
+    const next = (r.data as any).remoteTokens
+    expect(next.AGENT_TOKEN).not.toBe(first.AGENT_TOKEN)
+    expect(next.AIMAESTRO_HOST_TOKEN).not.toBe(first.AIMAESTRO_HOST_TOKEN)
+
+    // The agent still runs with the old tokens: the host presents the old one and accepts the old one
+    expect(await bearerSent(d.agent.id)).toBe(`Bearer ${first.AGENT_TOKEN}`)
+    expect(await beat(first.AIMAESTRO_HOST_TOKEN)).toBe(200)
+    expect(await beat('neither')).toBe(401)
+
+    // Restarted with the new ones: the first heartbeat with the new host token ends the rotation
+    expect(await beat(next.AIMAESTRO_HOST_TOKEN)).toBe(200)
+    expect(await bearerSent(d.agent.id)).toBe(`Bearer ${next.AGENT_TOKEN}`)
+    expect(await beat(first.AIMAESTRO_HOST_TOKEN)).toBe(401)
+    expect([...store.keys()].some(k => k.endsWith('_OLD'))).toBe(false)
+    expect((reg.getAgent(d.agent.id)!.deployment.cloud as any).rotation).toBeUndefined()
+  })
+
+  it('a second rotation before the agent picked up the first keeps the tokens the agent has', async () => {
+    const d = await makeRemote('rot-b')
+    await core.rotateRemoteTokens(d.agent.id, {})
+    const again = (await core.rotateRemoteTokens(d.agent.id, {})).data as any
+    expect(await bearerSent(d.agent.id)).toBe(`Bearer ${d.remoteTokens.AGENT_TOKEN}`)
+    const sessions = await import('@/services/sessions-service')
+    expect((await sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${again.remoteTokens.AIMAESTRO_HOST_TOKEN}`)).status).toBe(200)
+  })
+
+  it('past the deadline the old tokens are refused; only a remote agent rotates; hours are checked', async () => {
+    const { pendingRotation } = await import('@/lib/remote-agent-client')
+    const rotation = { since: '2026-12-01T00:00:00Z', until: '2026-12-02T00:00:00Z' }
+    const agent = { deployment: { type: 'cloud', cloud: { provider: 'remote', rotation } } } as any
+    expect(pendingRotation(agent, Date.parse('2026-12-01T12:00:00Z'))).toEqual(rotation)
+    expect(pendingRotation(agent, Date.parse('2026-12-02T00:00:01Z'))).toBeNull()
+
+    const d = await makeRemote('rot-c')
+    expect((await core.rotateRemoteTokens(d.agent.id, { hours: -1 })).status).toBe(400)
+    expect((await core.rotateRemoteTokens(d.agent.id, { hours: 1.5 })).status).toBe(400)
+    expect((await core.rotateRemoteTokens(d.agent.id, { hours: 721 })).status).toBe(400)
+    const local = core.createNewAgent({ name: 'rot-local', program: 'claude', taskDescription: 't', workingDirectory: home } as any)
+    expect((await core.rotateRemoteTokens((local.data as any).agent.id, {})).status).toBe(400)
+    expect((await core.rotateRemoteTokens('no-such-agent', {})).status).toBe(404)
+  })
+
+  it('a hard delete removes the old tokens too', async () => {
+    const d = await makeRemote('rot-d')
+    await core.rotateRemoteTokens(d.agent.id, {})
+    expect([...store.keys()].some(k => k.endsWith('_OLD'))).toBe(true)
+    fetchMock.mockResolvedValue(json({}))
+    await core.deleteAgentById(d.agent.id, true)
+    expect([...store.keys()].filter(k => k.includes(d.agent.id.toUpperCase().replace(/-/g, '_')))).toEqual([])
+  })
+
+  it('a heartbeat before the new host token is written does not end the rotation', async () => {
+    const d = await makeRemote('rot-e')
+    await core.rotateRemoteTokens(d.agent.id, {})
+    const n = d.agent.id.toUpperCase().replace(/-/g, '_')
+    const fresh = store.get(`REMOTE_AGENT_${n}_HOST_TOKEN`)!
+    store.set(`REMOTE_AGENT_${n}_HOST_TOKEN`, d.remoteTokens.AIMAESTRO_HOST_TOKEN) // as between the record and the new value
+    const sessions = await import('@/services/sessions-service')
+    expect((await sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${d.remoteTokens.AIMAESTRO_HOST_TOKEN}`)).status).toBe(200)
+    expect((reg.getAgent(d.agent.id)!.deployment.cloud as any).rotation).toBeTruthy()
+    expect(store.has(`REMOTE_AGENT_${n}_HOST_OLD`)).toBe(true)
+    store.set(`REMOTE_AGENT_${n}_HOST_TOKEN`, fresh)
+  })
+
+  it('two rotations at once: the vault holds the pair the second one gave', async () => {
+    const d = await makeRemote('rot-f')
+    const [a, b] = await Promise.all([core.rotateRemoteTokens(d.agent.id, {}), core.rotateRemoteTokens(d.agent.id, {})])
+    const n = d.agent.id.toUpperCase().replace(/-/g, '_')
+    const last = (b.data as any).remoteTokens
+    expect(store.get(`REMOTE_AGENT_${n}_TOKEN`)).toBe(last.AGENT_TOKEN)
+    expect(store.get(`REMOTE_AGENT_${n}_HOST_TOKEN`)).toBe(last.AIMAESTRO_HOST_TOKEN)
+    expect((a.data as any).remoteTokens.AGENT_TOKEN).not.toBe(last.AGENT_TOKEN)
+    expect(store.get(`REMOTE_AGENT_${n}_TOKEN_OLD`)).toBe(d.remoteTokens.AGENT_TOKEN) // still the agent's
+  })
+
+  it('hours 0 stops the old tokens at once; an expired rotation does not bring them back', async () => {
+    const d = await makeRemote('rot-g')
+    const sessions = await import('@/services/sessions-service')
+    const beat = async (t: string) => (await sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${t}`)).status
+    const now0 = (await core.rotateRemoteTokens(d.agent.id, { hours: 0 })).data as any
+    expect(await beat(d.remoteTokens.AIMAESTRO_HOST_TOKEN)).toBe(401)
+    expect(await beat(now0.remoteTokens.AIMAESTRO_HOST_TOKEN)).toBe(200)
+
+    // A rotation whose deadline passed: rotating again keeps none of the pre-rotation tokens
+    await core.rotateRemoteTokens(d.agent.id, { hours: 1 }, undefined, undefined, Date.now() - 2 * 3_600_000)
+    const again = (await core.rotateRemoteTokens(d.agent.id, {})).data as any
+    expect(await beat(now0.remoteTokens.AIMAESTRO_HOST_TOKEN)).toBe(401) // the expired rotation's old pair
+    expect(again.remoteTokens.AIMAESTRO_HOST_TOKEN).toBeTruthy()
+  })
+})
+
+describe('F158: deregister takes a remote agent out of service before its machine is suspended', () => {
+  const listed = async (id: string) => ((await core.listAgents()).data as any).agents.find((a: any) => a.id === id)
+
+  it('reads hibernated at once while it still beats, calls nothing on the machine, and a wake puts it back', async () => {
+    const d = await makeRemote('max-dereg')
+    const sessions = await import('@/services/sessions-service')
+    const beat = () => sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${d.remoteTokens.AIMAESTRO_HOST_TOKEN}`)
+    await beat()
+    expect((await listed(d.agent.id)).lifecycle).toBe('running')
+
+    const r = core.deregisterRemoteAgent(d.agent.id)
+    expect(r.status).toBe(200)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('stopped')
+    await beat()
+    const a = await listed(d.agent.id)
+    expect(a.session.status).toBe('offline')
+    expect(a.lifecycle).toBe('hibernated')
+
+    fetchMock.mockImplementation(async (url: string) => {
+      const p = new URL(url).pathname
+      if (p === '/api/status') return json({ session: 'max-dereg', program: 'claude', running: true })
+      if (p === '/api/wake') return json({ started: false, program: 'claude' })
+      return json({}, 404)
+    })
+    const woke = await core.wakeAgent(d.agent.id, { startProgram: true })
+    expect(woke.status).toBe(200)
+    expect((woke.data as any).alreadyRunning).toBe(true)
+    // The program still runs in the resumed machine: no second one is typed
+    expect(fetchMock.mock.calls.some(([u]) => new URL(String(u)).pathname === '/api/wake')).toBe(false)
+    expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('running')
+    expect((await listed(d.agent.id)).lifecycle).toBe('running')
+  })
+
+  it('a wake that fails while deregistered keeps the agent stopped', async () => {
+    const d = await makeRemote('max-dereg-fail')
+    expect(core.deregisterRemoteAgent(d.agent.id).status).toBe(200)
+    fetchMock.mockImplementation(async () => { throw new Error('machine suspended') })
+    expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).not.toBe(200)
+    expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('stopped')
+  })
+
+  it('refuses an agent that is not remote, and an unknown id', () => {
+    const local = core.createNewAgent({ name: 'dereg-local', program: 'claude', taskDescription: 't', workingDirectory: fs.mkdtempSync(path.join(home, 'dereg-')) } as any)
+    expect(local.status, JSON.stringify(local.data)).toBe(201)
+    expect(core.deregisterRemoteAgent((local.data as any).agent.id).status).toBe(400)
+    expect(core.deregisterRemoteAgent('no-such-agent').status).toBe(404)
   })
 })

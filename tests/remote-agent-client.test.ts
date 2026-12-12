@@ -67,6 +67,27 @@ describe('remote agent client', () => {
     }
   })
 
+  it('reads at most a cap from the remote machine: Content-Length first, then while it streams (F160)', async () => {
+    const fetch = vi.fn()
+    const client = createRemoteAgentClient({ apiUrl: 'http://10.0.0.5:23000', tokenSecret: NAMES.tokenSecret }, { fetch: fetch as any, getSecret })
+    // Declared too long: refused before reading
+    const big = JSON.stringify({ status: 'idle', pad: 'x'.repeat(300 * 1024) })
+    fetch.mockResolvedValueOnce(new Response(big, { status: 200, headers: { 'Content-Length': String(Buffer.byteLength(big)) } }))
+    await expect(client.chatState()).rejects.toThrow(/sent more than 262144 bytes/)
+    // No length, a stream that goes on past the 8 MB of a from= read: cut off
+    let pulled = 0
+    const endless = new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(1024 * 1024)) } })
+    fetch.mockResolvedValueOnce(new Response(endless, { status: 200, headers: { 'X-File-Size': '1' } }))
+    await expect(client.readTranscriptFrom('.claude/projects/-w/s.jsonl', 0)).rejects.toThrow(/sent more than 8388608 bytes/)
+    expect(pulled).toBeLessThan(12)
+    // Within the cap it reads as before, with the size header
+    fetch.mockResolvedValueOnce(new Response('{"a":1}\n', { status: 200, headers: { 'X-File-Size': '99' } }))
+    const r = await client.readTranscriptFrom('.claude/projects/-w/s.jsonl', 5)
+    expect(r.bytes.toString()).toBe('{"a":1}\n')
+    expect(r.size).toBe(99)
+    expect(fetch.mock.calls[2][0]).toBe('http://10.0.0.5:23000/api/transcripts/file?path=.claude%2Fprojects%2F-w%2Fs.jsonl&from=5')
+  })
+
   it('reads the vault once per client, and clears an input box in one call', async () => {
     getSecret.mockClear()
     const fetch = vi.fn(async () => jsonResponse({ ok: true }))

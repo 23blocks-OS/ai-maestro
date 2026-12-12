@@ -158,6 +158,49 @@ export function deleteSchedule(scheduleId: string): boolean {
   return true
 }
 
+/**
+ * Add an agent's schedules that came from another host (a transfer), for that agent. One whose id is here already,
+ * or whose cron does not parse, is skipped. The next run is computed here; run history stays on the old host.
+ */
+export function addAgentSchedules(agentId: string, agentName: string, schedules: unknown): number {
+  if (!Array.isArray(schedules)) return 0
+  const file = loadFile()
+  const ids = new Set(file.schedules.map(s => s.id))
+  let added = 0
+  for (const s of schedules as Partial<Schedule>[]) {
+    if (typeof s?.id !== 'string' || ids.has(s.id) || typeof s.prompt !== 'string' || typeof s.cronExpression !== 'string') continue
+    const tz = typeof s.timezone === 'string' ? s.timezone : 'UTC'
+    const nextRunAt = calculateNextRun(s.cronExpression, tz)
+    if (!nextRunAt) continue
+    const enabled = s.enabled !== false
+    const now = new Date().toISOString()
+    // The fields createSchedule sets, nothing else from the package
+    file.schedules.push({
+      id: s.id,
+      agentId,
+      agentName,
+      name: typeof s.name === 'string' ? s.name : 'Schedule',
+      description: typeof s.description === 'string' ? s.description : undefined,
+      cronExpression: s.cronExpression,
+      timezone: tz,
+      prompt: s.prompt,
+      enabled,
+      nextRunAt: enabled ? nextRunAt : null,
+      lastRunAt: null,
+      lastStatus: null,
+      consecutiveFailures: 0,
+      maxRetries: typeof s.maxRetries === 'number' ? s.maxRetries : 0,
+      timeoutMs: typeof s.timeoutMs === 'number' ? s.timeoutMs : 300_000,
+      createdAt: typeof s.createdAt === 'string' ? s.createdAt : now,
+      updatedAt: now,
+    })
+    ids.add(s.id)
+    added++
+  }
+  if (added) saveFile(file)
+  return added
+}
+
 export function deleteSchedulesByAgent(agentId: string): number {
   const file = loadFile()
   const before = file.schedules.length

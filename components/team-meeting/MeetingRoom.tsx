@@ -777,7 +777,7 @@ export default function MeetingRoom({ meetingId, teamParam }: MeetingRoomProps) 
             </p>
             <p className="text-xs md:text-sm text-white leading-none">
               {rich(t('Concept by {a} @ {a2}. Coded by Claude'), { a: <a href="https://x.com/jkpelaez" target="_blank" rel="noopener noreferrer" className="hover:text-gray-300 transition-colors">
-                Juan Pelaez
+                Juan Peláez
               </a>, a2: <a href="https://23blocks.com" target="_blank" rel="noopener noreferrer" className="font-semibold text-red-500 hover:text-red-400 transition-colors">
                 23blocks
               </a> })}

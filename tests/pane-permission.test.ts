@@ -31,6 +31,14 @@ describe('parsePermissionMenu (pane scraper)', () => {
     expect(r!.options[3].value).toBe('no') // "No, and tell Claude…"
   })
 
+  it("reads \"Yes, and don't ask again\" as a yes; only a label that starts with a refusal is a no", () => {
+    const pane = ['Bash command', '', '  npm test', '', 'Do you want to proceed?',
+      "❯ 1. Yes", "  2. Yes, and don't ask again for npm test commands in /workspace",
+      '  3. No, and tell Claude what to do differently (esc)', '', 'Esc to cancel · Tab to amend'].join('\n')
+    const r = parsePermissionMenu(pane)
+    expect(r!.options.map((o: any) => o.value)).toEqual(['yes', 'yes', 'no'])
+  })
+
   it('still parses a small 2-option menu', () => {
     const t = ['Do you want to proceed?', '❯ 1. Yes', '  2. No, tell Claude what to do differently'].join('\n')
     const r = parsePermissionMenu(t)

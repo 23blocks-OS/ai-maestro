@@ -12,7 +12,7 @@ const { home } = vi.hoisted(() => {
 })
 
 import { getSelfHostId } from '@/lib/hosts-config'
-import { exportAgentZip, importAgent } from '@/services/agents-transfer-service'
+import { exportAgentZip, importAgent, removeExport } from '@/services/agents-transfer-service'
 
 const agents = path.join(home, '.aimaestro', 'agents')
 const canvas = (id: string, ...p: string[]) => path.join(agents, id, 'canvas', ...p)
@@ -34,7 +34,10 @@ const pages = (id: string) => (fs.readdirSync(canvas(id), { recursive: true, wit
 async function exported(): Promise<Buffer> {
   const r = await exportAgentZip(ID)
   expect(r.status).toBe(200)
-  return (r.data as { buffer: Buffer }).buffer
+  const { filePath } = r.data as { filePath: string }
+  const zip = fs.readFileSync(filePath)
+  removeExport(filePath)
+  return zip
 }
 async function craft(fill: (a: archiver.Archiver) => void): Promise<Buffer> {
   const a = archiver('zip')

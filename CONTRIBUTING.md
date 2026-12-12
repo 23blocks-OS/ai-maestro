@@ -192,6 +192,24 @@ agents-web/
 - Features outside the roadmap
 - Breaking changes
 
+## Reviewers Wanted
+
+### Translations
+
+The dashboard is in English and Spanish. Japanese and Korean are drafts. We need native speakers to read them.
+
+1. Open the file for your language: `lib/i18n/es.json`, `lib/i18n/ja.json` or `lib/i18n/ko.json`. Each line is the English text, then its translation.
+2. Change only the translation (the text on the right). Keep each `{placeholder}` as it is.
+3. To see your change, run `yarn dev` and pick the language in Settings > Language.
+4. Run `npx vitest run tests/i18n.test.ts`. It finds a lost `{placeholder}` or a missing text.
+5. Open a pull request. Say which language you read and how much of it.
+
+Not ready for a pull request? Open an issue with the English text and a better translation. The rules (what stays English, the Spanish style) are in [docs/SPEC-LANGUAGES.md](./docs/SPEC-LANGUAGES.md).
+
+### Pull requests
+
+Code review helps too. Read an [open pull request](https://github.com/23blocks-OS/ai-maestro/pulls), try it if you can, and leave a comment: a bug, a missing test, or a question.
+
 ## Testing
 
 There is an automated suite (vitest, about 100 files in `tests/`). CI runs it, plus lint and the installer tests, on every push and pull request. Before you open a PR:

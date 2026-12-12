@@ -91,14 +91,14 @@ export function snapshotAge(snapshot: Pick<StatusSnapshot, 'asOf'> & { lastTurnA
   return { visible: true, label: age >= LIVE_MS ? `last turn ${formatDuration(age)} ago` : null }
 }
 
-/** The primary AMP address of an agent as the registry stores it, or null */
+/** The primary AMP address of an agent: its registration's address, else the first stored one (B061: the stored list is read-only) */
 export function primaryAmpAddress(agent: {
   tools?: { amp?: { addresses?: Array<{ address: string; primary?: boolean }> } } | null
   metadata?: { amp?: { address?: string } } | null
 } | null | undefined): string | null {
+  if (agent?.metadata?.amp?.address) return agent.metadata.amp.address
   const list = agent?.tools?.amp?.addresses
-  if (list && list.length > 0) return (list.find(a => a.primary) || list[0]).address || null
-  return agent?.metadata?.amp?.address || null
+  return list && list.length > 0 ? (list.find(a => a.primary) || list[0]).address || null : null
 }
 
 /** "acceptEdits" -> "accept edits", "bypassPermissions" -> "bypass permissions", "default" -> "default" */

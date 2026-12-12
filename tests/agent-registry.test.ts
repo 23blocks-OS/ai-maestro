@@ -112,6 +112,7 @@ import {
   getAgentByName,
   createAgent,
   updateAgent,
+  nameTakenElsewhere,
   deleteAgent,
   linkSession,
   unlinkSession,
@@ -1135,13 +1136,30 @@ describe('checkMeshAgentExists', () => {
     expect(f).not.toHaveBeenCalled()
   })
 
-  it('matches a session name and the last segment of a name in the copy, like the peer would', async () => {
+  it('matches a session name, never the last part of a name (B061: AMP short addresses are whole names)', async () => {
     peerAgents.set('mac-mini', { items: { r1: { id: 'r1', name: 'website', hostId: 'mac-mini' }, r2: { id: 'r2', name: '23blocks-api-crm', hostId: 'mac-mini' } }, seq: 1, okAt: 1, connected: true })
     const f = vi.fn(); vi.stubGlobal('fetch', f)
     expect((await checkMeshAgentExists('website_1')).agent?.id).toBe('r1')
-    expect((await checkMeshAgentExists('crm')).agent?.id).toBe('r2')
+    expect((await checkMeshAgentExists('crm')).exists).toBe(false)
+    expect((await checkMeshAgentExists('23blocks-api-crm')).agent?.id).toBe('r2')
     expect((await checkMeshAgentExists('r2')).agent?.id).toBe('r2')
     expect(f).not.toHaveBeenCalled()
+  })
+
+  it('never the last part of a local name either', async () => {
+    createAgent(makeCreateRequest({ name: '23blocks-api-rag' }))
+    vi.stubGlobal('fetch', vi.fn())
+    expect((await checkMeshAgentExists('rag')).exists).toBe(false)
+    expect((await checkMeshAgentExists('23blocks-api-rag')).exists).toBe(true)
+  })
+
+  it('a pending agent here does not hide an approved one elsewhere, and answers when it is the only one', async () => {
+    const here = createAgent(makeCreateRequest({ name: 'lola' }))
+    updateAgent(here.id, { registrationStatus: 'pending' } as any)
+    vi.stubGlobal('fetch', vi.fn())
+    expect(await checkMeshAgentExists('lola')).toMatchObject({ exists: true, agent: { id: here.id } })
+    peerAgents.set('mac-mini', { items: { r1: { id: 'r1', name: 'lola', hostId: 'mac-mini' } }, seq: 1, okAt: 1, connected: true })
+    expect(await checkMeshAgentExists('lola')).toMatchObject({ exists: true, host: 'mac-mini', agent: { id: 'r1' } })
   })
 
   it('a miss on a connected peer asks nobody: its list is complete', async () => {
@@ -1160,5 +1178,25 @@ describe('checkMeshAgentExists', () => {
     const r = await checkMeshAgentExists('dahlia')
     expect(r.exists).toBe(false)
     expect(f).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('nameTakenElsewhere (B061 rule 4)', () => {
+  const entry = (id: string, name: string, home: string, deleted = false) => ({ type: 'agent', id, fields: { name: { value: name }, home: { value: home }, deleted: { value: deleted } } })
+  afterEach(() => { ;(globalThis as any).__aimDirectory = {} })
+
+  it('names the other computer that has the name; this computer and deleted agents do not count', () => {
+    ;(globalThis as any).__aimDirectory = { a: entry('1', 'lola', 'test-host'), b: entry('2', 'crm', 'mac-mini'), c: entry('3', 'old', 'mac-mini', true), d: null }
+    expect(nameTakenElsewhere('CRM')).toBe('mac-mini')
+    expect(nameTakenElsewhere('lola')).toBeNull()
+    expect(nameTakenElsewhere('old')).toBeNull()
+    expect(nameTakenElsewhere('nobody')).toBeNull()
+    expect(nameTakenElsewhere(undefined)).toBeNull()
+  })
+
+  it('the same agent listed on another computer is a move, not a second agent', () => {
+    ;(globalThis as any).__aimDirectory = { b: entry('2', 'crm', 'mac-mini') }
+    expect(nameTakenElsewhere('crm', '2')).toBeNull()
+    expect(nameTakenElsewhere('crm', '9')).toBe('mac-mini')
   })
 })

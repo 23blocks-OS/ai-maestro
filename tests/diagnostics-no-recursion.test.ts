@@ -104,6 +104,8 @@ describe('shared-folders check (#758)', () => {
     const a = (name: string, workingDirectory: string, extra = {}) => ({ id: name, name, workingDirectory, hostId: 'self', ...extra }) as any
     expect(checkSharedFolders([a('x', '/r'), a('y', '/r/sub')]).status).toBe('pass')
     expect(checkSharedFolders([a('x', '/r'), a('y', '/r', { hostId: 'mac-mini' }), a('z', '/r', { deletedAt: '2026-01-01' })]).status).toBe('pass')
+    const remote = { deployment: { type: 'cloud', cloud: { provider: 'remote' } } }
+    expect(checkSharedFolders([a('gm', '/workspace', remote), a('sales', '/workspace', remote), a('x', '/r')]).status).toBe('pass')
     const r = checkSharedFolders([a('x', '/r'), a('y', '/r/')])
     expect(r.status).toBe('warn')
     expect(r.details).toEqual({ shared: [{ folder: '/r', agents: ['x', 'y'] }] })

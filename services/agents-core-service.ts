@@ -70,6 +70,8 @@ import {
   trustProjectDirectory,
   folderOwner,
   setRemoteCloudStatus,
+  setRemoteRotation,
+  nameTakenElsewhere,
 } from '@/lib/agent-registry'
 import { resolveAgentIdentifier } from '@/lib/messageQueue'
 import { getHosts, getPeerHosts, getSelfHost, getSelfHostId, isSelf, updateHostRaw } from '@/lib/hosts-config'
@@ -79,12 +81,13 @@ import { askPeer } from '@/lib/peer-fallback'
 import { persistSession, unpersistSession } from '@/lib/session-persistence'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
 import { initializeAllAgents, getStartupStatus } from '@/lib/agent-startup'
-import { sessionActivity, agentActivity, peerAgents, peerActivity, remoteStateOf } from '@/services/shared-state'
+import { sessionActivity, agentActivity, peerAgents, peerActivity, remoteStateOf, remoteStates } from '@/services/shared-state'
 import { runtimeOf, liveRuntime, lifecycleOf, canStart, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId, liveClaudeSessions, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
 import { stopStreamSessions, streamClients } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
 import { resolveProgramCommand, isNoProgram, type ResolvedProgram } from '@/lib/program-command'
-import { buildLaunchCommand } from '@/lib/launch-command'
+import { buildLaunchCommand, launchParts, REMOTE_WAKE_ENV } from '@/lib/launch-command'
+import { matchProgramName } from '@/lib/program-names'
 import { rememberLaunchChoice } from '@/lib/launch-choice'
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
 import {
@@ -96,7 +99,7 @@ import {
   stopContainer,
   tmuxHasSessionInContainer,
 } from '@/lib/container-utils'
-import { isRemoteAgent, remoteClientFor, remoteProgramName, remoteSessionExists, remoteTokenNames, ampPublicKeyProblem, newRemoteToken, validateRemoteDeployment, REMOTE_PROVIDER, type RemoteAgentClient } from '@/lib/remote-agent-client'
+import { isRemoteAgent, remoteClientFor, remoteProgramName, remoteSessionExists, remoteTokenNames, previousTokenNames, pendingRotation, ampPublicKeyProblem, newRemoteToken, validateRemoteDeployment, REMOTE_PROVIDER, ROTATION_DEFAULT_HOURS, ROTATION_MAX_HOURS, type RemoteAgentClient } from '@/lib/remote-agent-client'
 import type { Host } from '@/types/host'
 import { shouldLogChange } from '@/lib/log-on-change'
 import { resolveWorkingDirectory } from '@/lib/working-directory'
@@ -105,7 +108,7 @@ import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { raisesMode } from '@/lib/freedom'
 import { withoutAmp } from '@/lib/request-metadata'
-import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict } from '@/services/service-errors'
+import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict, nameTakenOn } from '@/services/service-errors'
 import { parseCredential, settingsWarnings, describeCredential, credentialCheck, forgetCredentialSeen, grantedNames, credentialLauncherPath } from '@/lib/agent-credential'
 import { loginFor } from '@/lib/claude-login'
 import { wakesHeldSince } from '@/lib/wake-queue'
@@ -258,6 +261,31 @@ export interface WakeAgentParams {
   resumeSessionId?: string
   /** The tool's declared launch choices for this wake (lib/launch-options). Validated on the server; unknown or invalid ones are dropped. */
   launchOptions?: Record<string, string | boolean>
+}
+
+/** Agents already told (once) that their agent server lacks F159's wake features */
+const remoteWakeFeaturesWarned = new Set<string>()
+
+/**
+ * What a remote wake sends besides the program (F159): the agent's settings by the local rules (lib/launch-command),
+ * without this host's credential launcher, telemetry prefix or channel flag. "Continue the last conversation" goes
+ * as `continue`, never a conversation id: the conversations are the machine's. Identity is the agent server's own.
+ */
+export function remoteWakeSettings(
+  agent: Pick<Agent, 'name' | 'alias' | 'programArgs' | 'model' | 'permissionMode' | 'launchOptions'>,
+  program: string,
+  params: Pick<WakeAgentParams, 'permissionMode' | 'launchOptions' | 'resumeSessionId'>,
+): { args: string[]; env?: Record<string, string>; continue?: true } {
+  if (program === 'none') return { args: [] }
+  const kind = matchProgramName(program)?.kind ?? null
+  const launchOptions = params.launchOptions ?? agent.launchOptions
+  const parts = launchParts({
+    command: program, kind, agentName: agent.name || agent.alias || '', programArgs: agent.programArgs, model: agent.model,
+    permissionMode: params.permissionMode || agent.permissionMode, launchOptions, shell: 'posix', remote: true,
+  })
+  const env = Object.fromEntries(Object.entries(parts.env).filter(([k]) => (REMOTE_WAKE_ENV as readonly string[]).includes(k)))
+  const cont = kind === 'claude' && (!!params.resumeSessionId || (launchOptions as Record<string, unknown> | undefined)?.continue === true)
+  return { args: parts.argv.slice(1), ...(Object.keys(env).length > 0 && { env }), ...(cont && { continue: true as const }) }
 }
 
 export interface HibernateAgentParams {
@@ -1059,7 +1087,7 @@ export async function listAgents(): Promise<ServiceResult<{
 
       const room = meetingOf(agent.id)
       if (room) updatedAgent.inMeeting = room
-      const remoteState = isRemoteAgent(agent) ? remoteStateOf(agent.id) : undefined
+      const remoteState = isRemoteAgent(agent) ? remoteStateOf(agent.id, agent) : undefined
       if (remoteState) updatedAgent.remoteState = remoteState
       const heldSince = wakesHeldSince(agent.id)
       if (heldSince) updatedAgent.messagesHeldSince = heldSince
@@ -1185,6 +1213,9 @@ export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): 
     }
     const badType = typeProblem(body.type, body.brain, installedBases())
     if (badType) return invalidRequest(badType)
+    // A name is unique across the computers (B061 rule 4); a record for another computer's agent is its own
+    const takenOn = !body.hostId || isSelf(body.hostId) ? nameTakenElsewhere(body.name) : null
+    if (takenOn) return nameTakenOn(body.name!, takenOn, n => !nameTakenElsewhere(n))
     const party = agentParty({ name: body.name, hostId: body.hostId })
     const refused = governanceCheck('agent.create', party, caller)
       || (grantedNames(null, body.credential).length ? governanceCheck('secret.grant', party, caller) : null)
@@ -1258,6 +1289,9 @@ export async function createRemoteAgent(
   }
   const badType = typeProblem(dry.type, dry.brain, installedBases())
   if (badType) return invalidRequest(badType)
+  // A name is unique across the computers (B061 rule 4)
+  const takenOn = nameTakenElsewhere(body.name)
+  if (takenOn) return nameTakenOn(body.name!, takenOn, n => !nameTakenElsewhere(n))
   const party = agentParty({ name: body.name, hostId: body.hostId })
   // Creating it writes two vault entries: the same gate as naming one (lib/agent-credential.ts)
   const refused = governanceCheck('agent.create', party, caller) || governanceCheck('secret.grant', party, caller)
@@ -1316,6 +1350,115 @@ export async function createRemoteAgent(
     await undo()
     return operationFailed('register the remote agent with AMP', (error as Error).message)
   }
+}
+
+/**
+ * The platform takes a remote agent out of service before it suspends the agent's machine (F158): its stored state
+ * becomes 'stopped', so it reads hibernated at once, with Wake. Nothing on the machine is touched or called; a wake
+ * puts it back in service.
+ */
+export function deregisterRemoteAgent(id: string): ServiceResult<{ agentId: string; status: 'stopped' }> {
+  const agent = getAgent(id)
+  if (!agent) return notFound('Agent', id)
+  if (!isRemoteAgent(agent)) return invalidRequest('Only a remote agent can be deregistered')
+  setRemoteCloudStatus(agent.id, 'stopped')
+  return { data: { agentId: agent.id, status: 'stopped' }, status: 200 }
+}
+
+// ---------------------------------------------------------------------------
+// POST /api/agents/[id]/rotate-tokens -- new tokens for a remote agent (F154)
+// ---------------------------------------------------------------------------
+
+type RotationVault = RemoteVault & { getSecret: (name: string) => Promise<string | null> }
+
+// One rotation step at a time per agent: a rotation and the heartbeat that ends one never interleave
+const rotationLocks = new Map<string, Promise<unknown>>()
+function withRotationLock<T>(agentId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = rotationLocks.get(agentId) ?? Promise.resolve()
+  const run = prev.catch(() => {}).then(fn)
+  const tail = run.catch(() => {})
+  rotationLocks.set(agentId, tail)
+  tail.then(() => { if (rotationLocks.get(agentId) === tail) rotationLocks.delete(agentId) })
+  return run
+}
+
+/**
+ * New tokens for a remote agent, given ONCE (as create gives them), without re-creating it. The agent keeps working
+ * with the tokens it has: until it heartbeats with the new host token (whoever runs its machine placed both new
+ * tokens and restarted it), or until the deadline, this host presents the old agent token and accepts the old host
+ * token too. Then the old ones are deleted (finishRemoteRotation). A second rotation before the agent picked up the
+ * first replaces the new tokens and keeps the old ones, which are still the agent's. `hours: 0` is a rotation after
+ * a leak: the old tokens stop at once, and the agent works again when it has the new ones.
+ */
+export function rotateRemoteTokens(
+  id: string, body: { hours?: unknown } | null | undefined, caller?: PolicyParty, vault?: RotationVault, now = Date.now()
+): Promise<ServiceResult<{ remoteTokens: { AGENT_TOKEN: string; AIMAESTRO_HOST_TOKEN: string }; until: string }>> {
+  const agent = getAgent(id)
+  if (!agent) return Promise.resolve(notFound('Agent', id))
+  if (!isRemoteAgent(agent)) return Promise.resolve(invalidRequest('Only a remote agent has tokens to rotate'))
+  const refused = governanceCheck('secret.grant', agentParty(agent), caller)
+  if (refused) return Promise.resolve(policyDeniedResult(refused))
+  const hours = body?.hours === undefined ? ROTATION_DEFAULT_HOURS : Number(body.hours)
+  if (!Number.isInteger(hours) || hours < 0 || hours > ROTATION_MAX_HOURS) return Promise.resolve(invalidField('hours', `a whole number of hours from 0 to ${ROTATION_MAX_HOURS}`))
+  return withRotationLock(agent.id, () => rotateLocked(agent.id, hours, vault, now))
+}
+
+async function rotateLocked(
+  agentId: string, hours: number, vault: RotationVault | undefined, now: number
+): Promise<ServiceResult<{ remoteTokens: { AGENT_TOKEN: string; AIMAESTRO_HOST_TOKEN: string }; until: string }>> {
+  const agent = getAgent(agentId)
+  if (!agent || !isRemoteAgent(agent)) return notFound('Agent', agentId)
+  const v: RotationVault = vault ?? (await import('@/lib/secret-vault.mjs'))
+  const names = remoteTokenNames(agent.id)
+  const old = previousTokenNames(agent.id)
+  const [token, hostToken] = await Promise.all([v.getSecret(names.tokenSecret), v.getSecret(names.hostTokenSecret)])
+  if (!token || !hostToken) return operationFailed('rotate the remote agent tokens', 'the vault has no current tokens for this agent')
+  // A pending rotation keeps the old tokens: they are still the agent's. One past its deadline is over
+  const keepOld = !!pendingRotation(agent) && hours > 0
+  const agentToken = newRemoteToken()
+  const newHostToken = newRemoteToken()
+  const until = new Date(now + hours * 3_600_000).toISOString()
+  try {
+    if (hours === 0) {
+      setRemoteRotation(agent.id, null)
+      for (const n of [old.tokenSecret, old.hostTokenSecret]) await v.deleteSecret(n).catch(() => {})
+    } else {
+      if (!keepOld) {
+        await v.setSecret(old.tokenSecret, token)
+        await v.setSecret(old.hostTokenSecret, hostToken)
+      }
+      // The record before the new values: from here the host presents the old token
+      setRemoteRotation(agent.id, { since: new Date(now).toISOString(), until })
+    }
+    await v.setSecret(names.hostTokenSecret, newHostToken)
+    await v.setSecret(names.tokenSecret, agentToken)
+  } catch (err) {
+    // Never half a pair: the values in force before this call come back
+    await v.setSecret(names.tokenSecret, token).catch(() => {})
+    await v.setSecret(names.hostTokenSecret, hostToken).catch(() => {})
+    if (!keepOld) {
+      setRemoteRotation(agent.id, null)
+      for (const n of [old.tokenSecret, old.hostTokenSecret]) await v.deleteSecret(n).catch(() => {})
+    }
+    return operationFailed('rotate the remote agent tokens', (err as Error).message)
+  }
+  console.log(`[Remote agent] tokens of ${agent.name || agent.id} rotated; ${hours ? `the old ones work until ${until} or until the agent uses the new ones` : 'the old ones stopped now'}`)
+  return { data: { remoteTokens: { AGENT_TOKEN: agentToken, AIMAESTRO_HOST_TOKEN: newHostToken }, until }, status: 200, headers: { 'Cache-Control': 'no-store' } }
+}
+
+/** A rotation ends (the agent uses its new tokens, or the deadline passed): its old tokens and record go (F154) */
+export function finishRemoteRotation(agentId: string, since: string, vault?: RemoteVault): Promise<void> {
+  return withRotationLock(agentId, async () => {
+    const agent = getAgent(agentId)
+    const rotation = (agent?.deployment?.cloud as { rotation?: { since?: string } } | undefined)?.rotation
+    // Only the rotation the caller saw: a newer one started since then is not ended by an older heartbeat
+    if (!agent || !rotation || rotation.since !== since) return
+    setRemoteRotation(agent.id, null)
+    const v: RemoteVault = vault ?? (await import('@/lib/secret-vault.mjs'))
+    const old = previousTokenNames(agent.id)
+    for (const n of [old.tokenSecret, old.hostTokenSecret]) await v.deleteSecret(n).catch(() => {})
+    console.log(`[Remote agent] ${agent.name || agent.id}: the rotation ended; the old tokens are deleted`)
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -1449,6 +1592,12 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
     // The mode and its switch time decide what may resume a conversation: only the mode switch sets them
     // The same goes for who a member is: registration and approval set those
     const { runtimeMode: _mode, runtimeSwitchedAt: _switched, lastRuntime: _last, registrationStatus: _status, kind: _kind, deviceNetworks: _networks, ...patch } = body as UpdateAgentRequest
+    // updateAgent renames from name, or from the older alias field
+    const newName = typeof patch.name === 'string' ? patch.name : typeof patch.alias === 'string' ? patch.alias : undefined
+    if (newName && newName.toLowerCase() !== (existing.name || existing.alias || '').toLowerCase()) {
+      const takenOn = nameTakenElsewhere(newName, id)
+      if (takenOn) return nameTakenOn(newName, takenOn, n => !nameTakenElsewhere(n))
+    }
     const agent = updateAgent(id, patch)
     if (!agent) {
       return notFound('Agent', id)
@@ -1464,6 +1613,19 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
 // ---------------------------------------------------------------------------
 // DELETE /api/agents/[id] -- delete agent (soft or hard)
 // ---------------------------------------------------------------------------
+
+/**
+ * Stop and unload an agent's in-memory Agent (lib/agent.ts: its subconscious and database) once it is gone from
+ * this host: deleted or moved. Loaded lazily: lib/agent opens CozoDB.
+ */
+export async function unloadAgent(id: string): Promise<void> {
+  try {
+    const { agentRegistry } = await import('@/lib/agent')
+    await agentRegistry.shutdownAgent(id)
+  } catch (err) {
+    console.warn(`[Agent] ${id} could not be unloaded: ${(err as Error).message}`)
+  }
+}
 
 export async function deleteAgentById(id: string, hard: boolean, caller?: PolicyParty): Promise<ServiceResult<{ success: boolean; hard: boolean }>> {
   try {
@@ -1495,7 +1657,9 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
       try {
         const vault = await import('@/lib/secret-vault.mjs')
         const names = remoteTokenNames(agent.id)
-        for (const n of [names.tokenSecret, names.hostTokenSecret]) {
+        const old = previousTokenNames(agent.id)
+        // With the old ones of a rotation the agent never picked up (a missing entry is not an error)
+        for (const n of [names.tokenSecret, names.hostTokenSecret, old.tokenSecret, old.hostTokenSecret]) {
           await vault.deleteSecret(n).catch((err: Error) => console.warn(`[Delete] vault entry ${n} not removed: ${err.message}`))
         }
       } catch (err) {
@@ -1527,6 +1691,11 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
     const success = deleteAgent(id, hard)
     if (!success) {
       return notFound('Agent', id)
+    }
+    await unloadAgent(id)
+    // A hard-deleted agent's host-wide schedules have no owner and no route left to remove them
+    if (hard) {
+      try { (await import('@/lib/schedule-registry')).deleteSchedulesByAgent(id) } catch (err) { console.warn(`[Delete] schedules of ${id} not removed: ${(err as Error).message}`) }
     }
 
     return { data: { success: true, hard }, status: 200 }
@@ -2137,11 +2306,27 @@ export async function unlinkOrDeleteAgentSession(
 
 type WakeResult = Awaited<ReturnType<typeof wakeAgentUnlocked>>
 
+// Wakes in flight per agent: Wake pressed twice on a phone shares the first run instead of typing the start line twice
+const wakesInFlight = new Map<string, { key: string; promise: Promise<WakeResult> }>()
+
+/** Wake an agent; a wake of the same agent with the same params while one runs gets that run's result. */
+export async function wakeAgent(agentId: string, params: WakeAgentParams): Promise<WakeResult> {
+  const key = JSON.stringify(params)
+  for (let pending = wakesInFlight.get(agentId); pending; pending = wakesInFlight.get(agentId)) {
+    if (pending.key === key) return pending.promise
+    // Other program or settings: wait for the running wake, then run, so this wake's choice is not lost
+    await pending.promise.catch(() => {})
+  }
+  const promise = wakeAgentLocked(agentId, params).finally(() => wakesInFlight.delete(agentId))
+  wakesInFlight.set(agentId, { key, promise })
+  return promise
+}
+
 /**
  * Wake an agent in its terminal. Holds the agent's start lock (lib/agent-runtime-kind) so a streaming
  * session cannot start in the same instant: terminal and streaming never run at the same time.
  */
-export async function wakeAgent(agentId: string, params: WakeAgentParams): Promise<WakeResult> {
+async function wakeAgentLocked(agentId: string, params: WakeAgentParams): Promise<WakeResult> {
   if (!claimStart(agentId)) return runtimeConflict('This agent is being started right now; try again in a moment')
   try {
     const result = await wakeAgentUnlocked(agentId, params)
@@ -2239,6 +2424,8 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
           console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent already running`)
           updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory)
           setRemoteCloudStatus(agentId, 'running')
+          agentActivity.set(agentId, Date.now())  // the machine answered: online now, not at its next beat (hibernate deleted it)
+          remoteStates.delete(agentId) // a report from before the hibernate says nothing now; the next beat brings one
           return {
             data: {
               success: true, agentId, name: agentName, sessionName, sessionIndex, workingDirectory,
@@ -2248,10 +2435,16 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
             status: 200,
           }
         }
-        const started = await client.wake({ program, args: [], ...(agent.workingDirectory ? { cwd: agent.workingDirectory } : {}) })
+        if (program !== 'none' && !(['wake-env', 'wake-identity'].every(f => state.features?.includes(f))) && !remoteWakeFeaturesWarned.has(agentId)) {
+          remoteWakeFeaturesWarned.add(agentId)
+          console.warn(`[Wake] ${agentName} (${agentId}): its agent server is older than F159; the program starts with its arguments but without its switches, "continue" or its identity`)
+        }
+        const started = await client.wake({ program, ...remoteWakeSettings(agent, program, params), ...(agent.workingDirectory ? { cwd: agent.workingDirectory } : {}) })
         console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent woken (program ${started.program || program})`)
         updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory, true)
         setRemoteCloudStatus(agentId, 'running')
+        agentActivity.set(agentId, Date.now())
+        remoteStates.delete(agentId)
         if (agent.hooks?.['on-wake'] && program !== 'none') {
           const hookVars: Record<string, string> = { projectDirectory: params.projectDirectory || workingDirectory, agentName }
           const meshPrimer = loadMeshPrimer(agent)
@@ -2276,7 +2469,8 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
         }
       } catch (err) {
         console.error(`[Wake] Remote agent ${agentName} (${agentId}) could not be woken: ${(err as Error).message}`)
-        setRemoteCloudStatus(agentId, 'error')
+        // A deregistered (suspended) machine stays out of service: 'error' would let its next beat read it running (F158)
+        if (agent.deployment?.cloud?.status !== 'stopped') setRemoteCloudStatus(agentId, 'error')
         return operationFailed(`wake remote agent ${agentName}`, (err as Error).message)
       }
     }
@@ -2680,6 +2874,7 @@ export async function hibernateAgent(agentId: string, params: HibernateAgentPara
         updateAgentSessionInRegistry(agentId, sessionIndex, 'offline')
         setRemoteCloudStatus(agentId, 'stopped')
         agentActivity.delete(agentId)
+        remoteStates.delete(agentId) // its idle report must not outlive it (a platform suspends on idle, F151)
         return {
           data: {
             success: true, agentId, name: agentName, sessionName, sessionIndex, hibernated: true,

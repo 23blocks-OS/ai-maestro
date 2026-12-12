@@ -799,8 +799,12 @@ export class AgentSubconscious {
       const statusDir = path.join(os.homedir(), '.aimaestro', 'agents', this.agentId)
       const statusPath = path.join(statusDir, 'status.json')
 
-      // Ensure directory exists
       if (!fs.existsSync(statusDir)) {
+        // An agent that left this host (moved, hard-deleted) gets no folder back: its subconscious stops here
+        if (!getAgentFromRegistry(this.agentId, true)) {
+          if (this.isRunning) this.stop()
+          return
+        }
         fs.mkdirSync(statusDir, { recursive: true })
       }
 

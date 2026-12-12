@@ -89,7 +89,7 @@ export function parsePermissionMenu(paneText) {
     byKey.set(o.key, {
       key: o.key,
       label,
-      value: /^no\b|decline|cancel|don'?t/i.test(label) ? 'no' : 'yes',
+      value: /^(no|decline|cancel|don'?t)\b/i.test(label) ? 'no' : 'yes', // only a label that STARTS with a refusal: "Yes, and don't ask again" is a yes
     })
   }
   const options = Array.from(byKey.values()).sort((a, b) => Number(a.key) - Number(b.key))

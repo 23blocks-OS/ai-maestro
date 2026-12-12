@@ -558,15 +558,16 @@ export async function extractConversationMetadata(jsonlPath: string, projectPath
 // ============================================================================
 // STREAMING LINE COUNTER (avoids loading entire file into memory)
 // ============================================================================
-function countFileLines(filePath: string): number {
+/** Async reads: a run after a restart counts every conversation, and sync reads froze the server for most of a minute */
+export async function countFileLines(filePath: string): Promise<number> {
   const buffer = Buffer.alloc(64 * 1024) // 64KB read buffer
-  const fd = fs.openSync(filePath, 'r')
+  const fh = await fs.promises.open(filePath, 'r')
   let count = 0
   let bytesRead: number
   let leftover = ''
 
   try {
-    while ((bytesRead = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+    while ((bytesRead = (await fh.read(buffer, 0, buffer.length, null)).bytesRead) > 0) {
       const chunk = leftover + buffer.toString('utf-8', 0, bytesRead)
       const lines = chunk.split('\n')
       leftover = lines.pop() || ''
@@ -576,7 +577,7 @@ function countFileLines(filePath: string): number {
     }
     if (leftover.trim()) count++
   } finally {
-    fs.closeSync(fd)
+    await fh.close()
   }
   return count
 }
@@ -956,11 +957,14 @@ async function runIndexDeltaPinned(
       }
 
       // File changed or never indexed — read once and count lines
-      const currentLineCount = countFileLines(conv.jsonl_file)
+      const currentLineCount = await countFileLines(conv.jsonl_file)
       const delta = currentLineCount - conv.last_indexed_message_count
 
       if (delta > 0) {
         conversationsNeedingIndex.push({ ...conv, currentLineCount })
+      } else if (conv.last_indexed_message_count > 0) {
+        // Nothing new: remember its size, or every later run (the cache starts empty) counts it again
+        updateFileSizeCache(conv.jsonl_file)
       }
     }
 

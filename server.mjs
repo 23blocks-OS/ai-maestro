@@ -10,17 +10,16 @@ import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
 import { installPeerTokens, parsePeerPath, forwardToPeer } from './lib/peer-calls.mjs'
-import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER } from './lib/access-token.mjs'
+import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER, HEALTH_FULL_HEADER } from './lib/access-token.mjs'
 import { verifierDeclared } from './lib/modules.mjs'
 import { paneSafeText } from './lib/pane-text.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
 import { cerebellumOf } from './lib/agent-brain.mjs'
-import { parsePermissionMenu } from './lib/pane-permission.mjs'
 import { resolveBindHost } from './lib/bind-host.mjs'
 import { compressJson } from './lib/json-compression.mjs'
 // Grok Build / Codex keep approval prompts in the terminal only; parse them from the pane.
-import { approvalKindForProgram, parseApprovalForProgram, needsPaneApprovalCard, cardWithPaneMenu } from './lib/pane-approval.mjs'
-import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission } from './lib/chat-verify.mjs'
+import { approvalKindForProgram, needsPaneApprovalCard, cardWithPaneMenu } from './lib/pane-approval.mjs'
+import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
 import { protocolFrame, chatFrameFailure, addChatClient, sweepChatClients, endTerminal, readWhenReady } from './lib/term-socket.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
@@ -48,7 +47,7 @@ import {
   getStreamSession,
   destroyAllStreamSessions,
 } from './lib/streaming-runtime.mjs'
-import { resumableSessionId, claimStart, releaseStart, canStart } from './lib/agent-runtime-kind.mjs'
+import { resumableSessionId, claimStart, releaseStart, canStart, isRemoteDeployment } from './lib/agent-runtime-kind.mjs'
 import {
   sessionActivity,
   terminalSessions,
@@ -227,6 +226,8 @@ async function getChatHistory(sessionName, agentId) {
   if (!agent) {
     return { messages: [], hookState: null }
   }
+  // F160: a remote agent's conversation and card are on its machine; the same frames, read through its API
+  if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).remoteChatHistory(agent)
 
   const file = resolveJsonlPath(agent)
   if (!file) {
@@ -318,6 +319,7 @@ async function getChatHistory(sessionName, agentId) {
 async function getChatHistoryPage(sessionName, agentId, before, conversationFile, through) {
   const { getAgent, getAgentByName } = await import('./lib/agent-registry.ts')
   const agent = (agentId && getAgent(agentId)) || getAgentByName(sessionName)
+  if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).remoteChatHistoryPage(agent, before, conversationFile, through)
   const file = agent && resolveJsonlPath(agent)
   const end = Number(before)
   if (!file || file.path !== conversationFile || !Number.isInteger(end) || end <= 0) {
@@ -333,6 +335,11 @@ async function sendChatSearch(ws, sessionName, parsed) {
   try {
     const { getAgent, getAgentByName } = await import('./lib/agent-registry.ts')
     const agent = (parsed.agentId && getAgent(parsed.agentId)) || getAgentByName(sessionName)
+    if (isRemoteDeployment(agent)) {
+      data = { query: parsed.query, ...(await (await import('./lib/remote-agent-chat.ts')).remoteChatSearch(agent, parsed.query)) }
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:searchResults', data }))
+      return
+    }
     const file = agent && resolveJsonlPath(agent)
     const all = file ? withSpeaking(parseJsonlLines(fs.readFileSync(file.path, 'utf-8').split('\n'), Number.MAX_SAFE_INTEGER), speakingEntries(agent.id)) : []
     data = { query: parsed.query, ...searchMessages(all, parsed.query) }
@@ -365,6 +372,10 @@ function startJsonlWatcher(sessionName, sessionState, agentId) {
     // Try agentId first, fall back to sessionName (remote hosts won't have the local agentId)
     const agent = (agentId && getAgent(agentId)) || getAgentByName(sessionName)
     if (!agent) return
+    // F160: no file here to watch; one poll of the agent's machine while a chat is open (stopped by handleClientDisconnect)
+    if (isRemoteDeployment(agent)) {
+      return import('./lib/remote-agent-chat.ts').then(({ startRemoteChatPoll }) => { startRemoteChatPoll(sessionState, agent.id) })
+    }
 
     const watchJsonlFile = (filePath) => {
       sessionState.jsonlFilePath = filePath
@@ -472,17 +483,10 @@ function startJsonlWatcher(sessionName, sessionState, agentId) {
  */
 function detectPermissionFromPane(sessionName, program) {
   try {
-    // Grok / Codex: their own menus, parsed by program. The Claude parser would
-    // either miss them or mistake a numbered list for one.
-    if (approvalKindForProgram(program)) {
-      return parseApprovalForProgram(program, tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }))
-    }
-    // Capture a generous history (-200) and let parsePermissionMenu anchor on the
-    // menu STRUCTURE. A fixed line window used to drop option 1 ("Yes") on tall
-    // prompts; the parser now finds the live menu wherever it is and rejects a
-    // truncated scrape rather than rendering a menu missing choices.
-    const raw = tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 })
-    return parsePermissionMenu(raw)
+    // Grok / Codex: their own menus, parsed by program (the Claude parser would mistake a numbered list for one).
+    // A generous history (-200): parsePermissionMenu anchors on the menu STRUCTURE, so option 1 of a tall prompt is
+    // not lost, and a truncated scrape is rejected. The remote chat (F160) reads a captured pane the same way.
+    return permissionFromPaneText(tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }), program)
   } catch { return null }
 }
 
@@ -579,6 +583,7 @@ function broadcastJsonlUpdates(sessionName, sessionState) {
   if (!sessionState.chatClients || sessionState.chatClients.size === 0) {
     return
   }
+  if (sessionState._remoteChat) return // a remote agent's poll brings its lines (F160)
   if (!sessionState.jsonlFilePath) {
     console.log(`[Chat] No JSONL path for ${sessionName}, skipping broadcast`)
     return
@@ -764,6 +769,7 @@ function cleanupSession(sessionName, sessionState, reason = 'unknown', ptyAlread
     clearInterval(sessionState._permissionPollTimer)
     sessionState._permissionPollTimer = null
   }
+  sessionState._remoteChat?.stop()
   if (sessionState.jsonlRotationTimer) {
     clearInterval(sessionState.jsonlRotationTimer)
     sessionState.jsonlRotationTimer = null
@@ -816,6 +822,8 @@ function handleClientDisconnect(ws, sessionName, sessionState, reason = 'close')
   sessionState.chatClients?.delete(ws)
 
   const chatCount = sessionState.chatClients?.size || 0
+  // The last chat of a remote agent is gone: its poll stops now, not at the session's cleanup
+  if (chatCount === 0) sessionState._remoteChat?.stop()
   console.log(`[PTY] Client disconnected from ${sessionName} (${reason}). Remaining clients: ${sessionState.clients.size} (chat: ${chatCount})`)
 
   // Only schedule cleanup when NO clients of ANY kind remain. A chat-only
@@ -1319,6 +1327,11 @@ async function sendPermissionResponse(sessionName, key) {
     // Not a single menu key — treat as typed feedback via the normal path.
     return sendChatMessage(sessionName, key, undefined, true)
   }
+  {
+    const { getAgentByName } = await import('./lib/agent-registry.ts')
+    const agent = getAgentByName(sessionName)
+    if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).sendRemoteKey(agent, k)
+  }
   const noTerminal = await noTerminalReason(sessionName)
   if (noTerminal) return { ok: false, error: noTerminal }
   exitCopyMode(sessionName)
@@ -1482,6 +1495,8 @@ async function startServer(handleRequest) {
     try {
       callerIdentity.stripCallerHeader(req)
       delete req.headers[SUBJECT_HEADER]
+      delete req.headers[HEALTH_FULL_HEADER]
+      if (!accessGate.enabled) req.headers[HEALTH_FULL_HEADER] = '1'
       if (!originGuard.check(req).allow) {
         res.writeHead(403, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: 'cross-origin request refused', origin: req.headers.origin || null }))
@@ -1540,6 +1555,8 @@ async function startServer(handleRequest) {
         }
         const gate = await accessGate.check(req)
         if (gate.allow && gate.why === 'verifier') req.headers[SUBJECT_HEADER] = JSON.stringify({ subject: gate.subject, role: gate.role })
+        // The health route is open so a load balancer needs no token, but its counts are only for a caller the gate accepts
+        if (gate.allow && (gate.why !== 'open-path' || (/health/i.test(pathOnly) && (await accessGate.check(req, { ignoreOpen: true, count: false })).allow))) req.headers[HEALTH_FULL_HEADER] = '1'
         if (!gate.allow) {
           if (gate.why === 'too-many') { await tooMany(res, gate.delay); return }
           if (gate.why === 'verifier-unavailable') {
@@ -1659,7 +1676,73 @@ async function startServer(handleRequest) {
   // reports its agents' status over /mesh; counting relay traffic made them flicker Working.
   // noChat: why chat frames stop here, for a machine whose terminal does not know them (it would ignore them in silence)
   // upstreamHeaders: sent on the upstream WebSocket only (an agent's bearer, a host's access token); never logged, never sent to the client
-  function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', trackActivity = false, upstreamHeaders = undefined, noChat = null) {
+  /**
+ * F156: a terminal that never changes the size of the agent's tmux window (a phone). Its own tmux client, attached
+ * with ignore-size at the window's size, which the page is told (fixed-size); its resize messages are dropped, other
+ * protocol frames too (never typed), and closing the socket detaches only this client, never the session.
+ * It follows the window: a desktop that resizes it resizes this client too, and the page gets a new fixed-size.
+ */
+async function attachOwnTerminal(ws, sessionName, socketPath) {
+  const onSocket = socketPath ? { socketPath } : {}
+  const { sessionExistsSync, getRuntime: getRt } = await import('./lib/agent-runtime.ts')
+  if (!sessionExistsSync(sessionName, socketPath)) {
+    try { ws.send(JSON.stringify({ type: 'error', message: `Failed to attach to session "${sessionName}".`, details: 'tmux session not found' })) } catch { /* gone */ }
+    ws.close(4004, 'no_tmux_session')
+    return
+  }
+  const size = (await tmuxRt.windowClientSizeAsync(sessionName, onSocket).catch(() => null)) || { cols: 80, rows: 24 }
+  if (ws.readyState !== 1) return
+  const { command, args } = getRt().getAttachCommand(sessionName, socketPath, { ignoreSize: true })
+  let ptyProcess
+  try {
+    ptyProcess = pty.spawn(command, args, { name: 'xterm-256color', ...size, cwd: process.env.HOME || process.cwd(), env: tmuxRt.attachEnv(process.env) })
+  } catch (err) {
+    ws.close(1011, `PTY spawn failed: ${err.message}`)
+    return
+  }
+  // At once: a phone's connection that drops (reset) during the history read below must not leave its client running
+  // Follow the window: a poll every 2 s, not a tmux hook (hooks are global server state, shared with the user's
+  // config and every agent). An ignore-size client at exactly the window's size never changes the window.
+  let current = size, busy = false
+  const follow = setInterval(async () => {
+    if (busy) return
+    busy = true
+    const next = await tmuxRt.windowClientSizeAsync(sessionName, onSocket).catch(() => null)
+    busy = false
+    if (!next || ws.readyState !== 1 || (next.cols === current.cols && next.rows === current.rows)) return
+    current = next
+    try { ws.send(JSON.stringify({ type: 'fixed-size', ...next })) } catch { return } // before the redraw, so the page is at the new size
+    try { ptyProcess.resize(next.cols, next.rows) } catch { /* exited */ }
+  }, 2000)
+  const detach = () => { clearInterval(follow); try { ptyProcess.kill() } catch { /* already gone */ } }
+  ws.on('close', detach)
+  ws.on('error', detach)
+  if (ws.readyState !== 1) { detach(); return }
+  trackSessionActivity(sessionName)
+  console.log(`[PTY] ${sessionName}: own client (noResize) at ${size.cols}x${size.rows}`)
+  ws.send(JSON.stringify({ type: 'fixed-size', ...size }))
+  ws.send(JSON.stringify({ type: 'server-caps', tmuxScroll: false }))
+  let live = false
+  ptyProcess.onData((data) => { if (live && ws.readyState === 1) { try { ws.send(data) } catch { /* gone */ } } })
+  // tmux before 3.2 refuses ignore-size: the attach exits at once
+  ptyProcess.onExit(() => { if (ws.readyState === 1) ws.close(1000, 'PTY exited (noResize needs tmux 3.2 or later)') })
+  // History first, then live output; the attach redraw in between is dropped (the history has that screen)
+  const history = await tmuxRt.captureHistoryAsync(sessionName, 5000, { ...onSocket, timeout: 3000 }).catch(() => '')
+  if (ws.readyState !== 1) { detach(); return }
+  if (history && history.trim()) ws.send(history.replace(/\n/g, '\r\n'))
+  setTimeout(() => { live = true; if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'history-complete' })) }, 150)
+  ws.on('message', (data) => {
+    const text = data.toString()
+    const frame = protocolFrame(text)
+    if (frame) {
+      if (frame.type === 'ping' && ws.readyState === 1) ws.send(JSON.stringify({ type: 'pong' }))
+      return // resize and everything else: dropped, never typed
+    }
+    try { ptyProcess.write(text) } catch { /* exited */ }
+  })
+}
+
+function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', trackActivity = false, upstreamHeaders = undefined, noChat = null) {
     const MAX_RETRIES = 5
     const RETRY_DELAYS = [500, 1000, 2000, 3000, 5000] // Exponential backoff
     let retryCount = 0
@@ -2400,6 +2483,7 @@ async function startServer(handleRequest) {
           if (query.cols) forwardParams.push(`cols=${query.cols}`)
           if (query.rows) forwardParams.push(`rows=${query.rows}`)
           if (query.socket) forwardParams.push(`socket=${encodeURIComponent(query.socket)}`)
+          if (query.noResize === '1') forwardParams.push('noResize=1') // F156
           const extraParams = forwardParams.length > 0 ? `&${forwardParams.join('&')}` : ''
           console.log(`🌐 [REMOTE] Routing ${sessionName} to host ${host.id} (${host.url})`)
           handleRemoteWorker(ws, sessionName, host.url, extraParams, false, hostAuthHeaders(host))
@@ -2444,6 +2528,7 @@ async function startServer(handleRequest) {
         if (query.cols) cloudParams.push(`cols=${query.cols}`)
         if (query.rows) cloudParams.push(`rows=${query.rows}`)
         if (query.socket) cloudParams.push(`socket=${encodeURIComponent(query.socket)}`)
+        if (query.noResize === '1') cloudParams.push('noResize=1') // F156: the agent server gives it its own client
         const cloudExtraParams = cloudParams.length > 0 ? `&${cloudParams.join('&')}` : ''
         // The agent's bearer on the upstream socket, never logged or sent to the client. A remote agent (another
         // machine): lib/remote-agent-client.ts checks the stored record again (same origin as apiUrl, no metadata
@@ -2474,6 +2559,12 @@ async function startServer(handleRequest) {
     } catch (error) {
       console.error('☁️  [CLOUD] Error routing to cloud agent:', error)
       ws.close(1011, 'Cloud agent routing error')
+      return
+    }
+
+    // F156: noResize=1 (a phone) never shares the PTY below: its own tmux client, attached with ignore-size
+    if (query.noResize === '1') {
+      await attachOwnTerminal(ws, sessionName, socketPath)
       return
     }
 

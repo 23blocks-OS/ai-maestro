@@ -13,9 +13,10 @@ const { home } = vi.hoisted(() => {
   return { home: home as string }
 })
 
-import { getSelfHostId } from '@/lib/hosts-config'
+import { getSelfHostId, clearHostsCache } from '@/lib/hosts-config'
+import { issueSealKey } from '@/lib/transfer-seal'
 import { deleteAgent } from '@/lib/agent-registry'
-import { exportAgentZip, importAgent, transferAgent } from '@/services/agents-transfer-service'
+import { exportAgentZip, importAgent, transferAgent, removeExport } from '@/services/agents-transfer-service'
 
 const root = path.join(home, '.aimaestro')
 const agents = path.join(root, 'agents')
@@ -30,8 +31,15 @@ function write(file: string, text: string) {
 function host(withAgent: boolean) {
   fs.rmSync(root, { recursive: true, force: true })
   write(path.join(agents, 'registry.json'), JSON.stringify(withAgent ? [agent()] : []))
+  write(path.join(root, 'hosts.json'), JSON.stringify({ hosts: [{ id: 'other', name: 'other', url: 'http://other:23000', enabled: true }] }))
+  clearHostsCache()
 }
-const exported = async (opts = {}) => ((await exportAgentZip(ID, opts)).data as { buffer: Buffer }).buffer
+const exported = async (opts = {}) => {
+  const { filePath } = (await exportAgentZip(ID, opts)).data as { filePath: string }
+  const zip = fs.readFileSync(filePath)
+  removeExport(filePath)
+  return zip
+}
 const imported = async (zip: Buffer, options = {}) => (await importAgent(zip, options)).data as any
 
 beforeEach(() => {
@@ -105,11 +113,12 @@ describe('a device key', () => {
     const urls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       urls.push(String(url))
-      return { ok: true, arrayBuffer: async () => new ArrayBuffer(1), json: async () => ({ success: true, stats: { devicesImported: took } }) }
+      if (String(url).endsWith('/seal-key')) return { ok: true, json: async () => issueSealKey() }
+      return { ok: true, json: async () => ({ success: true, stats: { devicesImported: took } }) }
     }))
-    const r = await transferAgent(ID, { targetHostUrl: 'http://other:23000', mode: 'move' } as any)
+    const r = await transferAgent(ID, { targetHostId: 'other', mode: 'move' } as any)
     expect(r.status).toBe(200)
-    expect(urls[0]).toContain('/export?devices=true')
+    expect(urls).toEqual(['http://other:23000/api/agents/import/seal-key', 'http://other:23000/api/agents/import'])
     expect(fs.existsSync(devices('identity.json'))).toBe(stays)
     expect(!!(r.data as any).warning).toBe(stays)
   })

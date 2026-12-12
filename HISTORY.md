@@ -13,7 +13,7 @@
 | Total Commits | 628 |
 | Pull Requests | 137 |
 | Days of Development | 110 |
-| Primary Developer | Juan Pelaez (740 commits) |
+| Primary Developer | Juan Peláez (740 commits) |
 | AI Co-Author | Claude (10 commits) |
 
 ---

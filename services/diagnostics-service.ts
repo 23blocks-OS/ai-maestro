@@ -39,10 +39,12 @@ import { deriveDidKey } from '@/lib/amp-did'
 import { type ServiceResult, invalidRequest, runtimeConflict, serviceError } from '@/services/service-errors'
 import { getPolicy, type PolicyReport } from '@/services/policy-service'
 import { quarantineHealth } from '@/lib/policy-approvals'
+import { sharedAgentNames } from '@/lib/mesh-directory'
+import { isRemoteAgent } from '@/lib/remote-agent-client'
 import {
   type DiagnosticStatus, type DiagnosticCheck, type DiagnosticCategory,
   checkAgentFolders, checkNameHints, checkAmpMailboxes, checkGhostAgents, checkOutsideAgents,
-  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkLegacyBootEntry, checkHeadlessTokenFile, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, checkModules, readAppVersion, runningAppVersion,
+  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkLegacyBootEntry, checkHeadlessTokenFile, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkAddressRules, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, checkModules, readAppVersion, runningAppVersion,
   liveTmuxNames, ghostSavers, listDeletedAgentBackups, dirBytes, formatBytes,
 } from '@/services/doctor-checks'
 
@@ -120,7 +122,8 @@ export function checkSharedFolders(agents = loadAgents()): DiagnosticCheck {
   const byFolder = new Map<string, string[]>()
   for (const a of agents) {
     const dir = a.workingDirectory || a.sessions?.[0]?.workingDirectory
-    if (a.deletedAt || !dir || (a.hostId != null && !isSelf(a.hostId))) continue
+    // A remote agent's folder is on its own machine (as create checks it, agent-registry assertFolderFree)
+    if (a.deletedAt || !dir || (a.hostId != null && !isSelf(a.hostId)) || isRemoteAgent(a)) continue
     const key = path.resolve(dir)
     byFolder.set(key, [...(byFolder.get(key) || []), a.name])
   }
@@ -486,6 +489,7 @@ async function buildReport(): Promise<ServiceResult<DiagnosticReport>> {
     ['amp-scripts', () => checkAmpScripts(home, repoDir)],
     ['agent-programs', () => checkAgentPrograms(agents, home)],
     ['amp-refusals', () => checkAmpRefusals()],
+    ['address-rules', () => checkAddressRules(sharedAgentNames())],
     ['cross-origin', () => checkCrossOrigin()],
     ['policy', () => checkPolicyRules(getPolicy().data as PolicyReport)],
     ['policy-approvals', () => checkPolicyApprovals(quarantineHealth())],

@@ -51,12 +51,16 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
   const { uploadFiles, isUploading } = useAttachFiles(session.agentId)
   const terminalRef = useRef<HTMLDivElement>(null)
   const [isReady, setIsReady] = useState(false)
+  // F156: a terminal whose size the server fixed (a phone) scrolls instead of fitting
+  const [fixedSize, setFixedSize] = useState(false)
   const messageBufferRef = useRef<string[]>([])
   const historyCompleteRef = useRef(false)
   const lastSentSizeRef = useRef<{ cols: number; rows: number } | null>(null)
   const [notes, setNotes] = useState('')
   const [promptDraft, setPromptDraft] = useState('')
-  const { isTouch } = useDeviceType()
+  const { isTouch, deviceType } = useDeviceType()
+  // F156: a phone never resizes the agent's window for everyone else (width alone is not a phone: a narrow desktop window)
+  const isPhone = isTouch && deviceType === 'phone'
   const isMobile = isTouch // backward compat for touch scroll handler
   const [copyFeedback, setCopyFeedback] = useState(false)
   const [pasteFeedback, setPasteFeedback] = useState(false)
@@ -101,7 +105,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
 
   const { registerTerminal, unregisterTerminal, reportActivity } = useTerminalRegistry()
 
-  const { terminal, initializeTerminal, fitTerminal, setSendData } = useTerminal({
+  const { terminal, initializeTerminal, fitTerminal, fixSize, unfixSize, setSendData } = useTerminal({
     sessionId: session.id,
     disableWebGL: isTouch,  // MOBILE FIX: WebGL context loss on backgrounding causes blank terminals
     onRegister: (fitAddon) => {
@@ -210,11 +214,15 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
     initialCols: terminal?.cols,   // Pass actual terminal dimensions so PTY spawns at correct size
     initialRows: terminal?.rows,
     autoConnect: isReady,  // Connect once terminal is ready — stay connected across tab switches
+    noResize: isPhone,
     onOpen: () => {
       reportActivity(session.id)
       onConnectionStatusChange?.(true)
       // Reset history gate — server will send history then history-complete
       historyCompleteRef.current = false
+      // F156: fit again; a noResize connection sends fixed-size first
+      unfixSize()
+      setFixedSize(false)
       lastSentSizeRef.current = null
       // On reconnect, clear the terminal before fresh history arrives.
       // Without this, the 5000-line history dump from the server is appended
@@ -250,6 +258,13 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
           // Unlock resize forwarding — from now on, only real user-initiated
           // resizes (browser window drag, notes panel toggle) will be sent.
           historyCompleteRef.current = true
+          return
+        }
+
+        // F156: this connection has its own tmux client at the window's size: show it whole, scroll on this side
+        if (parsed.type === 'fixed-size') {
+          fixSize(Number(parsed.cols), Number(parsed.rows))
+          setFixedSize(true)
           return
         }
 
@@ -821,6 +836,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
             minHeight: 0,
             width: '100%',
             position: 'relative',
+            ...(fixedSize ? { overflow: 'auto' } : {}),
           }}
         />
 

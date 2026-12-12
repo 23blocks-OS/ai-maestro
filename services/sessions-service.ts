@@ -36,7 +36,7 @@ import path from 'path'
 import os from 'os'
 import type { Session } from '@/types/session'
 import { getAgent, getAgentBySession, getAgentByName, createAgent, deleteAgentBySession, renameAgentSession, updateAgent } from '@/lib/agent-registry'
-import { loadAgents, folderOwner, folderTakenMessage } from '@/lib/agent-registry'
+import { loadAgents, folderOwner, folderTakenMessage, nameTakenElsewhere } from '@/lib/agent-registry'
 // F004 Phase 2b: a codex agent has no AI Maestro hook, so its status is not in
 // the hook-fed sessionActivity map — derive it from its own transcript instead.
 import { resolveJsonlPath, isPiAgent } from '@/lib/chat-transcript.mjs'
@@ -85,7 +85,7 @@ import type { AgentPermissionMode, RequestedAgentType, AgentBrain } from '@/type
 import { paneSubmitted, paneStaged, clearInputPlan } from '@/lib/notification-service'
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
 import crypto from 'crypto'
-import { type ServiceResult, missingField, notFound, alreadyExists, invalidField, operationFailed, serviceError, runtimeConflict, unauthorized } from '@/services/service-errors'
+import { type ServiceResult, missingField, notFound, alreadyExists, invalidField, operationFailed, serviceError, runtimeConflict, unauthorized, nameTakenOn } from '@/services/service-errors'
 import { readAgentToken } from '@/lib/agent-token.mjs'
 import { bearerOf, sameToken } from '@/lib/access-token.mjs'
 import { isRemoteAgent, checkRemoteAgentBearer } from '@/lib/remote-agent-client'
@@ -911,7 +911,7 @@ export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<R
   // the entry of an agent that has been quiet. 'unknown' and 'signed_out' are no status: they add no entry.
   for (const agent of agents) {
     const sessionName = agent.name || agent.alias
-    const remote = isRemoteAgent(agent) && !agent.deletedAt ? remoteStateOf(agent.id) : undefined
+    const remote = isRemoteAgent(agent) && !agent.deletedAt ? remoteStateOf(agent.id, agent) : undefined
     if (!sessionName || !remote) continue
     const status = REMOTE_STATUS[remote.state]
     const current = activity[sessionName]
@@ -1124,7 +1124,8 @@ export function heartbeat(
   // A remote agent (another machine) presents the value of its hostTokenSecret as the same bearer. Its expected
   // value is in the vault, which is async: only this case answers with a promise (callers await the result).
   if (agent && isRemoteAgent(agent)) {
-    return checkRemoteAgentBearer(agent, authorization).then(refused =>
+    const picked = async (since: string) => (await import('@/services/agents-core-service')).finishRemoteRotation(agent.id, since)
+    return checkRemoteAgentBearer(agent, authorization, undefined, picked).then(refused =>
       refused ? serviceError(refused.status === 401 ? 'unauthorized' : refused.status === 403 ? 'forbidden' : 'internal_error', refused.error, refused.status)
         : recordRemoteHeartbeat(agent, claudeSessionId, credentialSeen, report))
   }
@@ -1346,6 +1347,9 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
   if (!getAgentByName(normalizedName)) {
     const refused = governanceCheck('agent.create', agentParty({ name: normalizedName }))
     if (refused) return policyDeniedResult(refused)
+    // A name is unique across the computers (B061 rule 4)
+    const takenOn = nameTakenElsewhere(normalizedName)
+    if (takenOn) return nameTakenOn(normalizedName, takenOn, n => !nameTakenElsewhere(n))
   }
   await runtime.createSession(actualSessionName, cwd)
 

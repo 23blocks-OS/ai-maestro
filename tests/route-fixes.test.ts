@@ -131,7 +131,9 @@ it('one message of an unknown agent is a 404', async () => {
 it('an address of an agent that has none is a 404', async () => {
   for (const kind of ['amp', 'email']) {
     for (const [method, body] of [['GET'], ['PATCH', { displayName: 'x' }], ['DELETE']] as [string, unknown?][]) {
-      expect([kind, method, (await headless(method, `/api/agents/${alice.id}/${kind}/addresses/x@acme.example`, body)).status]).toEqual([kind, method, 404])
+      // AMP addresses are read-only (B061 rule 6): a change answers 410
+      const want = kind === 'amp' && method !== 'GET' ? 410 : 404
+      expect([kind, method, (await headless(method, `/api/agents/${alice.id}/${kind}/addresses/x@acme.example`, body)).status]).toEqual([kind, method, want])
     }
   }
 })

@@ -243,6 +243,14 @@ export function nameTaken(name: string, suggestions?: string[]): ServiceResult<n
   })
 }
 
+/** 409 — An agent on another computer has this name (B061 rule 4, AMP spec 03) */
+export function nameTakenOn(name: string, home: string, isFree: (n: string) => boolean = () => true): ServiceResult<never> {
+  const suggestions = [2, 3, 4, 5, 6].map(i => `${name}-${i}`).filter(isFree).slice(0, 2)
+  return serviceError('name_taken', `An agent named '${name}' is already on ${home}. Agent names are unique across your computers`, 409, {
+    details: { suggestions },
+  })
+}
+
 /** 413 — Payload too large. */
 export function payloadTooLarge(message: string): ServiceResult<never> {
   return serviceError('payload_too_large', message, 413)

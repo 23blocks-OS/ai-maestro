@@ -57,6 +57,7 @@ const {
       unlinkSession: vi.fn(),
       trustProjectDirectory: vi.fn().mockReturnValue(true),
       folderOwner: vi.fn().mockReturnValue(null),
+      nameTakenElsewhere: vi.fn().mockReturnValue(null),
     },
     mockHostsConfig: {
       getHosts: vi.fn().mockReturnValue([{ id: 'test-host', name: 'Test Host', url: 'http://localhost:23000' }]),
@@ -516,6 +517,28 @@ describe('searchAgentsByQuery', () => {
 // ============================================================================
 
 describe('createNewAgent', () => {
+  it('refuses a name an agent on another computer has, with 409 name_taken (B061 rule 4)', () => {
+    mockAgentRegistry.nameTakenElsewhere.mockReturnValueOnce('mac-mini')
+    mockAgentRegistry.createAgent.mockClear()
+    const result = createNewAgent({ name: 'crm', program: 'claude-code', taskDescription: 'x' })
+    expect(result.status).toBe(409)
+    expect((result.data as any).error).toBe('name_taken')
+    expect(mockAgentRegistry.createAgent).not.toHaveBeenCalled()
+  })
+
+  it('a rename to a name on another computer is refused, by name or by the older alias field', () => {
+    const agent = makeAgent({ name: 'old-name' })
+    mockAgentRegistry.getAgent.mockReturnValue(agent)
+    mockAgentRegistry.updateAgent.mockClear()
+    mockAgentRegistry.nameTakenElsewhere.mockReturnValue('mac-mini')
+    try {
+      expect(updateAgentById(agent.id, { name: 'crm' } as any).status).toBe(409)
+      expect(updateAgentById(agent.id, { alias: 'crm' } as any).status).toBe(409)
+      expect(mockAgentRegistry.nameTakenElsewhere).toHaveBeenCalledWith('crm', agent.id)
+      expect(mockAgentRegistry.updateAgent).not.toHaveBeenCalled()
+    } finally { mockAgentRegistry.nameTakenElsewhere.mockReturnValue(null) }
+  })
+
   it('creates agent successfully', () => {
     const agent = makeAgent({ name: 'new-agent' })
     mockAgentRegistry.createAgent.mockReturnValue(agent)

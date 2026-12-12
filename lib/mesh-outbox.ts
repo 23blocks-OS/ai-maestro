@@ -17,6 +17,8 @@ export interface OutboxItem {
   hostId: string
   /** What the remote route takes as the recipient: the agent's name, or p-<id> for a person */
   recipient: string
+  /** The agent the sending host chose (B061): the receiving host delivers to it and does not choose again */
+  agentId?: string
   envelope: Record<string, unknown>
   body: Record<string, unknown>
   senderPublicPem?: string

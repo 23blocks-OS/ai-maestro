@@ -50,6 +50,9 @@ import UsageLimitBadge from './UsageLimitBadge'
 import Link from 'next/link'
 import AgentCreationWizard from './AgentCreationWizard'
 import WakeAgentDialog from './WakeAgentDialog'
+import { ConnectPhoneButton } from './ConnectPhoneDialog'
+import { useDesktopWidgets } from '@/hooks/useDesktopWidgets'
+import { isSelfHost } from '@/lib/host-kind'
 import { useHosts } from '@/hooks/useHosts'
 import { useTaskSummary } from '@/hooks/useTaskSummary'
 import { useSessionActivity, type SessionActivityStatus } from '@/hooks/useSessionActivity'
@@ -146,6 +149,7 @@ export default function AgentList({
   // Host management
   const { hosts } = useHosts()
   const taskCounts = useTaskSummary(hosts)
+  const { widgets, setShown } = useDesktopWidgets()
   const [selectedHostFilter, setSelectedHostFilter] = useState<string>(() => {
     if (typeof window === 'undefined') return 'all'
     return localStorage.getItem('agent-sidebar-host-filter') || 'all'
@@ -675,7 +679,21 @@ export default function AgentList({
 
   return (
     <div className="flex flex-col h-full">
-      <SignalsPanel agents={agents.map((a) => ({ id: a.id, name: a.label || a.name, hostId: a.hostId, presence: presenceOf(a) }))} />
+      {widgets.appBanner && (
+        <div className="flex items-center gap-2 px-3 py-1 flex-shrink-0 border-b border-sidebar-border text-[11px] text-gray-400">
+          <span className="flex-1 truncate">{t('Get the phone app: scan to connect')}</span>
+          <ConnectPhoneButton />
+          <button type="button" onClick={() => setShown('appBanner', false)} title={t('Close')} aria-label={t('Close')} className="p-0.5 rounded hover:bg-gray-700 hover:text-gray-200">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+      {widgets.activity && (
+        <SignalsPanel
+          agents={agents.map((a) => ({ id: a.id, name: a.label || a.name, hostId: a.hostId, presence: presenceOf(a) }))}
+          onClose={() => setShown('activity', false)}
+        />
+      )}
       {/* Header */}
       <div className="px-4 py-3 border-b border-sidebar-border">
         <div className="flex items-center justify-between">
@@ -857,17 +875,23 @@ export default function AgentList({
         })()}
 
         {/* Host List - Collapsible */}
+        {widgets.hosts && (
         <div className="mt-3">
-          <button
-            onClick={() => setHostsExpanded(!hostsExpanded)}
-            className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded text-xs text-gray-400 hover:bg-gray-800 hover:text-gray-300 transition-all"
-          >
-            <ChevronRight
-              className={`w-4 h-4 transition-transform ${hostsExpanded ? 'rotate-90' : ''}`}
-            />
-            <Server className="w-3.5 h-3.5" />
-            <span className="font-medium">{t('Hosts')}</span>
-          </button>
+          <div className="flex items-center text-gray-400">
+            <button
+              onClick={() => setHostsExpanded(!hostsExpanded)}
+              className="flex-1 flex items-center gap-1.5 px-2 py-1.5 rounded text-xs hover:bg-gray-800 hover:text-gray-300 transition-all"
+            >
+              <ChevronRight
+                className={`w-4 h-4 transition-transform ${hostsExpanded ? 'rotate-90' : ''}`}
+              />
+              <Server className="w-3.5 h-3.5" />
+              <span className="font-medium">{t('Hosts')}</span>
+            </button>
+            <button type="button" onClick={() => setShown('hosts', false)} title={t('Close the Hosts list')} aria-label={t('Close the Hosts list')} className="p-1 mr-1 rounded hover:bg-gray-800 hover:text-gray-300">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
           {hostsExpanded && (
             <div className="mt-1 space-y-1 pl-1">
@@ -891,18 +915,20 @@ export default function AgentList({
               {hosts.map((host) => {
                 const count = agents.filter((a) => a.hostId === host.id).length
                 const isSelected = selectedHostFilter === host.id
-                // Check if this is the self host by URL pattern (client-side detection)
-                const isSelf = !host.url || host.url.includes('localhost') || host.url.includes('127.0.0.1')
+                const isSelf = isSelfHost(host)
 
                 return (
-                  <button
+                  <div
                     key={host.id}
-                    onClick={() => setSelectedHostFilter(host.id)}
-                    className={`w-full flex items-center justify-between px-2 py-1.5 rounded text-xs transition-all ${
+                    className={`flex items-center gap-1 pr-1 rounded text-xs transition-all ${
                       isSelected
                         ? 'bg-blue-500/20 text-blue-300'
                         : 'text-gray-400 hover:bg-gray-800 hover:text-gray-300'
                     }`}
+                  >
+                  <button
+                    onClick={() => setSelectedHostFilter(host.id)}
+                    className="flex-1 min-w-0 flex items-center justify-between px-2 py-1.5"
                   >
                     <span className="flex items-center gap-1.5">
                       {isSelf ? (
@@ -916,6 +942,8 @@ export default function AgentList({
                       {count}
                     </span>
                   </button>
+                  <ConnectPhoneButton baseUrl={isSelf ? '' : host.url} className="text-gray-500" />
+                  </div>
                 )
               })}
 
@@ -928,6 +956,7 @@ export default function AgentList({
             </div>
           )}
         </div>
+        )}
 
         {/* View Switcher */}
         <SidebarViewSwitcher activeView={sidebarView} onViewChange={setSidebarView} />

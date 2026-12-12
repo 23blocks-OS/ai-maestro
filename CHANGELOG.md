@@ -3,6 +3,158 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.109] - 2026-12-12
+
+### Changed
+- A hard delete now removes the agent's host-wide schedules (they were left with no owner and no route to remove them).
+- An imported or moved agent's default working folder is mapped to the new host, like its working directory.
+- With the access token on (F058), `GET /api/v1/health` without a credential the gate accepts answers only `{"status":"healthy"}`: no agent count, version or uptime. A load balancer still needs no token; a caller with the token, cookie, a verifier credential or loopback gets the full body.
+
+## [0.107.108] - 2026-12-12
+
+### Fixed
+- **A moved agent can register again from outside its own session** — the import now records the carried key as registered (`registeredVia: "transfer"`), so `amp-send` from an ssh shell on the new host gets `proof_required`, signs with the agent's key and registers. Before, it got `name_taken` and a hint to run `amp-init.sh --force`, which would have replaced the key the move carried. Another key for the name stays refused.
+- **No macOS `._*` files in a moved working folder** — the working folder is packed with `COPYFILE_DISABLE=1`, so bsdtar adds no AppleDouble files.
+- **Schedules move with the agent** — its entries in the host-wide `schedules.json` travel as `host-schedules.json` and are added on the new host for the same agent id. A copy under a new id does not get them (it would run the same prompts twice; a warning says so). The source removes them only on a confirmed move.
+- **A move refuses an agent that is running** — a move of an agent with a live tmux session answers 409 "Hibernate it first", instead of leaving an orphan session that keeps working after the snapshot.
+- **A moved or deleted agent stops its subconscious here** — the source unloads the agent's in-memory Agent after a confirmed move and after a delete, and a subconscious whose agent is gone stops instead of recreating `~/.aimaestro/agents/<id>/` with a fresh `status.json` every poll.
+- **An import takes no messaging identity from the package's registry entry** — a copy of a moved agent no longer inherits its fingerprint and `registeredVia` (its own session could not register a new key), and a crafted package can no longer mark an agent registered or external, or give it a delivery webhook.
+- **Import with overwrite no longer replaces a second agent** that has the package's id under another name: the import gets a new id.
+- **A move's cleanup on the source runs every step** — registry first, then the in-memory agent, schedules, folders and the AMP folder, each on its own; a failed step is named in the warning.
+
+## [0.107.107] - 2026-12-12
+
+### Fixed
+- **A message for a suspended remote agent arrives right after the wake** — the agent container pulled pending AMP
+  messages only after its 60 s heartbeat, so a message queued while the agent slept reached it up to a minute after
+  the wake (about 27 s measured). A successful `POST /api/wake` now pulls the queue at once (5 s after typing a program
+  start, so a startup menu cannot take the notice's Enter), and the heartbeat follows the wall clock, so a resumed VM
+  or container beats and pulls at once instead of at its next timer tick. A pull in flight is joined, never started
+  twice, and each message is still announced once.
+- **A transfer carries the whole agent** — the AMP folder (config.json, inbox, sent, attachments), `schedule.json`, the Claude Code conversations (renamed to the new working folder) and the working folder's files with `.git` and uncommitted work (without `node_modules` and `.next`, at most 2 GB). The package is written to disk and streamed instead of built in memory. A move removes the source only after the target signs the transfer with the installed key, and keeps the AMP folder in `~/.agent-messaging/agents/.transferred/`. The package goes as the request body and the target streams it to disk (the Import dialog too). The working folder is unpacked only under the home, outside dot-folders, and is removed if a symlink in it leads outside. Only the key is encrypted: transfer over an encrypted link such as Tailscale.
+
+### Security
+- **Moving an agent keeps who it is** — Transfer and Export packed `~/.aimaestro/agents/<id>/keys`, where every host keeps only the public key (its `private.pem` is empty). The import said `keysImported: true`, the wake made new keys, and peers refused the agent with `key_conflict`. Now the target host gives a one-time X25519 key (`POST /api/agents/import/seal-key`), the source seals the real private key from `~/.agent-messaging/agents/<id>/keys/` and its external provider registrations to it (X25519 + HKDF + AES-256-GCM), and the target opens it once. A plain Export never holds a private key in any form. The agent goes only to a peer in `hosts.json` (`targetHostId`; a URL in the request is ignored), and only a move carries the key: a clone gets a new id and identity.
+- **An import that cannot keep the identity is refused** — a missing, empty or mismatched private key (checked by deriving the public key), a seal key used twice, expired or from another host, and a package from another organization (unless `renameOrganization`) are refused before anything is written. The address stays the real one (`name@<org>.aimaestro.local`), not `@default`. Import a plain export with the new "Give it a new messaging identity" option (`skipKeys`).
+
+## [0.107.106] - 2026-12-12
+
+### Added
+- **The phone app's QR code is one click away** — a QR icon on each host in the sidebar's Hosts list, a "Get the phone app: scan to connect" line above the activity monitor, and "Get the app" in the footer (App Store, Google Play and the QR code for this host). Before, the code was only in Settings > Hosts and onboarding.
+- **Close the sidebar widgets you don't use** — the Hosts list, the activity monitor and the get-the-app line each have an X; Settings > Desktop turns them back on. Kept per browser.
+- **Why a remote agent's program did not restart** — the agent server's restart watcher (F157) now writes one `F157:` line to its log each time its decision changes: nothing saved to restart, restart due in N s, held by a person (typing in the terminal, or another tmux client with its pid), held because `tmux list-clients` failed, another agent server has the turn, restarted, and the not-connected line. It also logs where the saved program came from (wake, start-up `AI_TOOL`, forgotten) and when an `AI_TOOL` line is not watched. `GET /api/status` gains `restart: {watching, program, state, dueInMs?}` and the `restart-status` feature. Program names only, never args or env.
+- **Remote-agent simulation** — `tests/remote-sim/run.sh` runs AI Maestro (headless) and a remote agent's machine in Docker, with fake programs, and reports what works end to end: create, heartbeat, wake, deregister and pause, token rotation, program restarts, messages, chat and the phone terminal. The repository is mounted read-only; it stops when the disk has less than 25 GB free, and `run.sh clean` removes only what it made.
+
+### Fixed
+- **Wake pressed twice** — a second wake of the same agent while the first was still running got "This agent is being started right now" (409). Now it gets the first wake's result, and only one wake reaches the agent's machine or tmux. A wake with a different program or settings waits for the first, then runs.
+- **A remote agent's start line typed twice** — a wake that came just after another, before the program showed in the pane, typed the start line into the program that was starting. The agent server now answers "The program is starting" for a start typed less than 10 seconds ago (by itself before its first look, or by another agent server), keeps the newer wake's settings, and types nothing.
+
+## [0.107.105] - 2026-12-12
+
+### Added
+- **The chat of a remote agent shows its conversation and its questions** (F160) — the chat of an agent on another machine was empty and never showed a question or a permission menu, because it read this host's files and tmux. It now reads the agent's machine through its API, with the same chat frames as before: the history and older pages from the agent's transcript (parsed by the same code as a local one), search, the card from the hook state the agent server accepted (`GET /api/chat-state`) and from the captured pane, and an answer to a card is pressed in the agent's pane. One poll per agent, every 2 s, only while a chat for it is open; new lines are read from a byte offset (`from=` on `/api/transcripts/file`, at most 8 MB per read). The agent server no longer crashes when a transcript is removed between its size check and its read. Nothing is polled while the agent is offline or stopped, and the poll ends with the last chat. An agent server without these routes still works: whole reads, at most every 10 s, and the pane card. An answer to a card is pressed only while the agent's pane shows a menu. What the agent's machine sends is capped (50 MB for a transcript, 8 MB for one new-lines read, 256 KB for the chat state), and the poll backs off to about one look in 30 s while the machine keeps failing. Claude Code only for now: other programs keep the pane card and have no history yet.
+- **A message to a stopped remote agent is refused at once** (F158, F160) — while the platform has taken the agent out of service, the chat and the REST send answer "… is stopped. Wake it, then send your message again." (translated) instead of waiting for a machine that sleeps.
+
+### Changed
+- **Agent containers run the newest tmux (3.8a)** — `agent-container/Dockerfile` builds tmux from the official release tarball (pinned version and sha256) instead of Debian bookworm's 3.3a.
+- **Hosts stay on the newest tmux** — `update-aimaestro.sh` runs `scripts/install-tmux.sh --latest`. macOS upgrades Homebrew's tmux. Linux builds the release pinned in `agent-container/Dockerfile` (sha256 checked) into `/usr/local/lib/aimaestro-tmux/<version>` and points `/usr/local/bin/tmux` at it (needs passwordless sudo when those folders are not writable). While a tmux server runs, it upgrades only within the installed tmux's major.minor (3.8 → 3.8a; 3.8 → 3.9 waits for an update with no server), and tmux on PATH moves to the new program only after that program, run by its path, reaches the same running server, also when that server is older (a 3.6a server with a 3.8 client upgrades to 3.8a). Otherwise PATH stays as it was until that server is gone. On macOS, PATH first moves to a copy of the current tmux, because Homebrew's upgrade unlinks it. Older versions stay for attaching to older servers. A socket whose server answers in any way counts as running. It never stops a tmux server or deletes a socket.
+- **Every release says when the container's tmux pin is behind** — `scripts/release.mjs` runs the new `scripts/check-tmux-latest.mjs` and prints a warning (never a failure).
+
+### Fixed
+- **A remote agent starts with its own settings and identity** (F159) — a remote wake sent only the program, so the agent's model, permission mode, extra arguments and launch options were dropped, and its hook and AMP scripts did not know which agent they were. The wake now sends the arguments built by the same rules as a local wake (`launchParts` in `lib/launch-command.ts`), `continue` instead of a conversation id (a remote agent asked to resume a given conversation, as the mode switch does, continues the latest conversation in its folder instead; Claude Code gets `--continue` only when that folder has one, never twice, and a start after a quick exit is fresh), and only non-secret tool switches as `env`. The credential launcher, the telemetry prefix and the channel flag stay on the AI Maestro host. The agent server sets `AMP_DIR`, `AIM_AGENT_NAME` and `AIM_AGENT_ID` from its own configuration, refuses any other `env` name, limits `args` to 64 items and 4 KB, keeps the settings for an F157 restart, and reports `features: ['wake-env', 'wake-identity']` in `GET /api/status`. AI Maestro logs once per agent when an older agent server lacks them; the wake still works.
+- **"Yes, and don't ask again" is a yes on a question card read from the pane** — the parser called any option
+  containing "don't" a refusal, so that option was greyed out and clicking it focused the chat box instead of
+  answering. Only a label that starts with a refusal (No, Decline, Cancel, Don't) is a no now.
+
+## [0.107.104] - 2026-12-12
+
+### Added
+- **A remote agent's program starts again** — when the program a remote agent was woken with (Claude Code, Codex, Gemini CLI or another) exits, the agent server types it again with the wake's own line, after 5 s, 30 s, 2 min, then every 10 min (reset after a 5-minute run). A program that exits at once again and again leaves one plain line in the pane ("Codex is not connected for this agent. The owner connects it in Settings.") instead of a fast loop. The program, its args and folder are saved in `~/.aimaestro/agent-program.json`, so a restarted agent server keeps watching; hibernate forgets it. A person at the shell (typing in the dashboard terminal, or attached to the tmux session some other way, such as ssh) is never typed over: the shell stays theirs until the next wake. An exit is seen within about 5 s, and only a program that exits within 10 s of its start counts toward the plain line. `/exit` sent through the chat (`/api/input`) is not a person at the shell, so the program comes back after about 5 s; hibernate, or a wake with program `none`, stops it. Every start line runs the program through `env -u` (any login shell, fish included) without the agent server's tokens (`AGENT_TOKEN`, `AIMAESTRO_HOST_TOKEN`, `AMP_API_KEY`), so a program never inherits them from an older pane shell. Terminal input that is only automatic replies (focus, mouse, OSC) does not count as a person, and is matched in linear time (F157).
+- **A platform can take a remote agent out of service** — `POST /api/agents/<id>/deregister` marks a remote agent
+  stopped before its machine is suspended. The page shows it hibernated at once, with Wake, and nothing on the
+  machine is called. A wake puts it back in service (F158).
+- A wake that fails while a remote agent is deregistered keeps it stopped, so its machine does not read running again
+  without a wake.
+
+### Fixed
+- **A remote agent whose machine stopped no longer reads Ready** — the last report of its machine (F151) was kept for 15 minutes, so `GET /api/sessions/activity` and `remoteState` in `GET /api/agents` said 'idle' while the agent itself already read offline. The report now counts only while the machine's heartbeat is fresh, the same window that decides whether the agent is online.
+- **A woken remote agent reads online at once** — after a hibernate, a remote agent stayed offline for up to a minute after Wake, until its agent server's next heartbeat (hibernate deletes the heartbeat time and wake never set it). A wake that its machine answers now records the heartbeat time; a failed wake leaves the agent offline.
+- **The page no longer piles up requests while a host list fetch fails.** Each failed refresh of the hosts list started another retry chain and never ended the old one, so after N minutes down about 2N chains kept polling (444 requests in 10 minutes in the test). Now one retry chain runs at a time, with its back-off, and the 30-second refresh waits while a retry is pending.
+
+### Security
+- **A remote or Docker agent's program no longer inherits the agent server's credentials in its environment** —
+  the agent server started tmux with its own environment, so Claude, Codex or a shell in the pane had
+  `AGENT_TOKEN`, `AIMAESTRO_HOST_TOKEN` and `AMP_API_KEY` (in env dumps, child tools and logs), and after a token
+  rotation it kept the old values. tmux and the terminal clients now start without them, and at startup the agent
+  server removes them from a tmux server that already runs; a pane that already exists keeps them until its next
+  wake. This is defense in depth, not isolation: the pane runs as the same user as the agent server. Paths such as
+  `AGENT_TOKEN_FILE` stay, and so does `GITHUB_TOKEN` (the agent's own git credential). The Claude Code hook in a
+  remote agent no longer sends its own heartbeat; its state still reaches AI Maestro with the agent server's
+  minute heartbeat (up to a minute later).
+
+## [0.107.103] - 2026-12-11
+
+### Changed
+- **Plugin 1.19.59:** `amp-register` no longer posts the new address to AI Maestro's address list, which is read-only since 0.107.98. AI Maestro reads an agent's addresses from its identity and its saved provider registrations.
+- **CI runs the remote-agent server's tests** — the `agent-container/` suites (`node --test`, including the tmux tests
+  on a private tmux server) now run in CI on Node 22 and 24. Before, they ran only by hand.
+- **A phone's terminal follows the window's size (F156)** — a `noResize=1` terminal read the window's size once, so when a desktop resized the window the phone kept the old size until it reconnected. The server (and the agent server for remote agents) now checks the window's size every 2 seconds, resizes the phone's own tmux client to it and sends a new `fixed-size` frame. It never changes the window.
+
+### Fixed
+- **Flaky agent-container tmux test** — right after a session starts, tmux reports the pane's command as its own forked
+  process until the shell has started, so `/api/status` said `running: true` for a few milliseconds. The test read the
+  status at once and sometimes failed. It now waits for the shell. Other tmux polls that gave up after 1 to 3 s now wait
+  up to about 10 s, and still stop as soon as the condition is met.
+- **Agent-container terminal tests no longer hang** — when the server closed the socket (a `node-pty` built for another
+  Node version cannot start a terminal), the B058 and F156 tests waited until the 30 s timeout. They now fail at once
+  with the close reason.
+- **A remote agent woken into a new session starts its program.** The agent server checked "is a program already running?" right after creating the tmux session; for its first moments the pane does not show its shell yet, so the check could say yes and the program (Claude, Codex…) never started, leaving the agent at a bare shell. The check now runs only on a session that was already there.
+
+## [0.107.102] - 2026-12-11
+
+### Changed
+- **On a phone, the terminal no longer resizes the agent's screen** (F156). AI Maestro's own page now opens a phone's terminal with `noResize=1` (a touch screen of phone width; a narrow desktop window is not a phone). The phone shows the agent's screen at its real width and scrolls. Turned sideways past phone width, it reconnects as a normal terminal and fits again.
+
+## [0.107.101] - 2026-12-11
+
+### Added
+- **A terminal that never resizes the agent's screen** (F156). `/term?noResize=1` gives the connection a tmux client of its own, attached with `ignore-size` at the window's size, so a phone can show an agent's full terminal and type without narrowing the window for everyone else. The page shows it at that size and scrolls sideways. Works for local agents, agents on other hosts, and remote and container agents.
+
+### Fixed
+- **The server no longer freezes for most of a minute after a restart.** The first memory index run after a restart counted the lines of every conversation file with blocking reads. With about 1,000 conversations, nothing else ran for about 45 seconds (API, chat, mesh). Counting now reads without blocking. A file found unchanged is remembered, so later runs skip it instead of counting it again.
+
+## [0.107.100] - 2026-12-11
+
+### Fixed
+- **The Doctor no longer warns that remote agents share a folder.** Each remote agent has its own machine, so its `/workspace` is its own. The shared-folders check now skips them, as agent creation already did.
+
+## [0.107.99] - 2026-12-11
+
+### Added
+- **New tokens for a remote agent without re-creating it** (F154) — `POST /api/agents/{id}/rotate-tokens` gives a new `AGENT_TOKEN` and `AIMAESTRO_HOST_TOKEN` once. The agent keeps working with its old tokens until it heartbeats with the new host token (whoever runs its machine placed both and restarted it), or until a deadline (`hours`, 7 days by default; `0` stops the old tokens at once, after a leak). Then the old tokens are deleted.
+
+### Fixed
+- **A remote agent's server limits wrong tokens** (B062) — after 5 wrong tokens in a minute from one address it answers `429` with `Retry-After`, on HTTP and on the terminal WebSocket, and logs one line. A request with no token is not counted, and the right token always passes.
+
+## [0.107.98] - 2026-12-11
+
+### Added
+- **The Doctor shows names that are about to stop working** (B061, step 1) — a new check, address-rules, lists agent names used on more than one computer. It also lists warnings from the last day about messages that a coming version will refuse: one found only by the last part of a name ("crm" for "api-crm"), one sent to a name that agents on several computers have, and one stopped by a pending agent while another computer has the name. Nothing is refused yet. Each case is in `~/.aimaestro/logs/address-warnings.jsonl`.
+
+### Changed
+- **Languages and reviewers in the docs** — the site (aimaestro.sh), the README and CONTRIBUTING.md now say the dashboard is in Spanish, that Japanese and Korean are coming, and ask native speakers to review the translations and anyone to review pull requests.
+- **An agent's address list is read-only** (B061, step 5) — `GET /api/agents/{id}/amp/addresses` lists the addresses the agent really answers to (its AMP registrations). Addresses stored there before are shown apart, under `stored`: messages never reached them. Adding, changing or removing one answers `410`. A second address on the same provider waits for the AMP spec. The unused address editor is removed.
+- **Messages go to exact agent names only** (B061, step 2) — a message no longer reaches an agent whose name only ends with the name given ("crm" for "api-crm"). AMP says a short address is the whole name. The answer is `404` and suggests the full name. A name that agents on more than one computer have is refused too, and the answer lists each full address (`name@computer.aimaestro.local`). An address that names a computer goes to that computer's agent.
+- **The receiving computer delivers to the agent the sender chose** — a forwarded message carries the agent's id, and the receiving computer never chooses another one.
+- **A pending agent no longer hides another one** — an approved agent with the same name on another computer gets the message.
+- **Agent names are unique across your computers** (B061, step 4) — creating, renaming, importing or registering an agent with a name that an agent on another computer already has answers `409 name_taken`, with suggestions (AMP spec 03). The check uses the mesh directory, so two computers that never meet can still make the same name; the Doctor shows those.
+
+### Fixed
+- **A damaged directory file no longer fails messages** — it gave `500` instead of `404` for a name nobody has.
+- **A recreated Docker agent keeps its AMP identity** (B061, step 3) — it keeps its key pair, so its address, key and DID stay the same, and its new registration is no longer overwritten by the old record. Before, its messages carried the old DID and its next registration was refused.
+- **A recreated Docker agent keeps a key it rotated itself** (B061, step 3 follow-up) — after the agent rotated its own key, only its messaging folder held the private key, and the recreate deleted it first and made a new one. Now the recreate keeps it. When the old key really is gone, this computer records the new key for the address, so the agent's signed messages are not refused as a key conflict.
+- **The author credit spells Peláez with its accent** on the Teams pages and in the meeting room, as elsewhere.
+
 ## [0.107.97] - 2026-12-11
 
 ### Added

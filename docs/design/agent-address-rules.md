@@ -1,6 +1,6 @@
 # Agent address rules (B061)
 
-**Status: approved by Juan on 2026-12-11, second version.** It has been checked by two independent reviews of the code and of the AMP spec (agentmessaging/protocol). No code yet.
+**Status: Completed in v0.107.98 (2026-12-11), steps 1 to 5.** Approved by Juan on 2026-12-11, second version, after two independent reviews of the code and of the AMP spec (agentmessaging/protocol).
 
 An AMP address is `name@tenant.aimaestro.local`. AMP says a short address is the **whole** agent name, that a provider expands it to a full address before it routes the message, and that addresses must be unique (spec 02, Short Addresses and Uniqueness; spec 06a). AI Maestro does more than the spec allows, and it can deliver a message to the wrong agent.
 
@@ -31,13 +31,25 @@ Each point was checked twice.
 6. **The address list shows what is true.** `GET .../amp/addresses` lists `agentAddresses()`. `POST`, `PATCH` and `DELETE` answer `410`, on both the Next routes and the headless router. Addresses stored there before are shown read-only, with a note. A second address on the same provider waits for the AMP spec.
 7. **Every refusal is logged once**, with the sender, the `to` as given, the candidates and the resolver step. The Doctor counts these.
 
+## Cases to know
+
+- **A moved agent.** A transfer (v0.107.107 and v0.107.108) keeps the agent's id, key and its address `name@<org>.aimaestro.local`. A refusal suggests `name@host.aimaestro.local` addresses. These are for one message only. A sender must not store them, because the host part is wrong after the next move.
+- **A stale directory entry.** Only the home computer writes a tombstone for its agent. After a move, the old home writes it the next time it publishes, so a computer that sleeps leaves the old entry behind for a while. A computer whose host id changed never writes tombstones for its old id, so its old entries stay. Until they go, they can refuse messages to that name (rule 3) and answer `409 name_taken` to an import or rename (rule 4). The Doctor shows them under `address-rules`. No tool clears them yet. To remove one by hand, delete it from `~/.aimaestro/directory/entries.json` on every computer, or a peer's copy brings it back.
+- **Computers on different versions.** A computer older than v0.107.98 ignores the `agent_id` in a forwarded message and searches again, with its old rules. Rule 2 holds only when the receiver is up to date.
+- **The `resolveAgent` cache.** An answer stays for 5 minutes. A registry change on this computer clears it, a change on another computer does not. For up to 5 minutes, a message can still go where the old answer pointed.
+
 ## Not changed
 
 The address format, signatures, how a message moves between computers, and the 7-day retry. An agent whose name is unique behaves as before.
 
+## Migration
+
+Agents that already share a name stay refused until a person renames one of them.
+
 ## Risk
 
 - A script or agent that sends to a short name such as `crm` stops working. Rollout step 1 shows who does this before anything is refused.
+- AMP has no error code for a name that matches two agents, so rule 3 answers `404 not_found` with the candidates in the message. The proposal for an `ambiguous_recipient` code, and for aligning spec 06a with mesh-wide unique names, is [agentmessaging/protocol#42](https://github.com/agentmessaging/protocol/issues/42).
 - Rule 4 depends on the directory, so it cannot stop two computers that never meet from making the same name.
 - A rename leaves the old address unused. AMP holds a deleted name for 30 days (spec 03). Here, the directory tombstone does the same. That rule is unchanged.
 
@@ -65,4 +77,4 @@ The address format, signatures, how a message moves between computers, and the 7
 - The last-part match is removed completely, not kept for a single match.
 - A recreated Docker agent keeps its old key pair.
 
-Step 1 (warn only) is #1078.
+Step 1 (warn only) was #1078. Steps 2 to 5 shipped by v0.107.98.

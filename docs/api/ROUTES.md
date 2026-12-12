@@ -2,7 +2,7 @@
 
 Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are in `openapi.json`. What public and internal mean: [README](README.md).
 
-## Public (270)
+## Public (272)
 
 | Route | What it does |
 |---|---|
@@ -22,11 +22,11 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `GET /api/agents/{id}` | Get one agent |
 | `PATCH /api/agents/{id}` | Change an agent's settings |
 | `DELETE /api/agents/{id}` | Delete an agent |
-| `GET /api/agents/{id}/amp/addresses` | List the agent's AMP addresses |
-| `POST /api/agents/{id}/amp/addresses` | Add an AMP address to the agent |
+| `GET /api/agents/{id}/amp/addresses` | List the addresses the agent answers to (old stored ones under stored, read-only) |
+| `POST /api/agents/{id}/amp/addresses` | Answers 410: AMP addresses are read-only (B061) |
 | `GET /api/agents/{id}/amp/addresses/{address}` | Get one of the agent's AMP addresses |
-| `PATCH /api/agents/{id}/amp/addresses/{address}` | Change one of the agent's AMP addresses |
-| `DELETE /api/agents/{id}/amp/addresses/{address}` | Remove one of the agent's AMP addresses |
+| `PATCH /api/agents/{id}/amp/addresses/{address}` | Answers 410: AMP addresses are read-only (B061) |
+| `DELETE /api/agents/{id}/amp/addresses/{address}` | Answers 410: AMP addresses are read-only (B061) |
 | `GET /api/agents/{id}/avatar-loops` | List the states with an avatar video |
 | `GET /api/agents/{id}/avatar-loops/{state}` | Get one avatar video |
 | `GET /api/agents/{id}/board` | Get every card of an agent on this host |
@@ -42,6 +42,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `DELETE /api/agents/{id}/chat/reactions` | Remove a reaction from a chat message |
 | `GET /api/agents/{id}/commits` | List the commits and pull requests the agent made |
 | `GET /api/agents/{id}/credential` | Show which account or key the agent uses |
+| `POST /api/agents/{id}/deregister` | Take a remote agent out of service (F158) |
 | `GET /api/agents/{id}/devices` | List the agent's devices |
 | `POST /api/agents/{id}/devices` | Pair a device with the agent |
 | `GET /api/agents/{id}/devices/identity` | Get the agent's key and address for pairing |
@@ -81,6 +82,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `GET /api/agents/{id}/repos` | List the agent's git repositories |
 | `POST /api/agents/{id}/repos` | Replace or detect the agent's repositories |
 | `DELETE /api/agents/{id}/repos` | Remove a repository from the agent's list |
+| `POST /api/agents/{id}/rotate-tokens` | New tokens for a remote agent (F154) |
 | `POST /api/agents/{id}/runtime-mode` | Switch the agent between terminal and streaming |
 | `GET /api/agents/{id}/schedule` | Get the agent's own recurring tasks |
 | `POST /api/agents/{id}/schedule` | Replace or run the agent's own tasks |
@@ -277,7 +279,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `DELETE /api/webhooks/{id}` | Delete a webhook |
 | `POST /api/webhooks/{id}/test` | Send a test event to a webhook |
 
-## Internal (91)
+## Internal (92)
 
 These can change in any release.
 
@@ -292,6 +294,7 @@ These can change in any release.
 | `POST /api/agents/directory/sync` | Rebuild this host's agent directory |
 | `POST /api/agents/docker/create` | Create an agent in a Docker container |
 | `POST /api/agents/health` | Fetch a health URL from the server |
+| `POST /api/agents/import/seal-key` | A one-time key for an incoming transfer |
 | `GET /api/agents/manager-links` | Preview linking agents to their managers |
 | `POST /api/agents/manager-links` | Link agents to the people or agents that manage them |
 | `GET /api/agents/normalize-hosts` | Report agents with a non-standard host id |

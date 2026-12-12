@@ -1,6 +1,6 @@
 # B061 — A message can reach the wrong agent: name and address rules
 
-**Status:** Todo
+**Status:** Completed (v0.107.98)
 **Type:** Bug
 **Created:** 2026-12-11
 
@@ -18,4 +18,4 @@ Messaging must be correct before more companies run many agents on several compu
 
 ## Implementation Plan
 
-See `docs/design/agent-address-rules.md`. Juan reviews the design first.
+See `docs/design/agent-address-rules.md`. Approved by Juan on 2026-12-11; steps 1 to 5 shipped in v0.107.98.

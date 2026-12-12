@@ -1,0 +1,5 @@
+*
+!agent-container/package.json
+!agent-container/agent-server.js
+!agent-container/lib
+!tests/remote-sim/fake

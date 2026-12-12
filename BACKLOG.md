@@ -166,6 +166,13 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F151** — [A trustworthy idle signal for remote agents](./backlog/F151-idle-signal-for-remote-agents.md) — `Completed`
 - **F152** — [The interface in several languages, Spanish first](./backlog/F152-languages-spanish-first.md) — `In Progress`
 - **F153** — [Events for a platform that runs AI Maestro](./backlog/F153-webhook-events-for-platforms.md) — `Done` (PR #1073)
+- **F154** — [Rotate a remote agent's tokens](./backlog/F154-rotate-remote-agent-tokens.md) — `Done`
+- **F155** — [A "no terminal here" mode for the page](./backlog/F155-no-terminal-mode.md) — `Todo`
+- **F156** — [A terminal attach that does not resize the agent's screen](./backlog/F156-terminal-attach-without-resize.md) — `Done`
+- **F157** — [An agent's program starts again; the pane is never left at a shell](./backlog/F157-agent-program-restarts.md) — `Done`
+- **F158** — [Remote agents follow the load balancer model: registered, healthy, draining](./backlog/F158-remote-agent-target-states.md) — `Done`
+- **F159** — [A remote wake starts the program with the agent's settings and identity](./backlog/F159-remote-wake-launch-settings.md) — `In Progress`
+- **F160** — [The chat of a remote agent reads its machine](./backlog/F160-remote-agent-chat.md) — `Todo`
 
 ## Bugs
 
@@ -228,7 +235,8 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **B058** — [A remote agent's terminal does not know its size](./backlog/B058-remote-agent-terminal-size.md) — `Completed`
 - **B059** — [A remote agent's status never reaches AI Maestro](./backlog/B059-remote-agent-status.md) — `Completed`
 - **B060** — [A remote agent shows offline for a minute after a wake](./backlog/B060-first-heartbeat-retry.md) — `Completed`
-- **B061** — [A message can reach the wrong agent: name and address rules](./backlog/B061-agent-address-rules.md) — `In progress` (design approved; step 1 in #1078)
+- **B061** — [A message can reach the wrong agent: name and address rules](./backlog/B061-agent-address-rules.md) — `Completed` (v0.107.98, docs/design/agent-address-rules.md)
+- **B062** — [The agent server has no limit on wrong tokens](./backlog/B062-agent-server-wrong-token-limit.md) — `Todo`
 
 ## Unfiled
 

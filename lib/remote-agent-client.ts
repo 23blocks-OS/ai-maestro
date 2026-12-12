@@ -32,6 +32,30 @@ export const VAULT_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/
 
 export const DEFAULT_TIMEOUT_MS = 10_000
 
+/**
+ * The most this host reads of one answer: the agent's machine is another trust domain. A whole transcript as the agent
+ * server's own cap, one from= read as its cap, the chat state small, anything else 4 MB.
+ */
+export const RESPONSE_CAPS = { transcript: 50 * 1024 * 1024, tail: 8 * 1024 * 1024, chatState: 256 * 1024, other: 4 * 1024 * 1024 }
+
+/** The body, or null when it is (or grows) over `max` bytes: Content-Length first, then counted while it streams */
+async function readCapped(res: Response, max: number): Promise<Buffer | null> {
+  const declared = Number(res.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > max) { await res.body?.cancel().catch(() => {}); return null }
+  if (!res.body) return Buffer.alloc(0)
+  const reader = res.body.getReader()
+  const parts: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > max) { await reader.cancel().catch(() => {}); return null }
+    parts.push(value)
+  }
+  return Buffer.concat(parts)
+}
+
 export type RemoteAgentErrorCode = 'config' | 'token' | 'timeout' | 'network' | 'http' | 'response'
 
 export class RemoteAgentError extends Error {
@@ -66,6 +90,34 @@ export function remoteTokenNames(agentId: string): { tokenSecret: string; hostTo
   if (typeof agentId !== 'string' || !UUID_RE.test(agentId)) throw new RemoteAgentError('a remote agent needs a UUID id', 'config')
   const id = agentId.toUpperCase().replace(/-/g, '_')
   return { tokenSecret: `REMOTE_AGENT_${id}_TOKEN`, hostTokenSecret: `REMOTE_AGENT_${id}_HOST_TOKEN` }
+}
+
+/**
+ * A token rotation in progress (F154), kept in the registry at deployment.cloud.rotation: times only, never a value.
+ * New tokens are in the two entries above; the ones the agent still has are in previousTokenNames. Until the agent
+ * heartbeats with the new host token (it was restarted with both new tokens), or until `until`, the host presents
+ * the old agent token and accepts the old host token too.
+ */
+export interface RemoteRotation { since: string; until: string }
+export const ROTATION_DEFAULT_HOURS = 168
+export const ROTATION_MAX_HOURS = 720
+
+/** The vault entries of the tokens a rotation replaces, derived from the id like remoteTokenNames */
+export function previousTokenNames(agentId: string): { tokenSecret: string; hostTokenSecret: string } {
+  const n = remoteTokenNames(agentId)
+  return { tokenSecret: `${n.tokenSecret}_OLD`, hostTokenSecret: n.hostTokenSecret.replace(/_HOST_TOKEN$/, '_HOST_OLD') }
+}
+
+/** The rotation the agent has not picked up yet, or null (none, or past its deadline) */
+export function pendingRotation(agent: Pick<Agent, 'deployment'> | null | undefined, now = Date.now()): RemoteRotation | null {
+  const r = (agent?.deployment?.cloud as { rotation?: Partial<RemoteRotation> } | undefined)?.rotation
+  const until = typeof r?.until === 'string' ? Date.parse(r.until) : NaN
+  return Number.isFinite(until) && now < until ? (r as RemoteRotation) : null
+}
+
+/** The entry of the bearer this host presents to the agent: the old one while a rotation is pending */
+function presentedTokenSecret(agent: Pick<Agent, 'deployment' | 'name' | 'id'>, cloud: RemoteCloudConfig): string {
+  return pendingRotation(agent) ? previousTokenNames(agent.id).tokenSecret : cloud.tokenSecret
 }
 
 // ---------- endpoint rules ----------
@@ -241,7 +293,7 @@ export function remoteProgramName(program: string | undefined | null): RemotePro
 
 export interface RemoteHealth { status?: string }
 /** GET /api/status. `session` is the session's name when it exists (an object {exists} or a boolean is read too) */
-export interface RemoteStatus { session?: string | boolean | { exists?: boolean; name?: string } | null; program?: string | null; running?: boolean; lastActivity?: string | number | null }
+export interface RemoteStatus { session?: string | boolean | { exists?: boolean; name?: string } | null; program?: string | null; running?: boolean; lastActivity?: string | number | null; features?: string[] }
 
 /** Does the agent's tmux session exist, by its /api/status answer */
 export function remoteSessionExists(s: RemoteStatus | null | undefined): boolean {
@@ -296,7 +348,7 @@ export function createRemoteAgentClient(
     return tokenRead
   }
 
-  async function call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; text?: boolean; timeoutMs?: number } = {}): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; text?: boolean; bytes?: boolean; timeoutMs?: number; maxBytes?: number } = {}): Promise<T> {
     const bearer = await token()
     const ctrl = new AbortController()
     const limit = opts.timeoutMs ?? timeoutMs
@@ -328,9 +380,19 @@ export function createRemoteAgentClient(
         await res.body?.cancel().catch(() => {})
         throw new RemoteAgentError(`${method} ${path} on ${label} answered HTTP ${res.status}`, 'http', res.status)
       }
+      const max = opts.maxBytes ?? RESPONSE_CAPS.other
+      let body: Buffer | null
       try {
-        return (opts.text ? await res.text() : await res.json()) as T
-      } catch (err) {
+        body = await readCapped(res, max)
+      } catch {
+        if (ctrl.signal.aborted) throw new RemoteAgentError(`${method} ${path} on ${label} timed out after ${limit} ms`, 'timeout')
+        throw new RemoteAgentError(`${method} ${path} on ${label} sent a body that could not be read`, 'response')
+      }
+      if (!body) throw new RemoteAgentError(`${method} ${path} on ${label} sent more than ${max} bytes`, 'response')
+      try {
+        if (opts.bytes) return { bytes: body, size: Number(res.headers.get('x-file-size')) } as T
+        return (opts.text ? body.toString('utf8') : JSON.parse(body.toString('utf8'))) as T
+      } catch {
         if (ctrl.signal.aborted) throw new RemoteAgentError(`${method} ${path} on ${label} timed out after ${limit} ms`, 'timeout')
         // Not the parser's message: V8 quotes the start of the body in it
         throw new RemoteAgentError(`${method} ${path} on ${label} sent a body that could not be read`, 'response')
@@ -348,7 +410,8 @@ export function createRemoteAgentClient(
       return remoteSessionExists(await call<RemoteStatus>('GET', '/api/status'))
     },
     /** Starting a program can take longer than a plain call */
-    wake: (body: { program: RemoteProgram; args?: string[]; cwd?: string }) =>
+    /** `env`: names from REMOTE_WAKE_ENV only; `continue`: the agent server adds the program's own continue flag (F159) */
+    wake: (body: { program: RemoteProgram; args?: string[]; cwd?: string; env?: Record<string, string>; continue?: boolean }) =>
       call<{ started?: boolean; program?: string }>('POST', '/api/wake', { body: { args: [], ...body }, timeoutMs: Math.max(timeoutMs, 30_000) }),
     hibernate: () => call<{ stopped?: boolean }>('POST', '/api/hibernate', { body: {}, timeoutMs: Math.max(timeoutMs, 30_000) }),
     /** `repeat` sends the key that many times in one call (clearing an input box); the agent server caps it */
@@ -367,7 +430,12 @@ export function createRemoteAgentClient(
       return r as RemoteTranscript[]
     },
     readTranscript: (relPath: string) =>
-      call<string>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}`, { text: true, timeoutMs: Math.max(timeoutMs, 30_000) }),
+      call<string>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}`, { text: true, timeoutMs: Math.max(timeoutMs, 30_000), maxBytes: RESPONSE_CAPS.transcript }),
+    /** F160 ('transcript-from' in status features): the bytes from `from` on (at most 8 MB), and the file's size now */
+    readTranscriptFrom: (relPath: string, from: number) =>
+      call<{ bytes: Buffer; size: number }>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}&from=${Math.max(0, Math.floor(from))}`, { bytes: true, maxBytes: RESPONSE_CAPS.tail }),
+    /** F160 ('chat-state' in status features): the hook state file of the Claude in the pane, or {} */
+    chatState: () => call<Record<string, unknown>>('GET', '/api/chat-state', { maxBytes: RESPONSE_CAPS.chatState }),
   }
 }
 
@@ -376,7 +444,7 @@ export type RemoteAgentClient = ReturnType<typeof createRemoteAgentClient>
 /** The client for a registry agent with provider 'remote'. Throws RemoteAgentError when it is not one or is misconfigured. */
 export function remoteClientFor(agent: Pick<Agent, 'deployment' | 'name' | 'id'>, deps: RemoteClientDeps = {}): RemoteAgentClient {
   const cloud = storedRemoteConfig(agent)
-  return createRemoteAgentClient({ apiUrl: cloud.apiUrl, tokenSecret: cloud.tokenSecret, label: agent.name || agent.id }, deps)
+  return createRemoteAgentClient({ apiUrl: cloud.apiUrl, tokenSecret: presentedTokenSecret(agent, cloud), label: agent.name || agent.id }, deps)
 }
 
 /**
@@ -399,7 +467,7 @@ export async function remoteUpstream(
   getSecret: RemoteClientDeps['getSecret'] = vaultGetSecret
 ): Promise<{ websocketUrl: string; headers: { Authorization: string } }> {
   const cloud = storedRemoteConfig(agent)
-  const token = await readRemoteSecret(cloud.tokenSecret, getSecret)
+  const token = await readRemoteSecret(presentedTokenSecret(agent, cloud), getSecret)
   return { websocketUrl: cloud.websocketUrl, headers: { Authorization: `Bearer ${token}` } }
 }
 
@@ -432,7 +500,12 @@ export function newRemoteToken(): string {
 export async function checkRemoteAgentBearer(
   agent: Pick<Agent, 'deployment' | 'name' | 'id'> | null | undefined,
   authorization: string | null | undefined,
-  getSecret: RemoteClientDeps['getSecret'] = vaultGetSecret
+  getSecret: RemoteClientDeps['getSecret'] = vaultGetSecret,
+  /**
+   * Called with the rotation's `since` when it ends (F154): the agent presented the new host token, or the
+   * rotation is past its deadline. Never for the old token, nor while the new one is not written yet.
+   */
+  onNewToken?: (since: string) => unknown
 ): Promise<{ status: number; error: string } | null> {
   if (!agent || !isRemoteAgent(agent)) return null
   let name: string
@@ -450,6 +523,16 @@ export async function checkRemoteAgentBearer(
     console.error(`[Remote agent] heartbeat for ${agent.name || agent.id} refused: ${(err as Error).message}`)
     return { status: 503, error: 'The host cannot read this agent\'s token from its vault' }
   }
+  const record = (agent.deployment.cloud as { rotation?: Partial<RemoteRotation> } | undefined)?.rotation
+  if (!record) return sameToken(presented, expected) ? null : { status: 401, error: 'Invalid bearer token' }
+  // A rotation: the old host token is compared first, so a token still in both entries (the new one not written
+  // yet) never ends it. Old is accepted only until the deadline.
+  const pending = !!pendingRotation(agent)
+  const old = await getSecret!(previousTokenNames(agent.id).hostTokenSecret).catch(() => null)
+  const since = typeof record.since === 'string' ? record.since : ''
+  if (!pending && onNewToken) await onNewToken(since) // past the deadline: the old entries go
+  if (old && sameToken(presented, old)) return pending ? null : { status: 401, error: 'Invalid bearer token' }
   if (!sameToken(presented, expected)) return { status: 401, error: 'Invalid bearer token' }
+  if (pending && onNewToken && !(old && sameToken(expected, old))) await onNewToken(since)
   return null
 }

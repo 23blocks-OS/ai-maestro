@@ -2,7 +2,7 @@
 
 **Status**: v1.0 — Ratified
 **Date**: 2026-05-18
-**Authors**: Juan Pelaez
+**Authors**: Juan Peláez
 **Website**: [agentactions.org](https://agentactions.org)
 
 ---
@@ -371,4 +371,4 @@ Subdirectories are allowed (e.g., `reports/q1-summary.html`). The agent writes f
 
 This specification is released under the MIT License.
 
-Copyright 2026 Juan Pelaez / 23blocks.
+Copyright 2026 Juan Peláez / 23blocks.

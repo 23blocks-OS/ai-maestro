@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import type { AgentPresence } from '@/lib/agent-presence'
+import { X } from 'lucide-react'
 import { useT } from '@/lib/i18n'
 
 export interface SignalsAgent { id: string; name: string; hostId?: string; presence: AgentPresence }
@@ -12,7 +13,7 @@ export interface SignalsAgent { id: string; name: string; hostId?: string; prese
  * is working", not "what is in this view"), with the same presenceOf, sent to the board page by postMessage. A click
  * opens the full board.
  */
-export default function SignalsPanel({ agents }: { agents: SignalsAgent[] }) {
+export default function SignalsPanel({ agents, onClose }: { agents: SignalsAgent[]; onClose?: () => void }) {
   const t = useT()
   const frame = useRef<HTMLIFrameElement>(null)
   const working = agents.filter(a => a.presence === 'working').length
@@ -32,6 +33,11 @@ export default function SignalsPanel({ agents }: { agents: SignalsAgent[] }) {
         {working || needsYou ? t('{n} working', { n: working }) + (needsYou ? ` · ${t.n(needsYou, '{n} needs you', '{n} need you')}` : '') : t('nothing working')}
       </div>
       <a href="/signals" target="_blank" rel="noopener" className="absolute inset-0" title={t('Agent signals: open full screen')} aria-label={t('Agent signals: open full screen')} />
+      {onClose && (
+        <button type="button" onClick={onClose} title={t('Close the activity monitor')} aria-label={t('Close the activity monitor')} className="absolute top-1 right-1 p-0.5 rounded text-[#8fa3b8] hover:bg-gray-700 hover:text-gray-200">
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
     </div>
   )
 }

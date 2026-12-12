@@ -489,13 +489,14 @@ async function createAgentServer(cfg) {
    * agent server does not type it again while the new program is still starting (its pane may show the shell).
    */
   const turnFile = `${desiredFile}.turn`
+  const turnMs = cfg.restartTurnMs || RESTART_TURN_MS
   function takeRestartTurn() {
     for (let i = 0; i < 2; i++) {
       try { fs.writeFileSync(turnFile, TURN_ID, { flag: 'wx', mode: 0o600 }); return true } catch { /* taken */ }
       let owner = null
       try { owner = fs.readFileSync(turnFile, 'utf8') } catch { /* gone */ }
       const seen = fs.statSync(turnFile, { throwIfNoEntry: false })
-      if (owner !== TURN_ID && seen && Date.now() - seen.mtimeMs < RESTART_TURN_MS) return false
+      if (owner !== TURN_ID && seen && Date.now() - seen.mtimeMs < turnMs) return false
       if (!seen) continue
       // An old turn (or ours): move it aside under a unique name, so of two processes only one takes it over
       const aside = `${turnFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.old`
@@ -514,6 +515,16 @@ async function createAgentServer(cfg) {
   function claimRestartTurn() {
     const tmp = `${turnFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
     try { fs.mkdirSync(path.dirname(turnFile), { recursive: true, mode: 0o700 }); fs.writeFileSync(tmp, TURN_ID, { mode: 0o600 }); fs.renameSync(tmp, turnFile) } catch { fs.rmSync(tmp, { force: true }) }
+  }
+
+  /** A start line typed less than a turn ago whose program the pane may not show yet: a second line would go into it. */
+  function startPending() {
+    let owner
+    try { owner = fs.readFileSync(turnFile, 'utf8') } catch { return false }
+    const seen = fs.statSync(turnFile, { throwIfNoEntry: false })
+    if (!seen || Date.now() - seen.mtimeMs >= turnMs) return false
+    // Another server's start counts by age alone (it cannot tell us whether its program came up); ours until our first look saw it run or exit
+    return owner !== TURN_ID || justStarted
   }
 
   function lookAgainIn(ms) {
@@ -1046,14 +1057,17 @@ async function createAgentServer(cfg) {
           // tmux may not show the shell yet (it would look like a program, and the program would never start).
           // Read inside the pane lock: the watcher may be typing a restart this very moment
           const typed = await withPaneLock(async () => {
-            if (existed && (await paneInfo()).running) return false
+            if (existed && (await paneInfo()).running) return 'A program is already running'
+            // Wake pressed twice: the first line's program may not show in the pane yet
+            if (existed && startPending()) return 'The program is starting'
             claimRestartTurn()
             await sendText(await lineFor(want, existed))
             return true
           })
-          if (!typed) {
-            rememberProgram(want)
-            return sendJson(res, 200, { started: false, program: command, reason: 'A program is already running' })
+          if (typed !== true) {
+            // Still starting: keep it "just started", or a third press would read our own turn as settled and type again
+            rememberProgram(want, { started: typed === 'The program is starting' })
+            return sendJson(res, 200, { started: false, program: command, reason: typed })
           }
           lastProgram = command
           rememberProgram(want, { started: true })

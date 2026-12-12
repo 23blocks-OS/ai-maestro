@@ -2288,11 +2288,27 @@ export async function unlinkOrDeleteAgentSession(
 
 type WakeResult = Awaited<ReturnType<typeof wakeAgentUnlocked>>
 
+// Wakes in flight per agent: Wake pressed twice on a phone shares the first run instead of typing the start line twice
+const wakesInFlight = new Map<string, { key: string; promise: Promise<WakeResult> }>()
+
+/** Wake an agent; a wake of the same agent with the same params while one runs gets that run's result. */
+export async function wakeAgent(agentId: string, params: WakeAgentParams): Promise<WakeResult> {
+  const key = JSON.stringify(params)
+  for (let pending = wakesInFlight.get(agentId); pending; pending = wakesInFlight.get(agentId)) {
+    if (pending.key === key) return pending.promise
+    // Other program or settings: wait for the running wake, then run, so this wake's choice is not lost
+    await pending.promise.catch(() => {})
+  }
+  const promise = wakeAgentLocked(agentId, params).finally(() => wakesInFlight.delete(agentId))
+  wakesInFlight.set(agentId, { key, promise })
+  return promise
+}
+
 /**
  * Wake an agent in its terminal. Holds the agent's start lock (lib/agent-runtime-kind) so a streaming
  * session cannot start in the same instant: terminal and streaming never run at the same time.
  */
-export async function wakeAgent(agentId: string, params: WakeAgentParams): Promise<WakeResult> {
+async function wakeAgentLocked(agentId: string, params: WakeAgentParams): Promise<WakeResult> {
   if (!claimStart(agentId)) return runtimeConflict('This agent is being started right now; try again in a moment')
   try {
     const result = await wakeAgentUnlocked(agentId, params)

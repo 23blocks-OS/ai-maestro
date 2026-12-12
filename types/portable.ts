@@ -135,6 +135,8 @@ export interface AgentImportResult {
   }
   // Details about repository handling
   repositoryResults?: RepositoryImportResult[]
+  // Ed25519 signature by the installed private key over this transfer's key id and the agent id (v1.3.0, lib/transfer-seal)
+  identityProof?: string
 }
 
 /**

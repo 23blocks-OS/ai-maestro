@@ -6,7 +6,7 @@
  * whether or not the box opens). A plain export has no seal key, so it never carries a private key in any form.
  * Format: docs/FEATURE-EXPORT.md, "Transfer package".
  */
-import { createPrivateKey, createPublicKey, createCipheriv, createDecipheriv, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, randomUUID, type KeyObject } from 'crypto'
+import { createPrivateKey, createPublicKey, createCipheriv, createDecipheriv, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, randomUUID, sign, verify, type KeyObject } from 'crypto'
 
 export const SEAL_FORMAT = 'aimaestro-transfer-seal-1'
 export const SEAL_KEY_TTL_MS = 5 * 60 * 1000
@@ -76,9 +76,11 @@ export function seal(target: { keyId: string; publicKey: string }, plain: Buffer
 export function openSealed(box: SealedBox, privateKey: KeyObject, aad: string): Buffer {
   if (box?.format !== SEAL_FORMAT) throw new Error('Unknown sealed format')
   const eph = createPublicKey({ key: Buffer.from(box.ephemeralPublicKey, 'base64'), format: 'der', type: 'spki' })
-  const decipher = createDecipheriv('aes-256-gcm', boxKey(diffieHellman({ privateKey, publicKey: eph }), Buffer.from(box.salt, 'base64'), box.keyId), Buffer.from(box.iv, 'base64'))
+  const tag = Buffer.from(box.tag, 'base64')
+  if (tag.length !== 16) throw new Error('Bad authentication tag')
+  const decipher = createDecipheriv('aes-256-gcm', boxKey(diffieHellman({ privateKey, publicKey: eph }), Buffer.from(box.salt, 'base64'), box.keyId), Buffer.from(box.iv, 'base64'), { authTagLength: 16 })
   decipher.setAAD(Buffer.from(`${box.keyId}|${aad}`))
-  decipher.setAuthTag(Buffer.from(box.tag, 'base64'))
+  decipher.setAuthTag(tag)
   return Buffer.concat([decipher.update(Buffer.from(box.ciphertext, 'base64')), decipher.final()])
 }
 
@@ -94,4 +96,17 @@ export function ed25519PublicHex(publicPem: string): string {
   const key = createPublicKey(publicPem)
   if (key.asymmetricKeyType !== 'ed25519') throw new Error('not an Ed25519 key')
   return key.export({ type: 'spki', format: 'der' }).subarray(12).toString('hex')
+}
+
+const proofMessage = (keyId: string, agentId: string) => Buffer.from(`aimaestro-transfer-proof-1|${keyId}|${agentId}`)
+
+/** The target's proof that it installed the agent's private key for this transfer: an Ed25519 signature, base64. */
+export function proveKeyInstalled(privatePem: string, keyId: string, agentId: string): string {
+  return sign(null, proofMessage(keyId, agentId), privatePem).toString('base64')
+}
+
+/** True when `proof` was made by the private key of `publicPem` for this transfer. */
+export function checkKeyProof(publicPem: string, keyId: string, agentId: string, proof: unknown): boolean {
+  if (typeof proof !== 'string' || !proof) return false
+  try { return verify(null, proofMessage(keyId, agentId), publicPem, Buffer.from(proof, 'base64')) } catch { return false }
 }

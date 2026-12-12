@@ -93,18 +93,14 @@ export default function ImportAgentDialog({
     }, 100)
 
     try {
-      // Create form data
-      const formData = new FormData()
-      formData.append('file', selectedFile)
-      formData.append('options', JSON.stringify({
-        cloneRepositories: cloneRepos,
-        skipKeys: newIdentity,
-      }))
-
-      // Start API call
+      // The file is the request body, so the server streams it to disk whatever its size
       const responsePromise = fetch('/api/agents/import', {
         method: 'POST',
-        body: formData,
+        headers: {
+          'Content-Type': 'application/zip',
+          'X-Import-Options': JSON.stringify({ cloneRepositories: cloneRepos, skipKeys: newIdentity }),
+        },
+        body: selectedFile,
       })
 
       // Transition to setting up

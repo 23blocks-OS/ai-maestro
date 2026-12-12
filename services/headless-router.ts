@@ -117,6 +117,9 @@ import {
   exportAgentZip,
   createTranscriptExportJob,
   importAgent,
+  importAgentFromStream,
+  MULTIPART_IMPORT_CAP,
+  MULTIPART_TOO_BIG,
   transferAgent,
   removeExport,
 } from '@/services/agents-transfer-service'
@@ -882,6 +885,17 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/agents\/import$/, paramNames: [], handler: async (req, res) => {
     try {
       const contentType = getHeader(req, 'content-type') || ''
+      // The package as the body: streamed to disk (an agent.db can be GBs)
+      if (contentType.startsWith('application/zip')) {
+        const options = JSON.parse(getHeader(req, 'x-import-options') || '{}')
+        sendServiceResult(res, await importAgentFromStream(req, options))
+        return
+      }
+      // The older multipart form is read into memory, and a latin1 string fails near 512 MB
+      if (Number(getHeader(req, 'content-length') || 0) > MULTIPART_IMPORT_CAP) {
+        sendJson(res, 413, { error: 'too_large', message: MULTIPART_TOO_BIG })
+        return
+      }
       const rawBody = await readRawBody(req)
       const { file, options: optionsStr } = parseMultipart(rawBody, contentType)
 

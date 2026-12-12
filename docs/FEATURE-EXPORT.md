@@ -193,7 +193,7 @@ the same agent, with the same key and address, on a new host.
 | `schedule.json` | The agent's scheduled tasks |
 | `amp/config.json`, `amp/IDENTITY.md`, `amp/keys/public.pem` | The AMP identity in clear (address, tenant, public key) |
 | `amp/messages/inbox/`, `amp/messages/sent/`, `amp/attachments/` | The AMP mailbox |
-| `amp/sealed.json` | **Transfer only.** The private key and external provider registrations, sealed to the target |
+| `amp/sealed.json` | **Move only.** The private key and external provider registrations, sealed to the target |
 | `transcripts/` | `~/.claude/projects/<encoded working folder>/`, Claude Code's conversations |
 | `workdir.tar` | The working folder's files, including `.git`, without `node_modules` and `.next`. Transfer always, Export with `?workingFolder=true`. At most 2 GB, else the export is refused |
 | `messages/`, `skills/`, `hooks/`, `canvas/`, `avatar/`, `devices/` | As before (`devices/` only when asked) |
@@ -201,6 +201,25 @@ the same agent, with the same key and address, on a new host.
 Left out on purpose: `amp/keys/private.pem` in clear (never), and registrations with a `.local` provider (they
 name the old host's URL and an API key only that host accepts; `amp-send` registers again on the first send).
 `.git` is kept whole even when the repo has a remote: stashes, unpushed branches and the index live only there.
+
+**Only `amp/sealed.json` is encrypted.** Everything else, including the working folder (its `.env` files too), the
+memory database and the conversations, crosses the network as it is. Transfer between hosts only over an encrypted
+link such as Tailscale.
+
+### Where a transfer goes
+
+`POST /api/agents/{id}/transfer` takes `targetHostId`, a peer in `hosts.json`, and sends to that host's URL. A URL
+in the request is ignored, and this host itself is refused: the package holds the private key, the working folder
+and the conversations, and a move then removes the agent here.
+
+A **clone** carries no private key: it is another agent, imported with `newId` and `skipKeys`, so it gets a new id
+and makes its own identity when it wakes. Agent names are unique across hosts, so a clone needs `newAlias`.
+
+### Sending the package
+
+The source sends the ZIP as the body of `POST /api/agents/import`, `Content-Type: application/zip`, with the import
+options as JSON in the `X-Import-Options` header. The target streams it to a private temp file, so a large
+`agent.db` never sits in memory. The older multipart form still works up to 400 MB (both routes read it into memory).
 
 ### Sealing
 
@@ -223,11 +242,19 @@ name the old host's URL and an API key only that host accepts; `amp-send` regist
   `renameOrganization`, which moves the address to this host's organization.
 - The AMP folder is written to `~/.agent-messaging/agents/<id>/` with 0700 folders and 0600 files. With the private
   key there, the wake does not run `amp-init`.
-- The working folder is unpacked only into a missing or empty folder, before any clone. Transcripts go to the folder
+- The working folder must be under this user's home and not inside a dot-folder (`~/.ssh`, `~/.config` ...), else the
+  import is refused (`working_folder_refused`). It is unpacked only into a missing or empty folder, before any clone,
+  with `--no-same-owner --no-same-permissions`; if a symlink in it leads outside the folder, everything unpacked is
+  removed (a warning says so).
+- Registrations are installed only from the sealed box; a clear `amp/registrations/` in the package is dropped.
+- After installing the key, the target signs `aimaestro-transfer-proof-1|<keyId>|<agent id>` with it (Ed25519) and
+  returns the signature as `identityProof`. Transcripts go to the folder
   that the new working directory encodes to; a conversation already there is kept.
 
 ### Move order
 
-The source deletes the agent, its messages and its AMP folder only after the target answers with
-`stats.keysImported: true` (and `stats.devicesImported` when it has devices). Otherwise the agent stays on both
-hosts, with a warning. The working folder and the transcripts on the source are never deleted.
+The source removes the agent and its messages only after `identityProof` verifies against the agent's public key
+(and `stats.devicesImported` is true when it has devices). `keysImported: true` alone is not trusted. Otherwise the
+agent stays on both hosts, with a warning. Even then the AMP folder is not deleted: it moves to
+`~/.agent-messaging/agents/.transferred/<id>-<time>/` (0700), so the key is never lost. The working folder and the
+transcripts on the source are never deleted.

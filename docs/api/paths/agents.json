@@ -3603,10 +3603,17 @@
     "Agents"
    ],
    "summary": "Import an agent from an export ZIP",
-   "description": "Writes the agent's data on this host. Can clone its git repositories. A package that carries an AMP identity is refused unless its private key opens from amp/sealed.json with this host's one-time key and matches the agent's public key (or skipKeys is set), and a package from another organization unless renameOrganization is set.",
+   "description": "Writes the agent's data on this host. Can clone its git repositories. Send the ZIP as the body (application/zip, options in X-Import-Options); the multipart form takes at most 400 MB. A package that carries an AMP identity is refused unless its private key opens from amp/sealed.json with this host's one-time key and matches the agent's public key (or skipKeys is set), and a package from another organization unless renameOrganization is set.",
    "requestBody": {
     "required": true,
     "content": {
+     "application/zip": {
+      "schema": {
+       "type": "string",
+       "format": "binary",
+       "description": "The package as the body, streamed to disk; options as JSON in the X-Import-Options header"
+      }
+     },
      "multipart/form-data": {
       "schema": {
        "type": "object",
@@ -3886,7 +3893,11 @@
           }
           }
          },
-         "repositoryResults": {
+         "identityProof": {
+         "type": "string",
+         "description": "After a sealed import: an Ed25519 signature by the installed key over the transfer's key id and the agent id"
+        },
+        "repositoryResults": {
           "type": "array",
           "items": {
            "type": "object",
@@ -3925,6 +3936,9 @@
     },
     "409": {
      "description": "The name or the folder is already used, or the agent belongs to another organization (organization_mismatch)"
+    },
+    "413": {
+     "description": "A multipart upload over 400 MB: send the ZIP as the body"
     },
     "500": {
      "description": "The import failed"
@@ -4069,7 +4083,7 @@
     "Agents"
    ],
    "summary": "Copy or move an agent to another host",
-   "description": "Calls the other host: asks it for a one-time key, seals the agent's private key to it, and sends the package. With mode move, deletes the agent, its messages and its AMP folder here only after the other host confirms it kept the identity.",
+   "description": "Sends the agent to a peer in hosts.json (a URL in the request is ignored). A move asks the peer for a one-time key, seals the agent's private key to it, and removes the agent here only after the peer signs this transfer with the installed key; the AMP folder is kept in ~/.agent-messaging/agents/.transferred/. A clone carries no private key: it gets a new id and a new identity, so give it another name.",
    "requestBody": {
     "required": true,
     "content": {
@@ -4077,9 +4091,9 @@
       "schema": {
        "type": "object",
        "properties": {
-        "targetHostUrl": {
+        "targetHostId": {
          "type": "string",
-         "description": "Base URL of the other host"
+         "description": "Id of a peer in hosts.json"
         },
         "mode": {
          "type": "string",
@@ -4102,7 +4116,7 @@
         }
        },
        "required": [
-        "targetHostUrl"
+        "targetHostId"
        ]
       }
      }

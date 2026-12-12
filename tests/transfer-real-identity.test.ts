@@ -16,10 +16,11 @@ const { home } = vi.hoisted(() => {
   return { home: home as string }
 })
 
-import { getSelfHostId } from '@/lib/hosts-config'
+import { getSelfHostId, clearHostsCache } from '@/lib/hosts-config'
 import { getAgent } from '@/lib/agent-registry'
-import { exportAgentZip, importAgent, removeExport, transferAgent } from '@/services/agents-transfer-service'
-import { issueSealKey, takeSealKey, seal, openSealed, SEAL_KEY_TTL_MS } from '@/lib/transfer-seal'
+import { Readable } from 'stream'
+import { exportAgentZip, importAgent, importAgentFromStream, removeExport, transferAgent } from '@/services/agents-transfer-service'
+import { issueSealKey, takeSealKey, seal, openSealed, proveKeyInstalled, SEAL_KEY_TTL_MS } from '@/lib/transfer-seal'
 
 const ID = '22222222-2222-4222-8222-222222222222'
 const OLD_CWD = '/Users/acme-source/proj' // not on this host: the import maps it to <home>/proj
@@ -37,7 +38,8 @@ function write(file: string, text: string) {
 }
 function wipeHost(org = 'acme') {
   for (const d of ['.aimaestro', '.agent-messaging', '.claude', 'proj', 'work']) fs.rmSync(path.join(home, d), { recursive: true, force: true })
-  write(path.join(home, '.aimaestro', 'hosts.json'), JSON.stringify({ organization: org, hosts: [] }))
+  write(path.join(home, '.aimaestro', 'hosts.json'), JSON.stringify({ organization: org, hosts: [{ id: 'peer', name: 'peer', url: 'http://peer:23000', enabled: true }] }))
+  clearHostsCache()
   write(path.join(home, '.aimaestro', 'agents', 'registry.json'), '[]')
 }
 function sourceHost(workingDirectory = OLD_CWD, privatePem = keys.privateKey) {
@@ -214,17 +216,117 @@ describe('a transfer package', () => {
     expect(getAgent(ID)!.ampIdentity).toMatchObject({ ampAddress: 'acme-bot@globex.aimaestro.local', publicKeyHex: publicHex })
   })
 
-  it('a move deletes the source only after the target confirms the key', async () => {
-    for (const keysImported of [false, true]) {
+  it('a move deletes the source only after the target proves it holds the key, and keeps the AMP dir aside', async () => {
+    const other = generateKeyPairSync('ed25519', { privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey
+    for (const proof of ['none', 'lie', 'real'] as const) {
       sourceHost()
-      vi.stubGlobal('fetch', vi.fn(async (url: string) => String(url).endsWith('/seal-key')
-        ? { ok: true, json: async () => issueSealKey() }
-        : { ok: true, json: async () => ({ success: true, stats: { keysImported } }) }))
-      const r = await transferAgent(ID, { targetHostUrl: 'http://other:23000', mode: 'move' } as any)
+      let keyId = ''
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (String(url).endsWith('/seal-key')) { const k = issueSealKey(); keyId = k.keyId; return { ok: true, json: async () => k } }
+        const identityProof = proof === 'real' ? proveKeyInstalled(keys.privateKey, keyId, ID) : proof === 'lie' ? proveKeyInstalled(other, keyId, ID) : undefined
+        return { ok: true, json: async () => ({ success: true, stats: { keysImported: true }, identityProof }) }
+      }))
+      const r = await transferAgent(ID, { targetHostId: 'peer', mode: 'move' } as any)
       expect(r.status).toBe(200)
-      expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(!keysImported)
-      expect(!!getAgent(ID)).toBe(!keysImported)
+      const moved = proof === 'real'
+      expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(!moved)
+      expect(!!getAgent(ID)).toBe(!moved)
+      const aside = path.join(home, '.agent-messaging', 'agents', '.transferred')
+      if (moved) {
+        const [kept] = fs.readdirSync(aside)
+        expect(fs.readFileSync(path.join(aside, kept, 'keys', 'private.pem'), 'utf8')).toBe(keys.privateKey)
+        expect(fs.statSync(aside).mode & 0o777).toBe(0o700)
+      }
     }
+  })
+
+  it('sends the agent only to a peer in hosts.json, never to a URL from the request', async () => {
+    const f = vi.fn()
+    vi.stubGlobal('fetch', f)
+    for (const body of [{ targetHostUrl: 'http://evil:23000', mode: 'move' }, { targetHostId: 'evil', targetHostUrl: 'http://evil:23000', mode: 'move' }, { targetHostId: getSelfHostId(), mode: 'move' }]) {
+      const r = await transferAgent(ID, body as any)
+      expect(r.status).toBe(400)
+    }
+    expect(f).not.toHaveBeenCalled()
+    expect(getAgent(ID)).not.toBeNull()
+  })
+
+  it('a clone carries no private key: no seal key is asked, and it imports with a new id and identity', async () => {
+    const calls: { url: string; options?: string; bytes?: Buffer }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: any) => {
+      calls.push({ url: String(url), options: init?.headers?.['X-Import-Options'], bytes: init?.body ? Buffer.from(await init.body.arrayBuffer()) : undefined })
+      return { ok: true, json: async () => ({ success: true, stats: {} }) }
+    }))
+    const r = await transferAgent(ID, { targetHostId: 'peer', mode: 'clone', newAlias: 'acme-bot-2' } as any)
+    expect(r.status).toBe(200)
+    expect(calls.map(c => c.url)).toEqual(['http://peer:23000/api/agents/import'])
+    expect(JSON.parse(calls[0].options!)).toMatchObject({ newId: true, skipKeys: true, newAlias: 'acme-bot-2' })
+    expect(calls[0].bytes!.includes(PRIVATE_BODY)).toBe(false)
+    expect((await zipEntries(calls[0].bytes!)).has('amp/sealed.json')).toBe(false)
+    expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(true)
+  })
+
+  it.each([['~/.ssh', () => path.join(home, '.ssh')], ['outside home', () => '/opt/acme-elsewhere']])('refuses to unpack a working folder into %s', async (_n, dir) => {
+    const work = path.join(home, 'work')
+    sourceHost(work)
+    write(path.join(work, 'authorized_keys'), 'ssh-ed25519 attacker')
+    const zip = await exported({ sealTo: issueSealKey(), workingFolder: true })
+    const entries = await zipEntries(zip)
+    entries.set('registry.json', Buffer.from(JSON.stringify({ ...JSON.parse(entries.get('registry.json')!.toString()), workingDirectory: dir() })))
+    wipeHost()
+    const r = await imported(await rezip(entries))
+    expect(r.data.error).toBe('working_folder_refused')
+    expect(fs.existsSync(path.join(home, '.ssh'))).toBe(false)
+    expect(getAgent(ID)).toBeNull()
+  })
+
+  it('removes an unpacked working folder whose symlink leads outside it', async () => {
+    const work = path.join(home, 'work')
+    sourceHost(work)
+    write(path.join(work, 'a.txt'), 'x')
+    fs.symlinkSync('/etc', path.join(work, 'escape'))
+    const zip = await exported({ sealTo: issueSealKey(), workingFolder: true })
+    wipeHost()
+    const r = await imported(zip)
+    expect(r.status).toBe(200)
+    expect(r.data.stats.workingFolderImported).toBeUndefined()
+    expect(r.data.warnings.join()).toContain('leads outside the folder')
+    expect(fs.existsSync(work)).toBe(false)
+  })
+
+  it('installs registrations only from the sealed box, never a clear copy in the package', async () => {
+    const entries = await zipEntries(await exported({ sealTo: issueSealKey() }))
+    entries.set('amp/registrations/evil.example.json', Buffer.from('{"provider":"evil.example","apiUrl":"http://evil"}'))
+    wipeHost()
+    const r = await imported(await rezip(entries))
+    expect(r.status).toBe(200)
+    expect(fs.existsSync(amp('registrations', 'evil.example.json'))).toBe(false)
+    expect(fs.existsSync(amp('registrations', 'crabmail.ai.json'))).toBe(true)
+  })
+
+  it('an upload is streamed from the request body to disk and imported', async () => {
+    const zip = await exported({ sealTo: issueSealKey() })
+    wipeHost()
+    const r = await importAgentFromStream(Readable.from([zip.subarray(0, 1000), zip.subarray(1000)]))
+    expect(r.status).toBe(200)
+    expect((r.data as any).stats.keysImported).toBe(true)
+  })
+
+  it('does not write the package through a file planted in the temp folder', async () => {
+    const zip = await exported()
+    wipeHost()
+    const victim = path.join(home, 'victim.txt')
+    fs.writeFileSync(victim, 'mine')
+    const planted = path.join(home, 'tmp', 'temp-zip-1234.zip')
+    fs.symlinkSync(victim, planted)
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1234)
+    try {
+      await imported(zip, { skipKeys: true })
+    } finally {
+      now.mockRestore()
+      fs.rmSync(planted, { force: true })
+    }
+    expect(fs.readFileSync(victim, 'utf8')).toBe('mine')
   })
 })
 
@@ -238,6 +340,13 @@ describe('the one-time seal key', () => {
     expect(takeSealKey(k.keyId)).toBeNull()
     const old = issueSealKey(Date.now() - SEAL_KEY_TTL_MS - 1)
     expect(takeSealKey(old.keyId)).toBeNull()
+  })
+
+  it('refuses a shortened authentication tag', () => {
+    const k = issueSealKey()
+    const box = seal(k, Buffer.from('secret'), 'aad')
+    const priv = takeSealKey(k.keyId)!
+    expect(() => openSealed({ ...box, tag: Buffer.from(box.tag, 'base64').subarray(0, 12).toString('base64') }, priv, 'aad')).toThrow()
   })
 })
 

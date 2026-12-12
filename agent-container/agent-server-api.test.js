@@ -1305,6 +1305,47 @@ test('programs that ran a while before they exited are not quick exits: no not-c
   }
 })
 
+test('Wake pressed twice types the start line once; after the turn it types again; another server\'s fresh start holds it too', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-twice')
+  // The fake program exits at once, so the pane is back at its shell as a starting program's would be. No looks of the server's own.
+  const { srv, call } = await rig.make({ restartBackoffMs: [60_000, 60_000, 60_000, 60_000], restartLookMs: 60_000, restartTurnMs: 1500 })
+  const starting = { started: false, program: 'openclaw', reason: 'The program is starting' }
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(rig.paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw', args: ['newer'] }), starting)
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw', args: ['newer'] }), starting, 'a third press too')
+    // The newer wake's settings are kept for the next start
+    assert.deepEqual(JSON.parse(fs.readFileSync(rig.file, 'utf8')).args, ['newer'])
+    await new Promise((r) => setTimeout(r, 400))
+    assert.equal(rig.runs(), 1, 'typed once')
+
+    await new Promise((r) => setTimeout(r, 1600)) // past the turn
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(2), 2, 'typed again after the turn')
+
+    // Another agent server typed it a moment ago (a token rotation): held as well, by the turn's age
+    await new Promise((r) => setTimeout(r, 1600))
+    fs.writeFileSync(`${rig.file}.turn`, '999999')
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), starting)
+    await new Promise((r) => setTimeout(r, 400))
+    assert.equal(rig.runs(), 2)
+  } finally { await srv.close() }
+
+  // The watcher's own restart right after a wake, inside the turn, still types
+  const watcher = await rig.make({ restartLookMs: 200, restartTurnMs: 60_000 })
+  try {
+    fs.rmSync(`${rig.file}.turn`, { force: true })
+    assert.deepEqual(await watcher.call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(3), 3)
+    assert.equal(await rig.waitRuns(4), 4, 'restarted by the watcher')
+  } finally {
+    await watcher.srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
 test('another agent server\'s fresh turn holds the restart; an old turn is taken over (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
   const rig = await programRig('f157-turn')
   fs.mkdirSync(path.dirname(rig.file), { recursive: true })

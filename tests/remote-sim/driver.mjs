@@ -322,7 +322,7 @@ scenarios.s5 = async (S) => {
     steps: 'POST rotate-tokens -> write new tokens to the machine -> kill agent-server only (loop restarts it) -> heartbeat -> wake; kill the fake (F157 restart in same pane) ; hibernate+wake (new session)',
     expected: 'heartbeat with the new token ends the rotation; program keeps running; a program started after the restart sees the new values',
     observed: `rotate 200, rotation ${JSON.stringify(during?.rotation)}; agent-server ${oldPid} -> ${back.value}; "rotation ended" in maestro log after ${(ended.ms / 1000).toFixed(0)} s: ${!!ended.value}; record after ${JSON.stringify(after)}; fake kept running: ${fakeAfterRestart[0] === fakeBefore[0]}; wake after restart ${w.status} ${JSON.stringify(w.json).slice(0, 120)}; same-pane restart env: ${which(samePane)} (restarted=${!!restarted.value}); new-session env: ${which(newSess)}; tmux global env: ${tmuxEnv}`,
-    pass: !!ended.value && fakeAfterRestart[0] === fakeBefore[0] && w.status === 200 && !!newSess && which(newSess).startsWith('new'),
+    pass: !!ended.value && fakeAfterRestart[0] === fakeBefore[0] && w.status === 200 && !!newSess && which(newSess).startsWith('absent'), // since #1115 the program never gets the agent server's tokens
     evidence: `rotation ended on first beat=${!!ended.value}; program survived=${fakeAfterRestart[0] === fakeBefore[0]}; program env after restart: same pane ${which(samePane)}, new session ${which(newSess)}`,
     data: { during, after, samePane, newSess, tmuxEnv },
   })

@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import { cardIdentity, cardStillCurrent } from '@/lib/chat-verify.mjs'
-import { parseCodexApproval } from '@/lib/pane-approval.mjs'
+import { parseCodexApproval, parseCopilotApproval } from '@/lib/pane-approval.mjs'
 
 const card = (cmd: string) => ({ status: 'permission_request', screen: { command: cmd }, options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] })
 const hook = (at: string) => ({ status: 'permission_request', observed: true, updatedAt: at, toolName: 'Bash' })
@@ -20,6 +20,10 @@ describe('cardIdentity', () => {
   })
   it('does not change with how the pane wrapped the text', () => {
     expect(cardIdentity(null, card('npm  run\n test'))).toBe(cardIdentity(null, card('npm run test')))
+  })
+  it('tells two Copilot prompts with the same buttons apart', () => {
+    const read = (f: string) => parseCopilotApproval(fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/approval', f), 'utf8'))
+    expect(cardIdentity(null, read('copilot-create-file.txt'))).not.toBe(cardIdentity(null, read('copilot-edit-file.txt')))
   })
   it('reads the same from a real Codex pane twice', () => {
     const pane = fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/approval/codex-approval.txt'), 'utf8')

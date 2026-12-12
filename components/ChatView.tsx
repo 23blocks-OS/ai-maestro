@@ -280,8 +280,6 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
     status: string;
     message?: string;
     description?: string;
-    /** Pane-built cards (Grok/Codex): every option, including reject, is a key to send. */
-    answerByKey?: boolean;
     toolName?: string;
     toolInput?: {
       command?: string;
@@ -1451,15 +1449,9 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                     {hookState.options.map((option: any, idx: number) => (
                       <button
                         key={idx}
-                        onClick={() => {
-                          if (option.value === 'no' && !hookState.answerByKey) {
-                            // Focus the chat input for typing feedback
-                            const input = document.querySelector<HTMLTextAreaElement>('[data-chat-input]')
-                            input?.focus()
-                          } else {
-                            sendQuickResponse(option.key)
-                          }
-                        }}
+                        // Every option presses its own key, No included, as in MobileChatView: typed text cannot
+                        // refuse, because the send path holds text back while a dialog is on screen (chatPreflight)
+                        onClick={() => sendQuickResponse(option.key)}
                         disabled={isSending}
                         className={`flex items-center gap-2 w-full text-left px-3 py-2 rounded-lg
                           transition-all disabled:opacity-50 ${

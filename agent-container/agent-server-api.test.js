@@ -155,6 +155,25 @@ test('/api/transcripts/file?from= sends the rest from a byte, with the size; bad
   fs.rmSync(f)
 })
 
+test('a transcript that goes between the stat and the read ends that answer, not the server (F160)', async () => {
+  const { Readable } = require('stream')
+  const real = fs.createReadStream
+  // The file was rotated or deleted after the stat: the read stream fails as fs does then
+  fs.createReadStream = () => new Readable({ read() { this.destroy(Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' })) } })
+  try {
+    for (const q of ['', '&from=2']) {
+      await assert.rejects(async () => {
+        const res = await get('/api/transcripts/file?path=' + encodeURIComponent('.claude/projects/p1/s.jsonl') + q)
+        await res.text()
+      }, q || 'whole read')
+    }
+  } finally {
+    fs.createReadStream = real
+  }
+  assert.equal((await get('/health')).status, 200)
+  assert.equal(await (await get('/api/transcripts/file?path=' + encodeURIComponent('.claude/projects/p1/s.jsonl'))).text(), '{"hello":1}\n')
+})
+
 test('/api/chat-state is {} without a session', async () => {
   assert.deepEqual(await (await get('/api/chat-state')).json(), {})
 })

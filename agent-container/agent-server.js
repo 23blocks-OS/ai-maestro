@@ -1054,13 +1054,14 @@ async function createAgentServer(cfg) {
           const length = Math.min(st.size - start, TRANSCRIPT_TAIL_LIMIT)
           res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': length, 'X-File-Size': String(st.size) })
           if (!length) return res.end()
-          fs.createReadStream(real, { start, end: start + length - 1 }).pipe(res)
+          // The file can go between the stat and the open (rotated, deleted): end this answer, never the server
+          fs.createReadStream(real, { start, end: start + length - 1 }).on('error', () => res.destroy()).pipe(res)
           return
         }
         if (st.size > TRANSCRIPT_FILE_LIMIT) return sendJson(res, 413, { error: 'File larger than 50 MB' })
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': st.size })
         if (st.size === 0) return res.end()
-        fs.createReadStream(real, { start: 0, end: st.size - 1 }).pipe(res)
+        fs.createReadStream(real, { start: 0, end: st.size - 1 }).on('error', () => res.destroy()).pipe(res)
         return
       }
 

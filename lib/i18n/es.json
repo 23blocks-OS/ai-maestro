@@ -2019,6 +2019,7 @@
   "No policy file on this host: everyone may reach everyone": "No hay archivo de reglas en esta computadora: todos pueden comunicarse con todos",
   "No projects yet. A project is a piece of work with an owner, a status and its own board, for work that crosses agents and teams.": "Aún no hay proyectos. Un proyecto es un trabajo con responsable, estado y tablero propio, para lo que involucra a varios agentes y equipos.",
   "No projects.": "No hay proyectos.",
+  "No question or menu is on the agent's screen now, so the key was not sent.": "No hay ninguna pregunta ni menú en la pantalla del agente ahora, así que la tecla no se envió.",
   "No report: {error}": "Sin informe: {error}",
   "No repositories detected. Click below to scan the working directory.": "No se detectaron repositorios. Haga clic abajo para buscar en la carpeta de trabajo.",
   "No results found": "Sin resultados",

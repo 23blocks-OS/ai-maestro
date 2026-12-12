@@ -16,7 +16,7 @@ import { chatPreflight, deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, p
 import { encodeProjectDirName, getAgentWorkingDir, parseJsonlLines, pageOfMessages, searchMessages, freshHookState } from '@/lib/chat-transcript.mjs'
 import { approvalKindForProgram, needsPaneApprovalCard, cardWithPaneMenu } from '@/lib/pane-approval.mjs'
 import { liveRuntime } from '@/lib/agent-runtime-kind.mjs'
-import { remoteClientFor, remoteSessionExists, remoteProgramName, isRemoteAgent, type RemoteAgentClient, type RemoteTranscript } from '@/lib/remote-agent-client'
+import { remoteClientFor, remoteSessionExists, remoteProgramName, isRemoteAgent, type RemoteAgentClient, type RemoteAgentError, type RemoteTranscript } from '@/lib/remote-agent-client'
 import { getAgent } from '@/lib/agent-registry'
 import { agentActivity, remoteStates } from '@/services/shared-state'
 import type { Agent } from '@/types/agent'
@@ -58,13 +58,20 @@ export async function sendRemoteChat(
 }
 
 /** The answer to a card: one menu key, pressed as a person presses it (chat:permissionResponse) */
-export async function sendRemoteKey(agent: Pick<Agent, 'id' | 'name' | 'deployment'>, key: string, client?: RemoteAgentClient): Promise<RemoteChatResult> {
+export const NO_MENU_MESSAGE = 'No question or menu is on the agent\'s screen now, so the key was not sent.'
+
+export async function sendRemoteKey(agent: Pick<Agent, 'id' | 'name' | 'deployment' | 'program'>, key: string, client?: RemoteAgentClient): Promise<RemoteChatResult> {
   const stopped = remoteStoppedReason(agent)
   if (stopped) return { ok: false, error: stopped }
   try {
     const remote = client ?? remoteClientFor(agent)
-    await withPaneLock(`remote:${agent.id}`, () => remote.input(key, { literal: true, enter: false }))
-    return { ok: true }
+    // A card the browser still shows may be over: press the key only while the pane shows a menu, or it is typed as text
+    const pressed = await withPaneLock(`remote:${agent.id}`, async () => {
+      if (!permissionFromPaneText(await remote.capture(200), agent.program)) return false
+      await remote.input(key, { literal: true, enter: false })
+      return true
+    })
+    return pressed ? { ok: true } : { ok: false, error: NO_MENU_MESSAGE }
   } catch (err) {
     return { ok: false, unreachable: true, error: `The remote agent could not be reached: ${(err as Error).message}` }
   }
@@ -94,14 +101,37 @@ export function newestTranscript(agent: ChatAgent, list: RemoteTranscript[]): Re
   return list.filter(t => typeof t?.path === 'string' && re.test(t.path)).sort((a, b) => mtimeOf(b) - mtimeOf(a))[0] ?? null
 }
 
-/** The transcript text this host last read, per agent, so paging and search do not read it again */
-const transcripts = new Map<string, { path: string; text: string; size: number }>()
+/**
+ * The conversation this host last read, per agent, as parsed messages, so paging and search do not read or parse it
+ * again. `size` is the bytes of complete lines (where the poll reads on). Dropped past CACHE_MAX: paging reads again.
+ */
+type Cached = { path: string; size: number; all: Record<string, unknown>[]; keys: Set<string> }
+const transcripts = new Map<string, Cached>()
+export const CACHE_MAX = 50 * 1024 * 1024
 
-async function readWhole(agent: ChatAgent, client: RemoteAgentClient, path: string) {
-  // shortcut: a whole read, capped at 50 MB by the agent server; read a tail if long conversations make opening slow
+/** The browsers' own duplicate key (ChatView messageKey): uuid, else type, time and the start of the text */
+const keyOf = (m: Record<string, unknown>) => String(m.uuid || `${m.type}|${m.timestamp}|${JSON.stringify(m.message ?? m.text ?? '').slice(0, 120)}`)
+
+/** Add messages to an agent's copy once each; drop the copy when it grows past CACHE_MAX */
+function addToCache(agentId: string, path: string, size: number, messages: Record<string, unknown>[]) {
+  const entry = transcripts.get(agentId)
+  if (!entry || entry.path !== path) return
+  for (const m of messages) {
+    const k = keyOf(m)
+    if (!entry.keys.has(k)) { entry.keys.add(k); entry.all.push(m) }
+  }
+  entry.size = Math.max(entry.size, size)
+  if (entry.size > CACHE_MAX) transcripts.delete(agentId)
+}
+
+async function readWhole(agent: ChatAgent, client: RemoteAgentClient, path: string): Promise<Cached> {
+  // shortcut: a whole read, capped at 50 MB by the agent server and the client; read a tail if long conversations make opening slow
   const text = await client.readTranscript(path)
-  const entry = { path, text, size: Buffer.byteLength(text) }
-  transcripts.set(agent.id, entry)
+  // Complete lines only: a half-written last line is read whole by the poll, from `size` on
+  const complete = text.slice(0, text.lastIndexOf('\n') + 1)
+  const all = parseJsonlLines(complete.split('\n'), Number.MAX_SAFE_INTEGER) as Record<string, unknown>[]
+  const entry: Cached = { path, size: Buffer.byteLength(complete), all, keys: new Set(all.map(keyOf)) }
+  if (entry.size <= CACHE_MAX) transcripts.set(agent.id, entry)
   return entry
 }
 
@@ -124,12 +154,14 @@ async function remoteHookState(agent: ChatAgent, client: RemoteAgentClient, feat
 
 /** The chat:history data of a remote agent: the newest page of its conversation, and its card */
 export async function remoteChatHistory(agent: ChatAgent, client: RemoteAgentClient = remoteClientFor(agent)) {
+  // A stopped agent's machine may be suspended: answer at once instead of waiting for a timeout
+  if (remoteStoppedReason(agent)) return { messages: [], hookState: null }
   const features = (await client.status()).features ?? []
   const hookState = await remoteHookState(agent, client, features).catch(() => null)
   const file = isClaude(agent) ? newestTranscript(agent, await client.listTranscripts()) : null
   if (!file) return { messages: [], hookState }
-  const { text } = await readWhole(agent, client, file.path)
-  const page = pageOfMessages(parseJsonlLines(text.split('\n'), Number.MAX_SAFE_INTEGER))
+  const { all } = await readWhole(agent, client, file.path)
+  const page = pageOfMessages(all)
   return {
     messages: page.messages,
     hookState,
@@ -143,11 +175,12 @@ export async function remoteChatHistory(agent: ChatAgent, client: RemoteAgentCli
 async function allMessages(agent: ChatAgent, client: RemoteAgentClient, conversationFile?: string) {
   let entry = transcripts.get(agent.id)
   if (!entry || (conversationFile && entry.path !== conversationFile)) {
+    if (remoteStoppedReason(agent)) return null
     const file = isClaude(agent) ? newestTranscript(agent, await client.listTranscripts()) : null
     if (!file) return null
     entry = await readWhole(agent, client, file.path)
   }
-  return { path: entry.path, all: parseJsonlLines(entry.text.split('\n'), Number.MAX_SAFE_INTEGER) }
+  return { path: entry.path, all: entry.all }
 }
 
 /** chat:historyPage for a remote agent, as getChatHistoryPage answers it */
@@ -171,6 +204,7 @@ export interface RemoteChatPoll { stop: () => void; tick: () => Promise<void> }
 export interface RemoteChatTarget { chatClients?: Set<ChatSocket>; _remoteChat?: RemoteChatPoll }
 
 export const REMOTE_CHAT_POLL_MS = 2000
+const MAX_SKIP_TICKS = 15 // with 2 s ticks: one tick in about 30 s while the machine keeps failing
 
 /** Worth polling: the agent is in service and its machine beats (liveRuntime, as the listing reads it) */
 export function remoteChatLive(agent: Agent): boolean {
@@ -199,6 +233,9 @@ export function startRemoteChatPoll(
   let lastError = ''
   let ticks = 0
   let busy = false
+  let stopped = false
+  let errors = 0
+  let skip = 0
   let client: RemoteAgentClient | null = deps.client ?? null
 
   const send = (frame: unknown) => {
@@ -207,34 +244,38 @@ export function startRemoteChatPoll(
   }
   const pushHistory = async (agent: Agent, c: RemoteAgentClient) => {
     const history = await remoteChatHistory(agent, c)
+    if (stopped) return
     path = history.conversationFile ?? null
     offset = transcripts.get(agentId)?.size ?? 0
     lastHook = JSON.stringify(history.hookState)
     send({ type: 'chat:history', data: history })
   }
-  const broadcastLines = (lines: string[]) => {
-    const messages = lines.length ? parseJsonlLines(lines, 50) : []
+  const broadcast = (messages: Record<string, unknown>[]) => {
     if (!messages.length) return
-    send({ type: 'chat:messages', data: messages })
+    send({ type: 'chat:messages', data: messages.slice(-50) })
     // The browser drops its card when an assistant message arrives: send the live card again right behind it
     lastHook = undefined
   }
   // Complete lines only: the offset never passes the last newline, so a half-written line is read again whole
   const takeLines = (bytes: Buffer) => {
     const end = bytes.lastIndexOf(0x0a) + 1
-    const from = offset
     // A line longer than one read can never complete: skip it rather than stall
     offset += end || (bytes.length >= TAIL_READ_MAX ? bytes.length : 0)
-    const text = bytes.subarray(0, end).toString('utf8')
-    const entry = transcripts.get(agentId)
-    // Only onto the copy that ends where this read began (a chat:history in between read it whole again)
-    if (entry && entry.path === path && entry.size === from) { entry.text += text; entry.size = offset }
-    return text.split('\n').filter((l: string) => l.trim())
+    const lines = bytes.subarray(0, end).toString('utf8').split('\n').filter((l: string) => l.trim())
+    const messages = lines.length ? parseJsonlLines(lines, Number.MAX_SAFE_INTEGER) as Record<string, unknown>[] : []
+    if (path) addToCache(agentId, path, offset, messages)
+    return messages
+  }
+  // The client is built again only when the token or the record may have changed, not on every failure
+  const rebuilds = (err: unknown) => {
+    const e = err as RemoteAgentError
+    return e?.code === 'token' || e?.code === 'config' || (e?.code === 'http' && (e.status === 401 || e.status === 403))
   }
 
   const tick = async () => {
-    if (busy) return
+    if (busy || stopped) return
     if (!target.chatClients?.size) return stop()
+    if (skip > 0) { skip--; return } // backing off after errors
     const agent = lookup(agentId)
     if (!agent || !isRemoteAgent(agent) || !remoteChatLive(agent)) return
     busy = true
@@ -257,12 +298,14 @@ export function startRemoteChatPoll(
             }
           } else if (current && !features.includes('transcript-from') && current.size !== offset) {
             // An older agent server, without from= reads: the whole file again, at most every 5th tick, when it changed
+            const known = transcripts.get(agentId)?.keys
             const before = offset
-            const { text, size } = await readWhole(agent, c, current.path)
-            if (size < before) await pushHistory(agent, c)
+            const whole = await readWhole(agent, c, current.path)
+            if (stopped) return
+            if (whole.size < before) await pushHistory(agent, c)
             else {
-              offset = size
-              broadcastLines(Buffer.from(text, 'utf8').subarray(before).toString('utf8').split('\n').filter((l: string) => l.trim()))
+              offset = whole.size
+              broadcast(known ? whole.all.filter(m => !known.has(keyOf(m))) : whole.all)
             }
           }
         }
@@ -270,29 +313,37 @@ export function startRemoteChatPoll(
       ticks++
       if (claude && path && features.includes('transcript-from')) {
         const r = await c.readTranscriptFrom(path, offset)
+        if (stopped) return
         if (Number.isFinite(r.size) && r.size < offset) await pushHistory(agent, c) // rewritten in place
-        else broadcastLines(takeLines(r.bytes))
+        else broadcast(takeLines(r.bytes))
       }
       const state = await remoteHookState(agent, c, features)
       const json = JSON.stringify(state)
-      if (json !== lastHook) {
+      if (json !== lastHook && !stopped) {
         lastHook = json
         send({ type: 'chat:hookState', data: state })
       }
       lastError = ''
+      errors = 0
     } catch (err) {
-      client = deps.client ?? null // a token rotation or a new address: the next tick builds the client again
+      if (rebuilds(err)) client = deps.client ?? null
+      // After 3 failures in a row, one tick in 2, 4, 8, then 15 (about 30 s): a machine that went away is not hammered
+      errors++
+      if (errors >= 3) skip = Math.min(2 ** (errors - 2), MAX_SKIP_TICKS) - 1
       const why = (err as Error).message
       if (why !== lastError) log(`[Chat] Remote chat poll for ${agentId}: ${why.slice(0, 160)}`)
       lastError = why
     } finally {
       busy = false
+      // A tick that ended after stop() leaves nothing behind
+      if (stopped) transcripts.delete(agentId)
     }
   }
 
   const timer = setInterval(() => { void tick() }, deps.intervalMs ?? REMOTE_CHAT_POLL_MS)
   ;(timer as { unref?: () => void }).unref?.() // never keeps the process alive
   const stop = () => {
+    stopped = true
     clearInterval(timer)
     if (target._remoteChat === poll) delete target._remoteChat
     transcripts.delete(agentId)

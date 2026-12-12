@@ -16,6 +16,13 @@ import { parsePermissionMenu } from './pane-permission.mjs'
 /** The dialog is drawn a fraction of a second after the hook fires: give it time before looking. */
 export const OBSERVED_GRACE_MS = 2000
 
+/**
+ * How long a tool call without a result alone keeps a request: a Claude that was killed mid-dialog
+ * writes no result, and its card must not stay for a day. Claude Code timed an unanswered approval
+ * out after about 2 minutes (2.1.346).
+ */
+export const OBSERVED_PENDING_MAX_MS = 10 * 60 * 1000
+
 const lastLines = (text, n) => text.split('\n').map((l) => l.trim()).filter(Boolean).slice(-n)
 
 /**
@@ -43,7 +50,7 @@ export function observedPermissionVerdict({ ageMs, paneText, toolPending = false
   // Claude Code writes the tool's result the moment the dialog is answered, refused, dismissed or
   // times out, so a call still without one means the dialog stands even when the pane check missed it
   // (an unfamiliar dialog, or a screen caught mid-redraw after a resize).
-  return toolPending ? 'keep' : 'idle'
+  return toolPending && ageMs < OBSERVED_PENDING_MAX_MS ? 'keep' : 'idle'
 }
 
 /**
@@ -58,6 +65,8 @@ export function transcriptToolPending(jsonlTail) {
     if (!line.trim()) continue
     let entry
     try { entry = JSON.parse(line) } catch { continue }
+    // Only the conversation itself: other entries (api-request-blob) can carry copies of tool parts
+    if (entry?.type !== 'assistant' && entry?.type !== 'user') continue
     const content = entry?.message?.content
     if (!Array.isArray(content)) continue
     for (const part of content) {

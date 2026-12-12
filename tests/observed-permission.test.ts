@@ -10,7 +10,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import crypto from 'crypto'
-import { observedPermissionVerdict, paneShowsDecision, transcriptToolPending, OBSERVED_GRACE_MS } from '../lib/observed-permission.mjs'
+import { observedPermissionVerdict, paneShowsDecision, transcriptToolPending, OBSERVED_GRACE_MS, OBSERVED_PENDING_MAX_MS } from '../lib/observed-permission.mjs'
 
 const pane = JSON.parse(fs.readFileSync(new URL('./fixtures/claude-hooks/pane-observed-permission.json', import.meta.url), 'utf8'))
 const OLD = OBSERVED_GRACE_MS + 500
@@ -274,5 +274,12 @@ describe('transcriptToolPending', () => {
     expect(observedPermissionVerdict({ ageMs: OLD, paneText: '> \n? for shortcuts', toolPending: true })).toBe('keep')
     expect(observedPermissionVerdict({ ageMs: OLD, paneText: '> \n? for shortcuts', toolPending: false })).toBe('idle')
     expect(observedPermissionVerdict({ ageMs: OLD, paneText: 'Running…\nesc to interrupt', toolPending: true })).toBe('active')
+  })
+  it('stops keeping on a pending call alone after OBSERVED_PENDING_MAX_MS (a Claude killed mid-dialog)', () => {
+    expect(observedPermissionVerdict({ ageMs: OBSERVED_PENDING_MAX_MS + 1, paneText: '$ ', toolPending: true })).toBe('idle')
+  })
+  it('ignores tool parts outside the conversation entries', () => {
+    const blob = JSON.stringify({ type: 'api-request-blob', message: { content: [{ type: 'tool_use', id: 'z', name: 'Bash', input: {} }] } })
+    expect(transcriptToolPending([use('a'), result('a'), blob].join('\n'))).toBe(false)
   })
 })

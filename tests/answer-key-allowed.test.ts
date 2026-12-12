@@ -22,7 +22,23 @@ const WORKING = [
 ].join('\n')
 const IDLE = ['⏺ Done.', '─────────────────────────', '❯ ', '─────────────────────────', '  ? for shortcuts'].join('\n')
 
+const USAGE_WAIT = ['⏺ Done.', 'Usage limit reached · continuing automatically at 5:20pm · esc to cancel', '─────', '❯ ', '─────', '  ? for shortcuts'].join('\n')
+const QUOTED = ['⏺ The footer reads "esc to cancel" when a dialog is up.', '', '  More text.', '  And more.', '  And more.', '─────', '❯ ', '─────', '  ? for shortcuts'].join('\n')
+const fixture = (name: string) => fs.readFileSync(path.join(process.cwd(), 'tests/fixtures/approval', name), 'utf8')
+
 describe('answerKeyAllowed', () => {
+  it('takes every option key of the Codex and Copilot approval panes, and Esc', () => {
+    for (const [file, program] of [['codex-approval.txt', 'codex'], ['copilot-run-command.txt', 'copilot'], ['copilot-create-file.txt', 'copilot'], ['grok-approval.txt', 'grok']]) {
+      for (const k of ['1', '2', '3']) expect(answerKeyAllowed(fixture(file), k, program), `${file} ${k}`).toBe(true)
+    }
+    for (const file of ['codex-approval.txt', 'copilot-run-command.txt']) expect(answerKeyAllowed(fixture(file), 'Escape', 'codex')).toBe(true)
+  })
+  it('does not take the usage-limit wait or a quoted footer for a dialog', () => {
+    for (const pane of [USAGE_WAIT, QUOTED]) {
+      expect(answerKeyAllowed(pane, '1', 'claude-code')).toBe(false)
+      expect(answerKeyAllowed(pane, 'Escape', 'claude-code')).toBe(false)
+    }
+  })
   it('takes a digit or Esc while a dialog is on screen, read or only shown by its footer', () => {
     expect(FOOTER_ONLY).not.toMatch(/1\. Yes/)
     for (const pane of [TALL, FOOTER_ONLY]) {

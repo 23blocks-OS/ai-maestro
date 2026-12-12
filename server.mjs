@@ -1030,7 +1030,7 @@ async function runChatFrame(ws, sessionName, sessionState, parsed) {
         else ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
       }
       // The client hid the card when it answered: on a refusal, forget the sent card so the next push brings it back
-      if (!result.ok) sessionState._lastHookState = null
+      if (!result.ok) { sessionState._lastHookState = null; sessionState._remoteChat?.resendCard?.() }
       for (const delay of [400, 1000, 2000, 4000, 8000]) {
         setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
       }
@@ -1348,7 +1348,7 @@ async function sendPermissionResponse(sessionName, key) {
   const noTerminal = await noTerminalReason(sessionName)
   if (noTerminal) return { ok: false, error: noTerminal }
   const program = terminalSessions.get(sessionName)?._program
-  return withPaneLock(sessionName, () => {
+  return withPaneLock(sessionName, async () => {
     let pane = null
     try { pane = tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }) } catch { /* unreadable */ }
     // A card can outlive its dialog (answered in the terminal, or a flash while the approved tool starts):
@@ -1368,9 +1368,13 @@ async function sendPermissionResponse(sessionName, key) {
     // The prompt is answered — clear the remembered permission so normal sends (and the sticky card) release.
     const sessionState = terminalSessions.get(sessionName)
     if (sessionState) sessionState._lastPermission = null
+    // Keep the lock while the agent redraws: a second tap (double click, another device) then sees the
+    // screen after this answer, not the dialog it already answered. Two quick Esc open Claude's rewind menu.
+    await new Promise((r) => setTimeout(r, ANSWER_SETTLE_MS))
     return { ok: true }
   })
 }
+const ANSWER_SETTLE_MS = 500
 
 /**
  * Extract structured activity signals from raw PTY output.

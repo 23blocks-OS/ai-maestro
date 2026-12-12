@@ -58,6 +58,7 @@ export async function sendRemoteChat(
 }
 
 /** The answer to a card: one menu key, pressed as a person presses it (chat:permissionResponse) */
+const ANSWER_SETTLE_MS = 500
 export const NO_MENU_MESSAGE = 'No question or menu is on the agent\'s screen now, so the key was not sent.'
 
 export async function sendRemoteKey(agent: Pick<Agent, 'id' | 'name' | 'deployment' | 'program'>, key: string, client?: RemoteAgentClient): Promise<RemoteChatResult> {
@@ -69,6 +70,7 @@ export async function sendRemoteKey(agent: Pick<Agent, 'id' | 'name' | 'deployme
     const pressed = await withPaneLock(`remote:${agent.id}`, async () => {
       if (!answerKeyAllowed(await remote.capture(200), key, agent.program)) return false
       await remote.input(key, { literal: key !== 'Escape', enter: false })
+      await new Promise((r) => setTimeout(r, ANSWER_SETTLE_MS)) // the next tap sees the redrawn screen (as locally)
       return true
     })
     return pressed ? { ok: true } : { ok: false, error: NO_MENU_MESSAGE }
@@ -200,7 +202,7 @@ export async function remoteChatSearch(agent: ChatAgent, query: string, client: 
 // ---------- the poll ----------
 
 type ChatSocket = { readyState: number; send: (data: string) => void }
-export interface RemoteChatPoll { stop: () => void; tick: () => Promise<void> }
+export interface RemoteChatPoll { stop: () => void; tick: () => Promise<void>; resendCard: () => void }
 export interface RemoteChatTarget { chatClients?: Set<ChatSocket>; _remoteChat?: RemoteChatPoll }
 
 export const REMOTE_CHAT_POLL_MS = 2000
@@ -348,7 +350,7 @@ export function startRemoteChatPoll(
     if (target._remoteChat === poll) delete target._remoteChat
     transcripts.delete(agentId)
   }
-  const poll: RemoteChatPoll = { stop, tick }
+  const poll: RemoteChatPoll = { stop, tick, resendCard: () => { lastHook = undefined } }
   target._remoteChat = poll
   return poll
 }

@@ -305,6 +305,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
     }>;
     notificationType?: string
     updatedAt?: string;
+    source?: string;
   } | null>(null)
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
@@ -1094,17 +1095,21 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                   </button>
                 ))}
               </div>
-            ) : (
+            ) : hookState?.source === 'copilot-ask' ? null : (
               // No menu read from the pane: "1" is Yes in every numbered approval menu, and Esc cancels it.
-              // y/n are not keys of Claude Code's menu (tested on 2.1.346): they did nothing.
+              // y/n are not keys of Claude Code's menu (tested on 2.1.346): they did nothing. A question or a
+              // plan has no plain "Yes" (1 would pick its first answer or its most permissive choice): No only.
+              // The server presses a key only while a dialog is on screen (answerKeyAllowed).
               <div className="flex gap-2">
-                <button
-                  onClick={() => sendQuickResponse('1')}
-                  disabled={sending}
-                  className="px-4 py-1.5 text-xs font-medium rounded-md bg-green-700 hover:bg-green-600 text-white transition-colors disabled:opacity-50"
-                >
-                  {t('Yes')}
-                </button>
+                {hookState?.toolName !== 'AskUserQuestion' && hookState?.toolName !== 'ExitPlanMode' && (
+                  <button
+                    onClick={() => sendQuickResponse('1')}
+                    disabled={sending}
+                    className="px-4 py-1.5 text-xs font-medium rounded-md bg-green-700 hover:bg-green-600 text-white transition-colors disabled:opacity-50"
+                  >
+                    {t('Yes')}
+                  </button>
+                )}
                 <button
                   onClick={() => sendQuickResponse('escape')}
                   disabled={sending}

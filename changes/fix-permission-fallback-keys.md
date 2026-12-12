@@ -1,1 +1,2 @@
-- The chat's fallback Yes/No buttons, shown when the pane menu could not be read, now answer Claude Code: they sent y/n, which its numbered menu ignores (tested on 2.1.346). Yes sends 1, No sends Esc, on this host and on remote agents.
+- The chat's fallback Yes/No buttons (shown when the pane menu could not be read) answer Claude Code: they sent y/n, which its numbered menu ignores (tested on 2.1.346). Yes sends 1, No sends Esc. A question or a plan shows No only; a Copilot free-text question shows neither.
+- A card's answer key is pressed only while a dialog is on screen, under the pane lock: a stale card no longer types a digit into the agent's input, and Esc never interrupts a running turn. Same rule for remote agents.

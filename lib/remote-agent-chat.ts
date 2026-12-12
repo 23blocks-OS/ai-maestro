@@ -12,7 +12,7 @@
  * programs keep the pane card and have no history yet. docs/CHAT-ARCHITECTURE.md
  */
 import { Buffer } from 'buffer'
-import { chatPreflight, deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, permissionFromPaneText } from '@/lib/chat-verify.mjs'
+import { chatPreflight, deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, permissionFromPaneText, answerKeyAllowed } from '@/lib/chat-verify.mjs'
 import { encodeProjectDirName, getAgentWorkingDir, parseJsonlLines, pageOfMessages, searchMessages, freshHookState } from '@/lib/chat-transcript.mjs'
 import { approvalKindForProgram, needsPaneApprovalCard, cardWithPaneMenu } from '@/lib/pane-approval.mjs'
 import { liveRuntime } from '@/lib/agent-runtime-kind.mjs'
@@ -67,7 +67,7 @@ export async function sendRemoteKey(agent: Pick<Agent, 'id' | 'name' | 'deployme
     const remote = client ?? remoteClientFor(agent)
     // A card the browser still shows may be over: press the key only while the pane shows a menu, or it is typed as text
     const pressed = await withPaneLock(`remote:${agent.id}`, async () => {
-      if (!permissionFromPaneText(await remote.capture(200), agent.program)) return false
+      if (!answerKeyAllowed(await remote.capture(200), key, agent.program)) return false
       await remote.input(key, { literal: key !== 'Escape', enter: false })
       return true
     })

@@ -19,7 +19,7 @@ import { resolveBindHost } from './lib/bind-host.mjs'
 import { compressJson } from './lib/json-compression.mjs'
 // Grok Build / Codex keep approval prompts in the terminal only; parse them from the pane.
 import { approvalKindForProgram, chatCardForState } from './lib/pane-approval.mjs'
-import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText } from './lib/chat-verify.mjs'
+import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText, answerKeyAllowed } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
 import { protocolFrame, chatFrameFailure, addChatClient, sweepChatClients, endTerminal, readWhenReady } from './lib/term-socket.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
@@ -1331,46 +1331,42 @@ globalThis.__chatQuarantineOutcome = (quarantineId, outcome, text) => {
  */
 async function sendPermissionResponse(sessionName, key) {
   const k = String(key ?? '').trim()
-  // Esc cancels any approval menu; the chat's fallback "No" sends it when no menu could be read
-  if (k.toLowerCase() === 'escape') {
-    const { getAgentByName } = await import('./lib/agent-registry.ts')
-    const agent = getAgentByName(sessionName)
-    if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).sendRemoteKey(agent, 'Escape')
-    const noTerminal = await noTerminalReason(sessionName)
-    if (noTerminal) return { ok: false, error: noTerminal }
-    exitCopyMode(sessionName)
-    try {
-      tmuxRt.sendKeySync(sessionName, 'Escape', { timeout: 3000 })
-    } catch (err) {
-      return { ok: false, error: 'Failed to send response: ' + err.message }
-    }
-    const sessionState = terminalSessions.get(sessionName)
-    if (sessionState) sessionState._lastPermission = null
-    return { ok: true }
-  }
-  if (!/^[0-9a-z]$/i.test(k)) {
+  // Esc cancels any approval menu: the chat's fallback "No" sends it when no menu could be read
+  const escape = k.toLowerCase() === 'escape'
+  if (!escape && !/^[0-9a-z]$/i.test(k)) {
     // Not a single menu key — treat as typed feedback via the normal path.
     return sendChatMessage(sessionName, key, undefined, true)
   }
+  const pressKey = escape ? 'Escape' : k
   {
     const { getAgentByName } = await import('./lib/agent-registry.ts')
     const agent = getAgentByName(sessionName)
-    if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).sendRemoteKey(agent, k)
+    if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).sendRemoteKey(agent, pressKey)
   }
   const noTerminal = await noTerminalReason(sessionName)
   if (noTerminal) return { ok: false, error: noTerminal }
-  exitCopyMode(sessionName)
-  try {
-    // Raw keypress — what a human presses at the menu. Number selects+confirms.
-    tmuxRt.sendLiteralSync(sessionName, k, { timeout: 3000 })
-  } catch (err) {
-    return { ok: false, error: 'Failed to send response: ' + err.message }
-  }
-  // The prompt is answered — clear the remembered permission so normal sends
-  // (and the sticky card) release.
-  const sessionState = terminalSessions.get(sessionName)
-  if (sessionState) sessionState._lastPermission = null
-  return { ok: true }
+  const program = terminalSessions.get(sessionName)?._program
+  return withPaneLock(sessionName, () => {
+    let pane = null
+    try { pane = tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }) } catch { /* unreadable */ }
+    // A card can outlive its dialog (answered in the terminal, or a flash while the approved tool starts):
+    // press only while a dialog is on screen. An unreadable pane still takes a digit, as before; never Esc.
+    if (pane === null ? escape : !answerKeyAllowed(pane, pressKey, program)) {
+      return { ok: false, error: 'The question is no longer on screen, so nothing was pressed.' }
+    }
+    exitCopyMode(sessionName)
+    try {
+      // Raw keypress — what a human presses at the menu. A number selects and confirms; Esc cancels.
+      if (escape) tmuxRt.sendKeySync(sessionName, 'Escape', { timeout: 3000 })
+      else tmuxRt.sendLiteralSync(sessionName, k, { timeout: 3000 })
+    } catch (err) {
+      return { ok: false, error: 'Failed to send response: ' + err.message }
+    }
+    // The prompt is answered — clear the remembered permission so normal sends (and the sticky card) release.
+    const sessionState = terminalSessions.get(sessionName)
+    if (sessionState) sessionState._lastPermission = null
+    return { ok: true }
+  })
 }
 
 /**

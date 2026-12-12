@@ -2,7 +2,7 @@
 
 Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are in `openapi.json`. What public and internal mean: [README](README.md).
 
-## Public (272)
+## Public (274)
 
 | Route | What it does |
 |---|---|
@@ -27,6 +27,8 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `GET /api/agents/{id}/amp/addresses/{address}` | Get one of the agent's AMP addresses |
 | `PATCH /api/agents/{id}/amp/addresses/{address}` | Answers 410: AMP addresses are read-only (B061) |
 | `DELETE /api/agents/{id}/amp/addresses/{address}` | Answers 410: AMP addresses are read-only (B061) |
+| `GET /api/agents/{id}/avatar` | Get the agent's uploaded avatar (WebP) |
+| `POST /api/agents/{id}/avatar` | Upload a picture as the agent's avatar |
 | `GET /api/agents/{id}/avatar-loops` | List the states with an avatar video |
 | `GET /api/agents/{id}/avatar-loops/{state}` | Get one avatar video |
 | `GET /api/agents/{id}/board` | Get every card of an agent on this host |

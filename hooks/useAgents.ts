@@ -67,6 +67,8 @@ function asHostResult(host: Host, data: AgentsApiResponse, isSelf: boolean): Hos
     hostName: host.name,
     hostUrl: host.url,
     isSelf,
+    // An uploaded avatar is a path on its own host (services/agent-avatar-service)
+    ...(!isSelf && agent.avatar?.startsWith('/api/') ? { avatar: `${host.url}${agent.avatar}` } : {}),
   }))
 
   // Cache peer host agents for offline access (not self host)

@@ -1079,12 +1079,12 @@ export async function importAgent(
       warnings.push('Manifest indicated database exists but agent.db not found in archive')
     }
 
-    // Living-avatar loops travel with the agent (precompiled video; no rendering here)
+    // Living-avatar loops and an uploaded picture travel with the agent (precompiled; no rendering here)
     const avatarSrc = path.join(tempDir, 'avatar')
     if (fs.existsSync(avatarSrc)) {
       const avatarDest = path.join(AGENTS_DIR, agentToImport.id, 'avatar')
       ensureDir(avatarDest)
-      for (const f of fs.readdirSync(avatarSrc).filter(f => /^(idle|working|waiting|sleeping)\.mp4$/.test(f))) {
+      for (const f of fs.readdirSync(avatarSrc).filter(f => /^(idle|working|waiting|sleeping)\.mp4$|^custom(-128|-256)?\.webp$/.test(f))) {
         fs.copyFileSync(path.join(avatarSrc, f), path.join(avatarDest, f))
       }
     }

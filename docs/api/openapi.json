@@ -4953,6 +4953,125 @@
     }
    }
   },
+  "/api/agents/{id}/avatar": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Agent id (or session name)",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "get": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Get the agent's uploaded avatar (WebP)",
+    "description": "The picture stored by POST. Without size: the full square copy (at most 1024 px). A URL with ?v= is cached as immutable.",
+    "parameters": [
+     {
+      "name": "size",
+      "in": "query",
+      "required": false,
+      "description": "128 or 256 for a small copy",
+      "schema": {
+       "type": "integer",
+       "enum": [
+        128,
+        256
+       ]
+      }
+     },
+     {
+      "name": "v",
+      "in": "query",
+      "required": false,
+      "description": "Version from the avatar URL (cache busting)",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The picture",
+      "content": {
+       "image/webp": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "size is not 128 or 256"
+     },
+     "404": {
+      "description": "Unknown agent, or no uploaded avatar"
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Upload a picture as the agent's avatar",
+    "description": "PNG, JPEG, WebP or HEIC/HEIF, at most 5 MB, recognised by its content. It is re-encoded to WebP without metadata and cropped to a centred square; the uploaded bytes are not kept. Sets the agent's avatar to the returned path.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "file"
+        ],
+        "properties": {
+         "file": {
+          "type": "string",
+          "format": "binary"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Saved",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "avatar": {
+           "type": "string",
+           "example": "/api/agents/{id}/avatar?v=1765500000000"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "No \"file\" field"
+     },
+     "404": {
+      "description": "Unknown agent"
+     },
+     "413": {
+      "description": "Larger than 5 MB"
+     },
+     "415": {
+      "description": "Not a PNG, JPEG, WebP or HEIC/HEIF picture, or one this host cannot decode (HEIC needs an HEVC decoder)"
+     }
+    }
+   }
+  },
   "/api/agents/{id}/avatar-loops": {
    "parameters": [
     {

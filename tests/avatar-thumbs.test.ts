@@ -36,6 +36,12 @@ describe('getAvatarThumbUrl', () => {
     expect(getAvatarThumbUrl('/avatars/women_35.png', 128)).toBe('/avatars/256/women_35.webp')
   })
 
+  it('asks the host of an uploaded avatar for its small copy', () => {
+    expect(getAvatarThumbUrl('/api/agents/a1/avatar?v=1765500000000', 34)).toBe('/api/agents/a1/avatar?v=1765500000000&size=128')
+    expect(getAvatarThumbUrl('http://100.80.12.6:23000/api/agents/a1/avatar?v=1', 100)).toBe('http://100.80.12.6:23000/api/agents/a1/avatar?v=1&size=256')
+    expect(getAvatarThumbUrl('/api/agents/a1/avatar?v=1', 200)).toBe('/api/agents/a1/avatar?v=1')
+  })
+
   it('keeps the full file for a large drawing', () => {
     expect(getAvatarThumbUrl('/avatars/men_07.png', 129)).toBe('/avatars/men_07.png')
   })

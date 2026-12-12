@@ -1058,6 +1058,21 @@ const routes: Route[] = [
     }
   }},
 
+  // Uploaded avatar (services/agent-avatar-service.ts)
+  { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/avatar$/, paramNames: ['id'], handler: async (req, res, params) => {
+    const { receiveAvatarUpload, MAX_AVATAR_BYTES } = await import('@/services/agent-avatar-service')
+    const { bytes, tooLarge } = await readBoundedBuffer(req, MAX_AVATAR_BYTES + 64 * 1024)
+    if (tooLarge) return sendJson(res, 413, { error: 'payload_too_large', message: 'The picture is larger than 5 MB' })
+    const form = new Response(new Uint8Array(bytes), { headers: { 'content-type': getHeader(req, 'content-type') || '' } })
+    sendServiceResult(res, await receiveAvatarUpload(params.id, form))
+  }},
+  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/avatar$/, paramNames: ['id'], handler: async (_req, res, params, query) => {
+    const { readAgentAvatar } = await import('@/services/agent-avatar-service')
+    const result = readAgentAvatar(params.id, qp(query, 'size'), qp(query, 'v') !== null)
+    if (Buffer.isBuffer(result.data)) sendBinary(res, 200, result.data, { ...result.headers, 'Content-Length': String(result.data.length) })
+    else sendServiceResult(res, result)
+  }},
+
   // Folder picker (was Next-only, so the picker failed on headless hosts)
   { method: 'GET', pattern: /^\/api\/browse$/, paramNames: [], handler: async (req, res) => {
     const url = new URL(req.url || '/', 'http://localhost')

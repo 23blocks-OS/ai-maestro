@@ -192,6 +192,12 @@ describe('getHealthStatus', () => {
     expect((result.data as any)?.uptime_seconds).toBeGreaterThanOrEqual(0)
   })
 
+  it('tells a caller the access gate did not accept only that it is healthy: no counts, no version', () => {
+    const result = getHealthStatus({ full: false })
+    expect(result.status).toBe(200)
+    expect(result.data).toEqual({ status: 'healthy' })
+  })
+
   it('counts a remote agent by its heartbeat, not by the stored session', () => {
     const remote = makeAgent({ sessions: [{ index: 0, status: 'online', createdAt: '', lastActive: '' }], deployment: { type: 'cloud', cloud: { provider: 'remote' } } as any })
     mockAgentRegistry.loadAgents.mockReturnValue([remote])

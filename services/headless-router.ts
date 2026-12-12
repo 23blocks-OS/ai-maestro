@@ -361,6 +361,7 @@ import { unknownAgentResult } from '@/services/agent-guard'
 import { etagJson } from '@/lib/etag'
 import { callerFromHeaders, checkMailbox, agentIdOfSession } from '@/lib/caller-identity'
 import { getCaller } from '@/services/caller-service'
+import { HEALTH_FULL_HEADER } from '@/lib/access-token.mjs'
 
 // ---------------------------------------------------------------------------
 // Utility helpers
@@ -1672,8 +1673,8 @@ const routes: Route[] = [
   // =========================================================================
   // AMP v1
   // =========================================================================
-  { method: 'GET', pattern: /^\/api\/v1\/health$/, paramNames: [], handler: async (_req, res) => {
-    sendServiceResult(res, getHealthStatus())
+  { method: 'GET', pattern: /^\/api\/v1\/health$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, getHealthStatus({ full: req.headers[HEALTH_FULL_HEADER] === '1' }))
   }},
   { method: 'GET', pattern: /^\/api\/v1\/info$/, paramNames: [], handler: async (_req, res) => {
     sendServiceResult(res, getProviderInfo())

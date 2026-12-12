@@ -1,0 +1,1 @@
+- With the access token on (F058), `GET /api/v1/health` without a credential the gate accepts answers only `{"status":"healthy"}`: no agent count, version or uptime. A load balancer still needs no token; a caller with the token, cookie, a verifier credential or loopback gets the full body.

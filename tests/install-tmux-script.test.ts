@@ -213,10 +213,12 @@ describe('install-tmux.sh --latest', () => {
  * --latest on fake Linux: the pin (a temp Dockerfile) names <pin> with the sha256 of a fake release tarball whose
  * configure records the prefix; a fake `make install` puts a fake tmux <pin> there. The tmux on PATH is <old> at
  * TMUX_LINK (a program file, as the old installer left /usr/local/bin/tmux), or, `elsewhere`, a /bin-like folder
- * first on PATH. The server runs `server` (pid 4242); `newTalks` = the new client reaches it. sudo always fails.
+ * first on PATH. The server runs `server` ('' = none, pid 4242); `newTalks` = the new client reaches it.
+ * `readOnly`: the plain user cannot write the install folders. sudo fails, or, `sudoWorks`, runs the command with the
+ * folders writable (as root would). `noDeps`: the build tools are missing; a fake apt-get logs its call.
  */
-type LinuxOpts = { pin?: string, old?: string, server?: string, newTalks?: boolean, badSha?: boolean, elsewhere?: boolean, readOnly?: boolean }
-const linux = ({ pin = '3.8a', old = '3.8', server = '3.4', newTalks = true, badSha = false, elsewhere = false, readOnly = false }: LinuxOpts = {}) => {
+type LinuxOpts = { pin?: string, old?: string, server?: string, newTalks?: boolean, badSha?: boolean, elsewhere?: boolean, readOnly?: boolean, sudoWorks?: boolean, noDeps?: boolean }
+const linux = ({ pin = '3.8a', old = '3.8', server = '3.4', newTalks = true, badSha = false, elsewhere = false, readOnly = false, sudoWorks = false, noDeps = false }: LinuxOpts = {}) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fakelinux-')))
   const log = path.join(root, 'log'), home = path.join(root, 'home'), linkDir = path.join(root, 'usr-local-bin')
   const prefix = path.join(root, 'lib', 'aimaestro-tmux'), other = path.join(root, 'bin')
@@ -224,8 +226,8 @@ const linux = ({ pin = '3.8a', old = '3.8', server = '3.4', newTalks = true, bad
   const fakeTmux = (file: string, version: string, talks: boolean) => fs.writeFileSync(file, `#!/bin/sh
 case "$1" in
 -V) echo "tmux ${version}" ;;
-display-message) [ ${talks} = true ] || exit 1; case "$3" in *pid*) echo 4242 ;; *) echo "${server}" ;; esac ;;
-list-sessions) [ ${talks} = true ] && echo "main: 1 windows" || exit 1 ;;
+display-message) [ -n "${server}" ] && [ ${talks} = true ] || exit 1; case "$3" in *pid*) echo 4242 ;; *) echo "${server}" ;; esac ;;
+list-sessions) [ -n "${server}" ] && [ ${talks} = true ] && echo "main: 1 windows" || exit 1 ;;
 *) echo "tmux $*" >> "${log}"; exit 1 ;;
 esac
 `, { mode: 0o755 })
@@ -237,19 +239,25 @@ esac
   const sha = badSha ? '0'.repeat(64) : crypto.createHash('sha256').update(fs.readFileSync(tarball)).digest('hex')
   const dockerfile = path.join(root, 'Dockerfile')
   fs.writeFileSync(dockerfile, `FROM debian AS tmux\nARG TMUX_VERSION=${pin}\nARG TMUX_SHA256=${sha}\n`)
-  if (readOnly) fs.chmodSync(linkDir, 0o555)
+  const libDir = path.dirname(prefix)
+  fs.mkdirSync(libDir, { recursive: true })
+  const lock = () => { for (const d of [linkDir, libDir]) fs.chmodSync(d, 0o555) }
+  if (readOnly) lock()
   const bin = fakeBin({
     curl: `echo "curl $*" >> "${log}"; while [ $# -gt 0 ]; do [ "$1" = -o ] && cp "${tarball}" "$2"; shift; done`,
-    make: `[ "$1" = install ] && { p=$(cat .prefix); mkdir -p "$p/bin"; cp "${newTmux}" "$p/bin/tmux"; }; exit 0`,
-    cc: 'exit 0', 'pkg-config': 'exit 0', bison: 'exit 0',
-    sudo: `echo "sudo $*" >> "${log}"; exit 1`,
+    make: `[ "$1" = install ] && { p=$(cat .prefix); mkdir -p "$p/bin" && cp "${newTmux}" "$p/bin/tmux" || exit 1; }; exit 0`,
+    cc: 'exit 0', bison: 'exit 0', 'pkg-config': noDeps ? 'exit 1' : 'exit 0',
+    'apt-get': `echo "apt-get $* frontend=$DEBIAN_FRONTEND" >> "${log}"`,
+    sudo: sudoWorks
+      ? `echo "sudo $*" >> "${log}"; [ "$1" = -n ] && shift; chmod 755 "${linkDir}" "${libDir}"; "$@"; rc=$?; ${readOnly ? `chmod 555 "${linkDir}" "${libDir}";` : ''} exit $rc`
+      : `echo "sudo $*" >> "${log}"; exit 1`,
   })
   const r = spawnSync('bash', ['scripts/install-tmux.sh', '--latest'], {
     encoding: 'utf8',
     env: { ...process.env, TMUX_OS: 'Linux', HOME: home, TMUX_TMPDIR: path.join(root, 'tmuxtmp'), TMUX_DOCKERFILE: dockerfile,
       TMUX_LINK: path.join(linkDir, 'tmux'), TMUX_PREFIX: prefix, PATH: `${elsewhere ? `${other}:` : ''}${linkDir}:${bin}:/usr/bin:/bin` },
   })
-  if (readOnly) fs.chmodSync(linkDir, 0o755)
+  for (const d of [linkDir, libDir]) fs.chmodSync(d, 0o755)
   const link = path.join(linkDir, 'tmux'), markerFile = path.join(home, '.aimaestro', 'tmux-upgrade-pending')
   return {
     status: r.status, out: r.stdout + r.stderr, calls: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '',
@@ -299,5 +307,37 @@ describe('install-tmux.sh --latest on Linux', () => {
     expect(r.status).toBe(0)
     expect(r.out).toMatch(/needs sudo/)
     expect(r.calls).not.toMatch(/curl/)
+  })
+  it('read-only folders with passwordless sudo: mkdir, make install and the swap go through sudo', () => {
+    const r = linux({ readOnly: true, sudoWorks: true })
+    expect(r.status).toBe(0)
+    expect(r.linkedTo).toBe(path.join(r.prefix, '3.8a', 'bin', 'tmux'))
+    expect(r.kept).toBe(true)
+    for (const c of [/^sudo mkdir -p /m, /^sudo make install/m, /^sudo ln -sfn /m, /^sudo mv -f /m]) expect(r.calls).toMatch(c)
+  })
+  it('missing build tools: apt-get runs through sudo -n, non-interactive, even when the folders are writable', () => {
+    const r = linux({ noDeps: true, sudoWorks: true })
+    expect(r.calls).toMatch(/^sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install/m)
+    expect(r.calls).toMatch(/^apt-get install .* frontend=noninteractive$/m)
+    expect(r.linkedTo).toBe(path.join(r.prefix, '3.8a', 'bin', 'tmux'))
+  })
+  it('missing build tools without sudo: says so and skips, without aborting', () => {
+    const r = linux({ noDeps: true })
+    expect(r.status).toBe(0)
+    expect(r.out).toMatch(/could not install the build tools/)
+    expect(r.calls).not.toMatch(/curl/)
+    expect(r.linkedTo).toMatch(/usr-local-bin\/tmux$/)
+  })
+  it('waits when the pin changes the installed major.minor (3.8 -> 3.9) while a server runs', () => {
+    const r = linux({ pin: '3.9' })
+    expect(r.status).toBe(0)
+    expect(r.out).toMatch(/waits.*installed 3\.8/)
+    expect(r.calls).not.toMatch(/curl/)
+  })
+  it('no server running: builds and swaps, also across a major.minor', () => {
+    const r = linux({ pin: '3.9', server: '' })
+    expect(r.status).toBe(0)
+    expect(r.linkedTo).toBe(path.join(r.prefix, '3.9', 'bin', 'tmux'))
+    expect(r.out).toMatch(/tmux now: 3\.9/)
   })
 })

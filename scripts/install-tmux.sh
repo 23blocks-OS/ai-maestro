@@ -42,8 +42,10 @@ latest() {
   case "$os" in Darwin|Linux) ;; *) return 0 ;; esac
   # Point the tmux on PATH somewhere in one rename, so it is never missing
   swap() {
-    $sudo ln -sfn "$1" "$link.aim-new"
-    if [ "$(uname -s)" = Darwin ]; then $sudo mv -fh "$link.aim-new" "$link"; else $sudo mv -fT "$link.aim-new" "$link"; fi
+    # rename(2) replaces a link to a file; refuse a link to a folder, where mv would move into it
+    [ ! -d "$link" ] || { echo "!!!!! $link is a folder or a link to one: not touched. !!!!!" >&2; return 1; }
+    $sudo ln -sfn "$1" "$link.aim-new" && $sudo mv -f "$link.aim-new" "$link" ||
+      { echo "!!!!! could not point $link at $1; it is unchanged. !!!!!" >&2; return 1; }
     hash -r
   }
   talks() { "$1" list-sessions >/dev/null 2>&1 && [ "$("$1" display-message -p '#{pid}' 2>/dev/null)" = "$pid" ]; }
@@ -165,13 +167,14 @@ latest_linux() {
   if ! "$nb" -V >/dev/null 2>&1; then
     if ! { command -v cc && command -v make && command -v pkg-config && { command -v bison || command -v yacc; } &&
            pkg-config --exists libevent_core ncurses; } >/dev/null 2>&1; then
-      if command -v apt-get >/dev/null; then $sudo apt-get install -y -qq build-essential pkg-config libevent-dev libncurses-dev bison
-      elif command -v dnf >/dev/null; then $sudo dnf install -y gcc make pkgconf-pkg-config libevent-devel ncurses-devel bison
-      elif command -v pacman >/dev/null; then $sudo pacman -S --needed --noconfirm base-devel libevent ncurses bison
-      else echo "tmux $v waits: no supported package manager for the build tools"; return 0; fi
+      local ok=false
+      if command -v apt-get >/dev/null; then sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq build-essential pkg-config libevent-dev libncurses-dev bison && ok=true
+      elif command -v dnf >/dev/null; then sudo -n dnf install -y gcc make pkgconf-pkg-config libevent-devel ncurses-devel bison && ok=true
+      elif command -v pacman >/dev/null; then sudo -n pacman -S --needed --noconfirm base-devel libevent ncurses bison && ok=true; fi
+      $ok || { echo "tmux $v waits: could not install the build tools (needs a package manager and sudo without a password)"; return 0; }
     fi
-    work=$(mktemp -d)
-    curl -fsSL --max-time 120 -o "$work/tmux.tar.gz" "https://github.com/tmux/tmux/releases/download/$v/tmux-$v.tar.gz" ||
+    work=$(mktemp -d); AIM_TMUX_WORK=$work; trap 'rm -rf "${AIM_TMUX_WORK:-}"' EXIT # a failure partway leaves nothing behind
+    curl -fsSL --proto '=https' --proto-redir '=https' --max-time 120 -o "$work/tmux.tar.gz" "https://github.com/tmux/tmux/releases/download/$v/tmux-$v.tar.gz" ||
       { rm -rf "$work"; echo "tmux $v waits: download failed"; return 0; }
     if [ "$(sha256 "$work/tmux.tar.gz")" != "$sha" ]; then
       rm -rf "$work"; echo "!!!!! tmux $v: the download does not match the pinned sha256. Nothing was installed. !!!!!" >&2; return 1

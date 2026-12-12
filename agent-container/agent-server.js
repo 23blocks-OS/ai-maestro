@@ -231,12 +231,28 @@ function configFromEnv(env = process.env) {
 
 const FORWARDED = ['x-forwarded-for', 'forwarded', 'x-real-ip']
 
+/**
+ * The agent server's own credentials, as values. The program in the pane never gets them: tmux and its clients start
+ * without them, and a tmux server started before (an older agent server, a token rotation) has them unset. Paths stay:
+ * AGENT_TOKEN_FILE is how the Claude Code hook in a Docker agent reads its token (fresh after a rotation).
+ */
+const PANE_SECRET_NAMES = ['AGENT_TOKEN', 'AIMAESTRO_HOST_TOKEN', 'AMP_API_KEY']
+
+/** The environment for tmux and the pane: this process's, without PANE_SECRET_NAMES */
+function paneEnv(env = process.env) {
+  const out = { ...env }
+  for (const name of PANE_SECRET_NAMES) delete out[name]
+  return out
+}
+
 async function createAgentServer(cfg) {
   const { access, origin, observed, approval } = await loadLibs()
   const SESSION_NAME = cfg.sessionName
   if (!SESSION_NAME_RE.test(SESSION_NAME || '')) throw new Error('TMUX_SESSION_NAME must match ^[a-zA-Z0-9_-]+$ and not start with -')
   const SOCKET = tmuxSocketArgs(cfg.tmuxSocket)
-  const tmux = (args, opts) => run('tmux', [...SOCKET, ...args], opts)
+  const tmux = (args, opts) => run('tmux', [...SOCKET, ...args], { ...opts, env: paneEnv(opts?.env) })
+  // A tmux server already running keeps the environment it started with: new sessions and panes would inherit it
+  for (const name of PANE_SECRET_NAMES) await tmux(['set-environment', '-g', '-u', name]).catch(() => {})
   const token = cfg.token || ''
 
   // The dashboard's pages: this machine's names, the host's URL and any extra origins the operator trusts.
@@ -830,7 +846,7 @@ async function createAgentServer(cfg) {
         console.log(`  → Spawning PTY at ${cols}x${rows}`)
         const pty = require('node-pty')
         ptyProcess = pty.spawn('tmux', [...SOCKET, 'attach-session', '-t', `=${sessionKey}`], {
-          name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: process.env,
+          name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: paneEnv(),
         })
         // viewers: every open socket; clients: those that have their history and get the live output
         session = { pty: ptyProcess, viewers: new Set([ws]), clients: new Set() }
@@ -880,7 +896,7 @@ async function createAgentServer(cfg) {
       if (ws.readyState !== 1) return
       const pty = require('node-pty')
       ptyProcess = pty.spawn('tmux', [...SOCKET, 'attach-session', '-f', 'ignore-size', '-t', `=${sessionKey}`], {
-        name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: process.env,
+        name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: paneEnv(),
       })
       ownPty = ptyProcess
       console.log(`  → Own PTY (noResize) at ${cols}x${rows}`)
@@ -1100,19 +1116,20 @@ async function configureGit() {
 }
 
 async function initializeTmuxSession(cfg) {
+  const tmux = (args) => run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), ...args], { env: paneEnv() })
   try {
-    await run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), 'has-session', '-t', `=${cfg.sessionName}`])
+    await tmux(['has-session', '-t', `=${cfg.sessionName}`])
     console.log(`✓ tmux session "${cfg.sessionName}" already exists`)
     return
   } catch { /* create it */ }
   try {
-    await run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), 'new-session', '-d', '-s', cfg.sessionName, '-c', cfg.workspace])
+    await tmux(['new-session', '-d', '-s', cfg.sessionName, '-c', cfg.workspace])
     console.log(`✓ Created tmux session: ${cfg.sessionName}`)
     // Prepend `unset CI` so the AI tool sees an interactive environment: the Dockerfile sets CI=true for its build,
     // and gemini-cli and Claude Code both degrade when they see it.
     if (cfg.aiTool) {
-      await run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), ...sendLiteralArgv(cfg.sessionName, `unset CI && ${cfg.aiTool}`)])
-      await run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), 'send-keys', '-t', cfg.sessionName, 'Enter'])
+      await tmux(sendLiteralArgv(cfg.sessionName, `unset CI && ${cfg.aiTool}`))
+      await tmux(['send-keys', '-t', cfg.sessionName, 'Enter'])
       console.log(`✓ Started ${cfg.aiTool} in session (with CI unset)`)
     }
   } catch (err) {

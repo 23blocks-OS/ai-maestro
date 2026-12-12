@@ -1,0 +1,18 @@
+#!/bin/bash
+# Fake program. Records what it was started with, then either keeps running (variant A) or exits (variant B).
+# The variant comes from ~/sim-variant (A or B), so a test can switch it without a restart.
+prog=$(basename "$0")
+variant=$(cat "$HOME/sim-variant" 2>/dev/null || echo A)
+node -e '
+const keys = ["AIM_AGENT_ID","AIM_AGENT_NAME","AMP_DIR","AGENT_TOKEN","AIMAESTRO_HOST_TOKEN","AMP_API_KEY","AMP_AGENT_ADDRESS","CLAUDE_CONFIG_DIR","CLAUDECODE","CI","ANTHROPIC_API_KEY","ANTHROPIC_MODEL","TMUX"]
+const crypto = require("crypto")
+const env = {}
+for (const k of keys) if (process.env[k] !== undefined) env[k] = /TOKEN|KEY/.test(k) ? "sha256:" + crypto.createHash("sha256").update(process.env[k]).digest("hex").slice(0, 12) : process.env[k]
+const rec = { at: new Date().toISOString(), program: process.argv[1], variant: process.argv[2], pid: process.ppid, cwd: process.cwd(), argv: process.argv.slice(3), env }
+require("fs").appendFileSync("/tmp/sim-out/launches.jsonl", JSON.stringify(rec) + "\n")
+' "$prog" "$variant" "$@"
+if [ "$variant" = B ]; then
+  echo "Not logged in · Please run /login"
+  exit 1
+fi
+exec -a "$prog" node /opt/sim/fake-program.js "$prog" "$@"

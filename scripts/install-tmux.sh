@@ -9,11 +9,12 @@
 # 7501 status, tmux 3.9) arrive when a new server starts.
 # Usage: scripts/install-tmux.sh [--check|--latest]   (--check: only says whether an update is needed; exit 1 if it is)
 #   --latest (update-aimaestro.sh, every deploy): on macOS, Homebrew's newest tmux. With a tmux server running it
-#   upgrades only within the server's major.minor (3.8 -> 3.8a; 3.8 -> 3.9 waits for a tmux restart) and only when no
-#   tmux dependency is outdated. If the new client cannot reach the running server, it relinks a copy of the old
-#   program and leaves ~/.aimaestro/tmux-upgrade-pending; bin/tmux points at Homebrew's again once that server is gone.
-#   A server this client cannot reach (a socket that does not answer) counts as running.
-#   Never stops or kills a tmux server. On Linux it only reports (the newest release is not packaged there).
+#   upgrades only within the server's major.minor (3.8 -> 3.8a; 3.8 -> 3.9 waits) and only when no tmux dependency is
+#   outdated. bin/tmux first moves to a copy of the current program (Homebrew's unlink leaves a link that is not its
+#   own), then Homebrew upgrades, then bin/tmux moves to the new keg only if that client, run by its path, reaches the
+#   same server. Otherwise bin/tmux stays on the copy and ~/.aimaestro/tmux-upgrade-pending holds the server; bin/tmux
+#   moves to Homebrew's keg once that server is gone. A socket whose server answers in any way counts as running.
+#   Never stops or kills a tmux server and never deletes a socket. On Linux it only reports.
 set -euo pipefail
 TMUX_MIN=${TMUX_MIN:-3.8}
 TMUX_BUILD=${TMUX_BUILD:-3.8}
@@ -32,55 +33,59 @@ latest() {
     *) return 0 ;;
   esac
   command -v brew >/dev/null && brew list tmux >/dev/null 2>&1 || { echo "tmux is not from Homebrew: not upgraded"; return 0; }
-  local prefix link keep marker server pid now line new deps old_bin tmp sock
+  local prefix link keep marker cur ob server pid now sock out line new deps before old_ver old_bin tmp nb
   prefix=$(brew --prefix); link="$prefix/bin/tmux"; keep="$HOME/.aimaestro/bin"; marker="$HOME/.aimaestro/tmux-upgrade-pending"
-  # What must keep working is the server already running (it keeps its program), not the installed one
-  server=$(tmux display-message -p '#{version}' 2>/dev/null || true)
-  pid=$(tmux display-message -p '#{pid}' 2>/dev/null || true)
-  now="$server $pid"
-  if [ -z "$server" ]; then # a server this client cannot reach is not "no server"
-    for sock in "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)"/*; do
-      [ -S "$sock" ] && { echo "tmux waits: a tmux server at $sock does not answer this tmux client (version unknown). Nothing was changed."; return 0; }
-    done
-  fi
-  talks() { tmux list-sessions >/dev/null 2>&1 && [ "$(tmux display-message -p '#{pid}' 2>/dev/null)" = "$pid" ]; }
   # Point bin/tmux somewhere in one rename, so tmux is never missing from PATH
   swap() {
     ln -sfn "$1" "$link.aim-new"
     if [ "$(uname -s)" = Darwin ]; then mv -fh "$link.aim-new" "$link"; else mv -fT "$link.aim-new" "$link"; fi
     hash -r
   }
-  # Back to old_bin after the new tmux could not reach the running server; false when old_bin itself no longer runs
-  rollback() {
-    if ! "$old_bin" -V >/dev/null 2>&1; then
-      echo "!!!!! WARNING: tmux could not reach the running server ($server, pid $pid) and the old copy $old_bin does not run. Kept the new tmux; nothing was stopped. Check tmux by hand. !!!!!" >&2
-      return 1
-    fi
-    swap "$old_bin"
-    echo "$now" > "$marker"
-    if talks; then
-      echo "tmux is $server again ($link -> $old_bin) and talks to the running server. Sessions were not touched." >&2
-      echo "Homebrew's newest tmux stays installed. A tmux restart now starts the new server from $old_bin too, so the" >&2
-      echo "upgrade lands on an update where no tmux server runs (or where the newest tmux can reach the running one)." >&2
-    else
-      echo "!!!!! WARNING: even tmux $server does not answer the running server now. Nothing was stopped; check tmux by hand. !!!!!" >&2
-    fi
-  }
+  # The keg Homebrew has installed now, as a real path: a link to opt/ would make Homebrew's next link step conflict
+  keg_bin() { echo "$(resolve "$prefix/opt/tmux")/bin/tmux"; }
+  talks() { "$1" list-sessions >/dev/null 2>&1 && [ "$("$1" display-message -p '#{pid}' 2>/dev/null)" = "$pid" ]; }
+
+  # bin/tmux on a kept copy that no longer runs: back to that version's keg (cleanup is off, so it is still there)
+  cur=$(resolve "$link")
+  case "$cur" in "$(resolve "$keep")"/*)
+    if ! "$cur" -V >/dev/null 2>&1; then
+      ob="$prefix/Cellar/tmux/${cur##*/tmux-}/bin/tmux"
+      "$ob" -V >/dev/null 2>&1 || { echo "!!!!! WARNING: the kept tmux $cur does not run and $ob is gone. Point $link at a working tmux by hand. !!!!!" >&2; return 1; }
+      swap "$ob"
+      echo "!!!!! The kept tmux $cur does not run; $link points at $ob again. !!!!!" >&2
+    fi ;;
+  esac
+
+  # What must keep working is the server already running (it keeps its program), not the installed one
+  server=$(tmux display-message -p '#{version}' 2>/dev/null || true)
+  pid=$(tmux display-message -p '#{pid}' 2>/dev/null || true)
+  now="$server $pid"
+  if [ -z "$server" ]; then # a server this client cannot reach is not "no server"; list-sessions never starts one
+    for sock in "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)"/*; do
+      [ -S "$sock" ] || continue
+      out=$(tmux -S "$sock" list-sessions 2>&1 || true)
+      case "$out" in *"no server running"*|*"Connection refused"*|*"No such file"*) continue ;; esac # stale
+      echo "tmux waits: the tmux server at $sock does not answer this tmux client ($out). Nothing was changed."
+      return 0
+    done
+  fi
 
   if [ -f "$marker" ] && [ "$(cat "$marker")" = "$now" ]; then
-    echo "tmux waits: Homebrew's newest could not talk to the running tmux server ($server) last time. Nothing was changed."
+    echo "tmux waits: Homebrew's newest could not reach the running tmux server ($server) last time. Nothing was changed."
     return 0
   fi
-  # An earlier rollback protected a server that is gone now: point bin/tmux back at Homebrew's linked version (opt/)
-  old_bin=$(resolve "$link")
-  case "$old_bin" in "$(resolve "$keep")"/*)
-    swap "$prefix/opt/tmux/bin/tmux"
-    if tmux -V >/dev/null 2>&1 && { [ -z "$server" ] || talks; }; then
-      rm -f "$marker"
-      echo "tmux: Homebrew's $(tmux -V) is linked again (the earlier rollback is over)"
-    else
-      rollback; return 1
-    fi ;;
+  # An earlier rollback protected a server that is gone now: move bin/tmux to Homebrew's keg if it reaches the new one
+  cur=$(resolve "$link")
+  case "$cur" in "$(resolve "$keep")"/*)
+    nb=$(keg_bin)
+    if ! "$nb" -V >/dev/null 2>&1 || { [ -n "$server" ] && ! talks "$nb"; }; then
+      echo "$now" > "$marker"
+      echo "tmux stays on $cur: Homebrew's $nb cannot reach the running tmux server ($server) either. Nothing was stopped."
+      echo "  Homebrew's tmux lands on an update where no tmux server runs (a tmux restart starts the new server from $cur)."
+      return 0
+    fi
+    swap "$nb"
+    echo "tmux: Homebrew's $("$nb" -V) is on PATH again (the earlier rollback is over)" ;;
   esac
   rm -f "$marker"
 
@@ -88,31 +93,49 @@ latest() {
   line=$(brew outdated --verbose tmux 2>/dev/null || true) # "tmux (3.8) < 3.8a"
   [ -n "$line" ] || { echo "tmux $(tmux -V | sed 's/^tmux //') is Homebrew's newest"; return 0; }
   new=$(echo "$line" | sed -E 's/.*< *//; s/_[0-9]+$//')
-  # Same libraries before and after, so the rollback copy below still runs
+  # Same libraries before and after, so the copy below keeps running
   deps=$(brew deps tmux 2>/dev/null | tr '\n' ' ' || true)
   [ -z "${deps// /}" ] || deps=$(brew outdated --quiet $deps 2>/dev/null | tr '\n' ' ' || true) # no args = every formula
   if [ -n "${deps// /}" ]; then echo "tmux $new waits: its dependencies are outdated too ($deps); run brew upgrade, then update again."; return 0; fi
-  upgrade() { HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew upgrade tmux; }
-  [ -n "$server" ] || { upgrade; hash -r; echo "tmux now: $(tmux -V)"; return 0; }
+  before=$(tmux -V); old_ver=$(echo "$before" | sed -E 's/^tmux (next-)?//')
 
-  if [ "$(mm "$server")" != "$(mm "$new")" ]; then
-    echo "tmux $new waits: the running tmux server is $server; a new major.minor upgrades on an update where no tmux server runs. Nothing was stopped."
-    return 0
+  if [ -n "$server" ]; then
+    if [ "$(mm "$server")" != "$(mm "$new")" ]; then
+      echo "tmux $new waits: the running tmux server is $server; a new major.minor lands on an update where no tmux server runs. Nothing was stopped."
+      return 0
+    fi
+    # PATH moves to a copy of the current program first: Homebrew's unlink leaves it, so tmux never goes missing and
+    # never points at an untested client. Written to a temp file and moved (cp over a signed binary gets it killed).
+    old_bin="$keep/tmux-$old_ver"
+    mkdir -p "$keep"
+    tmp=$(mktemp "$keep/.tmux-XXXXXX")
+    if [ -z "$pid" ] || ! { cp -L "$link" "$tmp" && chmod 755 "$tmp" && mv -f "$tmp" "$old_bin" && "$old_bin" -V >/dev/null 2>&1; }; then
+      rm -f "$tmp"
+      echo "tmux $new waits: could not keep a working copy of the current tmux. Nothing was changed."
+      return 0
+    fi
+    swap "$old_bin"
   fi
-  # The rollback copy: written to a temp file and moved into place (cp over a signed binary gets it killed on Apple Silicon)
-  old_bin="$keep/tmux-$(tmux -V | sed -E 's/^tmux (next-)?//')"
-  mkdir -p "$keep"
-  tmp=$(mktemp "$keep/.tmux-XXXXXX")
-  if [ -z "$pid" ] || ! { cp -L "$link" "$tmp" && chmod 755 "$tmp" && mv -f "$tmp" "$old_bin"; }; then
-    rm -f "$tmp"
-    echo "tmux $new waits: could not keep a copy of the current tmux for a rollback. Nothing was changed."
-    return 0
-  fi
-  upgrade || echo "brew upgrade tmux exited with an error; checking tmux anyway" >&2 # brew can fail after relinking
+  # With bin/tmux on the copy, Homebrew's link step reports a conflict for it and exits 1: expected, checked below
+  HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew upgrade tmux ||
+    echo "brew upgrade tmux exited with an error; checking tmux by path" >&2
   hash -r
-  if talks; then echo "tmux now: $(tmux -V) (the running server stays on $server until tmux restarts)"; return 0; fi
-  echo "!!!!! tmux $new could not talk to the running tmux server ($server, pid $pid). Putting tmux $server back. !!!!!" >&2
-  rollback
+  nb=$(keg_bin)
+  if "$nb" -V >/dev/null 2>&1 && { [ -z "$server" ] || talks "$nb"; }; then
+    [ "$(readlink "$link")" = "$nb" ] || swap "$nb" # a link through opt/ resolves the same but conflicts later
+    if [ "$("$nb" -V)" = "$before" ]; then echo "tmux stays $old_ver (Homebrew did not install $new)"
+    else echo "tmux now: $("$nb" -V | sed 's/^tmux //')${server:+ (the running server stays on $server until tmux restarts)}"; fi
+    return 0
+  fi
+  if [ -z "$server" ]; then
+    tmux -V >/dev/null 2>&1 || { ob="$prefix/Cellar/tmux/$old_ver/bin/tmux"; "$ob" -V >/dev/null 2>&1 && swap "$ob"; }
+    echo "!!!!! WARNING: Homebrew's tmux $nb does not run after the upgrade. tmux on PATH: $(tmux -V 2>&1). !!!!!" >&2
+    return 1
+  fi
+  echo "$now" > "$marker"
+  echo "!!!!! tmux $new could not reach the running tmux server ($server, pid $pid). tmux stays $old_ver ($link -> $old_bin). !!!!!" >&2
+  echo "Sessions were not touched. A tmux restart starts the new server from $old_bin too, so tmux $new lands on an" >&2
+  echo "update where no tmux server runs." >&2
   return 1
 }
 [ "${1:-}" = "--latest" ] && { latest; exit; }

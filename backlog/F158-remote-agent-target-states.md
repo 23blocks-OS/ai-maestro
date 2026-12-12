@@ -1,6 +1,6 @@
 # F158 — Remote agents follow the load balancer model: registered, healthy, draining
 
-**Status:** In Progress
+**Status:** Done (v0.107.104)
 **Type:** Feature
 **Created:** 2026-12-11
 

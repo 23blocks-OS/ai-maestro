@@ -2351,6 +2351,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
           console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent already running`)
           updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory)
           setRemoteCloudStatus(agentId, 'running')
+          agentActivity.set(agentId, Date.now())  // the machine answered: online now, not at its next beat (hibernate deleted it)
           return {
             data: {
               success: true, agentId, name: agentName, sessionName, sessionIndex, workingDirectory,
@@ -2364,6 +2365,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
         console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent woken (program ${started.program || program})`)
         updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory, true)
         setRemoteCloudStatus(agentId, 'running')
+        agentActivity.set(agentId, Date.now())
         if (agent.hooks?.['on-wake'] && program !== 'none') {
           const hookVars: Record<string, string> = { projectDirectory: params.projectDirectory || workingDirectory, agentName }
           const meshPrimer = loadMeshPrimer(agent)

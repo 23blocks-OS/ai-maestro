@@ -173,6 +173,7 @@ describe('export and transfer refuse a remote agent (review D)', () => {
 })
 
 describe('wake and hibernate through the API', () => {
+  const listedWake = async (id: string) => ((await core.listAgents()).data as any).agents.find((a: any) => a.id === id)
   it('wakes with the mapped program, records running, hibernates and records stopped', async () => {
     const d = await makeRemote('max-wake')
     fetchMock.mockImplementation(async (url: string, init: any) => {
@@ -194,6 +195,11 @@ describe('wake and hibernate through the API', () => {
     expect(h.status).toBe(200)
     expect(fetchMock.mock.calls.some(c => routeOf(c) === 'POST /api/hibernate')).toBe(true)
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('stopped')
+    expect((await listedWake(d.agent.id)).session.status).toBe('offline')
+
+    // Woken again: online at once, not at the next beat of its agent server (Docker simulation, PR #1111)
+    expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).toBe(200)
+    expect((await listedWake(d.agent.id)).session).toMatchObject({ status: 'online', runtime: 'terminal' })
   })
 
   it('reports an unreachable machine as a failure, never a host tmux fallback', async () => {
@@ -203,6 +209,7 @@ describe('wake and hibernate through the API', () => {
     expect(w.status).toBe(500)
     expect(JSON.stringify(w.data)).toContain('ECONNREFUSED')
     expect(reg.getAgent(d.agent.id)!.deployment.cloud!.status).toBe('error')
+    expect((await listedWake(d.agent.id)).session.status).toBe('offline')
   })
 })
 

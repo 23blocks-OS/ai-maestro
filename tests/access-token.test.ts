@@ -4,7 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import {
-  createAccessGate, readToken, sameToken, bearerOf, cookieOf, isOpenPath, wantsPage, cookieHeader, clearCookieHeader, accessPage, parseForm,
+  createAccessGate, readToken, sameToken, bearerOf, cookieOf, isOpenPath, plainPath, wantsPage, cookieHeader, clearCookieHeader, accessPage, parseForm,
   safeNext, hostAuthHeaders, tokenSafeUrl, urlTransport, tokenTransportSafe, isTailscaleAddress, loopbackMode, ampMode, FAILS_BEFORE_DELAY, FAIL_DELAY_MS, COOKIE, LOGOUT_PATH, SUBJECT_HEADER, VERIFIER_TIMEOUT_MS, MESH_OK_WHY, MESH_OK_HEADER, HEALTH_FULL_HEADER, AMP_REFUSALS_PER_MINUTE, stripInternalHeaders, setInternalHeader,
 } from '@/lib/access-token.mjs'
 
@@ -97,6 +97,26 @@ describe('the gate with a token', () => {
     }
     expect(await g.check(req({ url: '/api/v1health' }))).toMatchObject({ allow: false })
     expect(await g.check(req({ url: '/api/agents' }))).toMatchObject({ allow: false })
+  })
+
+  // Dot segments, encoded dots and slashes, backslashes and doubled slashes never count as an open path, whatever the
+  // router would make of them (live check 2026-12-12: Next and the headless router answered 404, never the closed route)
+  const TRICKS = ['/api/v1/../agents', '/api/v1/../config', '/api/v1/%2e%2e/agents', '/api/v1/%2E%2E/config', '/api/v1/.%2e/agents',
+    '/api/v1/..%2Fagents', '/api/v1%2F..%2Fagents', '/api/v1/%2e%2e%2Fagents', '/api/v1//../agents', '//api/v1/../agents',
+    '/api/v1/..\\agents', '/api/v1\\..\\agents', '/api/v1/..%5Cagents', '/api/v1/./../agents', '/api/v1/../../api/agents',
+    '/.well-known/../api/agents', '/.well-known/%2e%2e/api/config', '/api/v1/.', '/api/v1/..']
+  it('refuses dot segments and encoded paths under the open prefixes (no traversal past the gate)', async () => {
+    const g = gate()
+    for (const url of TRICKS) {
+      expect(plainPath(url), url).toBe(false)
+      expect(await g.check(req({ url })), url).toMatchObject({ allow: false, why: 'missing' })
+    }
+    // what a router serves as sent stays open: case is kept, dots inside a segment are fine
+    for (const url of ['/api/v1/agents/resolve/a@b.example', '/api/v1/messages/msg_1.2', '/.well-known/agent-messaging.json']) {
+      expect(plainPath(url), url).toBe(true)
+      expect(await g.check(req({ url })), url).toMatchObject({ allow: true, why: 'open-path' })
+    }
+    for (const url of ['/API/V1/../agents', '/api/V1/messages']) expect(await g.check(req({ url })), url).toMatchObject({ allow: false })
   })
 
   it('AIMAESTRO_ACCESS_TOKEN_AMP=require closes federation too', async () => {
@@ -419,6 +439,7 @@ describe('AMP behind the gate (docs/design/F058-AMP-BEHIND-THE-GATE.md)', () => 
 
   it('does not accept an AMP key off /api/v1 (a non-AMP path or the well-known prefix)', async () => {
     const g = ampGate()
+    for (const url of ['/api/v1/../agents', '/api/v1/%2e%2e/config', '/api/v1//../agents']) expect(await g.check(bearer(GOOD, url, 'GET')), url).toMatchObject({ allow: false })
     expect(await g.check(bearer(GOOD, '/api/agents', 'GET'))).toMatchObject({ allow: false, why: 'wrong' })
     expect(await g.check(bearer(GOOD, '/.well-known/other', 'GET'))).toMatchObject({ allow: false })
     expect(await g.check(bearer(GOOD, '/api/v1x', 'GET'))).toMatchObject({ allow: false })

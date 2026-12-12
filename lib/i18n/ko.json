@@ -2007,6 +2007,7 @@
   "No policy file on this host: everyone may reach everyone": "이 호스트에 정책 파일이 없습니다. 누구나 누구에게든 연락할 수 있습니다",
   "No projects yet. A project is a piece of work with an owner, a status and its own board, for work that crosses agents and teams.": "아직 프로젝트가 없습니다. 프로젝트는 소유자, 상태, 전용 보드가 있는 작업 단위로, 여러 에이전트와 팀이 함께하는 일에 사용합니다.",
   "No projects.": "프로젝트가 없습니다.",
+  "No question or menu is on the agent's screen now, so the key was not sent.": "지금 에이전트 화면에 질문이나 메뉴가 없어 키를 보내지 않았습니다.",
   "No report: {error}": "보고 없음: {error}",
   "No repositories detected. Click below to scan the working directory.": "저장소를 찾지 못했습니다. 아래를 클릭하여 작업 디렉터리를 검사하세요.",
   "No results found": "결과 없음",

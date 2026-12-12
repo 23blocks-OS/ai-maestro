@@ -2007,6 +2007,7 @@
   "No policy file on this host: everyone may reach everyone": "このホストにはポリシーファイルがないため、誰でも互いに連絡できます",
   "No projects yet. A project is a piece of work with an owner, a status and its own board, for work that crosses agents and teams.": "プロジェクトはまだありません。プロジェクトは、オーナー、状態、専用のボードを持つ作業のまとまりで、複数のエージェントやチームにまたがる作業に使います。",
   "No projects.": "プロジェクトはありません。",
+  "No question or menu is on the agent's screen now, so the key was not sent.": "エージェントの画面に質問やメニューが表示されていないため、キーは送信されませんでした。",
   "No report: {error}": "報告を取得できません: {error}",
   "No repositories detected. Click below to scan the working directory.": "リポジトリは検出されていません。下のボタンで作業フォルダーをスキャンしてください。",
   "No results found": "結果はありません",

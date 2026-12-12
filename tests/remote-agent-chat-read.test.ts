@@ -3,7 +3,7 @@
  * its pane, one poll while a chat is open, and no send while it is stopped (F158). A fake client: nothing leaves.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { remoteChatHistory, remoteChatHistoryPage, remoteChatSearch, sendRemoteChat, sendRemoteKey, startRemoteChatPoll, newestTranscript, type RemoteChatTarget } from '@/lib/remote-agent-chat'
+import { remoteChatHistory, remoteChatHistoryPage, remoteChatSearch, sendRemoteChat, sendRemoteKey, startRemoteChatPoll, newestTranscript, NO_MENU_MESSAGE, CACHE_MAX, type RemoteChatTarget } from '@/lib/remote-agent-chat'
 import { agentActivity, remoteStates } from '@/services/shared-state'
 import type { RemoteAgentClient } from '@/lib/remote-agent-client'
 import type { Agent } from '@/types/agent'
@@ -111,8 +111,79 @@ describe('sending to a stopped remote agent (F158)', () => {
     expect(await sendRemoteKey(stopped, '1', client)).toMatchObject({ ok: false })
     expect(client.status).not.toHaveBeenCalled()
     expect(client.input).not.toHaveBeenCalled()
+    // The history of a stopped agent answers at once too, without asking its machine
+    expect(await remoteChatHistory(stopped, client)).toEqual({ messages: [], hookState: null })
+    expect(client.status).not.toHaveBeenCalled()
+  })
+})
+
+describe('answering a card on a remote agent (F160)', () => {
+  it('presses the key only while the pane shows a menu; a card that is over gets an error, not a typed key', async () => {
+    const { s, client } = fakeClient({ pane: 'all done\n❯ ' })
+    expect(await sendRemoteKey(agent(), '1', client)).toEqual({ ok: false, error: NO_MENU_MESSAGE })
+    expect(client.input).not.toHaveBeenCalled()
+    s.pane = MENU
     expect(await sendRemoteKey(agent(), '1', client)).toEqual({ ok: true })
     expect(client.input).toHaveBeenCalledWith('1', { literal: true, enter: false })
+  })
+})
+
+describe('the remote chat cache and the poll\'s back-off (F160)', () => {
+  const socket = () => ({ readyState: 1, send: () => {} })
+
+  it('the copy is dropped once it passes 50 MB, and search reads the transcript again', async () => {
+    agentActivity.set(ID, Date.now())
+    const { s, client } = fakeClient()
+    await remoteChatHistory(agent(), client)
+    await remoteChatSearch(agent(), 'hi', client)
+    expect(client.readTranscript).toHaveBeenCalledTimes(1)
+    const target: RemoteChatTarget = { chatClients: new Set([socket()]) }
+    const poll = startRemoteChatPoll(target, ID, { client, getAgent: () => agent(), intervalMs: 3_600_000, log: () => {} })
+    s.text += ' '.repeat(CACHE_MAX) + '\n' // a blank line longer than the cap: nothing to show, but the copy is too big
+    await poll.tick()
+    await remoteChatSearch(agent(), 'hi', client)
+    expect(client.readTranscript).toHaveBeenCalledTimes(2)
+    poll.stop()
+  })
+
+  it('a tick that ends after stop() does not put the copy back', async () => {
+    agentActivity.set(ID, Date.now())
+    const { client } = fakeClient()
+    const target: RemoteChatTarget = { chatClients: new Set([socket()]) }
+    // No history read yet: the first tick reads the whole conversation, and stop() comes while it reads
+    let release!: () => void
+    const read = client.readTranscript.getMockImplementation()!
+    client.readTranscript.mockImplementationOnce(async () => { await new Promise<void>(r => { release = r }); return read() })
+    const poll = startRemoteChatPoll(target, ID, { client, getAgent: () => agent(), intervalMs: 3_600_000, log: () => {} })
+    const running = poll.tick()
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    poll.stop()
+    release()
+    await running
+    await remoteChatSearch(agent(), 'hi', client)
+    expect(client.readTranscript).toHaveBeenCalledTimes(2) // read again: no copy was left behind
+  })
+
+  it('backs off after 3 failures in a row (1 tick in 2, then 4, up to 15), and comes back on success', async () => {
+    agentActivity.set(ID, Date.now())
+    const { client } = fakeClient()
+    client.status.mockRejectedValue(new Error('no answer'))
+    const target: RemoteChatTarget = { chatClients: new Set([socket()]) }
+    const poll = startRemoteChatPoll(target, ID, { client, getAgent: () => agent(), intervalMs: 3_600_000, log: () => {} })
+    const asked: number[] = []
+    for (let i = 1; i <= 40; i++) {
+      const before = client.status.mock.calls.length
+      await poll.tick()
+      if (client.status.mock.calls.length > before) asked.push(i)
+    }
+    // Failures 1-3 at once, then waits of 1, 3, 7 and 14 ticks (the cap: one tick in 15, about 30 s)
+    expect(asked).toEqual([1, 2, 3, 5, 9, 17, 32])
+    client.status.mockResolvedValue({ session: true, running: true, features: ['chat-state', 'transcript-from'] })
+    for (let i = 0; i < 15; i++) await poll.tick()
+    const n = client.status.mock.calls.length
+    for (let i = 0; i < 5; i++) await poll.tick()
+    expect(client.status.mock.calls.length).toBe(n + 1) // every tick again (status every 5th)
+    poll.stop()
   })
 })
 

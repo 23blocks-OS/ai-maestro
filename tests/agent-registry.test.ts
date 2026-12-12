@@ -10,7 +10,10 @@ vi.mock('uuid', () => ({
   v4: () => `00000000-0000-0000-0000-${String(++uuidCounter).padStart(12, '0')}`,
 }))
 
+// Hosts in this computer's hosts.json (B063 rule 1: a home not here does not hold a name)
+const knownHosts = vi.hoisted(() => new Set(['mac-mini']))
 vi.mock('@/lib/hosts-config', () => ({
+  getHostById: (hostId: string) => (knownHosts.has(hostId) ? { id: hostId } : undefined),
   getSelfHost: () => ({ id: 'test-host', name: 'Test Host', url: 'http://test-host:23000' }),
   getSelfHostId: () => 'test-host',
   isSelf: (hostId: string) => hostId?.toLowerCase() === 'test-host',
@@ -1198,5 +1201,12 @@ describe('nameTakenElsewhere (B061 rule 4)', () => {
     ;(globalThis as any).__aimDirectory = { b: entry('2', 'crm', 'mac-mini') }
     expect(nameTakenElsewhere('crm', '2')).toBeNull()
     expect(nameTakenElsewhere('crm', '9')).toBe('mac-mini')
+  })
+
+  it('lola on a retired host not in hosts.json and a new lola here: no 409; with the host back: 409 (B063 rule 1)', () => {
+    ;(globalThis as any).__aimDirectory = { a: entry('1', 'lola', 'host-a'), b: entry('2', 'lola', 'test-host') }
+    expect(nameTakenElsewhere('lola')).toBeNull()
+    knownHosts.add('host-a')
+    try { expect(nameTakenElsewhere('lola')).toBe('host-a') } finally { knownHosts.delete('host-a') }
   })
 })

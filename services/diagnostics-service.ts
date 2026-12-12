@@ -29,7 +29,7 @@ import { promisify } from 'util'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
-import { getHosts, getSelfHostId, isSelf } from '@/lib/hosts-config'
+import { getHostById, getHosts, getSelfHostId, isSelf } from '@/lib/hosts-config'
 import { loadAgents, getRegistryError } from '@/lib/agent-registry'
 import { agentBackupsDir } from '@/lib/agent-backup-retention'
 import { hasChannel, isChannelVerified } from '@/lib/channel-bridge.mjs'
@@ -39,7 +39,7 @@ import { deriveDidKey } from '@/lib/amp-did'
 import { type ServiceResult, invalidRequest, runtimeConflict, serviceError } from '@/services/service-errors'
 import { getPolicy, type PolicyReport } from '@/services/policy-service'
 import { quarantineHealth } from '@/lib/policy-approvals'
-import { sharedAgentNames } from '@/lib/mesh-directory'
+import { sharedAgentNames, staleHomes } from '@/lib/mesh-directory'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 import {
   type DiagnosticStatus, type DiagnosticCheck, type DiagnosticCategory,
@@ -448,6 +448,9 @@ const CATEGORY: Record<string, DiagnosticCategory> = {
   'agent-registry': 'agents', 'shared-folders': 'agents', 'amp-identity-integrity': 'agents', 'channel-wake': 'agents',
 }
 
+/** A directory home that still counts: this computer or a host in hosts.json (B063 rule 1) */
+const knownHome = (home: string) => isSelf(home) || !!getHostById(home)
+
 async function buildReport(): Promise<ServiceResult<DiagnosticReport>> {
   const checks: DiagnosticCheck[] = []
 
@@ -489,7 +492,7 @@ async function buildReport(): Promise<ServiceResult<DiagnosticReport>> {
     ['amp-scripts', () => checkAmpScripts(home, repoDir)],
     ['agent-programs', () => checkAgentPrograms(agents, home)],
     ['amp-refusals', () => checkAmpRefusals()],
-    ['address-rules', () => checkAddressRules(sharedAgentNames())],
+    ['address-rules', () => checkAddressRules(sharedAgentNames(knownHome), undefined, undefined, staleHomes(knownHome))],
     ['cross-origin', () => checkCrossOrigin()],
     ['policy', () => checkPolicyRules(getPolicy().data as PolicyReport)],
     ['policy-approvals', () => checkPolicyApprovals(quarantineHealth())],

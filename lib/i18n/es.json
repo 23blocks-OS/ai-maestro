@@ -3759,6 +3759,7 @@
   "{format} Export": "Exportación en {format}",
   "{from} to {to}": "{from} a {to}",
   "{hostId} · session {sessionId}": "{hostId} · sesión {sessionId}",
+  "{host} is not in this computer's hosts; {n} agent entries still name it ({names})": "{host} no está en los hosts de esta computadora; {n} entradas de agentes todavía lo nombran ({names})",
   "{h}h {n}m ago": "hace {h} h {n} min",
   "{label} encountered an error": "Hubo un error en: {label}",
   "{label} settings": "Configuración de {label}",

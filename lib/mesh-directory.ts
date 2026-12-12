@@ -151,17 +151,33 @@ export function lookupAgentName(name: string): (Record<string, unknown> & { type
   return found.length === 1 ? found[0] : null
 }
 
-/** Names that live agents on more than one computer have (B061), with the computers */
-export function sharedAgentNames(): Array<{ name: string; homes: string[] }> {
+/**
+ * Names that live agents on more than one computer have (B061), with the computers. Only homes `known` accepts count
+ * (B063 rule 1: this computer or a host in hosts.json), so a retired computer's entries do not make a name shared.
+ */
+export function sharedAgentNames(known: (home: string) => boolean = () => true): Array<{ name: string; homes: string[] }> {
   const byName = new Map<string, Set<string>>()
   for (const e of Object.values(loadDirectory())) {
     if (e?.type !== 'agent' || !e.fields || e.fields.deleted?.value === true) continue
     const n = String(e.fields.name?.value ?? '').toLowerCase()
-    if (!n) continue
+    const home = String(e.fields.home?.value ?? '?')
+    if (!n || !known(home)) continue
     if (!byName.has(n)) byName.set(n, new Set())
-    byName.get(n)!.add(String(e.fields.home?.value ?? '?'))
+    byName.get(n)!.add(home)
   }
   return [...byName].filter(([, h]) => h.size > 1).map(([name, h]) => ({ name, homes: [...h].sort() })).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Homes that live agent entries name but `known` does not accept (B063 rule 1), with the names of those entries */
+export function staleHomes(known: (home: string) => boolean): Array<{ home: string; names: string[] }> {
+  const byHome = new Map<string, string[]>()
+  for (const e of Object.values(loadDirectory())) {
+    if (e?.type !== 'agent' || !e.fields || e.fields.deleted?.value === true) continue
+    const home = String(e.fields.home?.value ?? '?')
+    if (known(home)) continue
+    byHome.set(home, [...(byHome.get(home) || []), String(e.fields.name?.value ?? e.id)])
+  }
+  return [...byHome].map(([home, names]) => ({ home, names: names.sort() })).sort((a, b) => a.home.localeCompare(b.home))
 }
 
 /** The name to show for an address: an agent's label (else its name), a person's name; null when unknown */

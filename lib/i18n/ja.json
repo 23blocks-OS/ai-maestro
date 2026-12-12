@@ -3739,6 +3739,7 @@
   "{format} Export": "{format} のエクスポート",
   "{from} to {to}": "{from} から {to} へ",
   "{hostId} · session {sessionId}": "{hostId} · セッション {sessionId}",
+  "{host} is not in this computer's hosts; {n} agent entries still name it ({names})": "{host} はこのコンピューターのホストにありません。{n} 件のエージェントのエントリがまだこれを指しています（{names}）",
   "{h}h {n}m ago": "{h} 時間 {n} 分前",
   "{label} encountered an error": "{label}でエラーが発生しました",
   "{label} settings": "{label} の設定",

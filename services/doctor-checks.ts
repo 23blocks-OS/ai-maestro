@@ -572,7 +572,7 @@ const WHAT: Record<string, string> = {
   'shared-name': 'a name agents on several computers have',
 }
 
-export function checkAddressRules(shared: Array<{ name: string; homes: string[] }>, now = Date.now(), file = addressWarningsFile()): DiagnosticCheck {
+export function checkAddressRules(shared: Array<{ name: string; homes: string[] }>, now = Date.now(), file = addressWarningsFile(), stale: Array<{ home: string; names: string[] }> = []): DiagnosticCheck {
   const hint = 'Send to the full agent name, and give agents on different computers different names (docs/design/agent-address-rules.md). A computer whose id changed can leave its old names behind. Every refusal is in ~/.aimaestro/logs/address-warnings.jsonl.'
   // Step-1 lines of a kind no longer written ('pending-hides') were warnings, not refusals
   const recent = readAddressWarnings(now - 24 * 60 * 60 * 1000, file).filter(w => w.kind in WHAT)
@@ -585,6 +585,8 @@ export function checkAddressRules(shared: Array<{ name: string; homes: string[] 
   }
   const items: DiagnosticItem[] = [
     ...shared.map(s => ({ key: `shared:${s.name}`, status: 'warn' as const, message: `"${s.name}" is the name of agents on ${s.homes.join(', ')}` })),
+    // B063 rule 1: name checks skip these entries; shown for information only, nothing here writes to the directory
+    ...stale.map(s => ({ key: `stale-home:${s.home}`, status: 'pass' as const, message: `${s.home} is not in this computer's hosts; ${s.names.length} agent entries still name it (${s.names.join(', ')})` })),
     ...[...groups.values()].sort((a, b) => b.n - a.n).slice(0, 10).map(g => ({
       key: `address:${g.kind}:${g.given}:${g.from ?? ''}`,
       status: 'warn' as const,

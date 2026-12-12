@@ -76,6 +76,14 @@ describe('sync operations keep the argv of the shell strings they replaced', () 
     expect(tmuxSyncMock.mock.calls[1][0]).toEqual(['send-keys', '-t', S, '-X', 'cancel'])
   })
 
+  it("paneCurrentCommand: display-message -p -t S '#{pane_current_command}', trimmed; a bad target never runs tmux", () => {
+    tmuxSyncMock.mockReturnValueOnce('zsh\n')
+    expect(rt.paneCurrentCommandSync(S, { timeout: 2000 })).toBe('zsh')
+    expect(tmuxSyncMock.mock.calls[0][0]).toEqual(['display-message', '-p', '-t', S, '#{pane_current_command}'])
+    expect(() => rt.paneCurrentCommandSync(EVIL)).toThrow(/Invalid tmux pane target/)
+    expect(tmuxSyncMock).toHaveBeenCalledTimes(1)
+  })
+
   it('exitCopyMode does nothing more when the pane is not in a mode, and never throws', () => {
     tmuxSyncMock.mockReturnValueOnce('0\n')
     rt.exitCopyModeSync(S)

@@ -782,10 +782,10 @@ async function programRig(name) {
   T(['new-session', '-d', '-s', S, '-x', '120', '-y', '40', 'env', `PATH=${bin}:${process.env.PATH}`, 'ENV=/dev/null', '/bin/sh'])
   const paneCommand = () => T(['display-message', '-p', '-t', `${S}:0.0`, '#{pane_current_command}']).trim()
   for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
-  const make = async () => {
+  const make = async (over = {}) => {
     const srv = await createAgentServer({
       port: 0, agentId: name, sessionName: S, workspace: dir, home: dir, ampDir: path.join(dir, 'amp'), token: TOKEN,
-      tmuxSocket: SOCKET, restartBackoffMs: [300, 600, 1200, 2000], restartSteadyMs: 60_000, restartQuietMs: 1000,
+      tmuxSocket: SOCKET, restartBackoffMs: [300, 600, 1200, 2000], restartSteadyMs: 60_000, restartQuietMs: 1000, ...over,
     })
     const b = `http://127.0.0.1:${(await srv.listen(0)).port}`
     const call = async (p, body) => (await fetch(b + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: JSON.stringify(body) })).json()
@@ -905,6 +905,75 @@ test('a person at the shell is never typed over; the next wake gives the program
     assert.equal(await rig.waitRuns(3), 3, 'and its exit is watched again')
   } finally {
     try { ws?.close() } catch {}
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('a person in a tmux client of their own (ssh + tmux attach) is never typed over; the next wake gives the program back (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-attached')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  const { srv, call } = await rig.make({ restartLookMs: 200 })
+  const env = { ...process.env }
+  delete env.TMUX
+  let person
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    // The person attaches with tmux itself, not through the agent server, then the program exits
+    person = require('node-pty').spawn('tmux', ['-L', SOCKET, 'attach-session', '-t', `=${rig.S}`], { name: 'xterm-256color', cols: 120, rows: 40, env })
+    const clients = () => T(['list-clients', '-t', `=${rig.S}`, '-F', '#{client_pid}']).trim().split('\n').filter(Boolean).length
+    for (let i = 0; i < 100 && clients() < 1; i++) await new Promise((r) => setTimeout(r, 50))
+    assert.equal(clients(), 1, 'the person is attached')
+    fs.rmSync(path.join(rig.dir, 'stay'))
+    T(['send-keys', '-t', `${rig.S}:0.0`, 'C-c'])
+    for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(rig.paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 3000)) // many looks and back-off windows
+    assert.equal(rig.runs(), 1, 'not started again under the person')
+    assert.ok(!rig.pane().includes('is not connected'), 'no line printed over the person')
+
+    // The person detaches; the shell stays theirs until a wake gives the program back
+    person.kill()
+    for (let i = 0; i < 100 && clients() > 0; i++) await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 1000))
+    assert.equal(rig.runs(), 1, 'held until the next wake')
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(2), 2, 'the wake starts it')
+    assert.equal(await rig.waitRuns(3), 3, 'and its exit is watched again')
+  } finally {
+    try { person?.kill() } catch {}
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('an exit is seen by the watcher\'s own look, not only on the heartbeat (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-look')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '1')
+  const { srv, call } = await rig.make({ restartLookMs: 200 })
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    // It runs past the first look after the start, then exits: nobody calls superviseProgram
+    assert.equal(await rig.waitRuns(2, 5000), 2, 'started again without a heartbeat')
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('programs that ran a while before they exited are not quick exits: no not-connected line (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-ran')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '1')
+  // The first look after a start comes after the program is gone: only its run time tells it from a failed start
+  const { srv, call } = await rig.make({ restartBackoffMs: [1500, 1500, 1500, 1500], quickExitMs: 500 })
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(4, 25_000), 4, 'three exits, three restarts')
+    await new Promise((r) => setTimeout(r, 300))
+    assert.ok(!rig.pane().includes('is not connected'), 'no line for programs that ran')
+  } finally {
     await srv.close()
     try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
   }

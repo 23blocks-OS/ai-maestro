@@ -85,6 +85,10 @@ const RESTART_QUIET_MS = 120_000
 const RESTART_TURN_MS = 10_000
 // Exits at the first look after a start, in a row, before the pane shows the plain line
 const QUICK_EXITS_BEFORE_LINE = 3
+// An exit seen this soon after the start counts as quick; a program that ran longer resets the count
+const QUICK_EXIT_MS = 10_000
+// While the program runs (or a person holds the shell), the pane is looked at this often, not only on the heartbeat
+const RESTART_LOOK_MS = 5_000
 
 /**
  * The line typed to start a program, for /api/wake and for every restart (F157): byte for byte the same.
@@ -349,6 +353,8 @@ async function createAgentServer(cfg) {
   const backoff = cfg.restartBackoffMs || RESTART_BACKOFF_MS
   const steadyMs = cfg.restartSteadyMs || RESTART_STEADY_MS
   const quietMs = cfg.restartQuietMs ?? RESTART_QUIET_MS
+  const quickExitMs = cfg.quickExitMs ?? QUICK_EXIT_MS
+  const lookMs = cfg.restartLookMs || RESTART_LOOK_MS
   // Only program, args and cwd: never an environment variable or a secret
   const desiredFile = path.join(cfg.home || os.homedir(), '.aimaestro', 'agent-program.json')
   let desired = (() => {
@@ -371,6 +377,14 @@ async function createAgentServer(cfg) {
   let exitSeenAt = 0      // when the watcher first saw the bare shell
   let heldByPerson = false // a person typed around the exit: the shell is theirs until the next wake
   let watchTimer = null
+  // pids of this server's own tmux clients (its node-pty `tmux attach` processes): any other client is a person
+  const ownClientPids = new Set()
+  async function otherClientAttached() {
+    try {
+      const out = await tmux(['list-clients', '-t', `=${SESSION_NAME}`, '-F', '#{client_pid}'])
+      return out.split('\n').some((pid) => pid.trim() && !ownClientPids.has(Number(pid)))
+    } catch { return false }
+  }
 
   /**
    * A turn to type the program, across processes: a file that stays for RESTART_TURN_MS after the start, so another
@@ -400,6 +414,7 @@ async function createAgentServer(cfg) {
     desired = d
     starts = 0; quickExits = 0; dueAt = 0; justStarted = started; startedAt = performance.now(); heldByPerson = false
     clearTimeout(watchTimer)
+    if (d) lookAgainIn(started ? backoff[0] : lookMs)
     try {
       if (!d) fs.rmSync(desiredFile, { force: true })
       else {
@@ -409,7 +424,6 @@ async function createAgentServer(cfg) {
         fs.renameSync(tmp, desiredFile)
       }
     } catch (err) { console.error(`✗ Could not save the agent's program: ${err.message}`) }
-    if (d && started) lookAgainIn(backoff[0])
   }
 
   /**
@@ -419,7 +433,13 @@ async function createAgentServer(cfg) {
   let supervising = null
   function superviseProgram(now = performance.now()) {
     // One look at a time: the heartbeat's and the timer's must not both type the program
-    if (!supervising) supervising = lookAtProgram(now).finally(() => { supervising = null })
+    if (!supervising) {
+      supervising = lookAtProgram(now).finally(() => {
+        supervising = null
+        // No restart due and none just typed: look again soon, so an exit is not left at a bare shell for a heartbeat
+        if (desired && !dueAt && !justStarted) lookAgainIn(lookMs)
+      })
+    }
     return supervising
   }
   async function lookAtProgram(now) {
@@ -435,19 +455,18 @@ async function createAgentServer(cfg) {
       return
     }
     if (heldByPerson) return
-    // A person who quit the program, or is typing at the shell, is never typed over: their half-typed line and the
-    // start line would run as one command. shortcut: only keystrokes through this server count; a person attached
-    // to tmux directly (ssh) is not seen.
-    if (!dueAt && now - typedAt < quietMs) { heldByPerson = true; justStarted = false; return }
+    // A person who quit the program, or is typing at the shell (in this server's terminal, or in a tmux client of
+    // their own: ssh + tmux attach), is never typed over: their half-typed line and the start line would run as one command.
+    if (!dueAt && (now - typedAt < quietMs || await otherClientAttached())) { heldByPerson = true; justStarted = false; return }
     if (!dueAt) {
       exitSeenAt = now
-      quickExits = justStarted ? quickExits + 1 : 0
+      quickExits = justStarted && now - startedAt < quickExitMs ? quickExits + 1 : 0
       justStarted = false
       dueAt = now + backoff[Math.min(starts, backoff.length - 1)]
       if (quickExits === QUICK_EXITS_BEFORE_LINE) { // once: later quick exits keep it on screen, not print it again
         const line = `${PROGRAM_TITLES[desired.program] || desired.program} is not connected for this agent. The owner connects it in Settings.`
         await withPaneLock(async () => {
-          if (!waking && desired && typedAt < exitSeenAt && !(await paneInfo()).running) await sendText(`clear; printf '%s\\n' ${shellQuote(line)}`)
+          if (!waking && desired && typedAt < exitSeenAt && !(await paneInfo()).running && !(await otherClientAttached())) await sendText(`clear; printf '%s\\n' ${shellQuote(line)}`)
         })
       }
     }
@@ -456,7 +475,7 @@ async function createAgentServer(cfg) {
     const typed = await withPaneLock(async () => {
       const d = desired
       if (waking || !d || (await paneInfo()).running) return false
-      if (typedAt > exitSeenAt) { heldByPerson = true; return false } // typed during the back-off
+      if (typedAt > exitSeenAt || await otherClientAttached()) { heldByPerson = true; return false } // a person came during the back-off
       // Two agent servers live for a moment during a restart (a token rotation): only one types
       if (!takeRestartTurn()) return false
       await sendText(startLine(d))
@@ -985,6 +1004,8 @@ async function createAgentServer(cfg) {
         ptyProcess = pty.spawn('tmux', [...SOCKET, 'attach-session', '-t', `=${sessionKey}`], {
           name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: process.env,
         })
+        const ownPid = ptyProcess.pid
+        ownClientPids.add(ownPid)
         // viewers: every open socket; clients: those that have their history and get the live output
         session = { pty: ptyProcess, viewers: new Set([ws]), clients: new Set() }
         sessions.set(sessionKey, session)
@@ -999,6 +1020,7 @@ async function createAgentServer(cfg) {
 
         ptyProcess.onExit(({ exitCode, signal }) => {
           console.log(`\n[${new Date().toISOString()}] PTY exited (code ${exitCode}, signal ${signal})`)
+          ownClientPids.delete(ownPid)
           session.viewers.forEach((client) => { if (client.readyState === 1) client.close(1000, 'PTY exited') })
           if (sessions.get(sessionKey) === session) sessions.delete(sessionKey)
         })
@@ -1036,11 +1058,13 @@ async function createAgentServer(cfg) {
         name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: process.env,
       })
       ownPty = ptyProcess
+      const ownPid = ptyProcess.pid
+      ownClientPids.add(ownPid)
       console.log(`  → Own PTY (noResize) at ${cols}x${rows}`)
       ws.send(JSON.stringify({ type: 'fixed-size', cols, rows }))
       let live = false
       ptyProcess.onData((data) => { if (live && ws.readyState === 1) ws.send(data) })
-      ptyProcess.onExit(() => { if (ws.readyState === 1) ws.close(1000, 'PTY exited') })
+      ptyProcess.onExit(() => { ownClientPids.delete(ownPid); if (ws.readyState === 1) ws.close(1000, 'PTY exited') })
       // A poll every 2 s, not a tmux hook (global server state). At exactly the window's size it never changes the window.
       let current = { cols, rows }, busy = false
       follow = setInterval(async () => {
@@ -1138,6 +1162,7 @@ async function createAgentServer(cfg) {
   }
 
   function close() {
+    desired = null // in memory only (the file stays): a look still in flight schedules no other
     clearTimeout(watchTimer)
     sessions.forEach((s) => {
       s.viewers.forEach((c) => c.close(1000, 'Server shutting down'))

@@ -1354,7 +1354,8 @@ async function sendPermissionResponse(sessionName, key) {
     // A card can outlive its dialog (answered in the terminal, or a flash while the approved tool starts):
     // press only while a dialog is on screen. An unreadable pane still takes a digit, as before; never Esc.
     if (pane === null ? escape : !answerKeyAllowed(pane, pressKey, program)) {
-      return { ok: false, error: 'The question is no longer on screen, so nothing was pressed.' }
+      // The remote path's text (lib/server-text.ts translates it), so both say the same
+      return { ok: false, error: "No question or menu is on the agent's screen now, so the key was not sent." }
     }
     exitCopyMode(sessionName)
     try {

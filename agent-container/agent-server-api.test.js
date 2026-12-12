@@ -700,7 +700,13 @@ test('a terminal opens at the size in its URL, and says when its history is comp
     ws.on('close', (code, why) => reject(new Error(`closed before history-complete: ${code} ${why}`)))
     ws.on('message', (m) => { frames.push(m.toString()); if (frames.at(-1).includes('history-complete')) resolve() })
   })
-  assert.equal(T(['display-message', '-p', '-t', SESSION, '#{window_width}']).trim(), '133')
+  // tmux applies the attach's size a moment after the history is sent; wait for it rather than race it
+  let width = ''
+  for (let i = 0; i < 30 && width !== '133'; i++) {
+    width = T(['display-message', '-p', '-t', SESSION, '#{window_width}']).trim()
+    if (width !== '133') await new Promise((r) => setTimeout(r, 100))
+  }
+  assert.equal(width, '133')
   assert.equal(JSON.parse(frames[0]).type, 'connected')
   assert.ok(!frames.some((f) => /[^\r]\n/.test(f)), 'line breaks are CRLF: the browser terminal does not convert them')
   ws.close()

@@ -3,6 +3,21 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.107] - 2026-12-12
+
+### Fixed
+- **A message for a suspended remote agent arrives right after the wake** — the agent container pulled pending AMP
+  messages only after its 60 s heartbeat, so a message queued while the agent slept reached it up to a minute after
+  the wake (about 27 s measured). A successful `POST /api/wake` now pulls the queue at once (5 s after typing a program
+  start, so a startup menu cannot take the notice's Enter), and the heartbeat follows the wall clock, so a resumed VM
+  or container beats and pulls at once instead of at its next timer tick. A pull in flight is joined, never started
+  twice, and each message is still announced once.
+- **A transfer carries the whole agent** — the AMP folder (config.json, inbox, sent, attachments), `schedule.json`, the Claude Code conversations (renamed to the new working folder) and the working folder's files with `.git` and uncommitted work (without `node_modules` and `.next`, at most 2 GB). The package is written to disk and streamed instead of built in memory. A move removes the source only after the target signs the transfer with the installed key, and keeps the AMP folder in `~/.agent-messaging/agents/.transferred/`. The package goes as the request body and the target streams it to disk (the Import dialog too). The working folder is unpacked only under the home, outside dot-folders, and is removed if a symlink in it leads outside. Only the key is encrypted: transfer over an encrypted link such as Tailscale.
+
+### Security
+- **Moving an agent keeps who it is** — Transfer and Export packed `~/.aimaestro/agents/<id>/keys`, where every host keeps only the public key (its `private.pem` is empty). The import said `keysImported: true`, the wake made new keys, and peers refused the agent with `key_conflict`. Now the target host gives a one-time X25519 key (`POST /api/agents/import/seal-key`), the source seals the real private key from `~/.agent-messaging/agents/<id>/keys/` and its external provider registrations to it (X25519 + HKDF + AES-256-GCM), and the target opens it once. A plain Export never holds a private key in any form. The agent goes only to a peer in `hosts.json` (`targetHostId`; a URL in the request is ignored), and only a move carries the key: a clone gets a new id and identity.
+- **An import that cannot keep the identity is refused** — a missing, empty or mismatched private key (checked by deriving the public key), a seal key used twice, expired or from another host, and a package from another organization (unless `renameOrganization`) are refused before anything is written. The address stays the real one (`name@<org>.aimaestro.local`), not `@default`. Import a plain export with the new "Give it a new messaging identity" option (`skipKeys`).
+
 ## [0.107.106] - 2026-12-12
 
 ### Added

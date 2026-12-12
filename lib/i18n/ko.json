@@ -2988,6 +2988,7 @@
   "The public list of modules: {a} (listed is not a security review). From a git repo with aimaestro-module.json at its root. It is pinned to the commit it was added at (updating AI Maestro does not move it; Check for update does), its packages are installed without install scripts, and it loads when AI Maestro restarts.": "공개 모듈 목록: {a}(목록에 있다고 해서 보안 검토를 거친 것은 아닙니다). 루트에 aimaestro-module.json이 있는 Git 저장소에서 추가합니다. 추가한 시점의 커밋에 고정되며(AI Maestro를 업데이트해도 바뀌지 않고 '업데이트 확인'으로 바뀝니다), 패키지는 설치 스크립트 없이 설치되고, AI Maestro를 다시 시작하면 로드됩니다.",
   "The quarantine store has {n} problem(s)": "격리 저장소에 문제가 {n}개 있습니다",
   "The quarantine store reads ({n} pending)": "격리 저장소를 읽을 수 있습니다(대기 중 {n}개)",
+  "The question on the agent's screen changed before your answer arrived, so the key was not sent. Look at the new question.": "답변이 도착하기 전에 에이전트 화면의 질문이 바뀌어 키를 보내지 않았습니다. 새 질문을 확인하세요.",
   "The real devices your agents own": "에이전트가 소유한 실제 기기",
   "The real devices your agents own. An agent can have many and is active on one at a time. Add one from the agent's profile.": "에이전트가 소유한 실제 기기입니다. 에이전트는 기기를 여러 대 가질 수 있으며 한 번에 한 대에서만 활성 상태입니다. 에이전트 프로필에서 추가하세요.",
   "The remote host has not set up an organization yet. They need to create a network first.": "원격 호스트에 아직 조직이 설정되지 않았습니다. 그쪽에서 먼저 네트워크를 만들어야 합니다.",

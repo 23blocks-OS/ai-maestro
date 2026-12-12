@@ -2988,6 +2988,7 @@
   "The public list of modules: {a} (listed is not a security review). From a git repo with aimaestro-module.json at its root. It is pinned to the commit it was added at (updating AI Maestro does not move it; Check for update does), its packages are installed without install scripts, and it loads when AI Maestro restarts.": "モジュールの公開一覧: {a}（掲載はセキュリティ審査を意味しません）。ルートに aimaestro-module.json がある Git リポジトリから追加します。追加時のコミットに固定され（AI Maestro を更新しても変わらず、「更新を確認」で更新されます）、パッケージはインストールスクリプトなしでインストールされ、AI Maestro の再起動時に読み込まれます。",
   "The quarantine store has {n} problem(s)": "隔離の保存ファイルに {n} 件の問題があります",
   "The quarantine store reads ({n} pending)": "隔離の保存ファイルを読み取れます（承認待ち {n} 件）",
+  "The question on the agent's screen changed before your answer arrived, so the key was not sent. Look at the new question.": "回答が届く前にエージェントの画面の質問が変わったため、キーは送信されませんでした。新しい質問を確認してください。",
   "The real devices your agents own": "エージェントが所有する実際のデバイス",
   "The real devices your agents own. An agent can have many and is active on one at a time. Add one from the agent's profile.": "エージェントが持つ実際のデバイスです。1 つのエージェントが複数持てますが、同時に使うのは 1 台だけです。エージェントのプロフィールから追加できます。",
   "The remote host has not set up an organization yet. They need to create a network first.": "リモートホストに、まだ組織が設定されていません。先にリモートホストでネットワークを作成する必要があります。",

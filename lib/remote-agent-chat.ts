@@ -12,7 +12,7 @@
  * programs keep the pane card and have no history yet. docs/CHAT-ARCHITECTURE.md
  */
 import { Buffer } from 'buffer'
-import { chatPreflight, deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, permissionFromPaneText, answerKeyAllowed } from '@/lib/chat-verify.mjs'
+import { chatPreflight, deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, permissionFromPaneText, answerKeyAllowed, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE } from '@/lib/chat-verify.mjs'
 import { encodeProjectDirName, getAgentWorkingDir, parseJsonlLines, pageOfMessages, searchMessages, freshHookState } from '@/lib/chat-transcript.mjs'
 import { approvalKindForProgram, needsPaneApprovalCard, cardWithPaneMenu } from '@/lib/pane-approval.mjs'
 import { liveRuntime } from '@/lib/agent-runtime-kind.mjs'
@@ -61,19 +61,25 @@ export async function sendRemoteChat(
 const ANSWER_SETTLE_MS = 500
 export const NO_MENU_MESSAGE = 'No question or menu is on the agent\'s screen now, so the key was not sent.'
 
-export async function sendRemoteKey(agent: Pick<Agent, 'id' | 'name' | 'deployment' | 'program'>, key: string, client?: RemoteAgentClient): Promise<RemoteChatResult> {
+export async function sendRemoteKey(agent: Pick<Agent, 'id' | 'name' | 'deployment' | 'program'>, key: string, client?: RemoteAgentClient, cardId?: string): Promise<RemoteChatResult> {
   const stopped = remoteStoppedReason(agent)
   if (stopped) return { ok: false, error: stopped }
   try {
     const remote = client ?? remoteClientFor(agent)
     // A card the browser still shows may be over: press the key only while the pane shows a menu, or it is typed as text
     const pressed = await withPaneLock(`remote:${agent.id}`, async () => {
-      if (!answerKeyAllowed(await remote.capture(200), key, agent.program)) return false
+      const pane = await remote.capture(200)
+      if (!answerKeyAllowed(pane, key, agent.program)) return false
+      // The tapped card must still be the question on screen (as locally, in sendPermissionResponse)
+      if (cardId) {
+        const hook = isClaude(agent) ? freshHookState(await Promise.resolve().then(() => remote.chatState()).catch(() => null)) : null
+        if (!cardStillCurrent(cardId, hook, permissionFromPaneText(pane, agent.program))) return 'changed'
+      }
       await remote.input(key, { literal: key !== 'Escape', enter: false })
       await new Promise((r) => setTimeout(r, ANSWER_SETTLE_MS)) // the next tap sees the redrawn screen (as locally)
       return true
     })
-    return pressed ? { ok: true } : { ok: false, error: NO_MENU_MESSAGE }
+    return pressed === true ? { ok: true } : { ok: false, error: pressed === 'changed' ? CARD_CHANGED_MESSAGE : NO_MENU_MESSAGE }
   } catch (err) {
     return { ok: false, unreachable: true, error: `The remote agent could not be reached: ${(err as Error).message}` }
   }
@@ -145,13 +151,14 @@ async function readWhole(agent: ChatAgent, client: RemoteAgentClient, path: stri
 async function remoteHookState(agent: ChatAgent, client: RemoteAgentClient, features: string[]): Promise<Record<string, unknown> | null> {
   const hasState = isClaude(agent) && features.includes('chat-state')
   let state = hasState ? freshHookState(await client.chatState()) : null
+  const raw = state
   const asks = state?.status === 'permission_request' || state?.status === 'waiting_for_input'
   if ((!hasState || asks || remoteStates.get(agent.id)?.state === 'waiting') && needsPaneApprovalCard(state, approvalKindForProgram(agent.program))) {
     const pane = await client.capture(200).catch(() => '')
     const fromPane = pane ? permissionFromPaneText(pane, agent.program) : null
     if (fromPane) state = cardWithPaneMenu(state, fromPane)
   }
-  return state
+  return state?.status === 'permission_request' ? { ...state, cardId: cardIdentity(raw, state) } : state
 }
 
 /** The chat:history data of a remote agent: the newest page of its conversation, and its card */

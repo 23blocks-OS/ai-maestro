@@ -19,7 +19,7 @@ import { resolveBindHost } from './lib/bind-host.mjs'
 import { compressJson } from './lib/json-compression.mjs'
 // Grok Build / Codex keep approval prompts in the terminal only; parse them from the pane.
 import { approvalKindForProgram, chatCardForState } from './lib/pane-approval.mjs'
-import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText, answerKeyAllowed } from './lib/chat-verify.mjs'
+import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText, answerKeyAllowed, PERMISSION_PENDING_MESSAGE } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
 import { protocolFrame, chatFrameFailure, addChatClient, sweepChatClients, endTerminal, readWhenReady } from './lib/term-socket.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
@@ -1039,13 +1039,22 @@ async function runChatFrame(ws, sessionName, sessionState, parsed) {
     // Shift+Tab, which a phone keyboard can't type: Claude Code cycles its permission mode. Fixed key, nothing from the client
     const noTerminal = await noTerminalReason(sessionName)
     if (noTerminal) throw new Error(noTerminal)
-    exitCopyMode(sessionName)
-    try {
-      tmuxRt.sendKeySync(sessionName, 'BTab', { timeout: 3000 })
-      setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), 500)
-    } catch (err) {
-      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:error', error: 'Failed to change mode: ' + err.message }))
-    }
+    const error = await withPaneLock(sessionName, () => {
+      // Shift+Tab answers a dialog: it approves a plan, and allows edits for the session at a file prompt.
+      // Change the mode only when the pane is readable and shows no dialog.
+      let pane = null
+      try { pane = tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }) } catch { /* unreadable */ }
+      if (pane === null || answerKeyAllowed(pane, '1', sessionState._program)) return PERMISSION_PENDING_MESSAGE
+      exitCopyMode(sessionName)
+      try {
+        tmuxRt.sendKeySync(sessionName, 'BTab', { timeout: 3000 })
+      } catch (err) {
+        return 'Failed to change mode: ' + err.message
+      }
+      return null
+    })
+    if (error) { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:error', error })) }
+    else setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), 500)
   } else if (parsed.type === 'call:said') {
     await handleCallSaid(ws, sessionName, sessionState, parsed)
   } else if (parsed.type === 'chat:send') {

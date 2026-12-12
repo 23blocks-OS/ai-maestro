@@ -54,3 +54,14 @@ describe('answerKeyAllowed', () => {
     expect(answerKeyAllowed('', 'Escape', 'claude-code')).toBe(false)
   })
 })
+
+describe('the mode button (Shift+Tab)', () => {
+  it('checks the pane for a dialog under the pane lock before it presses Shift+Tab', () => {
+    const server = fs.readFileSync(path.join(process.cwd(), 'server.mjs'), 'utf8')
+    const branch = server.slice(server.indexOf("parsed.type === 'chat:cycleMode'"), server.indexOf("parsed.type === 'call:said'"))
+    const guard = branch.indexOf("answerKeyAllowed(pane, '1', sessionState._program)) return PERMISSION_PENDING_MESSAGE")
+    expect(branch).toContain('withPaneLock(sessionName')
+    expect(guard).toBeGreaterThan(0)
+    expect(branch.indexOf("'BTab'")).toBeGreaterThan(guard)
+  })
+})

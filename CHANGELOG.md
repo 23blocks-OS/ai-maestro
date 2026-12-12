@@ -3,6 +3,18 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.106] - 2026-12-12
+
+### Added
+- **The phone app's QR code is one click away** — a QR icon on each host in the sidebar's Hosts list, a "Get the phone app: scan to connect" line above the activity monitor, and "Get the app" in the footer (App Store, Google Play and the QR code for this host). Before, the code was only in Settings > Hosts and onboarding.
+- **Close the sidebar widgets you don't use** — the Hosts list, the activity monitor and the get-the-app line each have an X; Settings > Desktop turns them back on. Kept per browser.
+- **Why a remote agent's program did not restart** — the agent server's restart watcher (F157) now writes one `F157:` line to its log each time its decision changes: nothing saved to restart, restart due in N s, held by a person (typing in the terminal, or another tmux client with its pid), held because `tmux list-clients` failed, another agent server has the turn, restarted, and the not-connected line. It also logs where the saved program came from (wake, start-up `AI_TOOL`, forgotten) and when an `AI_TOOL` line is not watched. `GET /api/status` gains `restart: {watching, program, state, dueInMs?}` and the `restart-status` feature. Program names only, never args or env.
+- **Remote-agent simulation** — `tests/remote-sim/run.sh` runs AI Maestro (headless) and a remote agent's machine in Docker, with fake programs, and reports what works end to end: create, heartbeat, wake, deregister and pause, token rotation, program restarts, messages, chat and the phone terminal. The repository is mounted read-only; it stops when the disk has less than 25 GB free, and `run.sh clean` removes only what it made.
+
+### Fixed
+- **Wake pressed twice** — a second wake of the same agent while the first was still running got "This agent is being started right now" (409). Now it gets the first wake's result, and only one wake reaches the agent's machine or tmux. A wake with a different program or settings waits for the first, then runs.
+- **A remote agent's start line typed twice** — a wake that came just after another, before the program showed in the pane, typed the start line into the program that was starting. The agent server now answers "The program is starting" for a start typed less than 10 seconds ago (by itself before its first look, or by another agent server), keeps the newer wake's settings, and types nothing.
+
 ## [0.107.105] - 2026-12-12
 
 ### Added

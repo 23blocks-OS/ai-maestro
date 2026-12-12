@@ -1061,7 +1061,7 @@ export async function listAgents(): Promise<ServiceResult<{
 
       const room = meetingOf(agent.id)
       if (room) updatedAgent.inMeeting = room
-      const remoteState = isRemoteAgent(agent) ? remoteStateOf(agent.id) : undefined
+      const remoteState = isRemoteAgent(agent) ? remoteStateOf(agent.id, agent) : undefined
       if (remoteState) updatedAgent.remoteState = remoteState
       const heldSince = wakesHeldSince(agent.id)
       if (heldSince) updatedAgent.messagesHeldSince = heldSince

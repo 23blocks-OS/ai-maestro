@@ -23,6 +23,7 @@
 import fs from 'fs'
 import path from 'path'
 import { getHostById, getPeerHosts, getSelfHostId, isSelf } from '@/lib/hosts-config'
+import { hostAuthHeaders } from '@/lib/access-token.mjs'
 import {
   loadPolicy, lintPolicy, partyLabel, policyLogFile, policySettings, runPolicyTests, POLICY_ACTIONS,
   type Policy, type PolicyAction, type PolicyDecision, type PolicyEffect, type PolicyLint, type PolicyRuleV2, type PolicyTestResult,
@@ -127,7 +128,7 @@ export async function explainPolicy(
       if (!host) return unreachable.push({ host: hostId, error: 'not in hosts.json' })
       try {
         const qs = new URLSearchParams({ from: q.from!, to: q.to!, action, localOnly: '1' })
-        const res = await fetchImpl(`${host.url.replace(/\/$/, '')}/api/policy/check?${qs}`, { signal: AbortSignal.timeout(PEER_TIMEOUT_MS) })
+        const res = await fetchImpl(`${host.url.replace(/\/$/, '')}/api/policy/check?${qs}`, { headers: hostAuthHeaders(host), signal: AbortSignal.timeout(PEER_TIMEOUT_MS) })
         const body = await res.json().catch(() => null) as PolicyExplanation | null
         // A host older than F042 answers 404: it has no rules, so it allows
         if (res.status === 404) decisions.push({ allowed: true, effect: 'allow', reason: `Allowed: host ${hostId} does not check rules (older version)`, host: hostId })
@@ -168,7 +169,8 @@ const view = (r: QuarantineEntry): QuarantineView => {
 const peerUrl = (h: { url: string }) => h.url.replace(/\/$/, '')
 
 /** Every call to a peer's quarantine routes says which host is asking (as /api/v1/route does) */
-const peerHeaders = (extra: Record<string, string> = {}) => ({ 'X-Forwarded-From': getSelfHostId(), ...extra })
+// The peer's token rides along so a gated peer marks this as mesh traffic (F058 B)
+const peerHeaders = (host: Parameters<typeof hostAuthHeaders>[0], extra: Record<string, string> = {}) => ({ 'X-Forwarded-From': getSelfHostId(), ...hostAuthHeaders(host), ...extra })
 
 /** Who is asking the quarantine routes, as far as reading and deciding go */
 type Asker =
@@ -237,7 +239,7 @@ export async function listPolicyQuarantine(
     await Promise.all(getPeerHosts().filter(h => h.enabled !== false && h.url).map(async h => {
       try {
         const qs = new URLSearchParams({ localOnly: '1', status, limit: '100' })
-        const res = await fetchImpl(`${peerUrl(h)}/api/v1/quarantine?${qs}`, { headers: peerHeaders(), signal: AbortSignal.timeout(PEER_TIMEOUT_MS) })
+        const res = await fetchImpl(`${peerUrl(h)}/api/v1/quarantine?${qs}`, { headers: peerHeaders(h), signal: AbortSignal.timeout(PEER_TIMEOUT_MS) })
         // A host without quarantine keeps no entries
         if (res.status === 404) return
         const body = await res.json().catch(() => null) as { items?: QuarantineView[] } | null
@@ -280,7 +282,7 @@ export async function getPolicyQuarantine(
     const peer = getHostById(host)
     if (!peer?.url) return notFound('Host', host)
     try {
-      const res = await fetchImpl(`${peerUrl(peer)}/api/v1/quarantine/${encodeURIComponent(id)}`, { headers: peerHeaders(), signal: AbortSignal.timeout(PEER_TIMEOUT_MS) })
+      const res = await fetchImpl(`${peerUrl(peer)}/api/v1/quarantine/${encodeURIComponent(id)}`, { headers: peerHeaders(peer), signal: AbortSignal.timeout(PEER_TIMEOUT_MS) })
       const data = await res.json()
       // The peer answers this host; whether this agent may see it is decided here
       if (asker.as === 'agent' && res.ok && !involves({ ...data, host: data?.host || peer.id }, asker)) return notInvolved(asker, id) as any
@@ -398,7 +400,7 @@ export async function decidePolicyQuarantine(
         : asker.as === 'operator' ? { ...rest, by: typed ? `${typed} (operator on ${self})` : `the operator on ${self}` }
           : rest
       const res = await deps.fetch(`${peerUrl(peer)}/api/v1/quarantine/${encodeURIComponent(id)}/${decision}`, {
-        method: 'POST', headers: peerHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(forward), signal: AbortSignal.timeout(PEER_TIMEOUT_MS * 3),
+        method: 'POST', headers: peerHeaders(peer, { 'Content-Type': 'application/json' }), body: JSON.stringify(forward), signal: AbortSignal.timeout(PEER_TIMEOUT_MS * 3),
       })
       return { data: await res.json(), status: res.status }
     } catch (e) {
@@ -499,7 +501,7 @@ async function passToPeers(m: ProviderMessage, fetchImpl: typeof fetch) {
   for (const h of getPeerHosts().filter(x => x.enabled !== false && x.url)) {
     try {
       const res = await fetchImpl(`${peerUrl(h)}/api/v1/route`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-From': getSelfHostId() },
+        method: 'POST', headers: peerHeaders(h, { 'Content-Type': 'application/json' }),
         body: JSON.stringify(m.forward), signal: AbortSignal.timeout(PEER_TIMEOUT_MS * 3),
       })
       if (res.status === 404) continue

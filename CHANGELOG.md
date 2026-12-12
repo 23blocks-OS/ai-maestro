@@ -3,6 +3,13 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.117] - 2026-12-12
+
+### Changed
+- Docs: agent-address-rules "Cases to know" says what B063 rule 1 changed for stale directory entries.
+- Test only: two flaky tests wait for their result instead of racing (agent-container terminal size, wake on a board instruction).
+- An agent imported under a new id keeps its uploaded avatar: the avatar path now points at the new id.
+
 ## [0.107.116] - 2026-12-12
 
 ### Added

@@ -169,7 +169,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F154** — [Rotate a remote agent's tokens](./backlog/F154-rotate-remote-agent-tokens.md) — `Done`
 - **F155** — [A "no terminal here" mode for the page](./backlog/F155-no-terminal-mode.md) — `Todo`
 - **F156** — [A terminal attach that does not resize the agent's screen](./backlog/F156-terminal-attach-without-resize.md) — `Done`
-- **F157** — [An agent's program starts again; the pane is never left at a shell](./backlog/F157-agent-program-restarts.md) — `Todo`
+- **F157** — [An agent's program starts again; the pane is never left at a shell](./backlog/F157-agent-program-restarts.md) — `Done`
 
 ## Bugs
 

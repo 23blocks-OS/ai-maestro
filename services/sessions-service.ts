@@ -73,7 +73,8 @@ import { parseNameForDisplay, isCallSession, cannotBeStarted } from '@/types/age
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
 import { sessionActivity, agentActivity, terminalSessions, hookStatus as hookStatusMap, partStatus, remoteStates, remoteStateOf, observedExpired, peerActivity, peerSessions, broadcastStatusUpdate, broadcastChatEvent, type RemoteState } from '@/services/shared-state'
 import { observedPermissionVerdict, transcriptToolPending, OBSERVED_GRACE_MS } from '@/lib/observed-permission.mjs'
-import { capturePaneSync } from '@/lib/tmux-runtime.mjs'
+import { capturePaneSync, paneCurrentCommandSync } from '@/lib/tmux-runtime.mjs'
+import { isShellCommand } from '@/lib/shell-names'
 import { HOOK_STATUS_TTL_MS } from '@/lib/session-idle'
 import { isSessionIdle, IDLE_THRESHOLD_MS } from '@/lib/session-idle'
 import { getRuntime } from '@/lib/agent-runtime'
@@ -353,6 +354,11 @@ function readFileTail(file: string, bytes: number): string {
   } catch { return '' }
 }
 
+/** True only when tmux says the pane runs a shell; a failed or unsupported read (psmux) is not a shell. */
+function paneAtBareShellSync(sessionName: string): boolean {
+  try { return isShellCommand(paneCurrentCommandSync(sessionName, { timeout: 2000 })) } catch { return false }
+}
+
 const OBSERVED_RECHECK_MS = 1500
 const OBSERVED_MAX_CAPTURES_PER_SWEEP = 3
 const observedCheckedAt = new Map<string, number>()
@@ -390,7 +396,14 @@ export function sweepObservedPermissions(now: number = Date.now()): number {
     } catch {
       continue // no pane to look at (another host's agent, session gone): nothing proves it is over
     }
-    const verdict = observedPermissionVerdict({ ageMs: now - at, paneText: pane, toolPending: transcriptPath ? transcriptToolPending(readFileTail(transcriptPath, 256 * 1024)) : false })
+    const ageMs = now - at
+    let verdict: ReturnType<typeof observedPermissionVerdict> = observedPermissionVerdict({ ageMs, paneText: pane })
+    // Only a pane that looks idle needs the transcript: a tool call without a result keeps the request...
+    if (verdict === 'idle' && transcriptPath && transcriptToolPending(readFileTail(transcriptPath, 256 * 1024))) {
+      verdict = observedPermissionVerdict({ ageMs, paneText: pane, toolPending: true })
+      // ...unless the pane is back at a bare shell: Claude was killed mid-dialog (no SessionEnd hook)
+      if (verdict === 'keep' && paneAtBareShellSync(sessionName)) verdict = 'idle'
+    }
     if (verdict === 'keep') continue
 
     observedExpired.set(sessionName, { at, status: verdict })

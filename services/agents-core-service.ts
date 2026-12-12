@@ -1326,6 +1326,19 @@ export async function createRemoteAgent(
   }
 }
 
+/**
+ * The platform takes a remote agent out of service before it suspends the agent's machine (F158): its stored state
+ * becomes 'stopped', so it reads hibernated at once, with Wake. Nothing on the machine is touched or called; a wake
+ * puts it back in service.
+ */
+export function deregisterRemoteAgent(id: string): ServiceResult<{ agentId: string; status: 'stopped' }> {
+  const agent = getAgent(id)
+  if (!agent) return notFound('Agent', id)
+  if (!isRemoteAgent(agent)) return invalidRequest('Only a remote agent can be deregistered')
+  setRemoteCloudStatus(agent.id, 'stopped')
+  return { data: { agentId: agent.id, status: 'stopped' }, status: 200 }
+}
+
 // ---------------------------------------------------------------------------
 // POST /api/agents/[id]/rotate-tokens -- new tokens for a remote agent (F154)
 // ---------------------------------------------------------------------------
@@ -2392,7 +2405,8 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
         }
       } catch (err) {
         console.error(`[Wake] Remote agent ${agentName} (${agentId}) could not be woken: ${(err as Error).message}`)
-        setRemoteCloudStatus(agentId, 'error')
+        // A deregistered (suspended) machine stays out of service: 'error' would let its next beat read it running (F158)
+        if (agent.deployment?.cloud?.status !== 'stopped') setRemoteCloudStatus(agentId, 'error')
         return operationFailed(`wake remote agent ${agentName}`, (err as Error).message)
       }
     }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import crypto from 'node:crypto'
 import { generateKeyPair } from '@/lib/amp-keys'
+import { legacyCanonicalStringify } from '@/lib/amp-canonical-json'
 import { signingString, checkSignature, trustFor, tenantOf, buildVerification, payloadHash } from '@/lib/amp-trust'
 
 function sign(privatePem: string, text: string): string {
@@ -30,6 +31,15 @@ describe('AMP trust (protocol 07-security)', () => {
     expect(checkSignature({ ...fields, subject: 'other' }, sig, k.publicHex)).toBe('bad')
     expect(checkSignature({ ...fields, from: 'mallory@acme.aimaestro.local' }, sig, k.publicHex)).toBe('bad')
     expect(checkSignature({ ...fields, payload: { type: 'notification', message: 'hi!' } }, sig, k.publicHex)).toBe('bad')
+  })
+
+  it('still verifies a signature made with the pre-0.107.111 key order, and signs with the new one', async () => {
+    const k = await generateKeyPair()
+    const f = { ...fields, payload: { '2': 'b', '10': 'a' } }
+    expect(signingString(f, legacyCanonicalStringify)).not.toBe(signingString(f))
+    expect(checkSignature(f, sign(k.privatePem, signingString(f, legacyCanonicalStringify)), k.publicHex)).toBe('verified')
+    expect(checkSignature(f, sign(k.privatePem, signingString(f)), k.publicHex)).toBe('verified')
+    expect(checkSignature({ ...f, payload: { '2': 'b', '10': 'x' } }, sign(k.privatePem, signingString(f, legacyCanonicalStringify)), k.publicHex)).toBe('bad')
   })
 
   it('a signature from another key is bad, not unverified', async () => {

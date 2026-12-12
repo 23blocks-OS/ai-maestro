@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import crypto from 'crypto'
-import { canonicalStringify } from '@/lib/amp-canonical-json'
+import { canonicalStringify, legacyCanonicalStringify } from '@/lib/amp-canonical-json'
 
 describe('canonicalStringify', () => {
   it('sorts top-level object keys lexicographically', () => {
@@ -99,5 +99,32 @@ describe('canonicalStringify', () => {
     expect(canonicalStringify(webhookBody)).toBe(
       '{"envelope":{"from":"alice@host","subject":"hi","to":"bob@host"},"payload":{"body":"do the thing","type":"task"},"sender_public_key":"ed25519-public-hex"}'
     )
+  })
+
+  // AMP spec tests/test-vectors.json, hash-001..004
+  const vectors: Array<[string, unknown, string, string]> = [
+    ['hash-001', { type: 'notification', message: 'Hello' }, '{"message":"Hello","type":"notification"}', '4Z/XSV1AZKYKorrN9OyxY5kTmYXHIZY37sGUfOrHkdg='],
+    ['hash-002', { type: 'message', message: 'See attached', attachments: [{ filename: 'doc.pdf', mime_type: 'application/pdf', size: 1024, digest: 'sha256:abc123' }] },
+      '{"attachments":[{"digest":"sha256:abc123","filename":"doc.pdf","mime_type":"application/pdf","size":1024}],"message":"See attached","type":"message"}', 'bE6R8lh+sLvN5+g5bucp+rbMYJ0M9qkqH+d702x/yWQ='],
+    ['hash-003', { type: 'notification', message: 'Señal' }, '{"message":"Señal","type":"notification"}', 'lUSXywaAwUEST9Fg6Vn27IWov8kPZ/VN4oRWzi+/exM='],
+    ['hash-004', { '2': 1, '10': 1 }, '{"10":1,"2":1}', '+2UpMfTUVtSqTx2vvIu+Zs49wGJ+5U5b44ziVuotxLs='],
+  ]
+  for (const [id, payload, json, hash] of vectors) {
+    it(`matches spec vector ${id}`, () => {
+      expect(canonicalStringify(payload)).toBe(json)
+      expect(crypto.createHash('sha256').update(canonicalStringify(payload)).digest('base64')).toBe(hash)
+    })
+  }
+
+  it('orders integer-like keys as strings, like jq -S, at every level', () => {
+    expect(canonicalStringify({ b: 1, '10': 1, '2': 1, a: { '9': 1, '100': 1 } })).toBe('{"10":1,"2":1,"a":{"100":1,"9":1},"b":1}')
+    expect(legacyCanonicalStringify({ '2': 1, '10': 1 })).toBe('{"2":1,"10":1}')
+  })
+
+  it('follows JSON.stringify for undefined, functions, toJSON and escapes', () => {
+    const value = { s: 'a"\\\n\u0001ñ', u: undefined, f: () => 1, d: new Date(0), arr: [undefined, () => 1, 1.5, -0, NaN], n: null, t: true }
+    expect(canonicalStringify(value)).toBe(legacyCanonicalStringify(value))
+    expect(canonicalStringify(value)).toBe('{"arr":[null,null,1.5,0,null],"d":"1970-01-01T00:00:00.000Z","n":null,"s":"a\\"\\\\\\n\\u0001ñ","t":true}')
+    expect(canonicalStringify({ toJSON: () => ({ b: 1, a: 2 }) })).toBe('{"a":2,"b":1}')
   })
 })

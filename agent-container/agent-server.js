@@ -39,6 +39,11 @@ const { WebSocketServer } = require('ws')
 
 const HEARTBEAT_INTERVAL_MS = 60_000
 const FIRST_RETRY_MS = 1_000
+// The heartbeat loop looks at the wall clock this often: a machine that was suspended beats and pulls at once
+const BEAT_CHECK_MS = 5_000
+// A program a wake just typed gets this long before a pull may type a notice: a startup menu not drawn yet must not
+// take the notice's Enter
+const WAKE_PULL_DELAY_MS = 5_000
 const JSON_BODY_LIMIT = 1024 * 1024            // 1 MB on JSON routes
 const TRANSCRIPT_FILE_LIMIT = 50 * 1024 * 1024 // 50 MB per transcript file
 const TRANSCRIPT_LIST_LIMIT = 5000
@@ -927,6 +932,21 @@ async function createAgentServer(cfg) {
     return pulling
   }
 
+  // After a wake: the queue now, not at the next heartbeat. Fire and forget; a pull in flight is joined, never doubled.
+  let wakePullTimer = null
+  function pullAfterWake(delayMs = 0) {
+    clearTimeout(wakePullTimer)
+    const pull = () => {
+      wakePullTimer = null
+      pullMessages().then(
+        (r) => { if (r.written) console.log(`✓ AMP: ${r.written} message(s) delivered to the inbox after a wake`) },
+        (err) => console.error(`✗ AMP pull after a wake failed: ${err.message}`))
+    }
+    if (!delayMs) return pull()
+    wakePullTimer = setTimeout(pull, delayMs)
+    if (wakePullTimer.unref) wakePullTimer.unref()
+  }
+
   // ── What the agent does now, for the heartbeat of a remote agent (F151) ──
   let idle = null      // the idle spell that goes on: { since, stamp, promptId }
   let acceptedPid = 0  // the Claude process whose state file was accepted at the last look
@@ -1041,7 +1061,7 @@ async function createAgentServer(cfg) {
           const existed = await sessionExists()
           if (!existed) await tmux(['new-session', '-d', '-s', SESSION_NAME, '-c', cwd || cfg.workspace])
           const want = command ? { program: command, args, cwd, env, continue: body.continue === true } : null
-          if (!command) { rememberProgram(null, { from: 'wake none' }); return sendJson(res, 200, { started: !existed, program: 'none' }) }
+          if (!command) { rememberProgram(null, { from: 'wake none' }); pullAfterWake(); return sendJson(res, 200, { started: !existed, program: 'none' }) }
           // Only a session that was there can run a program. A new one has only its shell, and for its first moments
           // tmux may not show the shell yet (it would look like a program, and the program would never start).
           // Read inside the pane lock: the watcher may be typing a restart this very moment
@@ -1053,15 +1073,18 @@ async function createAgentServer(cfg) {
           })
           if (!typed) {
             rememberProgram(want)
+            pullAfterWake()
             return sendJson(res, 200, { started: false, program: command, reason: 'A program is already running' })
           }
           lastProgram = command
           rememberProgram(want, { started: true })
+          pullAfterWake(WAKE_PULL_DELAY_MS)
           return sendJson(res, 200, { started: true, program: command })
         } finally { waking-- }
       }
 
       case 'POST /api/hibernate': {
+        clearTimeout(wakePullTimer)
         rememberProgram(null, { from: 'hibernate' })
         if (!(await sessionExists())) return sendJson(res, 200, { stopped: false })
         for (const s of sessions.values()) s.viewers.forEach((c) => c.close(1000, 'Hibernated'))
@@ -1495,8 +1518,10 @@ async function initializeTmuxSession(cfg, server) {
   }
 }
 
-// Every 60 s: the heartbeat, so the host's agent list reports this agent online (hasRecentHeartbeat), carrying the
-// agent's token, which the host's heartbeat route checks; then a pull of pending AMP messages.
+// Every 60 s of wall time: the heartbeat, so the host's agent list reports this agent online (hasRecentHeartbeat),
+// carrying the agent's token, which the host's heartbeat route checks; then a pull of pending AMP messages. The wall
+// clock, looked at every 5 s, because Node's timers stop while the machine is suspended: a resumed VM beats and pulls
+// at once instead of up to an interval later.
 function startHeartbeat(cfg, server) {
   const url = cfg.hostUrl
     ? `${cfg.hostUrl.replace(/\/$/, '')}/api/agents/${encodeURIComponent(cfg.agentId)}/heartbeat` : null
@@ -1531,7 +1556,9 @@ function startHeartbeat(cfg, server) {
       }
     }
   }
+  let lastBeat = 0
   const beat = async () => {
+    lastBeat = Date.now()
     await heartbeat()
     if (server.superviseProgram) await server.superviseProgram().catch((err) => console.error(`✗ Program watch: ${err.message}`))
     try {
@@ -1544,7 +1571,10 @@ function startHeartbeat(cfg, server) {
     }
   }
   beat()
-  return setInterval(beat, HEARTBEAT_INTERVAL_MS)
+  return setInterval(() => {
+    const gap = Date.now() - lastBeat
+    if (gap >= HEARTBEAT_INTERVAL_MS || gap < 0) beat() // gap < 0: the clock was set back
+  }, BEAT_CHECK_MS)
 }
 
 async function main() {

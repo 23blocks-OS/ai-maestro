@@ -24,7 +24,7 @@ let tmp, home, ampDir, server, base
 const auth = { Authorization: `Bearer ${TOKEN}`, 'X-Forwarded-For': '203.0.113.7' }
 
 // ── A fake AMP host: the pending queue and the ack, as app/api/v1/messages/pending/* answer ──
-const host = { queue: [], failAck: false, failPending: false, acks: [], server: null, url: '' }
+const host = { queue: [], failAck: false, failPending: false, acks: [], pendingGets: 0, pendingDelayMs: 0, server: null, url: '' }
 function startHost() {
   host.server = http.createServer((req, res) => {
     const send = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
@@ -32,9 +32,10 @@ function startHost() {
     const url = new URL(req.url, 'http://h')
     if (req.method === 'GET' && url.pathname === '/api/v1/messages/pending') {
       if (host.failPending) return req.socket.destroy()
+      host.pendingGets++
       const limit = Number(url.searchParams.get('limit') || 10)
       const messages = host.queue.slice(0, limit)
-      return send(200, { messages, count: messages.length, remaining: host.queue.length - messages.length })
+      return setTimeout(() => send(200, { messages, count: messages.length, remaining: host.queue.length - messages.length }), host.pendingDelayMs)
     }
     if (req.method === 'POST' && url.pathname === '/api/v1/messages/pending/ack') {
       let body = ''
@@ -91,7 +92,7 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
-beforeEach(() => { host.queue = []; host.acks = []; host.failAck = false; host.failPending = false })
+beforeEach(() => { host.queue = []; host.acks = []; host.failAck = false; host.failPending = false; host.pendingGets = 0; host.pendingDelayMs = 0 })
 
 const get = (p, headers = auth) => fetch(base + p, { headers })
 const post = (p, body, headers = auth) =>
@@ -484,6 +485,33 @@ test('a heartbeat the host did not take is sent again in seconds, not at the nex
   }
 })
 
+test('a resumed machine (wall clock far past the last beat) beats and pulls at once, not at the next tick', async () => {
+  const orig = host.server.listeners('request')[0]
+  let beats = 0
+  let pulls = 0
+  host.server.removeAllListeners('request')
+  host.server.on('request', (req, res) => { if (req.url.includes('/resume/')) beats++; res.end('{}') })
+  const realNow = Date.now
+  let timer
+  try {
+    timer = startHeartbeat(configFromEnv({ AGENT_ID: 'resume', AIMAESTRO_HOST_URL: host.url }), { pullMessages: async () => { pulls++; return { written: 0 } } })
+    for (let i = 0; i < 40 && pulls < 1; i++) await new Promise((r) => setTimeout(r, 25))
+    assert.deepEqual([beats, pulls], [1, 1], 'the first beat at the start')
+    // Suspended for three intervals: Node's timers did not run, the wall clock moved
+    const skew = 3 * 60_000
+    Date.now = () => realNow() + skew
+    for (let i = 0; i < 260 && pulls < 2; i++) await new Promise((r) => setTimeout(r, 25))
+    assert.deepEqual([beats, pulls], [2, 2], 'beat and pull within one 5 s check')
+    await new Promise((r) => setTimeout(r, 5200))
+    assert.deepEqual([beats, pulls], [2, 2], 'and no more until the next interval')
+  } finally {
+    Date.now = realNow
+    clearInterval(timer)
+    host.server.removeAllListeners('request')
+    host.server.on('request', orig)
+  }
+})
+
 test('the notification line carries no control byte (C0, DEL, C1)', () => {
   const line = server.formatNotification({
     envelope: { id: 'm1', from: 'a\x03b', subject: 'x\x03y\x1b[31m\x15\x04\x7f\x85z' },
@@ -630,6 +658,27 @@ test('wake, input, capture, status, notify and hibernate drive tmux', { skip: !h
   res = await post('/api/hibernate', {})
   assert.deepEqual(await res.json(), { stopped: true })
   assert.equal((await (await get('/api/status')).json()).session, false)
+})
+
+test('a wake pulls the queue at once, not at the next heartbeat', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  host.queue = [{ ...pending('msg_wake_bbbbbbbb'), verification: record() }]
+  assert.equal((await post('/api/wake', { program: 'none' })).status, 200)
+  for (let i = 0; i < 120 && !host.acks.includes('msg_wake_bbbbbbbb'); i++) await new Promise((r) => setTimeout(r, 25))
+  assert.ok(fs.existsSync(inboxFile('msg_wake_bbbbbbbb')), 'in the inbox')
+  assert.deepEqual(host.acks, ['msg_wake_bbbbbbbb'])
+  assert.equal(host.pendingGets, 1, 'one pull')
+  await post('/api/hibernate', {})
+})
+
+test('two quick wakes share one pull in flight', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  host.pendingDelayMs = 400
+  // One after the other (two at once could both create the session): the second lands while the first pull waits
+  const a = await post('/api/wake', { program: 'none' })
+  const b = await post('/api/wake', { program: 'none' })
+  assert.deepEqual([a.status, b.status], [200, 200])
+  await new Promise((r) => setTimeout(r, 900))
+  assert.equal(host.pendingGets, 1, 'the second wake joined the pull of the first')
+  await post('/api/hibernate', {})
 })
 
 test('wake starts the program in a session it just created', { skip: !hasTmux && 'tmux not installed' }, async () => {

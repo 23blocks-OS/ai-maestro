@@ -3,6 +3,13 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.109] - 2026-12-12
+
+### Changed
+- A hard delete now removes the agent's host-wide schedules (they were left with no owner and no route to remove them).
+- An imported or moved agent's default working folder is mapped to the new host, like its working directory.
+- With the access token on (F058), `GET /api/v1/health` without a credential the gate accepts answers only `{"status":"healthy"}`: no agent count, version or uptime. A load balancer still needs no token; a caller with the token, cookie, a verifier credential or loopback gets the full body.
+
 ## [0.107.108] - 2026-12-12
 
 ### Fixed

@@ -1183,11 +1183,23 @@ test('startLine sets identity and the allowed env on the line, adds --continue f
   assert.equal(configFromEnv({ AGENT_ID: 'x', AGENT_NAME: 'nova', AMP_AGENT_ADDRESS: 'aria@acme.aimaestro.local' }).agentName, 'nova')
 })
 
+test('startLine keeps ~ for the machine\'s shell and adds no second continue flag (F159 review)', () => {
+  const line = startLine({ program: 'claude', args: ['--add-dir', '~/my x', '~', 'a~b', "~/it's"] })
+  assert.ok(line.endsWith(` claude '--add-dir' ~/'my x' ~ 'a~b' ~/'it'\\''s'`), line)
+  // The shell really expands it
+  const out = execFileSync('/bin/sh', ['-c', `printf '%s|' ~/'my x' ~ 'a~b'`], { encoding: 'utf8', env: { HOME: '/home/aria', PATH: process.env.PATH } })
+  assert.equal(out, '/home/aria/my x|/home/aria|a~b|')
+  for (const own of ['-c', '--continue']) {
+    const l = startLine({ program: 'claude', args: [own], continue: true })
+    assert.ok(l.endsWith(`claude '${own}'`), l)
+  }
+})
+
 test('hasConversation reads Claude Code\'s folder for the cwd (F159)', () => {
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'f159-conv-'))
   try {
     assert.equal(hasConversation(h, '/work/app.x'), false)
-    const dir = path.join(h, '.claude', 'projects', '-work-app-x')
+    const dir = path.join(h, 'projects', '-work-app-x')
     fs.mkdirSync(dir, { recursive: true })
     assert.equal(hasConversation(h, '/work/app.x'), false, 'an empty folder is no conversation')
     fs.writeFileSync(path.join(dir, 'abc.jsonl'), '{}\n')
@@ -1240,6 +1252,76 @@ exit 1
     assert.equal(first, want)
     assert.equal(second, want, 'the restart runs the same settings')
     assert.deepEqual(JSON.parse(fs.readFileSync(rig.file, 'utf8')), { program: 'openclaw', args: body.args, cwd: rig.dir, env: body.env, continue: true })
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+/** A rig whose fake is named claude (first on the pane's PATH, so no real Claude Code runs): it records its args, then exits at once */
+async function claudeRig(name) {
+  const rig = await programRig(name)
+  const rec = path.join(rig.dir, 'rec.log')
+  fs.writeFileSync(path.join(rig.dir, 'bin', 'claude'), `#!/bin/sh\nprintf '%s|' "$@" >> '${rec}'\nprintf '\\n' >> '${rec}'\nexit 1\n`, { mode: 0o755 })
+  const lines = async (n) => {
+    for (const end = Date.now() + 15_000; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) {
+      const l = fs.existsSync(rec) ? fs.readFileSync(rec, 'utf8').split('\n') : []
+      if (l.length > n) return l.slice(0, n)
+    }
+    return []
+  }
+  const conversation = (folder) => {
+    const d = path.join(rig.dir, 'claude-cfg', 'projects', folder.replace(/[^a-zA-Z0-9]/g, '-'))
+    fs.mkdirSync(d, { recursive: true })
+    fs.writeFileSync(path.join(d, 'c.jsonl'), '{}\n')
+  }
+  return { ...rig, lines, conversation, claudeConfigDir: path.join(rig.dir, 'claude-cfg') }
+}
+
+test('continue: the conversation is looked up in CLAUDE_CONFIG_DIR, and a start after a quick exit is fresh (F159 review)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await claudeRig('f159-cont')
+  rig.conversation(rig.dir)
+  const { srv, call } = await rig.make({ claudeConfigDir: rig.claudeConfigDir })
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'claude', cwd: rig.dir, continue: true }), { started: true, program: 'claude' })
+    const [first, second] = await rig.lines(2)
+    assert.equal(first, '--continue|', 'the wake continues the folder\'s conversation')
+    assert.equal(second, '|', 'the restart after a quick exit starts fresh (no args: printf prints one |)')
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('continue with no cwd on an existing session looks at the pane\'s folder, not the workspace (F159 review)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await claudeRig('f159-pane')
+  const sub = path.join(rig.dir, 'sub')
+  fs.mkdirSync(sub)
+  T(['send-keys', '-t', `${rig.S}:0.0`, '-l', `cd '${sub}'`])
+  T(['send-keys', '-t', `${rig.S}:0.0`, 'Enter'])
+  const real = fs.realpathSync(sub)
+  for (let i = 0; i < 100 && T(['display-message', '-p', '-t', `${rig.S}:0.0`, '#{pane_current_path}']).trim() !== real; i++) await new Promise((r) => setTimeout(r, 50))
+  rig.conversation(real)
+  const { srv, call } = await rig.make({ claudeConfigDir: rig.claudeConfigDir })
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'claude', continue: true }), { started: true, program: 'claude' })
+    assert.equal((await rig.lines(1))[0], '--continue|')
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('a saved program with one bad env name keeps the program and drops only that name (F159 review)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f159-saved')
+  fs.mkdirSync(path.dirname(rig.file), { recursive: true })
+  fs.writeFileSync(rig.file, JSON.stringify({ program: 'openclaw', args: [], cwd: rig.dir, env: { BAD_NAME: 'x', CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1' }, continue: false }))
+  const { srv } = await rig.make()
+  try {
+    for (let i = 0; i < 6 && rig.runs() < 1; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 1, 'the saved program still starts')
+    assert.ok(rig.pane().includes("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN='1' openclaw"))
+    assert.ok(!rig.pane().includes('BAD_NAME'))
   } finally {
     await srv.close()
     try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}

@@ -108,8 +108,16 @@ const WAKE_ARGS_BYTES_MAX = 4096
  */
 function startLine({ program, args = [], cwd = null, env = {}, continue: cont = false }, cd = true, identity = {}) {
   const assigns = Object.entries({ ...identity, ...env }).filter(([, v]) => v).map(([k, v]) => `${k}=${shellQuote(v)}`)
-  const words = [...args, ...(cont ? CONTINUE_ARGS[program] || [] : [])].map(shellQuote)
+  // The agent's own args may already ask to continue: one flag only
+  const continues = cont && !args.some((a) => a === '--continue' || a === '-c')
+  const words = [...args, ...(continues ? CONTINUE_ARGS[program] || [] : [])].map(argWord)
   return `${cd && cwd ? `cd ${shellQuote(cwd)} && ` : ''}${ENV_UNSET} ${[...assigns, program, ...words].join(' ')}`
+}
+
+/** One argument for the shell: quoted, but a leading ~ or ~/ stays unquoted so the machine's shell expands it, as it would locally */
+function argWord(a) {
+  if (a === '~') return '~'
+  return a.startsWith('~/') ? `~/${shellQuote(a.slice(2))}` : shellQuote(a)
 }
 
 /** Who the program is (F159), from this server's own config, never from a request: the hook and the AMP scripts read it */
@@ -118,11 +126,17 @@ function identityEnv(cfg) {
   return Object.fromEntries(Object.entries(vars).filter(([, v]) => typeof v === 'string' && v && !CONTROL_RE.test(v)))
 }
 
-/** Does Claude Code have a conversation for this folder (~/.claude/projects/<folder, encoded>/*.jsonl) */
-function hasConversation(home, cwd) {
+/** Does Claude Code have a conversation for this folder (<claude config dir>/projects/<folder, encoded>/*.jsonl) */
+function hasConversation(claudeDir, cwd) {
   // shortcut: a folder name longer than Claude Code's 200-character limit is hashed by it; such a folder starts a new conversation
-  const dir = path.join(home, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
+  const dir = path.join(claudeDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
   try { return fs.readdirSync(dir).some((n) => n.endsWith('.jsonl')) } catch { return false }
+}
+
+/** A saved env: only the valid entries (one bad name must not forget the whole program) */
+function savedEnv(env) {
+  if (!env || typeof env !== 'object' || Array.isArray(env)) return {}
+  return Object.fromEntries(Object.entries(env).filter(([k, v]) => WAKE_ENV.has(k) && typeof v === 'string' && !CONTROL_RE.test(v)))
 }
 
 /** A wake's env (F159): only WAKE_ENV names, single-line string values. Throws the reason. */
@@ -281,6 +295,8 @@ function configFromEnv(env = process.env) {
     // The agent's name for its program (AIM_AGENT_NAME, F159): AGENT_NAME, else the name in its AMP address
     agentName: env.AGENT_NAME || (env.AMP_AGENT_ADDRESS || '').split('@')[0],
     sessionName: env.TMUX_SESSION_NAME || 'agent-session',
+    // Where Claude Code keeps its conversations, for a wake's continue
+    claudeConfigDir: env.CLAUDE_CONFIG_DIR || '',
     tmuxSocket: env.TMUX_SOCKET || '',
     workspace: env.WORKSPACE || '/workspace',
     aiTool: env.AI_TOOL || '',
@@ -436,7 +452,7 @@ async function createAgentServer(cfg) {
       const args = Array.isArray(d.args) && d.args.every((a) => typeof a === 'string' && !CONTROL_RE.test(a)) ? d.args : null
       // A folder that is gone would make every start fail as a quick exit: start in the home folder instead
       const cwd = typeof d.cwd === 'string' && path.isAbsolute(d.cwd) && !CONTROL_RE.test(d.cwd) && fs.statSync(d.cwd, { throwIfNoEntry: false })?.isDirectory() ? d.cwd : null
-      return program && args ? { program, args, cwd, env: wakeEnv(d.env), continue: d.continue === true } : null
+      return program && args ? { program, args, cwd, env: savedEnv(d.env), continue: d.continue === true } : null
     } catch { return null }
   })()
   let starts = 0          // starts since the program last ran for steadyMs
@@ -502,8 +518,10 @@ async function createAgentServer(cfg) {
    * The start line with this agent's identity. `continue` only when the folder has a conversation: Claude Code exits
    * at once on --continue with none, and every restart would exit again. A restart after the first run continues it.
    */
-  function lineFor(d, cd = true) {
-    const cont = !!d.continue && hasConversation(cfg.home || os.homedir(), d.cwd || cfg.workspace || '')
+  async function lineFor(d, cd = true) {
+    // No cwd: the program starts in the pane's folder (a new session's is cfg.workspace)
+    const folder = d.cwd || (await tmux(['display-message', '-p', '-t', TARGET, '#{pane_current_path}']).catch(() => '')).trim() || cfg.workspace || ''
+    const cont = !!d.continue && hasConversation(cfg.claudeConfigDir || path.join(cfg.home || os.homedir(), '.claude'), folder)
     return startLine({ ...d, continue: cont }, cd, identityEnv(cfg))
   }
 
@@ -585,7 +603,8 @@ async function createAgentServer(cfg) {
       // Two agent servers live for a moment during a restart (a token rotation): only one types
       if (!takeRestartTurn()) return false
       dueAt = 0
-      await sendText(lineFor(d))
+      // After a quick exit, start fresh: a conversation that --continue cannot open would fail every start
+      await sendText(await lineFor(quickExits > 0 ? { ...d, continue: false } : d))
       return true
     })
     if (!typed || stale()) return
@@ -991,7 +1010,7 @@ async function createAgentServer(cfg) {
           const typed = await withPaneLock(async () => {
             if (existed && (await paneInfo()).running) return false
             claimRestartTurn()
-            await sendText(lineFor(want, existed))
+            await sendText(await lineFor(want, existed))
             return true
           })
           if (!typed) {

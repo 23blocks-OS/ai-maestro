@@ -835,7 +835,7 @@ test('a program that exits is typed again with the wake\'s own line, the back-of
       if (n === 2) {
         // The restart typed byte for byte the wake's line (one function builds both)
         const line = startLine(want, true)
-        assert.equal(line, `cd '${rig.dir}' && unset CI AGENT_TOKEN AIMAESTRO_HOST_TOKEN AMP_API_KEY && openclaw 'a b' 'it'\\''s'`)
+        assert.equal(line, `cd '${rig.dir}' && env -u CI -u AGENT_TOKEN -u AIMAESTRO_HOST_TOKEN -u AMP_API_KEY openclaw 'a b' 'it'\\''s'`)
         assert.equal(rig.pane().split(line).length - 1, 2, 'the wake line, then the same line again')
         assert.ok(!rig.pane().includes('is not connected'), 'no line before the quick exits')
       }
@@ -1020,6 +1020,15 @@ test('a list-clients that fails decides nothing: no restart, no hold, the next l
     await srv.close()
     try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
   }
+})
+
+test('terminal reports: matched in linear time, real keys never matched (F157 ReDoS)', () => {
+  const { TERMINAL_REPORTS_RE: R } = require('./agent-server')
+  const t = performance.now()
+  R.test('\x1b]' + 'a\x1b\\\x1b]'.repeat(50000) + 'a')
+  assert.ok(performance.now() - t < 500, 'a long crafted OSC frame must not freeze the server')
+  for (const s of ['\x1b[I', '\x1b[O\x1b[I', '\x1b]11;rgb:0/0/0\x07', '\x1b]11;rgb:0/0/0\x1b\\', '\x1b[<0;3;4M', '\x1b[?1;2c']) assert.ok(R.test(s), JSON.stringify(s))
+  for (const s of ['\x1b', '\x1b[A', '\x1bOA', '\x1bx', 'ls\r']) assert.ok(!R.test(s), JSON.stringify(s))
 })
 
 test('an open, idle dashboard terminal and its focus reports (JSON or raw) do not hold the restart; raw keys do (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {

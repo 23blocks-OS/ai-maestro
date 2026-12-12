@@ -92,14 +92,14 @@ const RESTART_LOOK_MS = 5_000
 // Who holds a restart turn: the pid alone could be a restarted process's predecessor (PID 1 in a container)
 const TURN_ID = `${process.pid}:${Date.now()}`
 // Input a terminal sends by itself, not a person: focus reports, device-attribute and cursor replies, mouse reports, OSC replies
-const TERMINAL_REPORTS_RE = /^(\x1b\[[IO]|\x1b\[[\d;?>]*[cRnMm]|\x1b\[<[\d;]*[Mm]|\x1b\][^\x07]*(\x07|\x1b\\))+$/
+const TERMINAL_REPORTS_RE = /^(\x1b\[[IO]|\x1b\[[\d;?>]*[cRnMm]|\x1b\[<[\d;]*[Mm]|\x1b\][^\x07\x1b]*(\x07|\x1b\\))+$/ // no \x1b in an OSC body: one way to split, no catastrophic backtracking
 
 /**
  * The line typed to start a program, for /api/wake and for every restart (F157): byte for byte the same.
  * CI is unset so the program sees an interactive environment (the image sets CI=true for its build).
  */
 function startLine({ program, args = [], cwd = null }, cd = true) {
-  return `${cd && cwd ? `cd ${shellQuote(cwd)} && ` : ''}${UNSET_LINE} && ${[program, ...args.map(shellQuote)].join(' ')}`
+  return `${cd && cwd ? `cd ${shellQuote(cwd)} && ` : ''}${ENV_UNSET} ${[program, ...args.map(shellQuote)].join(' ')}`
 }
 // A control character in a typed word (a newline is Enter to tmux)
 const CONTROL_RE = /[\x00-\x1f\x7f]/
@@ -268,6 +268,8 @@ const FORWARDED = ['x-forwarded-for', 'forwarded', 'x-real-ip']
 const PANE_SECRET_NAMES = ['AGENT_TOKEN', 'AIMAESTRO_HOST_TOKEN', 'AMP_API_KEY']
 // A pane shell started by an older agent server may still hold them: every start line drops them (and CI)
 const UNSET_LINE = `unset CI ${PANE_SECRET_NAMES.join(' ')}`
+// The same for a start line, in any login shell (fish has no unset): env runs the program without them
+const ENV_UNSET = `env ${['CI', ...PANE_SECRET_NAMES].map(n => `-u ${n}`).join(' ')}`
 
 /** The environment for tmux and the pane: this process's, without PANE_SECRET_NAMES */
 function paneEnv(env = process.env) {
@@ -461,6 +463,7 @@ async function createAgentServer(cfg) {
       if (!d) fs.rmSync(desiredFile, { force: true })
       else {
         fs.mkdirSync(path.dirname(desiredFile), { recursive: true, mode: 0o700 })
+        try { fs.chmodSync(path.dirname(desiredFile), 0o700) } catch {} // mode applies only to a new folder
         const tmp = `${desiredFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
         fs.writeFileSync(tmp, JSON.stringify({ program: d.program, args: d.args, cwd: d.cwd || null }), { mode: 0o600 })
         fs.renameSync(tmp, desiredFile)
@@ -1477,4 +1480,4 @@ function createWrongTokenLimit({ max = 5, windowMs = 60_000, now = Date.now, log
   }
 }
 
-module.exports = { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName, createWrongTokenLimit, startLine, initializeTmuxSession }
+module.exports = { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName, createWrongTokenLimit, startLine, initializeTmuxSession, TERMINAL_REPORTS_RE }

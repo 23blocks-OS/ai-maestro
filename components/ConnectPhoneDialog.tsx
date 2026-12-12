@@ -6,6 +6,7 @@
  */
 import { useEffect, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
+import { QrCode } from 'lucide-react'
 import type { ConnectInfo } from '@/lib/connect-info'
 import { getT, rich, useT } from '@/lib/i18n'
 import { serverText } from '@/lib/server-text'
@@ -68,5 +69,19 @@ export default function ConnectPhoneDialog({ baseUrl = '', onClose }: { baseUrl?
         </div>
       </div>
     </div>
+  )
+}
+
+/** A small QR icon that opens the dialog: the shortcut the sidebar and footer use. baseUrl '' is this host. */
+export function ConnectPhoneButton({ baseUrl = '', className = '' }: { baseUrl?: string; className?: string }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} title={t('Connect the phone app')} aria-label={t('Connect the phone app')} className={`p-0.5 rounded hover:bg-gray-700 hover:text-gray-200 ${className}`}>
+        <QrCode className="w-3.5 h-3.5" />
+      </button>
+      {open && <ConnectPhoneDialog baseUrl={baseUrl} onClose={() => setOpen(false)} />}
+    </>
   )
 }

@@ -1,0 +1,22 @@
+ │ line 11 theta
+ │ line 12 iota
+ │ line 13 kappa
+ │ line 14 lambda
+ │ line 15 mu
+ │ line 16 nu
+ │ line 17 xi
+ │ line 18 omicron
+ │ line 19 pi
+ │ line 20 rho
+ │ EOF
+ │ wc -l tall.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Contains brace with quote character (expansion obfuscation)
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and switch to auto mode · auto mode handles these prompts for you
+   3. No
+ ↑ 17 more lines
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel
+────────────────────────────────────────────────────────────────────────────────────────────────── Next steps ─

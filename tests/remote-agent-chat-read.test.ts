@@ -126,6 +126,16 @@ describe('answering a card on a remote agent (F160)', () => {
     expect(await sendRemoteKey(agent(), '1', client)).toEqual({ ok: true })
     expect(client.input).toHaveBeenCalledWith('1', { literal: true, enter: false })
   })
+
+  it('Esc (the fallback "No") goes as a key name, not typed text, and only while a dialog is up', async () => {
+    const { s, client } = fakeClient({ pane: MENU })
+    expect(await sendRemoteKey(agent(), 'Escape', client)).toEqual({ ok: true })
+    expect(client.input).toHaveBeenCalledWith('Escape', { literal: false, enter: false })
+    client.input.mockClear()
+    s.pane = 'working\n❯ \n  ⏵⏵ auto mode on · esc to interrupt'
+    expect(await sendRemoteKey(agent(), 'Escape', client)).toEqual({ ok: false, error: NO_MENU_MESSAGE })
+    expect(client.input).not.toHaveBeenCalled()
+  })
 })
 
 describe('the remote chat cache and the poll\'s back-off (F160)', () => {
@@ -284,7 +294,7 @@ describe('server.mjs sends a remote agent\'s chat frames to its machine (F160)',
     expect(fn('getChatHistoryPage')).toContain('remoteChatHistoryPage(agent, before, conversationFile, through)')
     expect(fn('sendChatSearch')).toContain('remoteChatSearch(agent, parsed.query)')
     expect(fn('startJsonlWatcher')).toContain('startRemoteChatPoll(sessionState, agent.id)')
-    expect(fn('sendPermissionResponse')).toContain('sendRemoteKey(agent, k)')
+    expect(fn('sendPermissionResponse')).toContain('sendRemoteKey(agent, pressKey)')
   })
 
   it('the poll stops with the last chat socket and at cleanup', () => {

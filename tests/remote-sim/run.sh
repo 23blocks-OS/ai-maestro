@@ -22,6 +22,8 @@ clean() {
   docker network rm aim-sim-net >/dev/null 2>&1 || true
   docker volume ls -q --filter label=aim-sim=1 | xargs -r docker volume rm >/dev/null
   docker rmi aim-sim-agent:latest aim-sim-maestro:latest >/dev/null 2>&1 || true
+  # Images a rebuild left untagged
+  docker images -aq --filter label=aim-sim=1 --filter dangling=true | sort -u | xargs -r docker rmi >/dev/null 2>&1 || true
   rm -f tests/remote-sim/out/state.json tests/remote-sim/out/sender.json
   echo "[sim] cleaned"
 }

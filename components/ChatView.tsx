@@ -280,8 +280,6 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
     status: string;
     message?: string;
     description?: string;
-    /** Pane-built cards (Grok/Codex): every option, including reject, is a key to send. */
-    answerByKey?: boolean;
     toolName?: string;
     toolInput?: {
       command?: string;

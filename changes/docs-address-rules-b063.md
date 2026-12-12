@@ -1,0 +1,1 @@
+- Docs: agent-address-rules "Cases to know" says what B063 rule 1 changed for stale directory entries.

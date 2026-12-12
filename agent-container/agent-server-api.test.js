@@ -103,7 +103,7 @@ const inboxFile = (id, from = 'alice@acme.aimaestro.local') =>
 
 test('every /api route refuses off loopback without the token', async () => {
   const off = { 'X-Forwarded-For': '203.0.113.7' }
-  for (const p of ['/api/capture', '/api/status', '/api/transcripts', '/api/transcripts/file?path=x']) {
+  for (const p of ['/api/capture', '/api/status', '/api/transcripts', '/api/transcripts/file?path=x', '/api/transcripts/file?path=x&from=0', '/api/chat-state']) {
     assert.equal((await get(p, off)).status, 401, p)
   }
   for (const p of ['/api/input', '/api/wake', '/api/hibernate']) {
@@ -129,6 +129,34 @@ test('/api/transcripts/file serves a file inside a root', async () => {
   const res = await get('/api/transcripts/file?path=' + encodeURIComponent('.claude/projects/p1/s.jsonl'))
   assert.equal(res.status, 200)
   assert.equal(await res.text(), '{"hello":1}\n')
+})
+
+test('/api/transcripts/file?from= sends the rest from a byte, with the size; bad offsets and escapes are refused (F160)', async () => {
+  const file = (p, from) => get('/api/transcripts/file?path=' + encodeURIComponent(p) + '&from=' + encodeURIComponent(from))
+  const f = path.join(home, '.claude', 'projects', 'p1', 'tail.jsonl')
+  fs.writeFileSync(f, 'é1\n{"b":2}\n')
+  const size = fs.statSync(f).size
+  let res = await file('.claude/projects/p1/tail.jsonl', 4)
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('x-file-size'), String(size))
+  assert.equal(await res.text(), '{"b":2}\n')
+  for (const from of [size, size + 100, 999999999999999]) {
+    res = await file('.claude/projects/p1/tail.jsonl', from)
+    assert.equal(res.status, 200, String(from))
+    assert.equal(res.headers.get('x-file-size'), String(size))
+    assert.equal(await res.text(), '')
+  }
+  for (const from of ['-1', 'abc', '1.5', '1e3', '', '9999999999999999']) {
+    assert.equal((await file('.claude/projects/p1/tail.jsonl', from)).status, 400, from)
+  }
+  for (const p of ['.claude/projects/../../secret.txt', '../secret.txt', path.join(home, 'secret.txt'), '.claude/projects/p1/escape.jsonl']) {
+    assert.equal((await file(p, 0)).status, 404, p)
+  }
+  fs.rmSync(f)
+})
+
+test('/api/chat-state is {} without a session', async () => {
+  assert.deepEqual(await (await get('/api/chat-state')).json(), {})
 })
 
 test('/api/transcripts/file refuses ../, an absolute path and a symlink escape', async () => {
@@ -671,6 +699,8 @@ setInterval(() => {}, 1000)
     return pidFiles.map((f) => Number(fs.readFileSync(f, 'utf8')))
   }
   const srv = await createAgentServer({ agentId: 'bob', sessionName: S, workspace: dir, home: dir, ampDir: path.join(dir, 'amp'), tmuxSocket: SOCKET })
+  const srvBase = `http://127.0.0.1:${(await srv.listen(0)).port}`
+  const chatState = async () => (await fetch(`${srvBase}/api/chat-state`)).json()
   let clock = 1_000_000 // the monotonic clock, ms
   let stamp = Date.now() + 60_000 // after the start of the fake Claude
   const beat = async (after = 60_000) => srv.statusReport(clock += after)
@@ -697,6 +727,8 @@ setInterval(() => {}, 1000)
   assert.deepEqual(await beat(), { state: 'working' }, 'background work')
   hook('permission_request')
   assert.deepEqual(await beat(), { state: 'waiting' })
+  // F160: the chat gets the file itself while the Claude in the pane wrote it
+  assert.equal((await chatState()).status, 'permission_request')
   hook('waiting_for_input', { notificationType: 'elicitation_dialog' })
   assert.deepEqual(await beat(), { state: 'waiting' })
   hook('waiting_for_input', { notificationType: 'something_new' })
@@ -737,6 +769,7 @@ setInterval(() => {}, 1000)
   assert.deepEqual(await beat(), { state: 'unknown' })
   hook('idle', { pid: process.pid })
   assert.deepEqual(await beat(), { state: 'unknown' })
+  assert.deepEqual(await chatState(), {}, 'a file another process wrote is not served')
   // The pid came back after a reboot: the file is older than the process
   hook('idle', { updatedAt: '2026-01-01T00:00:00Z' })
   assert.deepEqual(await beat(), { state: 'unknown' })
@@ -1220,7 +1253,7 @@ test('/api/wake refuses env outside the list, multi-line values, too many or too
     await no({ args: ['x'.repeat(4097)] }, /at most 4096 bytes/)
     await no({ continue: 'yes' }, /continue must be true or false/)
     assert.equal(rig.runs(), 0, 'nothing started')
-    assert.deepEqual((await (await fetch(`${base}/api/status`, { headers: auth })).json()).features, ['wake-env', 'wake-identity'])
+    assert.deepEqual((await (await fetch(`${base}/api/status`, { headers: auth })).json()).features, ['wake-env', 'wake-identity', 'chat-state', 'transcript-from'])
   } finally {
     await srv.close()
     try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}

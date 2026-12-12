@@ -42,6 +42,7 @@ const FIRST_RETRY_MS = 1_000
 const JSON_BODY_LIMIT = 1024 * 1024            // 1 MB on JSON routes
 const TRANSCRIPT_FILE_LIMIT = 50 * 1024 * 1024 // 50 MB per transcript file
 const TRANSCRIPT_LIST_LIMIT = 5000
+const TRANSCRIPT_TAIL_LIMIT = 8 * 1024 * 1024 // one ?from= read (F160): the poll reads the rest next time
 const CAPTURE_LINES_DEFAULT = 200
 const CAPTURE_LINES_MAX = 50000
 const SUBMIT_DELAY_MS = 150
@@ -943,10 +944,11 @@ async function createAgentServer(cfg) {
     if (!acceptedPid) return { state: 'unknown' }
 
     const state = hookMeaning(file)
-    if (state !== 'idle') return { state }
+    // `file` is the accepted state file, for GET /api/chat-state (F160); statusReport reads it only when idle
+    if (state !== 'idle') return { state, file }
     // The screen can contradict it: a turn that started without a hook, or a menu such as the sign-in one
     const busy = await paneBusy(pane[2])
-    if (busy) return { state: busy === 'a turn is in progress' ? 'working' : busy === 'pane unreadable' ? 'unknown' : 'waiting' }
+    if (busy) return { state: busy === 'a turn is in progress' ? 'working' : busy === 'pane unreadable' ? 'unknown' : 'waiting', file }
     return { state, file }
   }
 
@@ -979,7 +981,7 @@ async function createAgentServer(cfg) {
       case 'GET /api/status': {
         const exists = await sessionExists()
         const info = exists ? await paneInfo() : { program: null, running: false, lastActivity: null }
-        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, features: ['wake-env', 'wake-identity'] })
+        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from'] })
       }
 
       case 'POST /api/wake': {
@@ -1031,6 +1033,12 @@ async function createAgentServer(cfg) {
         return sendJson(res, 200, { stopped: true })
       }
 
+      case 'GET /api/chat-state': {
+        // F160: the hook's state file readState accepted (the Claude in the pane wrote it), for the chat's card; {} otherwise
+        const { file } = await readState().catch(() => ({}))
+        return sendJson(res, 200, file || {})
+      }
+
       case 'GET /api/transcripts':
         return sendJson(res, 200, await listTranscripts())
 
@@ -1038,6 +1046,17 @@ async function createAgentServer(cfg) {
         const real = await resolveTranscript(url.searchParams.get('path'))
         const st = real ? await fsp.stat(real).catch(() => null) : null
         if (!st || !st.isFile()) return sendJson(res, 404, { error: 'Not found' })
+        // F160: from=<byte> sends the file from there on (at most 8 MB), and X-File-Size says how long it is now
+        const from = url.searchParams.get('from')
+        if (from !== null) {
+          if (!/^\d{1,15}$/.test(from)) return sendJson(res, 400, { error: 'from must be a byte offset' })
+          const start = Math.min(Number(from), st.size)
+          const length = Math.min(st.size - start, TRANSCRIPT_TAIL_LIMIT)
+          res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': length, 'X-File-Size': String(st.size) })
+          if (!length) return res.end()
+          fs.createReadStream(real, { start, end: start + length - 1 }).pipe(res)
+          return
+        }
         if (st.size > TRANSCRIPT_FILE_LIMIT) return sendJson(res, 413, { error: 'File larger than 50 MB' })
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': st.size })
         if (st.size === 0) return res.end()

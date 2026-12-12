@@ -324,7 +324,7 @@ export function createRemoteAgentClient(
     return tokenRead
   }
 
-  async function call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; text?: boolean; timeoutMs?: number } = {}): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; text?: boolean; bytes?: boolean; timeoutMs?: number } = {}): Promise<T> {
     const bearer = await token()
     const ctrl = new AbortController()
     const limit = opts.timeoutMs ?? timeoutMs
@@ -357,6 +357,7 @@ export function createRemoteAgentClient(
         throw new RemoteAgentError(`${method} ${path} on ${label} answered HTTP ${res.status}`, 'http', res.status)
       }
       try {
+        if (opts.bytes) return { bytes: Buffer.from(await res.arrayBuffer()), size: Number(res.headers.get('x-file-size')) } as T
         return (opts.text ? await res.text() : await res.json()) as T
       } catch (err) {
         if (ctrl.signal.aborted) throw new RemoteAgentError(`${method} ${path} on ${label} timed out after ${limit} ms`, 'timeout')
@@ -397,6 +398,11 @@ export function createRemoteAgentClient(
     },
     readTranscript: (relPath: string) =>
       call<string>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}`, { text: true, timeoutMs: Math.max(timeoutMs, 30_000) }),
+    /** F160 ('transcript-from' in status features): the bytes from `from` on (at most 8 MB), and the file's size now */
+    readTranscriptFrom: (relPath: string, from: number) =>
+      call<{ bytes: Buffer; size: number }>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}&from=${Math.max(0, Math.floor(from))}`, { bytes: true }),
+    /** F160 ('chat-state' in status features): the hook state file of the Claude in the pane, or {} */
+    chatState: () => call<Record<string, unknown>>('GET', '/api/chat-state'),
   }
 }
 

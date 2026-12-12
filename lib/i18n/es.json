@@ -3765,6 +3765,7 @@
   "{name} is running as a streaming session. Switch it to terminal mode instead, which stops the stream first.": "{name} está funcionando en modo streaming. Cámbielo al modo terminal, que primero detiene el streaming.",
   "{name} is running in its terminal. Switch it to streaming mode, which stops the terminal first.": "{name} está funcionando en su terminal. Cámbielo al modo streaming, que primero detiene la terminal.",
   "{name} is running outside AI Maestro (its own terminal or app). Close that session first.": "{name} está funcionando fuera de AI Maestro (en su propia terminal o aplicación). Cierre esa sesión primero.",
+  "{name} is stopped. Wake it, then send your message again.": "{name} está detenido. Despiértelo y luego envíe su mensaje de nuevo.",
   "{name} is working…": "{name} está trabajando…",
   "{name} moved to {short} (version {version}). Restart AI Maestro to load it.": "{name} pasó a {short} (versión {version}). Reinicie AI Maestro para cargarlo.",
   "{name} needs you": "{name} requiere su atención",

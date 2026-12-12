@@ -269,7 +269,7 @@ export function remoteProgramName(program: string | undefined | null): RemotePro
 
 export interface RemoteHealth { status?: string }
 /** GET /api/status. `session` is the session's name when it exists (an object {exists} or a boolean is read too) */
-export interface RemoteStatus { session?: string | boolean | { exists?: boolean; name?: string } | null; program?: string | null; running?: boolean; lastActivity?: string | number | null }
+export interface RemoteStatus { session?: string | boolean | { exists?: boolean; name?: string } | null; program?: string | null; running?: boolean; lastActivity?: string | number | null; features?: string[] }
 
 /** Does the agent's tmux session exist, by its /api/status answer */
 export function remoteSessionExists(s: RemoteStatus | null | undefined): boolean {
@@ -376,7 +376,8 @@ export function createRemoteAgentClient(
       return remoteSessionExists(await call<RemoteStatus>('GET', '/api/status'))
     },
     /** Starting a program can take longer than a plain call */
-    wake: (body: { program: RemoteProgram; args?: string[]; cwd?: string }) =>
+    /** `env`: names from REMOTE_WAKE_ENV only; `continue`: the agent server adds the program's own continue flag (F159) */
+    wake: (body: { program: RemoteProgram; args?: string[]; cwd?: string; env?: Record<string, string>; continue?: boolean }) =>
       call<{ started?: boolean; program?: string }>('POST', '/api/wake', { body: { args: [], ...body }, timeoutMs: Math.max(timeoutMs, 30_000) }),
     hibernate: () => call<{ stopped?: boolean }>('POST', '/api/hibernate', { body: {}, timeoutMs: Math.max(timeoutMs, 30_000) }),
     /** `repeat` sends the key that many times in one call (clearing an input box); the agent server caps it */

@@ -209,6 +209,41 @@ describe('wake and hibernate through the API', () => {
     expect(shared.remoteStates.has(d.agent.id)).toBe(false)
   })
 
+  it('sends the agent\'s settings by the local rules, continue instead of a conversation id, and no identity or secret (F159)', async () => {
+    const d = await makeRemote('max-settings')
+    reg.updateAgent(d.agent.id, { model: 'opus', permissionMode: 'trustEdits', programArgs: '--chrome --add-dir /data', launchOptions: { continue: true }, credential: { kind: 'oauth-token', secret: 'KEY_NAME' } } as any)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const before = { tel: process.env.AIMAESTRO_TELEMETRY, chan: process.env.AIMAESTRO_CHANNEL_FLAG }
+    process.env.AIMAESTRO_TELEMETRY = 'on'
+    process.env.AIMAESTRO_CHANNEL_FLAG = '--channels plugin:amp@x'
+    try {
+      fetchMock.mockImplementation(async (url: string) => {
+        const p = new URL(url).pathname
+        if (p === '/api/status') return json({ session: null, running: false }) // an agent server older than F159: no features
+        if (p === '/api/wake') return json({ started: true, program: 'claude' })
+        return json({}, 404)
+      })
+      expect((await core.wakeAgent(d.agent.id, { startProgram: true, resumeSessionId: 'abcd-1234' })).status).toBe(200)
+      expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).toBe(200)
+      const bodies = fetchMock.mock.calls.filter(c => routeOf(c) === 'POST /api/wake').map(c => JSON.parse(c[1].body))
+      expect(bodies[0]).toEqual({
+        program: 'claude', cwd: '/workspace', continue: true,
+        args: ['--chrome', '--add-dir', '/data', '--model', 'opus', '--permission-mode', 'acceptEdits'],
+        env: { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1' },
+      })
+      expect(bodies[1]).toEqual(bodies[0])
+      const wire = JSON.stringify(bodies)
+      for (const never of ['abcd-1234', '--resume', 'aim-launch', 'KEY_NAME', 'OTEL', 'AIM_AGENT', 'AMP_DIR', '--channels']) expect(wire).not.toContain(never)
+      // Told once per agent that its agent server lacks the features; the wake still succeeded
+      expect(warn.mock.calls.filter(c => String(c[0]).includes('older than F159'))).toHaveLength(1)
+    } finally {
+      warn.mockRestore()
+      for (const [k, v] of [['AIMAESTRO_TELEMETRY', before.tel], ['AIMAESTRO_CHANNEL_FLAG', before.chan]] as const) {
+        if (v === undefined) delete process.env[k]; else process.env[k] = v
+      }
+    }
+  })
+
   it('reports an unreachable machine as a failure, never a host tmux fallback', async () => {
     const d = await makeRemote('max-down')
     const shared = await import('@/services/shared-state')

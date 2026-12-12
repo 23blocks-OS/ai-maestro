@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildLaunchCommand, sanitizeProgramArgs } from '@/lib/launch-command'
+import { buildLaunchCommand, sanitizeProgramArgs, launchParts } from '@/lib/launch-command'
 
 // The pane's shell is pinned: the default follows the platform (PowerShell on native Windows, F041)
 const base = { agentName: 'aria', env: {} as NodeJS.ProcessEnv, shell: 'posix' as const }
@@ -106,5 +106,36 @@ describe('buildLaunchCommand: safety', () => {
     expect(typed).not.toMatch(/[;$`|><&()'"\\]/) // nothing that can end a shell word or start a command
     expect(typed.startsWith('copilot --x')).toBe(true)
     expect(sanitizeProgramArgs(' --a=1 ;& ')).toBe('--a=1')
+  })
+})
+
+describe('launchParts (F159)', () => {
+  it('holds the words the local string is rendered from, for every program kind', () => {
+    const kinds = ['claude', 'codex', 'grok', 'copilot', 'gemini', 'opencode', 'openclaw', 'pi', 'aider', 'cursor'] as const
+    for (const kind of kinds) {
+      const input = { ...base, command: kind, kind, programArgs: '--x  y', model: 'm1', permissionMode: 'fullAutonomy' }
+      const { argv, env } = launchParts(input)
+      const prefix = Object.entries(env).map(([k, v]) => `${k}=${v} `).join('')
+      expect(buildLaunchCommand(input)).toBe(`${prefix}${argv.join(' ')}`)
+      expect(argv.slice(0, 5)).toEqual([kind, '--x', 'y', '--model', 'm1'])
+    }
+  })
+
+  it('a remote start leaves out the launcher, telemetry, a resume id it was not given, and the channel flag', () => {
+    const prev = process.env.AIMAESTRO_TELEMETRY
+    process.env.AIMAESTRO_TELEMETRY = 'on'
+    try {
+      const input = {
+        ...base, command: 'claude', kind: 'claude' as const, permissionMode: 'planOnly', launcher: '/x/aim-launch.sh',
+        credential: { kind: 'oauth-token', secret: 'KEY_NAME' } as any, env: { AIMAESTRO_CHANNEL_FLAG: '--channels plugin:amp@x' },
+      }
+      // The local string has them; the parts never carry the launcher or the telemetry prefix
+      expect(buildLaunchCommand(input)).toContain('aim-launch.sh')
+      const remote = launchParts({ ...input, remote: true })
+      expect(remote).toEqual({ argv: ['claude', '--permission-mode', 'plan'], env: { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1' } })
+      expect(launchParts({ ...input, resumeSessionId: 'abc-1' }).argv).toContain('--resume')
+    } finally {
+      if (prev === undefined) delete process.env.AIMAESTRO_TELEMETRY; else process.env.AIMAESTRO_TELEMETRY = prev
+    }
   })
 })

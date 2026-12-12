@@ -10,7 +10,7 @@ const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
 const crypto = require('crypto')
-const { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, startLine, initializeTmuxSession } = require('./agent-server')
+const { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, startLine, hasConversation, initializeTmuxSession } = require('./agent-server')
 
 const TOKEN = 'test-token-' + Math.random().toString(36).slice(2)
 const AMP_KEY = 'amp_live_sk_test_' + Math.random().toString(36).slice(2)
@@ -793,7 +793,7 @@ async function programRig(name) {
     })
     const b = `http://127.0.0.1:${(await srv.listen(0)).port}`
     const call = async (p, body) => (await fetch(b + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: JSON.stringify(body) })).json()
-    return { srv, call }
+    return { srv, call, base: b }
   }
   const runs = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length : 0)
   const waitRuns = async (n, ms = 15_000) => {
@@ -834,8 +834,8 @@ test('a program that exits is typed again with the wake\'s own line, the back-of
       times.push(Date.now())
       if (n === 2) {
         // The restart typed byte for byte the wake's line (one function builds both)
-        const line = startLine(want, true)
-        assert.equal(line, `cd '${rig.dir}' && env -u CI -u AGENT_TOKEN -u AIMAESTRO_HOST_TOKEN -u AMP_API_KEY openclaw 'a b' 'it'\\''s'`)
+        const line = startLine(want, true, { AMP_DIR: path.join(rig.dir, 'amp'), AIM_AGENT_ID: 'f157-loop' })
+        assert.equal(line, `cd '${rig.dir}' && env -u CI -u CLAUDECODE -u AGENT_TOKEN -u AIMAESTRO_HOST_TOKEN -u AMP_API_KEY AMP_DIR='${rig.dir}/amp' AIM_AGENT_ID='f157-loop' openclaw 'a b' 'it'\\''s'`)
         assert.equal(rig.pane().split(line).length - 1, 2, 'the wake line, then the same line again')
         assert.ok(!rig.pane().includes('is not connected'), 'no line before the quick exits')
       }
@@ -867,8 +867,8 @@ test('the desired program survives a new agent server and is never typed over a 
     assert.deepEqual(await first.call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
     assert.equal(await rig.waitRuns(1), 1)
     for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
-    // Only program, args and cwd are saved, in a folder only the owner reads
-    assert.deepEqual(JSON.parse(fs.readFileSync(rig.file, 'utf8')), { program: 'openclaw', args: [], cwd: null })
+    // Only the wake's body is saved (no identity, no secret), in a folder only the owner reads
+    assert.deepEqual(JSON.parse(fs.readFileSync(rig.file, 'utf8')), { program: 'openclaw', args: [], cwd: null, env: {}, continue: false })
     assert.equal(fs.statSync(path.dirname(rig.file)).mode & 0o777, 0o700)
     const before = rig.pane()
     await first.srv.superviseProgram()
@@ -1170,6 +1170,162 @@ test('start-up: a new session forgets the old program; AI_TOOL is typed with the
     assert.deepEqual(forgot, [])
   } finally { try { T(['kill-session', '-t', `=${S}`]) } catch {} }
   void file
+})
+
+// ── F159: a wake carries the agent's settings; identity is the agent server's own ──
+
+test('startLine sets identity and the allowed env on the line, adds --continue for Claude only, and quotes every value (F159)', () => {
+  const line = startLine({ program: 'claude', args: ['--model', 'opus', 'a b'], cwd: '/w', env: { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1' }, continue: true }, true, { AMP_DIR: "/h/it's", AIM_AGENT_ID: 'id-1' })
+  assert.equal(line, `cd '/w' && env -u CI -u CLAUDECODE -u AGENT_TOKEN -u AIMAESTRO_HOST_TOKEN -u AMP_API_KEY AMP_DIR='/h/it'\\''s' AIM_AGENT_ID='id-1' CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN='1' claude '--model' 'opus' 'a b' '--continue'`)
+  assert.ok(!startLine({ program: 'openclaw', args: [], continue: true }).includes('--continue'), 'a program with no continue flag of its own gets none')
+  // configFromEnv: the name comes from AGENT_NAME, else the AMP address
+  assert.equal(configFromEnv({ AGENT_ID: 'x', AMP_AGENT_ADDRESS: 'aria@acme.aimaestro.local' }).agentName, 'aria')
+  assert.equal(configFromEnv({ AGENT_ID: 'x', AGENT_NAME: 'nova', AMP_AGENT_ADDRESS: 'aria@acme.aimaestro.local' }).agentName, 'nova')
+})
+
+test('startLine keeps ~ for the machine\'s shell and adds no second continue flag (F159 review)', () => {
+  const line = startLine({ program: 'claude', args: ['--add-dir', '~/my x', '~', 'a~b', "~/it's"] })
+  assert.ok(line.endsWith(` claude '--add-dir' ~/'my x' ~ 'a~b' ~/'it'\\''s'`), line)
+  // The shell really expands it
+  const out = execFileSync('/bin/sh', ['-c', `printf '%s|' ~/'my x' ~ 'a~b'`], { encoding: 'utf8', env: { HOME: '/home/aria', PATH: process.env.PATH } })
+  assert.equal(out, '/home/aria/my x|/home/aria|a~b|')
+  for (const own of ['-c', '--continue']) {
+    const l = startLine({ program: 'claude', args: [own], continue: true })
+    assert.ok(l.endsWith(`claude '${own}'`), l)
+  }
+})
+
+test('hasConversation reads Claude Code\'s folder for the cwd (F159)', () => {
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'f159-conv-'))
+  try {
+    assert.equal(hasConversation(h, '/work/app.x'), false)
+    const dir = path.join(h, 'projects', '-work-app-x')
+    fs.mkdirSync(dir, { recursive: true })
+    assert.equal(hasConversation(h, '/work/app.x'), false, 'an empty folder is no conversation')
+    fs.writeFileSync(path.join(dir, 'abc.jsonl'), '{}\n')
+    assert.equal(hasConversation(h, '/work/app.x'), true)
+  } finally { fs.rmSync(h, { recursive: true, force: true }) }
+})
+
+test('/api/wake refuses env outside the list, multi-line values, too many or too long args; status names the features (F159)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f159-refuse')
+  const { srv, call, base } = await rig.make()
+  try {
+    const no = async (body, re) => { const r = await call('/api/wake', { program: 'openclaw', ...body }); assert.match(r.error || '', re, JSON.stringify(r)) }
+    await no({ env: { ANTHROPIC_API_KEY: 'x' } }, /env ANTHROPIC_API_KEY is not allowed/)
+    await no({ env: { AIM_AGENT_ID: 'someone-else' } }, /env AIM_AGENT_ID is not allowed/)
+    await no({ env: { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1\nrm -rf x' } }, /single-line/)
+    await no({ env: ['x'] }, /env must be an object/)
+    await no({ args: Array.from({ length: 65 }, () => 'a') }, /at most 64 args/)
+    await no({ args: ['x'.repeat(4097)] }, /at most 4096 bytes/)
+    await no({ continue: 'yes' }, /continue must be true or false/)
+    assert.equal(rig.runs(), 0, 'nothing started')
+    assert.deepEqual((await (await fetch(`${base}/api/status`, { headers: auth })).json()).features, ['wake-env', 'wake-identity'])
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('a wake starts the program with its args, the allowed env and the server\'s identity; a restart keeps them (F159)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f159-wake')
+  const rec = path.join(rig.dir, 'rec.log')
+  // The fake records its argv and the identity it sees, one line per start, then exits (so F157 starts it again)
+  fs.writeFileSync(path.join(rig.dir, 'bin', 'openclaw'), `#!/bin/sh
+printf '%s|' "$@" >> '${rec}'
+printf 'AMP_DIR=%s|AIM_AGENT_NAME=%s|AIM_AGENT_ID=%s|ALT=%s|TOKEN=%s|CI=%s\\n' "$AMP_DIR" "$AIM_AGENT_NAME" "$AIM_AGENT_ID" "$CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN" "\${AGENT_TOKEN-unset}" "\${CI-unset}" >> '${rec}'
+exit 1
+`, { mode: 0o755 })
+  const { srv, call } = await rig.make({ agentName: 'aria', ampAgentId: 'id-aria' })
+  try {
+    const body = { program: 'openclaw', args: ['--model', 'm 1', "it's"], cwd: rig.dir, env: { CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1' }, continue: true }
+    assert.deepEqual(await call('/api/wake', body), { started: true, program: 'openclaw' })
+    const lines = async (n) => {
+      for (const end = Date.now() + 15_000; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) {
+        const l = fs.existsSync(rec) ? fs.readFileSync(rec, 'utf8').split('\n').filter(Boolean) : []
+        if (l.length >= n) return l
+      }
+      return []
+    }
+    const [first, second] = await lines(2)
+    const want = `--model|m 1|it's|AMP_DIR=${path.join(rig.dir, 'amp')}|AIM_AGENT_NAME=aria|AIM_AGENT_ID=id-aria|ALT=1|TOKEN=unset|CI=unset`
+    assert.equal(first, want)
+    assert.equal(second, want, 'the restart runs the same settings')
+    assert.deepEqual(JSON.parse(fs.readFileSync(rig.file, 'utf8')), { program: 'openclaw', args: body.args, cwd: rig.dir, env: body.env, continue: true })
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+/** A rig whose fake is named claude (first on the pane's PATH, so no real Claude Code runs): it records its args, then exits at once */
+async function claudeRig(name) {
+  const rig = await programRig(name)
+  const rec = path.join(rig.dir, 'rec.log')
+  fs.writeFileSync(path.join(rig.dir, 'bin', 'claude'), `#!/bin/sh\nprintf '%s|' "$@" >> '${rec}'\nprintf '\\n' >> '${rec}'\nexit 1\n`, { mode: 0o755 })
+  const lines = async (n) => {
+    for (const end = Date.now() + 15_000; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) {
+      const l = fs.existsSync(rec) ? fs.readFileSync(rec, 'utf8').split('\n') : []
+      if (l.length > n) return l.slice(0, n)
+    }
+    return []
+  }
+  const conversation = (folder) => {
+    const d = path.join(rig.dir, 'claude-cfg', 'projects', folder.replace(/[^a-zA-Z0-9]/g, '-'))
+    fs.mkdirSync(d, { recursive: true })
+    fs.writeFileSync(path.join(d, 'c.jsonl'), '{}\n')
+  }
+  return { ...rig, lines, conversation, claudeConfigDir: path.join(rig.dir, 'claude-cfg') }
+}
+
+test('continue: the conversation is looked up in CLAUDE_CONFIG_DIR, and a start after a quick exit is fresh (F159 review)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await claudeRig('f159-cont')
+  rig.conversation(rig.dir)
+  const { srv, call } = await rig.make({ claudeConfigDir: rig.claudeConfigDir })
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'claude', cwd: rig.dir, continue: true }), { started: true, program: 'claude' })
+    const [first, second] = await rig.lines(2)
+    assert.equal(first, '--continue|', 'the wake continues the folder\'s conversation')
+    assert.equal(second, '|', 'the restart after a quick exit starts fresh (no args: printf prints one |)')
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('continue with no cwd on an existing session looks at the pane\'s folder, not the workspace (F159 review)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await claudeRig('f159-pane')
+  const sub = path.join(rig.dir, 'sub')
+  fs.mkdirSync(sub)
+  T(['send-keys', '-t', `${rig.S}:0.0`, '-l', `cd '${sub}'`])
+  T(['send-keys', '-t', `${rig.S}:0.0`, 'Enter'])
+  const real = fs.realpathSync(sub)
+  for (let i = 0; i < 100 && T(['display-message', '-p', '-t', `${rig.S}:0.0`, '#{pane_current_path}']).trim() !== real; i++) await new Promise((r) => setTimeout(r, 50))
+  rig.conversation(real)
+  const { srv, call } = await rig.make({ claudeConfigDir: rig.claudeConfigDir })
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'claude', continue: true }), { started: true, program: 'claude' })
+    assert.equal((await rig.lines(1))[0], '--continue|')
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('a saved program with one bad env name keeps the program and drops only that name (F159 review)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f159-saved')
+  fs.mkdirSync(path.dirname(rig.file), { recursive: true })
+  fs.writeFileSync(rig.file, JSON.stringify({ program: 'openclaw', args: [], cwd: rig.dir, env: { BAD_NAME: 'x', CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1' }, continue: false }))
+  const { srv } = await rig.make()
+  try {
+    for (let i = 0; i < 6 && rig.runs() < 1; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 1, 'the saved program still starts')
+    assert.ok(rig.pane().includes("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN='1' openclaw"))
+    assert.ok(!rig.pane().includes('BAD_NAME'))
+  } finally {
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
 })
 
 // ── B062: a limit on wrong tokens ──

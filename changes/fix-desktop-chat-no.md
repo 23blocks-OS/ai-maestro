@@ -1,1 +1,0 @@
-- Desktop chat: a card's No option (and Cancel, No keep planning) now presses its key, as on mobile. It only focused the message box, and the typed text was held back while the dialog stood, so nothing could be refused from the desktop chat.

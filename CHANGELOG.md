@@ -3,6 +3,13 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.118] - 2026-12-12
+
+### Changed
+- Desktop chat: a card's No option (and Cancel, No keep planning) now presses its key, as on mobile. It only focused the message box, and the typed text was held back while the dialog stood, so nothing could be refused from the desktop chat.
+- The chat's fallback Yes/No buttons (shown when the pane menu could not be read) answer Claude Code: they sent y/n, which its numbered menu ignores (tested on 2.1.346). Yes sends 1, No sends Esc. Only on requests Claude Code's hook reported; a question or a plan shows No only.
+- A card's answer key is pressed only while a dialog is on screen (its footer at the bottom, or a menu read from the pane), under the pane lock, locally and on remote agents. A stale card no longer types a digit into the agent's input, Esc never interrupts a running turn, and a second tap waits until the screen has redrawn. A refused answer brings the card back.
+
 ## [0.107.117] - 2026-12-12
 
 ### Changed

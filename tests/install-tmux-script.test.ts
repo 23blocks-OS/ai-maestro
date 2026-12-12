@@ -24,16 +24,19 @@ describe('install-tmux.sh --check', () => {
 })
 
 /**
- * --latest on a fake Mac: a fake Homebrew prefix whose bin/tmux links to Cellar/tmux/3.8; `brew upgrade` relinks it to
- * Cellar/tmux/<offer>. The server runs `server` ('' = none, pid 4242); `newTalks` = the new client reaches it.
+ * --latest on a fake Mac: a fake Homebrew prefix whose bin/tmux links to Cellar/tmux/3.8 (or, `rolledBack`, to a kept
+ * copy in ~/.aimaestro/bin); `brew upgrade` and `brew link` link Cellar/tmux/<newVer>. `offer` is what `brew outdated`
+ * lists ('' = nothing newer). The server runs `server` ('' = none) with pid 4242; `newTalks` = the new client reaches it.
  */
-const latest = ({ offer = '3.8a', server = '3.8', protocols = { '3.8': 8, '3.8a': 8 } as Record<string, number>, newTalks = true, marker = '' } = {}) => {
+type Opts = { offer?: string, newVer?: string, server?: string, newTalks?: boolean, marker?: string, depsOutdated?: string, upgradeExit?: number, rolledBack?: boolean }
+const latest = ({ offer = '3.8a', newVer = offer || '3.8a', server = '3.8', newTalks = true, marker = '', depsOutdated = '', upgradeExit = 0, rolledBack = false }: Opts = {}) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fakebrew-'))
   const log = path.join(root, 'log'), prefix = path.join(root, 'prefix'), home = path.join(root, 'home')
+  const keep = path.join(home, '.aimaestro', 'bin')
   fs.mkdirSync(path.join(prefix, 'bin'), { recursive: true })
-  if (marker) { fs.mkdirSync(path.join(home, '.aimaestro'), { recursive: true }); fs.writeFileSync(path.join(home, '.aimaestro', 'tmux-upgrade-pending'), `${marker}\n`) }
-  const tmux = (version: string, talks: boolean) => {
-    const dir = path.join(prefix, 'Cellar', 'tmux', version, 'bin')
+  fs.mkdirSync(keep, { recursive: true })
+  if (marker) fs.writeFileSync(path.join(home, '.aimaestro', 'tmux-upgrade-pending'), `${marker}\n`)
+  const tmux = (dir: string, version: string, talks: boolean) => {
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, 'tmux'), `#!/bin/sh
 case "$1" in
@@ -45,22 +48,20 @@ esac
 `, { mode: 0o755 })
     return path.join(dir, 'tmux')
   }
-  fs.symlinkSync(tmux('3.8', true), path.join(prefix, 'bin', 'tmux'))
-  const newBin = offer ? tmux(offer, newTalks) : ''
-  const proto = Object.entries(protocols).map(([t, n]) => `*/${t}/tmux-protocol.h) echo "#define PROTOCOL_VERSION ${n}" ;;`).join('\n')
+  const oldBin = tmux(path.join(prefix, 'Cellar', 'tmux', '3.8', 'bin'), '3.8', true)
+  const newBin = tmux(path.join(prefix, 'Cellar', 'tmux', newVer, 'bin'), newVer, newTalks)
+  if (rolledBack) { fs.copyFileSync(oldBin, path.join(keep, 'tmux-3.8')); fs.chmodSync(path.join(keep, 'tmux-3.8'), 0o755) }
+  fs.symlinkSync(rolledBack ? path.join(keep, 'tmux-3.8') : oldBin, path.join(prefix, 'bin', 'tmux'))
   const bin = fakeBin({
-    brew: `echo "brew $*" >> "${log}"
+    brew: `echo "brew $* auto=$HOMEBREW_NO_AUTO_UPDATE" >> "${log}"
 case "$1" in
 --prefix) echo "${prefix}" ;;
-outdated) [ -n "${offer}" ] && echo "tmux (3.8) < ${offer}" ;;
-upgrade) ln -sfn "${newBin}" "${prefix}/bin/tmux" ;;
+deps) printf 'libevent\\nncurses\\nutf8proc\\n' ;;
+outdated) case "$2" in --verbose) [ -n "${offer}" ] && echo "tmux (3.8) < ${offer}" ;; --quiet) [ -n "${depsOutdated}" ] && echo "${depsOutdated}" ;; esac ;;
+upgrade) ln -sfn "${newBin}" "${prefix}/bin/tmux"; exit ${upgradeExit} ;;
+link) ln -sfn "${newBin}" "${prefix}/bin/tmux" ;;
 esac
 exit 0`,
-    curl: `for a; do url="$a"; done
-case "$url" in
-${proto}
-*) exit 22 ;;
-esac`,
   })
   const r = spawnSync('bash', ['scripts/install-tmux.sh', '--latest'], {
     encoding: 'utf8', env: { ...process.env, TMUX_OS: 'Darwin', HOME: home, PATH: `${prefix}/bin:${bin}:${process.env.PATH}` },
@@ -68,29 +69,36 @@ esac`,
   const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''
   const markerFile = path.join(home, '.aimaestro', 'tmux-upgrade-pending')
   return {
-    status: r.status, out: r.stdout + r.stderr, upgraded: calls.includes('brew upgrade tmux'), calls,
+    status: r.status, out: r.stdout + r.stderr, calls,
+    upgraded: calls.includes('brew upgrade tmux'),
     linkedTo: fs.realpathSync(path.join(prefix, 'bin', 'tmux')),
     marker: fs.existsSync(markerFile) ? fs.readFileSync(markerFile, 'utf8').trim() : null,
   }
 }
 
 describe('install-tmux.sh --latest', () => {
-  it('upgrades when the running server speaks the same protocol and the new client reaches the same server', () => {
+  it('upgrades within the server major.minor after one brew update, without auto-update on the upgrade', () => {
     const r = latest()
-    expect(r.upgraded).toBe(true)
     expect(r.status).toBe(0)
     expect(r.linkedTo).toMatch(/Cellar\/tmux\/3\.8a\//)
+    expect(r.calls.indexOf('brew update')).toBeGreaterThan(-1)
+    expect(r.calls.indexOf('brew update')).toBeLessThan(r.calls.indexOf('brew outdated'))
+    expect(r.calls).toMatch(/brew upgrade tmux auto=1/)
+    expect(r.calls).not.toMatch(/^tmux /m)
   })
-  it('upgrades when no tmux server is running', () => {
-    expect(latest({ server: '', protocols: {} }).upgraded).toBe(true)
+  it('upgrades to a new major.minor when no tmux server is running', () => {
+    expect(latest({ offer: '3.9', server: '' }).upgraded).toBe(true)
   })
-  it('waits when the protocol differs or cannot be read, and never runs a tmux command beyond reading', () => {
-    for (const r of [latest({ protocols: { '3.8': 8, '3.8a': 9 } }), latest({ protocols: {} })]) {
-      expect(r.upgraded).toBe(false)
-      expect(r.status).toBe(0)
-      expect(r.out).toMatch(/waits/)
-      expect(r.calls).not.toMatch(/^tmux /m)
-    }
+  it('waits for a tmux restart when the new release changes major.minor', () => {
+    const r = latest({ offer: '3.9' })
+    expect(r.upgraded).toBe(false)
+    expect(r.status).toBe(0)
+    expect(r.out).toMatch(/waits/)
+  })
+  it('waits when a tmux dependency is outdated, so the rollback copy keeps its libraries', () => {
+    const r = latest({ depsOutdated: 'libevent' })
+    expect(r.upgraded).toBe(false)
+    expect(r.out).toMatch(/dependencies/)
   })
   it('does nothing when Homebrew has nothing newer', () => {
     const r = latest({ offer: '' })
@@ -102,17 +110,28 @@ describe('install-tmux.sh --latest', () => {
     expect(r.upgraded).toBe(true)
     expect(r.status).toBe(1)
     expect(r.linkedTo).toMatch(/\.aimaestro\/bin\/tmux-3\.8$/)
-    expect(r.marker).toBe('3.8')
+    expect(r.marker).toBe('3.8 4242')
     expect(r.out).toMatch(/tmux is 3\.8 again/)
     expect(r.calls).not.toMatch(/kill/)
   })
-  it('does not retry while the marker names the running server version; retries once the server changed', () => {
-    const r = latest({ marker: '3.8' })
+  it('still checks and rolls back when brew upgrade fails after relinking', () => {
+    const r = latest({ newTalks: false, upgradeExit: 1 })
+    expect(r.linkedTo).toMatch(/\.aimaestro\/bin\/tmux-3\.8$/)
+    expect(r.marker).toBe('3.8 4242')
+  })
+  it('does not retry while the marker names the running server', () => {
+    const r = latest({ marker: '3.8 4242', rolledBack: true, offer: '' })
     expect(r.upgraded).toBe(false)
-    expect(r.out).toMatch(/waits/)
-    const s = latest({ marker: '3.6a' })
-    expect(s.upgraded).toBe(true)
-    expect(s.marker).toBeNull()
+    expect(r.calls).not.toMatch(/brew (link|update)/)
+    expect(r.linkedTo).toMatch(/\.aimaestro\/bin\/tmux-3\.8$/)
+  })
+  it('links Homebrew tmux again and clears the marker once the protected server is gone', () => {
+    for (const r of [latest({ marker: '3.8 999', rolledBack: true, offer: '' }), latest({ marker: '3.8 999', rolledBack: true, offer: '', server: '' })]) {
+      expect(r.calls).toMatch(/brew link --overwrite tmux/)
+      expect(r.linkedTo).toMatch(/Cellar\/tmux\/3\.8a\//)
+      expect(r.marker).toBeNull()
+      expect(r.status).toBe(0)
+    }
   })
   it('only reports on Linux', () => {
     const r = run(fakeBin({ tmux: 'echo "tmux 3.3a"', brew: 'echo called >&2; exit 9' }), ['--latest'], { TMUX_OS: 'Linux' })

@@ -10,7 +10,8 @@
 # Usage: scripts/install-tmux.sh [--check|--latest]   (--check: only says whether an update is needed; exit 1 if it is)
 #   --latest (update-aimaestro.sh, every deploy): on macOS, Homebrew's newest tmux, but only when the running server
 #   speaks the same client protocol (PROTOCOL_VERSION) as the new release; otherwise it waits for a tmux restart.
-#   Never stops or kills a tmux server. On Linux it only reports (the newest release is not packaged there).
+#   If the new client cannot reach the running server, it relinks the old program and leaves
+#   ~/.aimaestro/tmux-upgrade-pending so no retry happens until the server changes. Never stops or kills a tmux server. On Linux it only reports (the newest release is not packaged there).
 set -euo pipefail
 TMUX_MIN=${TMUX_MIN:-3.8}
 TMUX_BUILD=${TMUX_BUILD:-3.8}
@@ -39,23 +40,46 @@ latest() {
   new=$(echo "$line" | sed -E 's/.*< *//; s/_[0-9]+$//')
   # What must keep working is the server already running (it keeps its program), not the installed one
   server=$(tmux display-message -p '#{version}' 2>/dev/null || true)
-  if [ -n "$server" ]; then
-    a=$(protocol_of "$server"); b=$(protocol_of "$new")
-    if [ -z "$a" ] || [ "$a" != "$b" ]; then
-      echo "tmux $new waits: the running tmux server ($server, protocol ${a:-unknown}) may not take a $new client (protocol ${b:-unknown})."
-      echo "  It upgrades on the first update after tmux restarts (next reboot). Nothing was stopped."
-      return 0
-    fi
+  local marker="$HOME/.aimaestro/tmux-upgrade-pending" # holds the server version an upgrade was rolled back for
+  if [ -n "$server" ] && [ "$(cat "$marker" 2>/dev/null)" = "$server" ]; then
+    echo "tmux $new waits: it could not talk to the running tmux server ($server) last time. It upgrades after tmux restarts."
+    return 0
   fi
-  # Keep the old version in the Cellar: lib/tmux-runtime.mjs attaches with it if the new client cannot attach
+  rm -f "$marker"
+  [ -n "$server" ] || { HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade tmux; hash -r; echo "tmux now: $(tmux -V)"; return 0; }
+
+  a=$(protocol_of "$server"); b=$(protocol_of "$new")
+  if [ -z "$a" ] || [ "$a" != "$b" ]; then
+    echo "tmux $new waits: the running tmux server ($server, protocol ${a:-unknown}) may not take a $new client (protocol ${b:-unknown})."
+    echo "  It upgrades on the first update after tmux restarts (next reboot). Nothing was stopped."
+    return 0
+  fi
+  # Rollback needs the old program: copy it out of the Cellar (a later brew cleanup deletes old Cellar versions)
+  local link old_bin pid
+  link="$(brew --prefix)/bin/tmux"
+  old_bin="$HOME/.aimaestro/bin/tmux-$(tmux -V | sed -E 's/^tmux (next-)?//')"
+  pid=$(tmux display-message -p '#{pid}' 2>/dev/null || true)
+  mkdir -p "$HOME/.aimaestro/bin"
+  if [ -z "$pid" ] || ! cp -L "$link" "$old_bin" 2>/dev/null; then
+    echo "tmux $new waits: could not keep a copy of the current tmux for a rollback. Nothing was changed."
+    return 0
+  fi
   HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade tmux || { echo "brew upgrade tmux failed" >&2; return 1; }
   hash -r
-  if [ -n "$server" ] && ! tmux list-sessions >/dev/null 2>&1; then
-    echo "!!!!! WARNING: the running tmux server ($server) does not answer the new tmux $new client. !!!!!" >&2
-    echo "!!!!! Your sessions were not touched. AI Maestro attaches with the kept $server program; restart tmux when you can. !!!!!" >&2
-    return 1
+  talks() { tmux list-sessions >/dev/null 2>&1 && [ "$(tmux display-message -p '#{pid}' 2>/dev/null)" = "$pid" ]; }
+  if talks; then echo "tmux now: $(tmux -V) (the running server stays on $server until tmux restarts)"; return 0; fi
+
+  echo "!!!!! tmux $new could not talk to the running tmux server ($server, pid $pid). Putting tmux $server back. !!!!!" >&2
+  ln -sfn "$old_bin" "$link"
+  hash -r
+  echo "$server" > "$marker"
+  if talks; then
+    echo "tmux is $server again ($link -> $old_bin) and talks to the running server. Sessions were not touched." >&2
+    echo "tmux $new waits for the next tmux restart (next reboot); the next update upgrades then." >&2
+  else
+    echo "!!!!! WARNING: even tmux $server does not answer the running server now. Nothing was stopped; check tmux by hand. !!!!!" >&2
   fi
-  echo "tmux now: $(tmux -V)${server:+ (running server stays on $server until tmux restarts)}"
+  return 1
 }
 [ "${1:-}" = "--latest" ] && { latest; exit; }
 

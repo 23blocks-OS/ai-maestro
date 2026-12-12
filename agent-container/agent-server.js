@@ -250,7 +250,7 @@ async function createAgentServer(cfg) {
   const SESSION_NAME = cfg.sessionName
   if (!SESSION_NAME_RE.test(SESSION_NAME || '')) throw new Error('TMUX_SESSION_NAME must match ^[a-zA-Z0-9_-]+$ and not start with -')
   const SOCKET = tmuxSocketArgs(cfg.tmuxSocket)
-  const tmux = (args, opts) => run('tmux', [...SOCKET, ...args], { env: paneEnv(), ...opts })
+  const tmux = (args, opts) => run('tmux', [...SOCKET, ...args], { ...opts, env: paneEnv(opts?.env) })
   // A tmux server already running keeps the environment it started with: new sessions and panes would inherit it
   for (const name of PANE_SECRET_NAMES) await tmux(['set-environment', '-g', '-u', name]).catch(() => {})
   const token = cfg.token || ''

@@ -1,6 +1,6 @@
 # Stale mesh directory entries (B063)
 
-**Status: Design, awaiting review.** No code until Juan approves it, because it changes what name resolution and the `409 name_taken` check count.
+**Status: Rule 1 approved and built (simplest first); rules 2–6 later, as guardrails are needed.** Rule 1 is read-only: the Doctor lists stale homes as information, with no fix button (rule 4's fix comes later).
 
 The mesh directory (`lib/mesh-directory.ts`) keeps one entry per agent and person in `~/.aimaestro/directory/entries.json` on every computer. Computers merge each other's copies field by field (version, then time, then host id). Only an agent's home computer writes its tombstone (`syncLocal`), and a tombstone is forgotten after 180 days. Some entries are never tombstoned. They make B061 refuse messages or a new name. See [agent address rules](agent-address-rules.md), "Cases to know".
 

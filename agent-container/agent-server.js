@@ -80,6 +80,8 @@ const PROGRAM_TITLES = { claude: 'Claude', codex: 'Codex', aider: 'Aider', curso
 // F157: a program that exits is typed again after 5 s, 30 s, 2 min, then every 10 min; a run of 5 min resets it
 const RESTART_BACKOFF_MS = [5_000, 30_000, 120_000, 600_000]
 const RESTART_STEADY_MS = 300_000
+// A person who typed in the terminal this long before the program exited (or any time after) owns the shell
+const RESTART_QUIET_MS = 120_000
 // Exits at the first look after a start, in a row, before the pane shows the plain line
 const QUICK_EXITS_BEFORE_LINE = 3
 
@@ -345,6 +347,7 @@ async function createAgentServer(cfg) {
   // ── The program the agent should run, started again when the pane is back at its shell (F157) ──
   const backoff = cfg.restartBackoffMs || RESTART_BACKOFF_MS
   const steadyMs = cfg.restartSteadyMs || RESTART_STEADY_MS
+  const quietMs = cfg.restartQuietMs ?? RESTART_QUIET_MS
   // Only program, args and cwd: never an environment variable or a secret
   const desiredFile = path.join(cfg.home || os.homedir(), '.aimaestro', 'agent-program.json')
   let desired = (() => {
@@ -362,6 +365,9 @@ async function createAgentServer(cfg) {
   let justStarted = false // the next look is the first one after a start
   let dueAt = 0           // when the bare shell gets the program again; 0: not decided
   let waking = 0          // /api/wake in progress: the watcher keeps out
+  let typedAt = -Infinity // performance.now() of a person's last keystroke in a terminal of this server
+  let exitSeenAt = 0      // when the watcher first saw the bare shell
+  let heldByPerson = false // a person typed around the exit: the shell is theirs until the next wake
   let watchTimer = null
 
   function lookAgainIn(ms) {
@@ -373,7 +379,7 @@ async function createAgentServer(cfg) {
   /** Remember (and save) the program a wake or the start-up typed; null forgets it (hibernate, wake 'none'). */
   function rememberProgram(d, { started = false } = {}) {
     desired = d
-    starts = 0; quickExits = 0; dueAt = 0; justStarted = started; startedAt = performance.now()
+    starts = 0; quickExits = 0; dueAt = 0; justStarted = started; startedAt = performance.now(); heldByPerson = false
     clearTimeout(watchTimer)
     try {
       if (!d) fs.rmSync(desiredFile, { force: true })
@@ -402,20 +408,27 @@ async function createAgentServer(cfg) {
     const info = await paneInfo()
     if (!info.program) return // unreadable: no decision
     if (info.running) {
+      heldByPerson = false // started again (by the person, say): a later exit is watched as usual
       if (justStarted) quickExits = 0
       justStarted = false
       dueAt = 0
       if (now - startedAt >= steadyMs) starts = 0
       return
     }
+    if (heldByPerson) return
+    // A person who quit the program, or is typing at the shell, is never typed over: their half-typed line and the
+    // start line would run as one command. shortcut: only keystrokes through this server count; a person attached
+    // to tmux directly (ssh) is not seen.
+    if (!dueAt && now - typedAt < quietMs) { heldByPerson = true; justStarted = false; return }
     if (!dueAt) {
+      exitSeenAt = now
       quickExits = justStarted ? quickExits + 1 : 0
       justStarted = false
       dueAt = now + backoff[Math.min(starts, backoff.length - 1)]
       if (quickExits >= QUICK_EXITS_BEFORE_LINE) {
         const line = `${PROGRAM_TITLES[desired.program] || desired.program} is not connected for this agent. The owner connects it in Settings.`
         await withPaneLock(async () => {
-          if (!waking && desired && !(await paneInfo()).running) await sendText(`clear; printf '%s\\n' ${shellQuote(line)}`)
+          if (!waking && desired && typedAt < exitSeenAt && !(await paneInfo()).running) await sendText(`clear; printf '%s\\n' ${shellQuote(line)}`)
         })
       }
     }
@@ -424,6 +437,7 @@ async function createAgentServer(cfg) {
     const typed = await withPaneLock(async () => {
       const d = desired
       if (waking || !d || (await paneInfo()).running) return false
+      if (typedAt > exitSeenAt) { heldByPerson = true; return false } // typed during the back-off
       await sendText(startLine(d))
       return true
     })
@@ -1038,6 +1052,7 @@ async function createAgentServer(cfg) {
       try { data = JSON.parse(message.toString()) } catch { data = undefined }
       if (data && typeof data === 'object') {
         if (data.type === 'input' && typeof data.data === 'string') {
+          typedAt = performance.now() // a person at the terminal (F157 never types over them)
           if (ptyProcess) ptyProcess.write(data.data)
           else pendingInput.push(data.data)
         } else if (data.type === 'resize') {

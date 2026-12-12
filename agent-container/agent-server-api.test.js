@@ -785,7 +785,7 @@ async function programRig(name) {
   const make = async () => {
     const srv = await createAgentServer({
       port: 0, agentId: name, sessionName: S, workspace: dir, home: dir, ampDir: path.join(dir, 'amp'), token: TOKEN,
-      tmuxSocket: SOCKET, restartBackoffMs: [300, 600, 1200, 2000], restartSteadyMs: 60_000,
+      tmuxSocket: SOCKET, restartBackoffMs: [300, 600, 1200, 2000], restartSteadyMs: 60_000, restartQuietMs: 1000,
     })
     const b = `http://127.0.0.1:${(await srv.listen(0)).port}`
     const call = async (p, body) => (await fetch(b + p, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: JSON.stringify(body) })).json()
@@ -864,6 +864,46 @@ test('the desired program survives a new agent server and is never typed over a 
     assert.equal(fs.existsSync(rig.file), false, "wake 'none' forgets the program")
   } finally {
     await second.srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('a person at the shell is never typed over; the next wake gives the program back to the watcher (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-person')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  const { srv, call } = await rig.make()
+  const WebSocket = require('ws')
+  let ws
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    // The person opens the terminal, quits the program and starts typing a command
+    const base = `ws://127.0.0.1:${srv.httpServer.address().port}`
+    ws = new WebSocket(`${base}/term?name=${rig.S}&cols=120&rows=40`, { headers: auth })
+    await new Promise((resolve, reject) => { ws.on('error', reject); ws.on('message', (m) => { if (m.toString().includes('history-complete')) resolve() }) })
+    fs.rmSync(path.join(rig.dir, 'stay'))
+    ws.send(JSON.stringify({ type: 'input', data: '\x03' }))
+    for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(rig.paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
+    ws.send(JSON.stringify({ type: 'input', data: 'echo half-typed' }))
+    for (let i = 0; i < 100 && !rig.pane().includes('echo half-typed'); i++) await new Promise((r) => setTimeout(r, 50))
+    // Several back-off windows pass, and the quiet time too: the watcher stays out
+    for (let i = 0; i < 6; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 700)) }
+    assert.equal(rig.runs(), 1, 'not started again')
+    const last = rig.pane().trimEnd().split('\n').at(-1)
+    assert.ok(last.endsWith('echo half-typed'), `the person's line is untouched: ${JSON.stringify(last)}`)
+    assert.ok(!rig.pane().includes('is not connected'), 'no line printed over the person')
+
+    // The person clears the line and leaves; a wake hands the program back to the watcher
+    ws.send(JSON.stringify({ type: 'input', data: '\x15' }))
+    ws.close()
+    await new Promise((r) => setTimeout(r, 1200)) // past the quiet time
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(2), 2, 'the wake starts it')
+    assert.equal(await rig.waitRuns(3), 3, 'and its exit is watched again')
+  } finally {
+    try { ws?.close() } catch {}
+    await srv.close()
     try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
   }
 })

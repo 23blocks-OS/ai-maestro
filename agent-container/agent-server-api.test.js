@@ -200,6 +200,10 @@ test('/api/wake refuses an unknown program, a path and bad args', async () => {
   const odd = path.join(tmp, 'odd\ndir')
   fs.mkdirSync(odd, { recursive: true })
   assert.equal((await post('/api/wake', { program: 'none', cwd: odd })).status, 400)
+  // MCP servers: a safe name and an https (or loopback http) url, nothing else
+  for (const mcp of ['x', [{ name: 'Bad!', url: 'https://g.example' }], [{ name: 'apps', url: 'http://g.example' }], [{ name: 'apps', url: 'file:///etc/passwd' }], [{ name: 'apps', url: 'https://u:p@g.example' }]]) {
+    assert.equal((await post('/api/wake', { program: 'claude', mcp })).status, 400, JSON.stringify(mcp))
+  }
 })
 
 // ── AMP delivery ──

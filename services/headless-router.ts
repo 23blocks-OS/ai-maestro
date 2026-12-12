@@ -151,6 +151,7 @@ import {
   saveSkillSettings,
   installAgentPlugins,
 } from '@/services/agents-skills-service'
+import { getAgentMcp, setAgentMcp, deleteAgentMcp } from '@/services/agent-mcp-service'
 import {
   listAgentTasks, getOpenTasks, getSharedTasks, createAgentTask, updateAgentTask, deleteAgentTask, getAgentBoard, getTaskSummary,
   addAgentTaskComment, addTeamTaskComment, retryAgentTaskComment, retryTeamTaskComment, receiveInstruction,
@@ -1348,6 +1349,17 @@ const routes: Route[] = [
     } else {
       sendEtagResult(req, res, listCanvasFiles(params.id))
     }
+  }},
+
+  // Per-agent MCP servers (docs/design/per-agent-mcp-config.md); the REST writer is the `api` owner
+  { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/mcp$/, paramNames: ['id'], handler: async (_req, res, params) => {
+    sendServiceResult(res, getAgentMcp(params.id))
+  }},
+  { method: 'PUT', pattern: /^\/api\/agents\/([^/]+)\/mcp$/, paramNames: ['id'], handler: async (req, res, params) => {
+    sendServiceResult(res, setAgentMcp(params.id, await readJsonBody(req), 'api'))
+  }},
+  { method: 'DELETE', pattern: /^\/api\/agents\/([^/]+)\/mcp$/, paramNames: ['id'], handler: async (_req, res, params) => {
+    sendServiceResult(res, deleteAgentMcp(params.id, 'api'))
   }},
 
   // Skills

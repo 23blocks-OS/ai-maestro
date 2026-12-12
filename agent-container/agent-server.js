@@ -112,18 +112,53 @@ const WAKE_ARGS_BYTES_MAX = 4096
  * CI is unset so the program sees an interactive environment (the image sets CI=true for its build). `identity`
  * (identityEnv) and the wake's `env` are set on the line itself, so every shell (fish too) passes them.
  */
-function startLine({ program, args = [], cwd = null, env = {}, continue: cont = false }, cd = true, identity = {}) {
+function startLine({ program, args = [], cwd = null, env = {}, continue: cont = false }, cd = true, identity = {}, mcp = null) {
   const assigns = Object.entries({ ...identity, ...env }).filter(([, v]) => v).map(([k, v]) => `${k}=${shellQuote(v)}`)
+  // Per-agent MCP tokens (mcpStart): the shell reads each token file, so the line holds the path, never the value
+  const tokens = (mcp?.tokens || []).map(([k, file]) => `${k}="$(head -n1 ${shellQuote(file)})"`)
   // The agent's own args may already ask to continue: one flag only
   const continues = cont && !args.some((a) => a === '--continue' || a === '-c')
-  const words = [...args, ...(continues ? CONTINUE_ARGS[program] || [] : [])].map(argWord)
-  return `${cd && cwd ? `cd ${shellQuote(cwd)} && ` : ''}${ENV_UNSET} ${[...assigns, program, ...words].join(' ')}`
+  // MCP words LAST: --mcp-config takes several values and would swallow a prompt after it
+  const words = [...[...args, ...(continues ? CONTINUE_ARGS[program] || [] : [])].map(argWord), ...(mcp?.args || []).map(shellQuote)]
+  return `${cd && cwd ? `cd ${shellQuote(cwd)} && ` : ''}${ENV_UNSET} ${[...assigns, ...tokens, program, ...words].join(' ')}`
 }
 
 /** One argument for the shell: quoted, but a leading ~ or ~/ stays unquoted so the machine's shell expands it, as it would locally */
 function argWord(a) {
   if (a === '~') return '~'
   return a.startsWith('~/') ? `~/${shellQuote(a.slice(2))}` : shellQuote(a)
+}
+
+/**
+ * The program's MCP part for this start (per-agent MCP config): a server whose token file is missing or empty is
+ * left out (Claude Code would send the literal "Bearer ${VAR}"), and Claude Code's file is written 0600. The token
+ * is read here only to see that it is there; the start line reads the file itself. Null: nothing to add.
+ */
+function mcpStart(d, cfg, mcp) {
+  if (!d.mcp?.length || !mcp.MCP_KINDS.includes(d.program)) return null
+  const present = []
+  const tokens = []
+  for (const s of d.mcp) {
+    if (!s.token) { present.push(s); continue }
+    const file = path.join(cfg.mcpTokenDir || path.join(cfg.home || os.homedir(), '.aimaestro', 'mcp-tokens'), s.name)
+    let there = false
+    try { there = !!fs.readFileSync(file, 'utf8').split('\n')[0].trim() } catch {}
+    if (!there) { console.warn(`MCP: ${s.name} left out: no token in ${file}`); continue }
+    present.push(s)
+    tokens.push([mcp.mcpEnvName(s.name), file])
+  }
+  const file = path.join(cfg.home || os.homedir(), '.aimaestro', 'mcp', 'claude.json')
+  const r = mcp.renderMcp(d.program, present, { file })
+  if (!r.args.length) return null
+  if (r.json) {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+      const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+      fs.writeFileSync(tmp, JSON.stringify(r.json, null, 2), { mode: 0o600 })
+      fs.renameSync(tmp, file)
+    } catch (err) { console.error(`✗ MCP: could not write ${file}, starting without MCP servers: ${err.message}`); return null }
+  }
+  return { args: r.args, tokens }
 }
 
 /** Who the program is (F159), from this server's own config, never from a request: the hook and the AMP scripts read it */
@@ -225,13 +260,14 @@ function readJsonBody(req) {
 let libs = null
 async function loadLibs() {
   if (!libs) {
-    const [access, origin, observed, approval] = await Promise.all([
+    const [access, origin, observed, approval, mcp] = await Promise.all([
       import(path.join(__dirname, 'lib', 'access-token.mjs')),
       import(path.join(__dirname, 'lib', 'origin-guard.mjs')),
       import(path.join(__dirname, 'lib', 'observed-permission.mjs')),
       import(path.join(__dirname, 'lib', 'pane-approval.mjs')),
+      import(path.join(__dirname, 'lib', 'mcp-render.mjs')),
     ])
-    libs = { access, origin, observed, approval }
+    libs = { access, origin, observed, approval, mcp }
   }
   return libs
 }
@@ -310,6 +346,8 @@ function configFromEnv(env = process.env) {
     hostUrl: env.AIMAESTRO_HOST_URL || '',
     // A remote agent's heartbeat bearer (#1002's create answer gives it once); a Docker agent uses AGENT_TOKEN
     hostToken: (env.AIMAESTRO_HOST_TOKEN || '').trim(),
+    // The agent's MCP gateway tokens, one file per server name, placed by the platform (per-agent MCP config)
+    mcpTokenDir: env.AIMAESTRO_MCP_TOKEN_DIR || path.join(os.homedir(), '.aimaestro', 'mcp-tokens'),
     trustedOrigins: env.AIMAESTRO_TRUSTED_ORIGINS || '',
     home: os.homedir(),
     ampDir: env.AMP_DIR || path.join(os.homedir(), '.agent-messaging', 'agents', agentId),
@@ -347,7 +385,7 @@ function paneEnv(env = process.env) {
 }
 
 async function createAgentServer(cfg) {
-  const { access, origin, observed, approval } = await loadLibs()
+  const { access, origin, observed, approval, mcp } = await loadLibs()
   const SESSION_NAME = cfg.sessionName
   if (!SESSION_NAME_RE.test(SESSION_NAME || '')) throw new Error('TMUX_SESSION_NAME must match ^[a-zA-Z0-9_-]+$ and not start with -')
   const SOCKET = tmuxSocketArgs(cfg.tmuxSocket)
@@ -458,7 +496,8 @@ async function createAgentServer(cfg) {
       const args = Array.isArray(d.args) && d.args.every((a) => typeof a === 'string' && !CONTROL_RE.test(a)) ? d.args : null
       // A folder that is gone would make every start fail as a quick exit: start in the home folder instead
       const cwd = typeof d.cwd === 'string' && path.isAbsolute(d.cwd) && !CONTROL_RE.test(d.cwd) && fs.statSync(d.cwd, { throwIfNoEntry: false })?.isDirectory() ? d.cwd : null
-      return program && args ? { program, args, cwd, env: savedEnv(d.env), continue: d.continue === true } : null
+      const servers = d.mcp === undefined ? [] : mcp.checkMcpList(d.mcp)
+      return program && args ? { program, args, cwd, env: savedEnv(d.env), continue: d.continue === true, mcp: Array.isArray(servers) ? servers : [] } : null
     } catch { return null }
   })()
   let starts = 0          // starts since the program last ran for steadyMs
@@ -548,8 +587,9 @@ async function createAgentServer(cfg) {
     // No cwd: the program starts in the pane's folder (a new session's is cfg.workspace)
     const folder = d.cwd || (await tmux(['display-message', '-p', '-t', TARGET, '#{pane_current_path}']).catch(() => '')).trim() || cfg.workspace || ''
     const cont = !!d.continue && hasConversation(cfg.claudeConfigDir || path.join(cfg.home || os.homedir(), '.claude'), folder)
-    return startLine({ ...d, continue: cont }, cd, identityEnv(cfg))
+    return startLine({ ...d, continue: cont }, cd, identityEnv(cfg), mcpStart(d, cfg, mcp))
   }
+
 
   /** Remember (and save) the program a wake or the start-up typed; null forgets it (hibernate, wake 'none'). */
   function rememberProgram(d, { started = false, from = 'wake' } = {}) {
@@ -566,7 +606,7 @@ async function createAgentServer(cfg) {
         fs.mkdirSync(path.dirname(desiredFile), { recursive: true, mode: 0o700 })
         try { fs.chmodSync(path.dirname(desiredFile), 0o700) } catch {} // mode applies only to a new folder
         const tmp = `${desiredFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
-        fs.writeFileSync(tmp, JSON.stringify({ program: d.program, args: d.args, cwd: d.cwd || null, env: d.env || {}, continue: !!d.continue }), { mode: 0o600 })
+        fs.writeFileSync(tmp, JSON.stringify({ program: d.program, args: d.args, cwd: d.cwd || null, env: d.env || {}, continue: !!d.continue, mcp: d.mcp || [] }), { mode: 0o600 })
         fs.renameSync(tmp, desiredFile)
       }
     } catch (err) { console.error(`✗ Could not save the agent's program: ${err.message}`) }
@@ -1048,7 +1088,7 @@ async function createAgentServer(cfg) {
       case 'GET /api/status': {
         const exists = await sessionExists()
         const info = exists ? await paneInfo() : { program: null, running: false, lastActivity: null }
-        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status'] })
+        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config'] })
       }
 
       case 'POST /api/wake': {
@@ -1059,6 +1099,9 @@ async function createAgentServer(cfg) {
         if (!none && !command) throw new HttpError(400, 'Unknown program')
         let args, env
         try { args = wakeArgs(body.args); env = wakeEnv(body.env) } catch (err) { throw new HttpError(400, err.message) }
+        // The agent's MCP servers: names and URLs only, never a token (the token is the machine's own file)
+        const servers = body.mcp === undefined ? [] : mcp.checkMcpList(body.mcp)
+        if (typeof servers === 'string') throw new HttpError(400, `mcp: ${servers}`)
         if (body.continue !== undefined && typeof body.continue !== 'boolean') throw new HttpError(400, 'continue must be true or false')
         let cwd = null
         if (body.cwd !== undefined) {
@@ -1071,7 +1114,7 @@ async function createAgentServer(cfg) {
         try {
           const existed = await sessionExists()
           if (!existed) await tmux(['new-session', '-d', '-s', SESSION_NAME, '-c', cwd || cfg.workspace])
-          const want = command ? { program: command, args, cwd, env, continue: body.continue === true } : null
+          const want = command ? { program: command, args, cwd, env, continue: body.continue === true, mcp: servers } : null
           if (!command) { rememberProgram(null, { from: 'wake none' }); pullAfterWake(); return sendJson(res, 200, { started: !existed, program: 'none' }) }
           // Only a session that was there can run a program. A new one has only its shell, and for its first moments
           // tmux may not show the shell yet (it would look like a program, and the program would never start).
@@ -1655,4 +1698,4 @@ function createWrongTokenLimit({ max = 5, windowMs = 60_000, now = Date.now, log
   }
 }
 
-module.exports = { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName, createWrongTokenLimit, startLine, hasConversation, initializeTmuxSession, TERMINAL_REPORTS_RE }
+module.exports = { createAgentServer, configFromEnv, mcpStart, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName, createWrongTokenLimit, startLine, hasConversation, initializeTmuxSession, TERMINAL_REPORTS_RE }

@@ -75,6 +75,35 @@ function matchProgramName(program) {
   return null
 }
 
+// What a person reads in the pane when the program exits at once again and again (F157)
+const PROGRAM_TITLES = { claude: 'Claude', codex: 'Codex', aider: 'Aider', cursor: 'Cursor', gemini: 'Gemini', opencode: 'OpenCode', openclaw: 'OpenClaw', grok: 'Grok', pi: 'Pi', copilot: 'Copilot' }
+// F157: a program that exits is typed again after 5 s, 30 s, 2 min, then every 10 min; a run of 5 min resets it
+const RESTART_BACKOFF_MS = [5_000, 30_000, 120_000, 600_000]
+const RESTART_STEADY_MS = 300_000
+// A person who typed in the terminal this long before the program exited (or any time after) owns the shell
+const RESTART_QUIET_MS = 120_000
+const RESTART_TURN_MS = 10_000
+// Exits at the first look after a start, in a row, before the pane shows the plain line
+const QUICK_EXITS_BEFORE_LINE = 3
+// An exit seen this soon after the start counts as quick; a program that ran longer resets the count
+const QUICK_EXIT_MS = 10_000
+// While the program runs (or a person holds the shell), the pane is looked at this often, not only on the heartbeat
+const RESTART_LOOK_MS = 5_000
+// Who holds a restart turn: the pid alone could be a restarted process's predecessor (PID 1 in a container)
+const TURN_ID = `${process.pid}:${Date.now()}`
+// Input a terminal sends by itself, not a person: focus reports, device-attribute and cursor replies, mouse reports, OSC replies
+const TERMINAL_REPORTS_RE = /^(\x1b\[[IO]|\x1b\[[\d;?>]*[cRnMm]|\x1b\[<[\d;]*[Mm]|\x1b\][^\x07\x1b]*(\x07|\x1b\\))+$/ // no \x1b in an OSC body: one way to split, no catastrophic backtracking
+
+/**
+ * The line typed to start a program, for /api/wake and for every restart (F157): byte for byte the same.
+ * CI is unset so the program sees an interactive environment (the image sets CI=true for its build).
+ */
+function startLine({ program, args = [], cwd = null }, cd = true) {
+  return `${cd && cwd ? `cd ${shellQuote(cwd)} && ` : ''}${ENV_UNSET} ${[program, ...args.map(shellQuote)].join(' ')}`
+}
+// A control character in a typed word (a newline is Enter to tmux)
+const CONTROL_RE = /[\x00-\x1f\x7f]/
+
 /** Single-quote one word for a POSIX shell. */
 function shellQuote(s) {
   return `'${String(s).replace(/'/g, `'\\''`)}'`
@@ -237,6 +266,10 @@ const FORWARDED = ['x-forwarded-for', 'forwarded', 'x-real-ip']
  * AGENT_TOKEN_FILE is how the Claude Code hook in a Docker agent reads its token (fresh after a rotation).
  */
 const PANE_SECRET_NAMES = ['AGENT_TOKEN', 'AIMAESTRO_HOST_TOKEN', 'AMP_API_KEY']
+// A pane shell started by an older agent server may still hold them: every start line drops them (and CI)
+const UNSET_LINE = `unset CI ${PANE_SECRET_NAMES.join(' ')}`
+// The same for a start line, in any login shell (fish has no unset): env runs the program without them
+const ENV_UNSET = `env ${['CI', ...PANE_SECRET_NAMES].map(n => `-u ${n}`).join(' ')}`
 
 /** The environment for tmux and the pane: this process's, without PANE_SECRET_NAMES */
 function paneEnv(env = process.env) {
@@ -340,6 +373,169 @@ async function createAgentServer(cfg) {
     const run = paneQueue.then(fn, fn)
     paneQueue = run.catch(() => {})
     return run
+  }
+
+  // ── The program the agent should run, started again when the pane is back at its shell (F157) ──
+  const backoff = cfg.restartBackoffMs || RESTART_BACKOFF_MS
+  const steadyMs = cfg.restartSteadyMs || RESTART_STEADY_MS
+  const quietMs = cfg.restartQuietMs ?? RESTART_QUIET_MS
+  const quickExitMs = cfg.quickExitMs ?? QUICK_EXIT_MS
+  const lookMs = cfg.restartLookMs || RESTART_LOOK_MS
+  // Only program, args and cwd: never an environment variable or a secret
+  const desiredFile = path.join(cfg.home || os.homedir(), '.aimaestro', 'agent-program.json')
+  let desired = (() => {
+    try {
+      const d = JSON.parse(fs.readFileSync(desiredFile, 'utf8'))
+      const program = matchProgramName(d.program)
+      const args = Array.isArray(d.args) && d.args.every((a) => typeof a === 'string' && !CONTROL_RE.test(a)) ? d.args : null
+      // A folder that is gone would make every start fail as a quick exit: start in the home folder instead
+      const cwd = typeof d.cwd === 'string' && path.isAbsolute(d.cwd) && !CONTROL_RE.test(d.cwd) && fs.statSync(d.cwd, { throwIfNoEntry: false })?.isDirectory() ? d.cwd : null
+      return program && args ? { program, args, cwd } : null
+    } catch { return null }
+  })()
+  let starts = 0          // starts since the program last ran for steadyMs
+  let quickExits = 0      // starts in a row that were gone at the first look
+  let startedAt = 0       // performance.now() of the last start
+  let justStarted = false // the next look is the first one after a start
+  let dueAt = 0           // when the bare shell gets the program again; 0: not decided
+  let waking = 0          // /api/wake in progress: the watcher keeps out
+  let typedAt = -Infinity // performance.now() of a person's last keystroke in a terminal of this server
+  let exitSeenAt = 0      // when the watcher first saw the bare shell
+  let heldByPerson = false // a person typed around the exit: the shell is theirs until the next wake
+  let watchTimer = null
+  // pids of this server's own tmux clients (its node-pty `tmux attach` processes): any other client is a person
+  const ownClientPids = new Set()
+  async function otherClientAttached() {
+    try {
+      const out = await tmux(['list-clients', '-t', `=${SESSION_NAME}`, '-F', '#{client_pid}'])
+      return out.split('\n').some((pid) => pid.trim() && !ownClientPids.has(Number(pid)))
+    } catch { return null } // unknown: the caller decides nothing on this look
+  }
+
+  /**
+   * A turn to type the program, across processes: a file that stays for RESTART_TURN_MS after the start, so another
+   * agent server does not type it again while the new program is still starting (its pane may show the shell).
+   */
+  const turnFile = `${desiredFile}.turn`
+  function takeRestartTurn() {
+    for (let i = 0; i < 2; i++) {
+      try { fs.writeFileSync(turnFile, TURN_ID, { flag: 'wx', mode: 0o600 }); return true } catch { /* taken */ }
+      let owner = null
+      try { owner = fs.readFileSync(turnFile, 'utf8') } catch { /* gone */ }
+      const seen = fs.statSync(turnFile, { throwIfNoEntry: false })
+      if (owner !== TURN_ID && seen && Date.now() - seen.mtimeMs < RESTART_TURN_MS) return false
+      if (!seen) continue
+      // An old turn (or ours): move it aside under a unique name, so of two processes only one takes it over
+      const aside = `${turnFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.old`
+      try { fs.renameSync(turnFile, aside) } catch { continue /* another process moved it first */ }
+      const moved = fs.statSync(aside, { throwIfNoEntry: false })
+      if (moved && moved.ino !== seen.ino) { // the other process's fresh turn, written in between: put it back
+        try { fs.linkSync(aside, turnFile) } catch { /* a newer one is there */ }
+        fs.rmSync(aside, { force: true })
+        return false
+      }
+      fs.rmSync(aside, { force: true })
+    }
+    return false
+  }
+  /** The wake types the program itself: its turn, whoever held one, so no watcher types it again meanwhile. */
+  function claimRestartTurn() {
+    const tmp = `${turnFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+    try { fs.mkdirSync(path.dirname(turnFile), { recursive: true, mode: 0o700 }); fs.writeFileSync(tmp, TURN_ID, { mode: 0o600 }); fs.renameSync(tmp, turnFile) } catch { fs.rmSync(tmp, { force: true }) }
+  }
+
+  function lookAgainIn(ms) {
+    clearTimeout(watchTimer)
+    watchTimer = setTimeout(() => { watchTimer = null; superviseProgram().catch((err) => console.error(`✗ Program watch: ${err.message}`)) }, ms)
+    if (watchTimer.unref) watchTimer.unref()
+  }
+  // Bumped by every wake, hibernate and start-up decision: a look that began before one changes nothing
+  let generation = 0
+
+  /** Remember (and save) the program a wake or the start-up typed; null forgets it (hibernate, wake 'none'). */
+  function rememberProgram(d, { started = false } = {}) {
+    desired = d
+    starts = 0; quickExits = 0; dueAt = 0; justStarted = started; startedAt = performance.now(); heldByPerson = false
+    generation++
+    clearTimeout(watchTimer); watchTimer = null
+    if (d) lookAgainIn(started ? backoff[0] : lookMs)
+    try {
+      if (!d) fs.rmSync(desiredFile, { force: true })
+      else {
+        fs.mkdirSync(path.dirname(desiredFile), { recursive: true, mode: 0o700 })
+        try { fs.chmodSync(path.dirname(desiredFile), 0o700) } catch {} // mode applies only to a new folder
+        const tmp = `${desiredFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+        fs.writeFileSync(tmp, JSON.stringify({ program: d.program, args: d.args, cwd: d.cwd || null }), { mode: 0o600 })
+        fs.renameSync(tmp, desiredFile)
+      }
+    } catch (err) { console.error(`✗ Could not save the agent's program: ${err.message}`) }
+  }
+
+  /**
+   * One look at the pane, on the heartbeat's tick and on its own timer while a restart is due. A bare shell with a
+   * desired program gets the program again after the back-off; a pane that runs a program is never typed into.
+   */
+  let supervising = null
+  function superviseProgram(now = performance.now()) {
+    // One look at a time: the heartbeat's and the timer's must not both type the program
+    if (!supervising) {
+      supervising = lookAtProgram(now).finally(() => {
+        supervising = null
+        // This look set no timer of its own: look again soon, so an exit is not left at a bare shell for a heartbeat
+        if (desired && !watchTimer) lookAgainIn(lookMs)
+      })
+    }
+    return supervising
+  }
+  async function lookAtProgram(now) {
+    const g = generation
+    const stale = () => g !== generation // a wake or hibernate came while this look waited
+    if (!desired || waking || !(await sessionExists()) || stale()) return
+    const info = await paneInfo()
+    if (stale() || !info.program) return // unreadable: no decision
+    if (info.running) {
+      heldByPerson = false // started again (by the person, say): a later exit is watched as usual
+      if (justStarted) quickExits = 0
+      justStarted = false
+      dueAt = 0
+      if (now - startedAt >= steadyMs) starts = 0
+      return
+    }
+    if (heldByPerson) return
+    if (!dueAt) {
+      // A person who quit the program, or is typing at the shell (in this server's terminal, or in a tmux client of
+      // their own: ssh + tmux attach), is never typed over: their half-typed line and the start line would run as one command.
+      const person = now - typedAt < quietMs || await otherClientAttached()
+      if (stale() || person === null) return // unknown: the next look asks again
+      if (person) { heldByPerson = true; justStarted = false; return }
+      exitSeenAt = now
+      quickExits = justStarted && now - startedAt < quickExitMs ? quickExits + 1 : 0
+      justStarted = false
+      dueAt = now + backoff[Math.min(starts, backoff.length - 1)]
+      if (quickExits === QUICK_EXITS_BEFORE_LINE) { // once: later quick exits keep it on screen, not print it again
+        const line = `${PROGRAM_TITLES[desired.program] || desired.program} is not connected for this agent. The owner connects it in Settings.`
+        await withPaneLock(async () => {
+          if (!stale() && !waking && desired && typedAt < exitSeenAt && !(await paneInfo()).running && (await otherClientAttached()) === false) await sendText(`clear; printf '%s\\n' ${shellQuote(line)}`)
+        })
+        if (stale()) return
+      }
+    }
+    if (now < dueAt) return lookAgainIn(dueAt - now)
+    const typed = await withPaneLock(async () => {
+      const d = desired
+      if (stale() || waking || !d || (await paneInfo()).running || stale()) return false
+      const person = typedAt > exitSeenAt || await otherClientAttached()
+      if (stale() || person === null) return false // unknown: still due, the next look asks again
+      if (person) { heldByPerson = true; dueAt = 0; return false } // a person came during the back-off
+      // Two agent servers live for a moment during a restart (a token rotation): only one types
+      if (!takeRestartTurn()) return false
+      dueAt = 0
+      await sendText(startLine(d))
+      return true
+    })
+    if (!typed || stale()) return
+    starts++; justStarted = true; startedAt = performance.now()
+    lookAgainIn(backoff[0])
   }
 
   // ── Transcripts ──
@@ -719,30 +915,43 @@ async function createAgentServer(cfg) {
         const command = none ? null : matchProgramName(name)
         if (!none && !command) throw new HttpError(400, 'Unknown program')
         const args = body.args === undefined ? [] : body.args
-        if (!Array.isArray(args) || args.some((a) => typeof a !== 'string' || /[\x00-\x1f\x7f]/.test(a))) {
+        if (!Array.isArray(args) || args.some((a) => typeof a !== 'string' || CONTROL_RE.test(a))) {
           throw new HttpError(400, 'args must be an array of single-line strings')
         }
         let cwd = null
         if (body.cwd !== undefined) {
-          if (typeof body.cwd !== 'string' || !path.isAbsolute(body.cwd)) throw new HttpError(400, 'cwd must be an absolute path')
+          if (typeof body.cwd !== 'string' || !path.isAbsolute(body.cwd) || CONTROL_RE.test(body.cwd)) throw new HttpError(400, 'cwd must be an absolute path on one line')
           const st = await fsp.stat(body.cwd).catch(() => null)
           if (!st || !st.isDirectory()) throw new HttpError(400, 'cwd is not a directory')
           cwd = body.cwd
         }
-        const existed = await sessionExists()
-        if (!existed) await tmux(['new-session', '-d', '-s', SESSION_NAME, '-c', cwd || cfg.workspace])
-        if (!command) return sendJson(res, 200, { started: !existed, program: 'none' })
-        // Only a session that was there can run a program. A new one has only its shell, and for its first moments
-        // tmux may not show the shell yet (it would look like a program, and the program would never start).
-        if (existed && (await paneInfo()).running) return sendJson(res, 200, { started: false, program: command, reason: 'A program is already running' })
-        // CI is unset so the program sees an interactive environment (the image sets CI=true for its build).
-        const cd = existed && cwd ? `cd ${shellQuote(cwd)} && ` : ''
-        await withPaneLock(() => sendText(`${cd}unset CI && ${[command, ...args.map(shellQuote)].join(' ')}`))
-        lastProgram = command
-        return sendJson(res, 200, { started: true, program: command })
+        waking++
+        try {
+          const existed = await sessionExists()
+          if (!existed) await tmux(['new-session', '-d', '-s', SESSION_NAME, '-c', cwd || cfg.workspace])
+          const want = command ? { program: command, args, cwd } : null
+          if (!command) { rememberProgram(null); return sendJson(res, 200, { started: !existed, program: 'none' }) }
+          // Only a session that was there can run a program. A new one has only its shell, and for its first moments
+          // tmux may not show the shell yet (it would look like a program, and the program would never start).
+          // Read inside the pane lock: the watcher may be typing a restart this very moment
+          const typed = await withPaneLock(async () => {
+            if (existed && (await paneInfo()).running) return false
+            claimRestartTurn()
+            await sendText(startLine(want, existed))
+            return true
+          })
+          if (!typed) {
+            rememberProgram(want)
+            return sendJson(res, 200, { started: false, program: command, reason: 'A program is already running' })
+          }
+          lastProgram = command
+          rememberProgram(want, { started: true })
+          return sendJson(res, 200, { started: true, program: command })
+        } finally { waking-- }
       }
 
       case 'POST /api/hibernate': {
+        rememberProgram(null)
         if (!(await sessionExists())) return sendJson(res, 200, { stopped: false })
         for (const s of sessions.values()) s.viewers.forEach((c) => c.close(1000, 'Hibernated'))
         await tmux(['kill-session', '-t', `=${SESSION_NAME}`])
@@ -848,6 +1057,8 @@ async function createAgentServer(cfg) {
         ptyProcess = pty.spawn('tmux', [...SOCKET, 'attach-session', '-t', `=${sessionKey}`], {
           name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: paneEnv(),
         })
+        const ownPid = ptyProcess.pid
+        ownClientPids.add(ownPid)
         // viewers: every open socket; clients: those that have their history and get the live output
         session = { pty: ptyProcess, viewers: new Set([ws]), clients: new Set() }
         sessions.set(sessionKey, session)
@@ -862,6 +1073,7 @@ async function createAgentServer(cfg) {
 
         ptyProcess.onExit(({ exitCode, signal }) => {
           console.log(`\n[${new Date().toISOString()}] PTY exited (code ${exitCode}, signal ${signal})`)
+          ownClientPids.delete(ownPid)
           session.viewers.forEach((client) => { if (client.readyState === 1) client.close(1000, 'PTY exited') })
           if (sessions.get(sessionKey) === session) sessions.delete(sessionKey)
         })
@@ -899,11 +1111,13 @@ async function createAgentServer(cfg) {
         name: 'xterm-256color', cols, rows, cwd: cfg.workspace, env: paneEnv(),
       })
       ownPty = ptyProcess
+      const ownPid = ptyProcess.pid
+      ownClientPids.add(ownPid)
       console.log(`  → Own PTY (noResize) at ${cols}x${rows}`)
       ws.send(JSON.stringify({ type: 'fixed-size', cols, rows }))
       let live = false
       ptyProcess.onData((data) => { if (live && ws.readyState === 1) ws.send(data) })
-      ptyProcess.onExit(() => { if (ws.readyState === 1) ws.close(1000, 'PTY exited') })
+      ptyProcess.onExit(() => { ownClientPids.delete(ownPid); if (ws.readyState === 1) ws.close(1000, 'PTY exited') })
       // A poll every 2 s, not a tmux hook (global server state). At exactly the window's size it never changes the window.
       let current = { cols, rows }, busy = false
       follow = setInterval(async () => {
@@ -941,6 +1155,7 @@ async function createAgentServer(cfg) {
       try { data = JSON.parse(message.toString()) } catch { data = undefined }
       if (data && typeof data === 'object') {
         if (data.type === 'input' && typeof data.data === 'string') {
+          if (!TERMINAL_REPORTS_RE.test(data.data)) typedAt = performance.now() // a person at the terminal (F157 never types over them)
           if (ptyProcess) ptyProcess.write(data.data)
           else pendingInput.push(data.data)
         } else if (data.type === 'resize') {
@@ -957,6 +1172,7 @@ async function createAgentServer(cfg) {
       }
       // Not JSON: raw terminal input.
       const msgStr = message.toString()
+      if (!TERMINAL_REPORTS_RE.test(msgStr)) typedAt = performance.now()
       if (!ptyProcess) { pendingInput.push(msgStr); return }
       ptyProcess.write(msgStr)
     })
@@ -1000,6 +1216,9 @@ async function createAgentServer(cfg) {
   }
 
   function close() {
+    desired = null // in memory only (the file stays): a look still in flight schedules no other
+    generation++
+    clearTimeout(watchTimer); watchTimer = null
     sessions.forEach((s) => {
       s.viewers.forEach((c) => c.close(1000, 'Server shutting down'))
       try { s.pty.kill() } catch { /* already gone */ }
@@ -1009,7 +1228,7 @@ async function createAgentServer(cfg) {
     return new Promise((resolve) => httpServer.close(() => resolve()))
   }
 
-  return { httpServer, listen, close, pullMessages, formatNotification, statusReport }
+  return { httpServer, listen, close, pullMessages, formatNotification, statusReport, superviseProgram, rememberProgram }
 }
 
 // ── AMP identity from the machine driver ────────────────────────────────────
@@ -1115,7 +1334,7 @@ async function configureGit() {
   }
 }
 
-async function initializeTmuxSession(cfg) {
+async function initializeTmuxSession(cfg, server) {
   const tmux = (args) => run('tmux', [...tmuxSocketArgs(cfg.tmuxSocket), ...args], { env: paneEnv() })
   try {
     await tmux(['has-session', '-t', `=${cfg.sessionName}`])
@@ -1125,12 +1344,21 @@ async function initializeTmuxSession(cfg) {
   try {
     await tmux(['new-session', '-d', '-s', cfg.sessionName, '-c', cfg.workspace])
     console.log(`✓ Created tmux session: ${cfg.sessionName}`)
-    // Prepend `unset CI` so the AI tool sees an interactive environment: the Dockerfile sets CI=true for its build,
-    // and gemini-cli and Claude Code both degrade when they see it.
+    // A new session: a program saved for the old one is not started in it (F157); AI_TOOL below may name one again
+    if (server) server.rememberProgram(null)
+    // Prepend the unset (UNSET_LINE) so the AI tool sees an interactive environment: the Dockerfile sets CI=true for
+    // its build, and gemini-cli and Claude Code both degrade when they see it; and no agent-server token reaches it.
     if (cfg.aiTool) {
-      await tmux(sendLiteralArgv(cfg.sessionName, `unset CI && ${cfg.aiTool}`))
+      // Plain words whose first is a known program's own name: typed with the wake's line and watched (F157).
+      // Anything else (a path, quotes, shell syntax) is typed as it is and not watched.
+      const words = cfg.aiTool.trim().split(/\s+/)
+      const program = /^[\w./=:@,+-]+$/.test(words.join('')) && matchProgramName(words[0]) === words[0] ? words[0] : null
+      const want = program ? { program, args: words.slice(1), cwd: null } : null
+      const line = want ? startLine(want) : `${UNSET_LINE} && ${cfg.aiTool}`
+      await tmux(sendLiteralArgv(cfg.sessionName, line))
       await tmux(['send-keys', '-t', cfg.sessionName, 'Enter'])
       console.log(`✓ Started ${cfg.aiTool} in session (with CI unset)`)
+      if (want && server) server.rememberProgram(want, { started: true })
     }
   } catch (err) {
     console.error(`✗ Failed to create tmux session:`, err.message)
@@ -1175,6 +1403,7 @@ function startHeartbeat(cfg, server) {
   }
   const beat = async () => {
     await heartbeat()
+    if (server.superviseProgram) await server.superviseProgram().catch((err) => console.error(`✗ Program watch: ${err.message}`))
     try {
       const r = await server.pullMessages()
       if (r.written) console.log(`✓ AMP: ${r.written} message(s) delivered to the inbox`)
@@ -1195,7 +1424,7 @@ async function main() {
   const addr = await server.listen()
   console.log(`✓ Agent server listening on ${addr.address}:${addr.port} (${cfg.token ? 'token required off loopback' : 'loopback only'})`)
   await configureGit()
-  await initializeTmuxSession(cfg)
+  await initializeTmuxSession(cfg, server)
   try {
     const r = installAmpIdentity(cfg)
     console.log(r.installed ? `✓ AMP identity installed for ${r.address}` : `ℹ AMP identity: ${r.reason}`)
@@ -1251,4 +1480,4 @@ function createWrongTokenLimit({ max = 5, windowMs = 60_000, now = Date.now, log
   }
 }
 
-module.exports = { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName, createWrongTokenLimit }
+module.exports = { createAgentServer, configFromEnv, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName, createWrongTokenLimit, startLine, initializeTmuxSession, TERMINAL_REPORTS_RE }

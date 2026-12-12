@@ -72,7 +72,7 @@ import { persistSession, loadPersistedSessions, unpersistSession } from '@/lib/s
 import { parseNameForDisplay, isCallSession, cannotBeStarted } from '@/types/agent'
 import { initAgentAMPHome, getAgentAMPDir } from '@/lib/amp-inbox-writer'
 import { sessionActivity, agentActivity, terminalSessions, hookStatus as hookStatusMap, partStatus, remoteStates, remoteStateOf, observedExpired, peerActivity, peerSessions, broadcastStatusUpdate, broadcastChatEvent, type RemoteState } from '@/services/shared-state'
-import { observedPermissionVerdict, OBSERVED_GRACE_MS } from '@/lib/observed-permission.mjs'
+import { observedPermissionVerdict, transcriptToolPending, OBSERVED_GRACE_MS } from '@/lib/observed-permission.mjs'
 import { capturePaneSync } from '@/lib/tmux-runtime.mjs'
 import { HOOK_STATUS_TTL_MS } from '@/lib/session-idle'
 import { isSessionIdle, IDLE_THRESHOLD_MS } from '@/lib/session-idle'
@@ -338,6 +338,20 @@ function withObservedExpiry<T extends { status: string; at: number; observed?: b
   return { ...hookState, status: expired.status, notificationType: undefined }
 }
 
+/** The last `bytes` of a file, or '' when it cannot be read. */
+function readFileTail(file: string, bytes: number): string {
+  try {
+    const fd = fs.openSync(file, 'r')
+    try {
+      const size = fs.fstatSync(fd).size
+      const len = Math.min(size, bytes)
+      const buf = Buffer.alloc(len)
+      fs.readSync(fd, buf, 0, len, size - len)
+      return buf.toString('utf8')
+    } finally { fs.closeSync(fd) }
+  } catch { return '' }
+}
+
 const OBSERVED_RECHECK_MS = 1500
 const OBSERVED_MAX_CAPTURES_PER_SWEEP = 3
 const observedCheckedAt = new Map<string, number>()
@@ -351,7 +365,7 @@ const observedCheckedAt = new Map<string, number>()
  */
 export function sweepObservedPermissions(now: number = Date.now()): number {
   let expired = 0
-  const due: Array<{ sessionName: string; agentId: string; at: number }> = []
+  const due: Array<{ sessionName: string; agentId: string; at: number; transcriptPath?: string }> = []
   hookStatusMap.forEach((reported, sessionName) => {
     if (reported.status !== 'permission_request' || now - reported.at < OBSERVED_GRACE_MS) return
     if (now - (observedCheckedAt.get(sessionName) || 0) < OBSERVED_RECHECK_MS) return
@@ -361,13 +375,13 @@ export function sweepObservedPermissions(now: number = Date.now()): number {
     const hookState = getHookState(workingDir, HOOK_STATUS_TTL_MS, WAITING_STATE_TTL_MS)
     if (!hookState || hookState.status !== 'permission_request' || !hookState.observed) return
     if (observedExpired.get(sessionName)?.at === hookState.at) return
-    due.push({ sessionName, agentId: agent.id, at: hookState.at })
+    due.push({ sessionName, agentId: agent.id, at: hookState.at, transcriptPath: hookState.transcriptPath })
   })
 
   // The capture is synchronous (up to 2 s on a slow tmux), so one tick captures at most a few panes,
   // least recently checked first so every pending session still gets its turn.
   due.sort((a, b) => (observedCheckedAt.get(a.sessionName) || 0) - (observedCheckedAt.get(b.sessionName) || 0))
-  for (const { sessionName, agentId, at } of due.slice(0, OBSERVED_MAX_CAPTURES_PER_SWEEP)) {
+  for (const { sessionName, agentId, at, transcriptPath } of due.slice(0, OBSERVED_MAX_CAPTURES_PER_SWEEP)) {
     observedCheckedAt.set(sessionName, now)
     let pane = ''
     try {
@@ -375,7 +389,7 @@ export function sweepObservedPermissions(now: number = Date.now()): number {
     } catch {
       continue // no pane to look at (another host's agent, session gone): nothing proves it is over
     }
-    const verdict = observedPermissionVerdict({ ageMs: now - at, paneText: pane })
+    const verdict = observedPermissionVerdict({ ageMs: now - at, paneText: pane, toolPending: transcriptPath ? transcriptToolPending(readFileTail(transcriptPath, 256 * 1024)) : false })
     if (verdict === 'keep') continue
 
     observedExpired.set(sessionName, { at, status: verdict })

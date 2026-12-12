@@ -18,7 +18,7 @@ import { cerebellumOf } from './lib/agent-brain.mjs'
 import { resolveBindHost } from './lib/bind-host.mjs'
 import { compressJson } from './lib/json-compression.mjs'
 // Grok Build / Codex keep approval prompts in the terminal only; parse them from the pane.
-import { approvalKindForProgram, needsPaneApprovalCard, cardWithPaneMenu } from './lib/pane-approval.mjs'
+import { approvalKindForProgram, chatCardForState } from './lib/pane-approval.mjs'
 import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
 import { protocolFrame, chatFrameFailure, addChatClient, sweepChatClients, endTerminal, readWhenReady } from './lib/term-socket.mjs'
@@ -290,7 +290,11 @@ async function getChatHistory(sessionName, agentId) {
     } else if (sessionState?._lastPermission) {
       sessionState._lastPermission = null
     }
-  } else if (hookState?.status !== 'permission_request') {
+  } else if (hookState?.status === 'permission_request') {
+    // Claude Code: the hook's report has no options. Without this a chat that reconnects during a
+    // pending question (a tab switch to the terminal) showed its text with no buttons.
+    hookState = chatCardFromHookState(sessionName, hookState, program, approvalKind)
+  } else {
     const sessionState = terminalSessions.get(sessionName)
     if (sessionState?._lastPermission) {
       if (isAgentAtPermissionPrompt(sessionName)) {
@@ -495,6 +499,15 @@ function detectPermissionFromPane(sessionName, program) {
  * Extracted so it can be called from the file watcher AND from broadcastJsonlUpdates
  * (on tool_use messages that precede permission prompts).
  */
+/** chatCardForState (lib/pane-approval.mjs) with this server's sweep verdicts and pane reader. */
+function chatCardFromHookState(sessionName, state, program, approvalKind = approvalKindForProgram(program)) {
+  return chatCardForState(state, {
+    approvalKind,
+    expiredAt: observedExpired.get(sessionName)?.at,
+    readPane: () => detectPermissionFromPane(sessionName, program),
+  })
+}
+
 function broadcastHookState(sessionName, sessionState) {
   if (!sessionState.chatClients || sessionState.chatClients.size === 0) return
 
@@ -543,14 +556,7 @@ function broadcastHookState(sessionName, sessionState) {
   // An observed request the terminal showed to be over (Esc, "No") is no card at all; the activity feed
   // already reports what the agent is doing now (sweepObservedPermissions). Any other state is
   // untouched, and the pane is still consulted when the hook has nothing to show.
-  const observedOver = !!(state?.observed && state.status === 'permission_request' &&
-    observedExpired.get(sessionName)?.at === new Date(state.updatedAt).getTime())
-  if (observedOver) {
-    state = null
-  } else if (needsPaneApprovalCard(state, grokKind)) {
-    const fromPane = detectPermissionFromPane(sessionName, sessionState._program)
-    if (fromPane) state = cardWithPaneMenu(state, fromPane)
-  }
+  state = chatCardFromHookState(sessionName, state, sessionState._program, grokKind)
   // The hook state that an assistant message already cleared is stale unless the pane still shows the menu
   if (state?.status === 'permission_request' && hookJson && hookJson === sessionState._clearedHookJson) {
     if (isAgentAtPermissionPrompt(sessionName, sessionState._program)) {
@@ -1005,6 +1011,8 @@ async function runChatFrame(ws, sessionName, sessionState, parsed) {
       const history = await getChatHistory(sessionName, parsed.agentId)
       if (ws.readyState === 1) {
         ws.send(JSON.stringify({ type: 'chat:history', data: history }))
+        // The live card is deduplicated per session, not per client: forget it so the next push reaches this one too
+        sessionState._lastHookState = null
       }
     } catch (err) {
       if (ws.readyState === 1) {

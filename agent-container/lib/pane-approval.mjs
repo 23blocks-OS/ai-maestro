@@ -301,3 +301,19 @@ export function cardWithPaneMenu(hookState, paneCard) {
     description: hookState.description || paneCard.description,
   }
 }
+
+/**
+ * The chat card for a hook state, one answer for the live push and for the history a (re)connecting chat
+ * gets: an observed request the terminal showed to be over (expiredAt, from sweepObservedPermissions) is
+ * no card; an option-less one (Claude Code's observe-only report, Grok) takes its options from the pane.
+ * readPane is called only when the pane is needed.
+ */
+export function chatCardForState(state, { approvalKind = null, expiredAt, readPane }) {
+  if (state?.observed && state.status === 'permission_request' && expiredAt != null &&
+      expiredAt === new Date(state.updatedAt).getTime()) return null
+  if (needsPaneApprovalCard(state, approvalKind)) {
+    const fromPane = readPane()
+    if (fromPane) return cardWithPaneMenu(state, fromPane)
+  }
+  return state
+}

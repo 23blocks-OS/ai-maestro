@@ -55,6 +55,7 @@ export interface AgentExportManifest {
       sealed: boolean          // amp/sealed.json is there (a transfer); a plain export never has it
     }
     hasSchedule?: boolean      // schedule.json
+    hostSchedules?: number     // host-schedules.json: its entries in the host-wide schedules.json
     transcriptsFrom?: string   // transcripts/ came from ~/.claude/projects/<encoding of this folder>
     workingFolder?: string     // workdir.tar holds this folder's files
   }
@@ -132,6 +133,7 @@ export interface AgentImportResult {
     registrationsImported?: number // Number of provider registrations imported
     workingFolderImported?: boolean // workdir.tar was unpacked into the working folder (v1.3.0)
     transcriptsImported?: boolean   // Claude Code transcripts were copied (v1.3.0)
+    schedulesImported?: number      // entries of host-schedules.json added to this host's schedules.json
   }
   // Details about repository handling
   repositoryResults?: RepositoryImportResult[]

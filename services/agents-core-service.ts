@@ -1614,6 +1614,19 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
 // DELETE /api/agents/[id] -- delete agent (soft or hard)
 // ---------------------------------------------------------------------------
 
+/**
+ * Stop and unload an agent's in-memory Agent (lib/agent.ts: its subconscious and database) once it is gone from
+ * this host: deleted or moved. Loaded lazily: lib/agent opens CozoDB.
+ */
+export async function unloadAgent(id: string): Promise<void> {
+  try {
+    const { agentRegistry } = await import('@/lib/agent')
+    await agentRegistry.shutdownAgent(id)
+  } catch (err) {
+    console.warn(`[Agent] ${id} could not be unloaded: ${(err as Error).message}`)
+  }
+}
+
 export async function deleteAgentById(id: string, hard: boolean, caller?: PolicyParty): Promise<ServiceResult<{ success: boolean; hard: boolean }>> {
   try {
     const agent = getAgent(id, true) // include deleted to distinguish 404 vs 410
@@ -1679,6 +1692,7 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
     if (!success) {
       return notFound('Agent', id)
     }
+    await unloadAgent(id)
 
     return { data: { success: true, hard }, status: 200 }
   } catch (error) {

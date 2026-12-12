@@ -21,6 +21,12 @@ import { getAgent } from '@/lib/agent-registry'
 import { Readable } from 'stream'
 import { exportAgentZip, importAgent, importAgentFromStream, parseImportOptions, removeExport, transferAgent } from '@/services/agents-transfer-service'
 import { issueSealKey, takeSealKey, seal, openSealed, proveKeyInstalled, SEAL_KEY_TTL_MS } from '@/lib/transfer-seal'
+import { registerAgent } from '@/services/amp-service'
+import { makeRegisterProof } from '@/lib/amp-register-proof'
+import { createSchedule, listSchedulesByAgent } from '@/lib/schedule-registry'
+import { setRuntime } from '@/lib/agent-runtime'
+import { createPrivateKey } from 'crypto'
+import { agentRegistry, AgentSubconscious } from '@/lib/agent'
 
 const ID = '22222222-2222-4222-8222-222222222222'
 const OLD_CWD = '/Users/acme-source/proj' // not on this host: the import maps it to <home>/proj
@@ -78,7 +84,10 @@ function zipEntries(zip: Buffer): Promise<Map<string, Buffer>> {
   }))
 }
 
-beforeEach(() => sourceHost())
+// No real tmux: the sessions a move sees running
+const liveSessions = new Set<string>()
+setRuntime({ sessionExists: async (name: string) => liveSessions.has(name) } as any)
+beforeEach(() => { liveSessions.clear(); sourceHost() })
 afterEach(() => {
   vi.unstubAllGlobals()
   expect(fs.readdirSync(path.join(home, 'tmp'))).toEqual([]) // no key left in a temp folder
@@ -375,6 +384,124 @@ describe('a transfer package', () => {
       fs.rmSync(planted, { force: true })
     }
     expect(fs.readFileSync(victim, 'utf8')).toBe('mine')
+  })
+})
+
+describe('transfer follow-ups', () => {
+  /** A move through transferAgent, the target answering with a real proof (or none) */
+  function stubTarget(proof: boolean) {
+    let keyId = ''
+    const f = vi.fn(async (url: string) => {
+      if (String(url).endsWith('/seal-key')) { const k = issueSealKey(); keyId = k.keyId; return { ok: true, json: async () => k } }
+      return { ok: true, json: async () => ({ success: true, stats: { keysImported: true }, identityProof: proof ? proveKeyInstalled(keys.privateKey, keyId, ID) : undefined }) }
+    })
+    vi.stubGlobal('fetch', f)
+    return f
+  }
+
+  it('after a move, a registration from outside the agent\'s session is asked for a proof of key, and the proof works', async () => {
+    const zip = await exported({ sealTo: issueSealKey() })
+    wipeHost()
+    expect((await imported(zip)).data.stats.keysImported).toBe(true)
+    const anon = { kind: 'anonymous', mode: 'session', local: true } as const
+    const body = { tenant: 'acme', name: 'acme-bot', public_key: keys.publicKey, key_algorithm: 'Ed25519' as const }
+    const asked = await registerAgent(body, null, anon)
+    expect(asked.status).toBe(401) // was 409 name_taken: only its own session could register it
+    const d = (asked.data as any).details
+    expect((asked.data as any).error).toBe('proof_required')
+    const proof = makeRegisterProof(createPrivateKey(keys.privateKey), d, String(Math.floor(Date.now() / 1000)))
+    const ok = await registerAgent({ ...body, proof }, null, anon)
+    expect(ok.status).toBe(201)
+    expect((ok.data as any).agent_id).toBe(ID)
+    // the moved key is kept: another key for the name stays refused
+    const other = generateKeyPairSync('ed25519', { publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } })
+    expect((await registerAgent({ ...body, public_key: other.publicKey }, null, anon)).data).toMatchObject({ error: 'name_taken' })
+    // not marked as an external AMP agent (that changes how messages reach it)
+    expect(getAgent(ID)!.metadata?.amp?.registeredVia).toBe('transfer')
+  })
+
+  it.runIf(process.platform === 'darwin')('the working folder carries no macOS ._ AppleDouble files', async () => {
+    const work = path.join(home, 'work')
+    sourceHost(work)
+    write(path.join(work, 'a.txt'), 'x')
+    execFileSync('xattr', ['-w', 'com.acme.test', 'v', path.join(work, 'a.txt')])
+    const entries = await zipEntries(await exported({ sealTo: issueSealKey(), workingFolder: true }))
+    const tar = entries.get('workdir.tar')!
+    expect(tar.includes('./a.txt')).toBe(true)
+    expect(tar.includes('._a.txt')).toBe(false)
+  })
+
+  it('carries the host-wide schedules: added for the same agent, left out for a copy, removed from the source on a move', async () => {
+    createSchedule({ agentId: ID, name: 'nightly report', cronExpression: '0 3 * * *', prompt: 'write the report' }, 'acme-bot')
+    const zip = await exported({ sealTo: issueSealKey() })
+    wipeHost()
+    const r = await imported(zip)
+    expect(r.data.stats.schedulesImported).toBe(1)
+    const [s] = listSchedulesByAgent(ID)
+    expect(s).toMatchObject({ name: 'nightly report', prompt: 'write the report', agentName: 'acme-bot', enabled: true })
+    expect(s.nextRunAt).toBeTruthy()
+
+    sourceHost()
+    createSchedule({ agentId: ID, name: 'nightly report', cronExpression: '0 3 * * *', prompt: 'write the report' }, 'acme-bot')
+    const copy = await exported()
+    wipeHost()
+    const c = await imported(copy, { newId: true, skipKeys: true, newName: 'acme-copy' })
+    expect(c.status).toBe(200)
+    expect(listSchedulesByAgent(c.data.agent.id)).toEqual([])
+    expect(c.data.warnings.join()).toContain('schedule(s) were not copied')
+
+    for (const proof of [false, true]) {
+      sourceHost()
+      createSchedule({ agentId: ID, name: 'nightly report', cronExpression: '0 3 * * *', prompt: 'write the report' }, 'acme-bot')
+      stubTarget(proof)
+      expect((await transferAgent(ID, { targetHostId: 'peer', mode: 'move' } as any)).status).toBe(200)
+      expect(listSchedulesByAgent(ID)).toHaveLength(proof ? 0 : 1) // without the proof the agent stays, and so do they
+    }
+  })
+
+  it('a confirmed move unloads the agent here; a subconscious whose agent left stops and does not recreate its folder', async () => {
+    const unload = vi.spyOn(agentRegistry, 'shutdownAgent')
+    try {
+      for (const proof of [false, true]) {
+        sourceHost()
+        unload.mockClear()
+        stubTarget(proof)
+        await transferAgent(ID, { targetHostId: 'peer', mode: 'move' } as any)
+        expect(unload.mock.calls).toEqual(proof ? [[ID]] : [])
+      }
+    } finally {
+      unload.mockRestore()
+    }
+
+    // Its timers kept running before: the status file brought the folder back every poll
+    sourceHost()
+    vi.useFakeTimers()
+    const sub = new AgentSubconscious(ID, {} as any, { consolidationEnabled: false, messagePollingEnabled: false })
+    try {
+      sub.start()
+      const dir = path.join(home, '.aimaestro', 'agents', ID)
+      expect(fs.existsSync(path.join(dir, 'status.json'))).toBe(true)
+      write(path.join(home, '.aimaestro', 'agents', 'registry.json'), '[]') // moved away
+      fs.rmSync(dir, { recursive: true })
+      ;(sub as any).writeStatusFile()
+      expect(fs.existsSync(dir)).toBe(false)
+      expect(sub.getStatus().isRunning).toBe(false)
+    } finally {
+      sub.stop()
+      vi.useRealTimers()
+    }
+  })
+
+  it('refuses to move an agent with a running session: hibernate first', async () => {
+    const f = stubTarget(true)
+    liveSessions.add('acme-bot')
+    const r = await transferAgent(ID, { targetHostId: 'peer', mode: 'move' } as any)
+    expect(r.status).toBe(409)
+    expect((r.data as any).message).toContain('Hibernate it first')
+    expect(f).not.toHaveBeenCalled()
+    expect(getAgent(ID)).not.toBeNull()
+    // a clone leaves the agent here, so it may run
+    expect((await transferAgent(ID, { targetHostId: 'peer', mode: 'clone', newAlias: 'acme-bot-2' } as any)).status).toBe(200)
   })
 })
 

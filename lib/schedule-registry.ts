@@ -158,6 +158,29 @@ export function deleteSchedule(scheduleId: string): boolean {
   return true
 }
 
+/**
+ * Add an agent's schedules that came from another host (a transfer), for that agent. One whose id is here already,
+ * or whose cron does not parse, is skipped. The next run is computed here; run history stays on the old host.
+ */
+export function addAgentSchedules(agentId: string, agentName: string, schedules: unknown): number {
+  if (!Array.isArray(schedules)) return 0
+  const file = loadFile()
+  const ids = new Set(file.schedules.map(s => s.id))
+  let added = 0
+  for (const s of schedules as Partial<Schedule>[]) {
+    if (typeof s?.id !== 'string' || ids.has(s.id) || typeof s.prompt !== 'string' || typeof s.cronExpression !== 'string') continue
+    const tz = typeof s.timezone === 'string' ? s.timezone : 'UTC'
+    const nextRunAt = calculateNextRun(s.cronExpression, tz)
+    if (!nextRunAt) continue
+    const enabled = s.enabled !== false
+    file.schedules.push({ ...(s as Schedule), agentId, agentName, timezone: tz, enabled, nextRunAt: enabled ? nextRunAt : null, consecutiveFailures: 0 })
+    ids.add(s.id)
+    added++
+  }
+  if (added) saveFile(file)
+  return added
+}
+
 export function deleteSchedulesByAgent(agentId: string): number {
   const file = loadFile()
   const before = file.schedules.length

@@ -227,6 +227,7 @@ export const SERVER_TEXTS = [
   msg('A remote agent lives in its own machine and cannot be exported or transferred. Move or copy that machine instead.'),
   msg('{name} is stopped. Wake it, then send your message again.'),
   msg("No question or menu is on the agent's screen now, so the key was not sent."),
+  msg("The question on the agent's screen changed before your answer arrived, so the key was not sent. Look at the new question."),
   msg('An agent cannot be its own manager'),
   msg('That would make a loop of managers'),
   msg('A person cannot report to themselves'),

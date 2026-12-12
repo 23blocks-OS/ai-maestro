@@ -19,7 +19,7 @@ import { resolveBindHost } from './lib/bind-host.mjs'
 import { compressJson } from './lib/json-compression.mjs'
 // Grok Build / Codex keep approval prompts in the terminal only; parse them from the pane.
 import { approvalKindForProgram, chatCardForState } from './lib/pane-approval.mjs'
-import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText, answerKeyAllowed, PERMISSION_PENDING_MESSAGE } from './lib/chat-verify.mjs'
+import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText, answerKeyAllowed, PERMISSION_PENDING_MESSAGE, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
 import { protocolFrame, chatFrameFailure, addChatClient, sweepChatClients, endTerminal, readWhenReady } from './lib/term-socket.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
@@ -278,6 +278,7 @@ async function getChatHistory(sessionName, agentId) {
   // only when a new assistant message arrives, so a false positive would pin a
   // permission card in the chat forever — which is exactly what people report as
   // "that question panel is back again". The pane is the ground truth.
+  const rawHookState = hookState // which question the card answers (cardIdentity)
   if (approvalKind) {
     // Grok / Codex: the pane is the only source of the menu (options + keys), and
     // it is live truth. A hook permission_request without options is replaced by
@@ -306,6 +307,7 @@ async function getChatHistory(sessionName, agentId) {
     }
   }
 
+  if (hookState?.status === 'permission_request') hookState = { ...hookState, cardId: cardIdentity(rawHookState, hookState) }
   return {
     messages,
     hookState,
@@ -521,7 +523,7 @@ function broadcastHookState(sessionName, sessionState) {
     // Approval prompt: codex writes nothing to the transcript, so read the pane.
     const approval = detectPermissionFromPane(sessionName, 'codex')
     if (approval) {
-      codexState = approval
+      codexState = { ...approval, cardId: cardIdentity(null, approval) }
       sessionState._lastPermission = approval
     } else if (sessionState._lastPermission) {
       sessionState._lastPermission = null
@@ -538,6 +540,7 @@ function broadcastHookState(sessionName, sessionState) {
   const workingDir = sessionState._hookStateWorkingDir
   if (!workingDir) return
   let state = readHookState(workingDir)
+  const rawState = state // which question the card answers (cardIdentity)
   const hookJson = state ? JSON.stringify(state) : null
   // F038: no hook state for Copilot; show "working" while its event log has a turn open.
   if (!state && sessionState._copilotAgent && sessionState.jsonlFilePath &&
@@ -567,6 +570,7 @@ function broadcastHookState(sessionName, sessionState) {
   }
   // Remember permission_request states so we can serve them on history re-requests
   if (state?.status === 'permission_request') {
+    state = { ...state, cardId: cardIdentity(rawState, state) }
     sessionState._lastPermission = state
   }
   const stateJson = JSON.stringify(state)
@@ -1024,7 +1028,7 @@ async function runChatFrame(ws, sessionName, sessionState, parsed) {
     // Answer a pending permission/choice menu with a raw keystroke.
     // Bypasses the send guard (this IS the answer) and clears the card.
     if (parsed.key != null) {
-      const result = await sendPermissionResponse(sessionName, parsed.key)
+      const result = await sendPermissionResponse(sessionName, parsed.key, typeof parsed.cardId === 'string' ? parsed.cardId : undefined)
       if (ws.readyState === 1) {
         if (result.ok) ws.send(JSON.stringify({ type: 'chat:permissionAnswered', key: parsed.key }))
         else ws.send(JSON.stringify({ type: 'chat:error', error: result.error }))
@@ -1340,7 +1344,7 @@ globalThis.__chatQuarantineOutcome = (quarantineId, outcome, text) => {
  *    not reliably select option 1.
  * A multi-character answer (typed feedback) falls back to sendChatMessage.
  */
-async function sendPermissionResponse(sessionName, key) {
+async function sendPermissionResponse(sessionName, key, cardId) {
   const k = String(key ?? '').trim()
   // Esc cancels any approval menu: the chat's fallback "No" sends it when no menu could be read
   const escape = k.toLowerCase() === 'escape'
@@ -1352,7 +1356,7 @@ async function sendPermissionResponse(sessionName, key) {
   {
     const { getAgentByName } = await import('./lib/agent-registry.ts')
     const agent = getAgentByName(sessionName)
-    if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).sendRemoteKey(agent, pressKey)
+    if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).sendRemoteKey(agent, pressKey, undefined, cardId)
   }
   const noTerminal = await noTerminalReason(sessionName)
   if (noTerminal) return { ok: false, error: noTerminal }
@@ -1365,6 +1369,13 @@ async function sendPermissionResponse(sessionName, key) {
     if (pane === null ? escape : !answerKeyAllowed(pane, pressKey, program)) {
       // The remote path's text (lib/server-text.ts translates it), so both say the same
       return { ok: false, error: "No question or menu is on the agent's screen now, so the key was not sent." }
+    }
+    // The card the person tapped must still be the question on screen (a second device or a late tap must not
+    // answer the next one). A pane-only program (Codex, Grok) has no hook request to compare.
+    if (pane !== null) {
+      const state = terminalSessions.get(sessionName)
+      const hook = approvalKindForProgram(program) || !state?._hookStateWorkingDir ? null : readHookState(state._hookStateWorkingDir)
+      if (!cardStillCurrent(cardId, hook, permissionFromPaneText(pane, program))) return { ok: false, error: CARD_CHANGED_MESSAGE }
     }
     exitCopyMode(sessionName)
     try {

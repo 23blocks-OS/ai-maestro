@@ -1,0 +1,1 @@
+- An answer tapped on an old card no longer answers the next question (a second device, a late tap). Each card carries which question it answers (its menu, or Claude Code's request), the chat sends it with the answer, and the server refuses the answer when the question on screen has changed. Clients that send no card id keep the old behaviour.

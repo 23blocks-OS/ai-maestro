@@ -303,6 +303,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
       label: string;
       action: string;
     }>;
+    cardId?: string;
     notificationType?: string
     updatedAt?: string;
     source?: string;
@@ -674,9 +675,10 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
   // Send quick response (for permission prompts)
   // Answer a permission / choice menu via the dedicated raw-keystroke path
   // (bypasses the send guard that swallowed clicks; selects the menu option).
-  const sendQuickResponse = (text: string) => {
+  // cardId: the card tapped, so the server refuses the answer when the question on screen has changed since
+  const sendQuickResponse = (text: string, cardId?: string) => {
     setHookState(null)  // clear the card optimistically
-    const sent = sendChatWs('chat:permissionResponse', { key: text })
+    const sent = sendChatWs('chat:permissionResponse', { key: text, ...(cardId && { cardId }) })
     if (!sent) setError(t('Not connected — reopen the agent and try again'))
   }
 
@@ -1085,7 +1087,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                 {hookState.options.map((option, idx) => (
                   <button
                     key={idx}
-                    onClick={() => sendQuickResponse(option.key)}
+                    onClick={() => sendQuickResponse(option.key, hookState.cardId)}
                     disabled={sending}
                     className="flex items-center gap-2 w-full text-left px-3 py-2 rounded-lg
                       bg-amber-800/30 hover:bg-amber-700/40 border border-amber-600/30
@@ -1105,7 +1107,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
               <div className="flex gap-2">
                 {hookState?.toolName !== 'AskUserQuestion' && hookState?.toolName !== 'ExitPlanMode' && (
                   <button
-                    onClick={() => sendQuickResponse('1')}
+                    onClick={() => sendQuickResponse('1', hookState?.cardId)}
                     disabled={sending}
                     className="px-4 py-1.5 text-xs font-medium rounded-md bg-green-700 hover:bg-green-600 text-white transition-colors disabled:opacity-50"
                   >
@@ -1113,7 +1115,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                   </button>
                 )}
                 <button
-                  onClick={() => sendQuickResponse('escape')}
+                  onClick={() => sendQuickResponse('escape', hookState?.cardId)}
                   disabled={sending}
                   className="px-4 py-1.5 text-xs font-medium rounded-md bg-red-700 hover:bg-red-600 text-white transition-colors disabled:opacity-50"
                 >

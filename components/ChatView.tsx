@@ -293,6 +293,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
       action: string;
       rule?: string;
     }>;
+    cardId?: string;
     notificationType?: string;
     updatedAt?: string;
   } | null>(null)
@@ -734,9 +735,10 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
   // Uses the dedicated permission path: the server sends it as a RAW KEYSTROKE
   // that actually selects the menu option, and bypasses the send guard that was
   // silently swallowing these clicks (the "response never lands" bug).
-  const sendQuickResponse = (text: string) => {
+  // cardId: the card tapped, so the server refuses the answer when the question on screen has changed since
+  const sendQuickResponse = (text: string, cardId?: string) => {
     setHookState(null)  // clear the sticky card optimistically
-    const sent = sendChatMessage('chat:permissionResponse', { key: text })
+    const sent = sendChatMessage('chat:permissionResponse', { key: text, ...(cardId && { cardId }) })
     if (!sent) setError(t('Not connected — reopen the agent and try again'))
   }
 
@@ -1451,7 +1453,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                         key={idx}
                         // Every option presses its own key, No included, as in MobileChatView: typed text cannot
                         // refuse, because the send path holds text back while a dialog is on screen (chatPreflight)
-                        onClick={() => sendQuickResponse(option.key)}
+                        onClick={() => sendQuickResponse(option.key, hookState.cardId)}
                         disabled={isSending}
                         className={`flex items-center gap-2 w-full text-left px-3 py-2 rounded-lg
                           transition-all disabled:opacity-50 ${

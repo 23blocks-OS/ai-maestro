@@ -294,7 +294,7 @@ describe('server.mjs sends a remote agent\'s chat frames to its machine (F160)',
     expect(fn('getChatHistoryPage')).toContain('remoteChatHistoryPage(agent, before, conversationFile, through)')
     expect(fn('sendChatSearch')).toContain('remoteChatSearch(agent, parsed.query)')
     expect(fn('startJsonlWatcher')).toContain('startRemoteChatPoll(sessionState, agent.id)')
-    expect(fn('sendPermissionResponse')).toContain('sendRemoteKey(agent, pressKey)')
+    expect(fn('sendPermissionResponse')).toContain('sendRemoteKey(agent, pressKey, undefined, cardId)')
   })
 
   it('the poll stops with the last chat socket and at cleanup', () => {

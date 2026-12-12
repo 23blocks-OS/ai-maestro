@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.119] - 2026-12-12
+
+### Changed
+- The chat's mode button (Shift+Tab) no longer answers a dialog: on a plan approval Shift+Tab approves the plan, and at a file prompt it allows edits for the session. It now changes the mode only when the pane shows no dialog, and otherwise says to answer the pending action first.
+
 ## [0.107.118] - 2026-12-12
 
 ### Changed

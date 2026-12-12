@@ -1,1 +1,1 @@
-- Test only: the agent-container terminal-size test waits for tmux to apply the size instead of racing it.
+- Test only: two flaky tests wait for their result instead of racing (agent-container terminal size, wake on a board instruction).

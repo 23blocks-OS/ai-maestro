@@ -7650,7 +7650,7 @@
             "properties": {
              "bearerSecret": {
               "type": "string",
-              "description": "Name of a vault entry, never the token"
+              "description": "Name of a vault entry, never the token. The REST writer names only entries that start with AIM_MCP_"
              }
             }
            }

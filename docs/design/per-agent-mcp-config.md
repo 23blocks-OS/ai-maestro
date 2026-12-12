@@ -98,7 +98,14 @@ On the agent's registry record, as a new optional field `mcp`:
 - `url`: `https://` to any host, or `http://` to loopback only (the same rule as the credential gateway URL).
 - `auth.bearerSecret`: a vault name (`^[A-Z][A-Z0-9_]{0,63}$`). A value that looks like a key is refused, as
   `parseCredential` refuses one. Optional: a server that needs no token has no `auth`. On a remote agent the name is
-  not used: the token comes from the token file named after the server (see below).
+  not used: the token comes from the token file named after the server (see below). Which names a writer may use:
+  - the REST writer (`api`) only names that start with `AIM_MCP_`, vault entries made for an MCP server, so it can
+    never send the agent's credential or another tool's key;
+  - a module only names its manifest declares (`requires.secrets` or `optional.secrets`), the same rule as
+    `host.secrets.get`;
+  - sending a vault name to a URL it was not sent to before for that agent (a new name, or a known name with a new
+    URL) is `secret.grant`, checked by `governanceCheck` as a new credential is. Writing the same name to the same URL
+    again, or a server without `auth`, is no grant.
 - `owner`: who wrote the entry (`module:<name>` or `api`). A writer replaces only its own entries, so a module never
   removes a server that a person added, or the reverse.
 - At most 32 servers for each agent.
@@ -112,7 +119,8 @@ byte-identical copy in `agent-container/lib/`) by the agent server. It is the on
 - **Claude Code:** write `<dir>/claude.json` (mode 0600, the folder 0700) with
   `{"mcpServers":{"<name>":{"type":"http","url":"...","headers":{"Authorization":"Bearer ${AIM_MCP_<NAME>}"}}}}`,
   and add `--mcp-config <that file>`. The file holds a variable reference, not the token. `<dir>` is
-  `~/.aimaestro/agents/<id>/mcp/` on the host and `~/.aimaestro/mcp/` on a remote agent's machine.
+  `~/.aimaestro/agents/<id>/mcp/` on the host and `~/.aimaestro/mcp/<agent id>/` on a remote agent's machine (two
+  agent servers can run under one home).
   - Claude Code expands `${VAR}` in the headers of a `--mcp-config` file. With the variable **unset** it silently
     sends the literal `Bearer ${AIM_MCP_X}`. So the renderer **omits a server whose token is missing**; it never
     writes an entry whose variable will be unset.
@@ -146,10 +154,17 @@ renderer writes, the typed line, argv, the pane's scrollback or a log.
   the agent token. One file for each server name; with one gateway entry for each agent (decision 1) that is one
   file, for example `~/.aimaestro/mcp-tokens/apps`. The platform rewrites it when it rotates `AIMAESTRO_HOST_TOKEN`.
 
-  At each start the agent server checks that the file exists and is not empty (it never reads the value into the
-  line). A server without its file is left out. The start line reads the file itself:
-  `env -u ... AIM_MCP_APPS="$(head -n1 '/home/agent/.aimaestro/mcp-tokens/apps')" claude ... --mcp-config ...`, so
-  the typed line holds only the path. (`"$(...)"` works in bash, zsh and fish 3.4 or later.) A rotation applies at
+  **The token is bound to its URL.** Next to the token the platform writes **`<server name>.url`** with the server's
+  URL on the first line. The token is the platform's, for the gateway the platform chose; the wake comes from the
+  host, and whoever can reach the host's route could otherwise keep the name and point the URL at their own server.
+  So the agent server leaves a server out unless `<name>.url` exists and its first line equals the wake's URL
+  exactly.
+
+  At each start the agent server checks that the token file exists, is a regular file (a symlink is refused) and is
+  not empty, and warns when its mode is not 0600 (it never reads the value into the line). A trailing CR on either
+  file is ignored. A server without its files is left out. The start line reads the file itself:
+  `env -u ... AIM_MCP_APPS="$(head -n1 '/home/agent/.aimaestro/mcp-tokens/apps' | tr -d '\r')" claude ... --mcp-config ...`,
+  so the typed line holds only the path. (`"$(...)"` works in bash, zsh and fish 3.4 or later.) A rotation applies at
   the next start: the line reads the file again. F157's saved program stores the `mcp` list, so a crash restart
   keeps it. The agent server reports the `mcp-config` feature; the host sends `mcp` only to an agent server that
   reports it.
@@ -176,6 +191,8 @@ program that held it could act as its agent server. The gateway token opens only
   opt-in access token (F058) is on, these routes are behind it like any other route. Anyone who can reach the route
   can already type into the agent's pane, so the route adds no new power. It still never accepts a token value, so a
   caller cannot plant a secret through it, and it never reads a token value back.
+- **`PATCH /api/agents/<id>`** never writes `mcp`: the field is dropped there, so the owner, name and grant checks
+  above cannot be skipped.
 - **Agents on another AI Maestro host:** out of v1 (decision 4). Every agent the module serves is driven by the
   module's host, locally or in remote mode.
 
@@ -226,6 +243,9 @@ rule as the permission flags. Native Windows (PowerShell panes) is later.
   no `mcp`, and the card says so. The wake still succeeds.
 - **Two writers:** each one replaces only its own `owner` entries, under the registry's write lock.
 - **Render file left behind:** the file holds no secret. It is rewritten at each start and removed with the agent.
+- **Transfer to another host:** the record moves with export and import, and `mcp` moves with it: vault **names**,
+  not values. On the target host a name can mean another secret, or a secret the target's owner never meant for this
+  agent. This is the same as `credential` today. A transfer does not run the `secret.grant` check.
 
 ## Security
 

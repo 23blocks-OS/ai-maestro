@@ -6,7 +6,9 @@
   `~/.aimaestro/agents/<id>/mcp/`, no `--strict-mcp-config`) and Codex (`-c mcp_servers.<name>...`). The token
   reaches the program only in its environment: through `aim-secret exec` for local agents, and for remote agents from
   a token file on the agent's machine (`~/.aimaestro/mcp-tokens/<server name>`, `AIMAESTRO_MCP_TOKEN_DIR`), read by
-  the start line. A server whose token is missing is left out, because Claude Code would send the literal
+  the start line, only when `<server name>.url` beside it names the same URL. The REST writer names only `AIM_MCP_*`
+  vault entries, a module only the secrets it declares, a vault name sent to a new URL is `secret.grant`, and
+  `PATCH /api/agents/<id>` cannot write `mcp`. A server whose token is missing is left out, because Claude Code would send the literal
   `Bearer ${VAR}`. Design: `docs/design/per-agent-mcp-config.md`. Not yet: the restart when the list changes, and the
   agent card line.
 

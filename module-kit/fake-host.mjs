@@ -55,6 +55,8 @@ export function fakeHost(opts = {}) {
       setMcpServers: async (agentId, servers) => {
         const a = agents.find(x => x.id === agentId)
         if (!a) throw new Error(`no agent ${agentId}`)
+        const undeclared = servers.map(s => s?.auth?.bearerSecret).find(n => n !== undefined && !(n in secrets))
+        if (undeclared !== undefined) throw new Error(`${name} did not declare the secret ${undeclared} in aimaestro-module.json`)
         const owner = `module:${name}`
         a.mcp = { servers: [...(a.mcp?.servers || []).filter(s => s.owner !== owner), ...servers.map(s => ({ ...s, owner }))] }
         return a.mcp.servers.filter(s => s.owner === owner)

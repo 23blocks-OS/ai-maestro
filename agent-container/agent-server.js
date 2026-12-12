@@ -115,7 +115,7 @@ const WAKE_ARGS_BYTES_MAX = 4096
 function startLine({ program, args = [], cwd = null, env = {}, continue: cont = false }, cd = true, identity = {}, mcp = null) {
   const assigns = Object.entries({ ...identity, ...env }).filter(([, v]) => v).map(([k, v]) => `${k}=${shellQuote(v)}`)
   // Per-agent MCP tokens (mcpStart): the shell reads each token file, so the line holds the path, never the value
-  const tokens = (mcp?.tokens || []).map(([k, file]) => `${k}="$(head -n1 ${shellQuote(file)})"`)
+  const tokens = (mcp?.tokens || []).map(([k, file]) => `${k}="$(head -n1 ${shellQuote(file)} | tr -d '\\r')"`)
   // The agent's own args may already ask to continue: one flag only
   const continues = cont && !args.some((a) => a === '--continue' || a === '-c')
   // MCP words LAST: --mcp-config takes several values and would swallow a prompt after it
@@ -129,10 +129,20 @@ function argWord(a) {
   return a.startsWith('~/') ? `~/${shellQuote(a.slice(2))}` : shellQuote(a)
 }
 
+/** The first line of a file the platform placed, without a trailing CR; null when it is missing or a symlink */
+function placedLine(file) {
+  const st = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (!st || !st.isFile()) return null
+  if ((st.mode & 0o777) !== 0o600) console.warn(`MCP: ${file} should be mode 0600`)
+  return fs.readFileSync(file, 'utf8').split('\n')[0].replace(/\r$/, '')
+}
+
 /**
- * The program's MCP part for this start (per-agent MCP config): a server whose token file is missing or empty is
- * left out (Claude Code would send the literal "Bearer ${VAR}"), and Claude Code's file is written 0600. The token
- * is read here only to see that it is there; the start line reads the file itself. Null: nothing to add.
+ * The program's MCP part for this start (per-agent MCP config): a server whose token file is missing, empty or a
+ * symlink is left out (Claude Code would send the literal "Bearer ${VAR}"), and so is one whose `<name>.url` file does
+ * not hold the wake's URL exactly: the token is the platform's, for the URL the platform chose, so a wake cannot
+ * re-point it. Claude Code's file is written 0600. The token is read here only to see that it is there; the start
+ * line reads the file itself. Null: nothing to add.
  */
 function mcpStart(d, cfg, mcp) {
   if (!d.mcp?.length || !mcp.MCP_KINDS.includes(d.program)) return null
@@ -142,12 +152,15 @@ function mcpStart(d, cfg, mcp) {
     if (!s.token) { present.push(s); continue }
     const file = path.join(cfg.mcpTokenDir || path.join(cfg.home || os.homedir(), '.aimaestro', 'mcp-tokens'), s.name)
     let there = false
-    try { there = !!fs.readFileSync(file, 'utf8').split('\n')[0].trim() } catch {}
+    let url = null
+    try { there = !!placedLine(file)?.trim(); url = placedLine(`${file}.url`) } catch {}
     if (!there) { console.warn(`MCP: ${s.name} left out: no token in ${file}`); continue }
+    if (url !== s.url) { console.warn(`MCP: ${s.name} left out: ${file}.url does not name ${s.url}`); continue }
     present.push(s)
     tokens.push([mcp.mcpEnvName(s.name), file])
   }
-  const file = path.join(cfg.home || os.homedir(), '.aimaestro', 'mcp', 'claude.json')
+  // One file for each agent: two agent servers can run under one home
+  const file = path.join(cfg.home || os.homedir(), '.aimaestro', 'mcp', String(cfg.agentId || 'agent').replace(/[^A-Za-z0-9_-]/g, '_'), 'claude.json')
   const r = mcp.renderMcp(d.program, present, { file })
   if (!r.args.length) return null
   if (r.json) {
@@ -606,7 +619,7 @@ async function createAgentServer(cfg) {
         fs.mkdirSync(path.dirname(desiredFile), { recursive: true, mode: 0o700 })
         try { fs.chmodSync(path.dirname(desiredFile), 0o700) } catch {} // mode applies only to a new folder
         const tmp = `${desiredFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
-        fs.writeFileSync(tmp, JSON.stringify({ program: d.program, args: d.args, cwd: d.cwd || null, env: d.env || {}, continue: !!d.continue, mcp: d.mcp || [] }), { mode: 0o600 })
+        fs.writeFileSync(tmp, JSON.stringify({ program: d.program, args: d.args, cwd: d.cwd || null, env: d.env || {}, continue: !!d.continue, ...(d.mcp?.length ? { mcp: d.mcp } : {}) }), { mode: 0o600 })
         fs.renameSync(tmp, desiredFile)
       }
     } catch (err) { console.error(`✗ Could not save the agent's program: ${err.message}`) }

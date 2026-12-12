@@ -11,11 +11,15 @@ import { getAgent, setAgentMcpServers } from '@/lib/agent-registry'
 import { checkMcpServer, renderMcp, mcpEnvName, MCP_KINDS, MCP_MAX_SERVERS } from '@/lib/mcp-render.mjs'
 import { writeFileAtomicSync } from '@/lib/atomic-write.mjs'
 import { isSafeAgentId } from '@/lib/safe-ids'
+import { agentParty, governanceCheck } from '@/lib/policy-check'
+import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { agentNotFound, invalidField, invalidRequest, operationFailed, type ServiceResult } from '@/services/service-errors'
 import type { Agent, AgentMcpServer } from '@/types/agent'
 
 export const MCP_OWNER_RE = /^(api|module:[a-z0-9][a-z0-9-]{0,63})$/
 const BEARER_SECRET_RE = /^[A-Z][A-Z0-9_]{0,63}$/
+/** The REST writer may name only vault entries made for MCP, never the agent's credential or another tool's key */
+export const API_BEARER_PREFIX = 'AIM_MCP_'
 
 export interface AgentMcpView { servers: AgentMcpServer[]; updatedAt?: string }
 
@@ -45,8 +49,11 @@ function parseEntry(s: unknown): AgentMcpServer | string {
   return { name: c.name, url: c.url, auth: { bearerSecret: a.bearerSecret }, owner: '' }
 }
 
-/** PUT: replace this owner's servers. Other owners' entries stay; a name another owner uses is refused */
-export function setAgentMcp(agentId: string, body: unknown, owner = 'api'): ServiceResult<AgentMcpView> {
+/**
+ * PUT: replace this owner's servers. Other owners' entries stay; a name another owner uses is refused. Sending a vault
+ * entry to a URL it was not sent to before is `secret.grant`, as giving the agent a credential is.
+ */
+export function setAgentMcp(agentId: string, body: unknown, owner = 'api', caller?: PolicyParty): ServiceResult<AgentMcpView> {
   if (!MCP_OWNER_RE.test(owner)) return invalidField('owner', 'owner is api or module:<name>')
   const agent = getAgent(agentId)
   if (!agent) return agentNotFound(agentId)
@@ -57,7 +64,16 @@ export function setAgentMcp(agentId: string, body: unknown, owner = 'api'): Serv
     const e = parseEntry(s)
     if (typeof e === 'string') return invalidField('servers', e)
     if (servers.some(x => x.name === e.name)) return invalidField('servers', `${e.name}: the name is used twice`)
+    if (owner === 'api' && e.auth && !e.auth.bearerSecret.startsWith(API_BEARER_PREFIX)) {
+      return invalidField('servers', `${e.name}: auth.bearerSecret must start with ${API_BEARER_PREFIX} (a vault entry made for this MCP server)`)
+    }
     servers.push(e)
+  }
+  // A vault entry already sent to this URL is no new grant; a new name, or a known name re-pointed, is
+  const before = new Set((agent.mcp?.servers || []).filter(s => s.auth).map(s => `${s.auth!.bearerSecret} ${s.url}`))
+  if (servers.some(s => s.auth && !before.has(`${s.auth.bearerSecret} ${s.url}`))) {
+    const refused = governanceCheck('secret.grant', agentParty(agent), caller)
+    if (refused) return policyDeniedResult(refused)
   }
   const others = (agent.mcp?.servers || []).filter(s => s.owner !== owner)
   const taken = servers.find(s => others.some(o => o.name === s.name))
@@ -69,9 +85,9 @@ export function setAgentMcp(agentId: string, body: unknown, owner = 'api'): Serv
 }
 
 /** DELETE: remove this owner's servers */
-export function deleteAgentMcp(agentId: string, owner = 'api'): ServiceResult<AgentMcpView> {
+export function deleteAgentMcp(agentId: string, owner = 'api', caller?: PolicyParty): ServiceResult<AgentMcpView> {
   if (!MCP_OWNER_RE.test(owner)) return invalidRequest('owner is api or module:<name>')
-  return setAgentMcp(agentId, { servers: [] }, owner)
+  return setAgentMcp(agentId, { servers: [] }, owner, caller)
 }
 
 /** Where a local agent's Claude Code render goes: ~/.aimaestro/agents/<id>/mcp/claude.json */

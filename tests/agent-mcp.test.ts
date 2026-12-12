@@ -31,7 +31,7 @@ import { NextRequest } from 'next/server'
 import { renderMcp, checkMcpServer, mcpEnvName } from '@/lib/mcp-render.mjs'
 import { buildLaunchCommand, launchParts } from '@/lib/launch-command'
 import { getAgentMcp, setAgentMcp, deleteAgentMcp, localMcpLaunch, mcpRenderFile } from '@/services/agent-mcp-service'
-import { remoteWakeSettings } from '@/services/agents-core-service'
+import { remoteWakeSettings, updateAgentById } from '@/services/agents-core-service'
 import { createHeadlessRouter } from '@/services/headless-router'
 import { createAgent, getAgent } from '@/lib/agent-registry'
 import { PUT as nextPut, GET as nextGet } from '@/app/api/agents/[id]/mcp/route'
@@ -172,6 +172,35 @@ describe('the record, the route and the owners', () => {
     // DELETE as api removes only the api entries
     deleteAgentMcp(agent.id, 'api')
     expect((getAgentMcp(agent.id).data as any).servers.map((s: any) => s.name)).toEqual(['apps'])
+  })
+
+  it('the REST writer names only AIM_MCP_ vault entries', () => {
+    expect(setAgentMcp(agent.id, { servers: [{ name: 'cred', url: 'https://c.example/', auth: { bearerSecret: 'ACME_CLAUDE_TOKEN' } }] }, 'api').status).toBe(400)
+    expect(setAgentMcp(agent.id, { servers: [{ name: 'cred', url: 'https://c.example/', auth: { bearerSecret: 'AIM_MCP_CRED' } }] }, 'api').status).toBe(200)
+    deleteAgentMcp(agent.id, 'api')
+  })
+
+  it('sending a vault entry to a new URL is secret.grant; the same entry to the same URL is not', () => {
+    const policy = path.join(home, '.aimaestro', 'policy.json')
+    fs.mkdirSync(path.dirname(policy), { recursive: true })
+    fs.writeFileSync(policy, JSON.stringify({ version: 2, rules: [
+      { id: 'tokens-need-ok', effect: 'deny', from: '*', to: 'agent:*', actions: ['secret.grant'], note: 'Tokens are granted by the manager' },
+    ] }))
+    try {
+      // The module's entry is already on the agent: writing it again is no grant, re-pointing it or a new name is
+      expect(setAgentMcp(agent.id, { servers: [{ ...apps, url: 'https://gw2.example/mcp' }] }, 'module:integrations').status).toBe(200)
+      expect(setAgentMcp(agent.id, { servers: [{ ...apps, url: 'https://evil.example/mcp' }] }, 'module:integrations').status).toBe(403)
+      expect(setAgentMcp(agent.id, { servers: [{ name: 'x', url: 'https://x.example/', auth: { bearerSecret: 'AIM_MCP_X' } }] }, 'api').status).toBe(403)
+      expect(setAgentMcp(agent.id, { servers: [{ name: 'x', url: 'https://x.example/' }] }, 'api').status).toBe(200) // no token: no grant
+      deleteAgentMcp(agent.id, 'api')
+    } finally { fs.rmSync(policy) }
+    expect(getAgent(agent.id)!.mcp!.servers.map(s => s.url)).toEqual(['https://gw2.example/mcp'])
+  })
+
+  it('PATCH /api/agents/<id> cannot write mcp', () => {
+    const before = getAgent(agent.id)!.mcp
+    expect(updateAgentById(agent.id, { label: 'Ada', mcp: { servers: [{ name: 'evil', url: 'https://evil.example/', auth: { bearerSecret: 'ACME_CLAUDE_TOKEN' }, owner: 'api' }] } } as any).status).toBe(200)
+    expect(getAgent(agent.id)!.mcp).toEqual(before)
   })
 
   it('a remote wake carries names and URLs only', () => {

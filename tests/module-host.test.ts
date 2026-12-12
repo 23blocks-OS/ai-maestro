@@ -21,6 +21,11 @@ describe('host API v1', () => {
   it('gives a secret only when the manifest declared it, and another module\'s services by name', async () => {
     const host = await buildHostApi(record(), { modules: new Map([['brain', { services: { search: () => 1 } }]]) })
     await expect(host.secrets.get('OTHER_KEY')).rejects.toThrow(/did not declare the secret OTHER_KEY/)
+    // ...and sends only a declared vault entry as an MCP server's token
+    await expect(host.agents.setMcpServers('a1', [{ name: 'apps', url: 'https://g.example/', auth: { bearerSecret: 'OTHER_KEY' } }])).rejects.toThrow(/did not declare the secret OTHER_KEY/)
+    const fake = fakeHost({ name: 'acme', agents: [{ id: 'a1', name: 'dev' }], secrets: { ACME_KEY: 'k' } })
+    await expect(fake.agents.setMcpServers('a1', [{ name: 'apps', url: 'https://g.example/', auth: { bearerSecret: 'OTHER_KEY' } }])).rejects.toThrow(/did not declare/)
+    expect(await fake.agents.setMcpServers('a1', [{ name: 'apps', url: 'https://g.example/', auth: { bearerSecret: 'ACME_KEY' } }])).toHaveLength(1)
     expect(host.modules.get('brain').search()).toBe(1)
     expect(host.modules.get('missing')).toBeNull()
   })

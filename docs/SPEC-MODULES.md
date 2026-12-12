@@ -153,7 +153,7 @@ module needs a piece of AI Maestro's UI, AI Maestro builds it and hands it over 
 |---|---|
 | `host.apiVersion`, `host.name` | `1`, the module's name |
 | `host.hosts` | `selfId()`, `self()`, `isSelf(id)`, `get(id)`, `list()` |
-| `host.agents` | `get(id)`, `getByName(name)`, `list()`, `create(req)`, `findInMesh(match)`, `ofPeers()`, `cerebellumOf(agent)`, `defaultDirectory(name)`, `registerHolds(holds)`, `runWakeChain(...)`, `avatarLoopPath(id, state)`, `setMcpServers(id, servers)`, `getMcpServers(id)` (only its own entries) |
+| `host.agents` | `get(id)`, `getByName(name)`, `list()`, `create(req)`, `findInMesh(match)`, `ofPeers()`, `cerebellumOf(agent)`, `defaultDirectory(name)`, `registerHolds(holds)`, `runWakeChain(...)`, `avatarLoopPath(id, state)`, `setMcpServers(id, servers)` (a token only by a secret name the manifest declares), `getMcpServers(id)` (only its own entries) |
 | `host.chat` | `append(agentId, entry)`: a line in the agent's chat, live to anyone who has it open |
 | `host.speaking` | `handle(agent, event)`: give words to the agent's fast side; false when nothing took them |
 | `host.voice` | `speakWith(text, voice)` (WAV files), `hearingLanguage(voice)` |

@@ -1596,7 +1596,8 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
 
     // The mode and its switch time decide what may resume a conversation: only the mode switch sets them
     // The same goes for who a member is: registration and approval set those
-    const { runtimeMode: _mode, runtimeSwitchedAt: _switched, lastRuntime: _last, registrationStatus: _status, kind: _kind, deviceNetworks: _networks, ...patch } = body as UpdateAgentRequest
+    // MCP servers go through /api/agents/<id>/mcp only, which checks owners and grants
+    const { runtimeMode: _mode, runtimeSwitchedAt: _switched, lastRuntime: _last, registrationStatus: _status, kind: _kind, deviceNetworks: _networks, mcp: _mcp, ...patch } = body as UpdateAgentRequest & { mcp?: unknown }
     // updateAgent renames from name, or from the older alias field
     const newName = typeof patch.name === 'string' ? patch.name : typeof patch.alias === 'string' ? patch.alias : undefined
     if (newName && newName.toLowerCase() !== (existing.name || existing.alias || '').toLowerCase()) {

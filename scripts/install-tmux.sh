@@ -11,7 +11,8 @@
 #   --latest (update-aimaestro.sh, every deploy): on macOS, Homebrew's newest tmux. With a tmux server running it
 #   upgrades only within the server's major.minor (3.8 -> 3.8a; 3.8 -> 3.9 waits for a tmux restart) and only when no
 #   tmux dependency is outdated. If the new client cannot reach the running server, it relinks a copy of the old
-#   program and leaves ~/.aimaestro/tmux-upgrade-pending; Homebrew's tmux is linked again once that server is gone.
+#   program and leaves ~/.aimaestro/tmux-upgrade-pending; bin/tmux points at Homebrew's again once that server is gone.
+#   A server this client cannot reach (a socket that does not answer) counts as running.
 #   Never stops or kills a tmux server. On Linux it only reports (the newest release is not packaged there).
 set -euo pipefail
 TMUX_MIN=${TMUX_MIN:-3.8}
@@ -31,30 +32,55 @@ latest() {
     *) return 0 ;;
   esac
   command -v brew >/dev/null && brew list tmux >/dev/null 2>&1 || { echo "tmux is not from Homebrew: not upgraded"; return 0; }
-  local link keep marker server pid now line new deps old_bin tmp
-  link="$(brew --prefix)/bin/tmux"; keep="$HOME/.aimaestro/bin"; marker="$HOME/.aimaestro/tmux-upgrade-pending"
+  local prefix link keep marker server pid now line new deps old_bin tmp sock
+  prefix=$(brew --prefix); link="$prefix/bin/tmux"; keep="$HOME/.aimaestro/bin"; marker="$HOME/.aimaestro/tmux-upgrade-pending"
   # What must keep working is the server already running (it keeps its program), not the installed one
   server=$(tmux display-message -p '#{version}' 2>/dev/null || true)
   pid=$(tmux display-message -p '#{pid}' 2>/dev/null || true)
   now="$server $pid"
-  talks() { tmux list-sessions >/dev/null 2>&1 && [ "$(tmux display-message -p '#{pid}' 2>/dev/null)" = "$pid" ]; }
-
-  # An earlier rollback protected one server (the marker names it). Once it is gone, link Homebrew's tmux again.
-  if [ -f "$marker" ] && [ "$(cat "$marker")" = "$now" ]; then
-    echo "tmux waits: Homebrew's newest could not talk to the running tmux server ($server) last time. It upgrades after tmux restarts."
-    return 0
+  if [ -z "$server" ]; then # a server this client cannot reach is not "no server"
+    for sock in "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)"/*; do
+      [ -S "$sock" ] && { echo "tmux waits: a tmux server at $sock does not answer this tmux client (version unknown). Nothing was changed."; return 0; }
+    done
   fi
-  case "$(resolve "$link")" in "$(resolve "$keep")"/*)
-    old_bin=$(resolve "$link")
-    brew link --overwrite tmux >/dev/null 2>&1 || true
+  talks() { tmux list-sessions >/dev/null 2>&1 && [ "$(tmux display-message -p '#{pid}' 2>/dev/null)" = "$pid" ]; }
+  # Point bin/tmux somewhere in one rename, so tmux is never missing from PATH
+  swap() {
+    ln -sfn "$1" "$link.aim-new"
+    if [ "$(uname -s)" = Darwin ]; then mv -fh "$link.aim-new" "$link"; else mv -fT "$link.aim-new" "$link"; fi
     hash -r
-    if ! tmux -V >/dev/null 2>&1 || { [ -n "$server" ] && ! talks; }; then
-      ln -sfn "$old_bin" "$link"; hash -r
-      echo "$now" > "$marker"
-      echo "tmux: Homebrew's tmux cannot talk to the running server ($server) either; kept $old_bin. Nothing was stopped." >&2
+  }
+  # Back to old_bin after the new tmux could not reach the running server; false when old_bin itself no longer runs
+  rollback() {
+    if ! "$old_bin" -V >/dev/null 2>&1; then
+      echo "!!!!! WARNING: tmux could not reach the running server ($server, pid $pid) and the old copy $old_bin does not run. Kept the new tmux; nothing was stopped. Check tmux by hand. !!!!!" >&2
       return 1
     fi
-    echo "tmux: Homebrew's $(tmux -V) is linked again (the earlier rollback is over)" ;;
+    swap "$old_bin"
+    echo "$now" > "$marker"
+    if talks; then
+      echo "tmux is $server again ($link -> $old_bin) and talks to the running server. Sessions were not touched." >&2
+      echo "Homebrew's newest tmux stays installed. A tmux restart now starts the new server from $old_bin too, so the" >&2
+      echo "upgrade lands on an update where no tmux server runs (or where the newest tmux can reach the running one)." >&2
+    else
+      echo "!!!!! WARNING: even tmux $server does not answer the running server now. Nothing was stopped; check tmux by hand. !!!!!" >&2
+    fi
+  }
+
+  if [ -f "$marker" ] && [ "$(cat "$marker")" = "$now" ]; then
+    echo "tmux waits: Homebrew's newest could not talk to the running tmux server ($server) last time. Nothing was changed."
+    return 0
+  fi
+  # An earlier rollback protected a server that is gone now: point bin/tmux back at Homebrew's linked version (opt/)
+  old_bin=$(resolve "$link")
+  case "$old_bin" in "$(resolve "$keep")"/*)
+    swap "$prefix/opt/tmux/bin/tmux"
+    if tmux -V >/dev/null 2>&1 && { [ -z "$server" ] || talks; }; then
+      rm -f "$marker"
+      echo "tmux: Homebrew's $(tmux -V) is linked again (the earlier rollback is over)"
+    else
+      rollback; return 1
+    fi ;;
   esac
   rm -f "$marker"
 
@@ -70,7 +96,7 @@ latest() {
   [ -n "$server" ] || { upgrade; hash -r; echo "tmux now: $(tmux -V)"; return 0; }
 
   if [ "$(mm "$server")" != "$(mm "$new")" ]; then
-    echo "tmux $new waits: the running tmux server is $server; a new major.minor upgrades after tmux restarts (next reboot). Nothing was stopped."
+    echo "tmux $new waits: the running tmux server is $server; a new major.minor upgrades on an update where no tmux server runs. Nothing was stopped."
     return 0
   fi
   # The rollback copy: written to a temp file and moved into place (cp over a signed binary gets it killed on Apple Silicon)
@@ -85,17 +111,8 @@ latest() {
   upgrade || echo "brew upgrade tmux exited with an error; checking tmux anyway" >&2 # brew can fail after relinking
   hash -r
   if talks; then echo "tmux now: $(tmux -V) (the running server stays on $server until tmux restarts)"; return 0; fi
-
   echo "!!!!! tmux $new could not talk to the running tmux server ($server, pid $pid). Putting tmux $server back. !!!!!" >&2
-  ln -sfn "$old_bin" "$link"
-  hash -r
-  echo "$now" > "$marker"
-  if talks; then
-    echo "tmux is $server again ($link -> $old_bin) and talks to the running server. Sessions were not touched." >&2
-    echo "tmux $new waits for the next tmux restart (next reboot); the next update upgrades then." >&2
-  else
-    echo "!!!!! WARNING: even tmux $server does not answer the running server now. Nothing was stopped; check tmux by hand. !!!!!" >&2
-  fi
+  rollback
   return 1
 }
 [ "${1:-}" = "--latest" ] && { latest; exit; }

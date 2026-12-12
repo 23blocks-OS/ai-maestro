@@ -118,7 +118,9 @@ import {
   createTranscriptExportJob,
   importAgent,
   transferAgent,
+  removeExport,
 } from '@/services/agents-transfer-service'
+import { issueSealKey } from '@/lib/transfer-seal'
 
 import {
   queryDocs,
@@ -872,6 +874,10 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/recreate$/, paramNames: ['id'], handler: async (_req, res, params) => {
     sendServiceResult(res, await recreateDockerAgent(params.id))
   }},
+  // One-time key for an incoming transfer (lib/transfer-seal.ts)
+  { method: 'POST', pattern: /^\/api\/agents\/import\/seal-key$/, paramNames: [], handler: async (_req, res) => {
+    sendJson(res, 200, issueSealKey())
+  }},
   // Agent import (multipart form-data)
   { method: 'POST', pattern: /^\/api\/agents\/import$/, paramNames: [], handler: async (req, res) => {
     try {
@@ -1448,20 +1454,23 @@ const routes: Route[] = [
   // Export / Transfer
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/export$/, paramNames: ['id'], handler: async (_req, res, params, query) => {
     try {
-      const result = await exportAgentZip(params.id, { devices: qp(query, 'devices') === 'true' })
+      const result = await exportAgentZip(params.id, { devices: qp(query, 'devices') === 'true', workingFolder: qp(query, 'workingFolder') === 'true' })
       if (!result.data || 'error' in result.data) {
         sendServiceResult(res, result)
         return
       }
-      const { buffer, filename, agentId, agentName } = result.data
-      sendBinary(res, 200, new Uint8Array(buffer), {
+      const { filePath, size, filename, agentId, agentName } = result.data
+      res.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Disposition': `attachment; filename="${filename}"`,
-        'Content-Length': buffer.length.toString(),
+        'Content-Length': size.toString(),
         'X-Agent-Id': agentId,
         'X-Agent-Name': agentName,
-        'X-Export-Version': '1.0.0',
+        'X-Export-Version': '1.3.0',
       })
+      const stream = fs.createReadStream(filePath)
+      stream.on('close', () => removeExport(filePath))
+      stream.pipe(res)
     } catch (error) {
       sendJson(res, 500, { error: error instanceof Error ? error.message : 'Failed to export agent' })
     }

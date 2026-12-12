@@ -175,3 +175,59 @@ This phase implements comprehensive transcript export functionality that allows 
     - Proper loading states and error display
     - Accessible keyboard navigation
   - Run `yarn lint` and `yarn build` to verify no regressions
+
+---
+
+## Transfer package (format 1.3.0)
+
+AI Maestro's own format for moving or copying an agent between hosts. It is not an AMP wire format: AMP only sees
+the same agent, with the same key and address, on a new host.
+
+### Contents of the ZIP
+
+| Entry | What it is |
+|---|---|
+| `manifest.json` | Version `1.3.0`, source host, and `contents` (`amp`, `hasSchedule`, `transcriptsFrom`, `workingFolder`, ...) |
+| `registry.json` | The registry entry |
+| `agent.db` | The memory database |
+| `schedule.json` | The agent's scheduled tasks |
+| `amp/config.json`, `amp/IDENTITY.md`, `amp/keys/public.pem` | The AMP identity in clear (address, tenant, public key) |
+| `amp/messages/inbox/`, `amp/messages/sent/`, `amp/attachments/` | The AMP mailbox |
+| `amp/sealed.json` | **Transfer only.** The private key and external provider registrations, sealed to the target |
+| `transcripts/` | `~/.claude/projects/<encoded working folder>/`, Claude Code's conversations |
+| `workdir.tar` | The working folder's files, including `.git`, without `node_modules` and `.next`. Transfer always, Export with `?workingFolder=true`. At most 2 GB, else the export is refused |
+| `messages/`, `skills/`, `hooks/`, `canvas/`, `avatar/`, `devices/` | As before (`devices/` only when asked) |
+
+Left out on purpose: `amp/keys/private.pem` in clear (never), and registrations with a `.local` provider (they
+name the old host's URL and an API key only that host accepts; `amp-send` registers again on the first send).
+`.git` is kept whole even when the repo has a remote: stashes, unpushed branches and the index live only there.
+
+### Sealing
+
+1. The target answers `POST /api/agents/import/seal-key` with `{ keyId, publicKey, expiresAt }`: an X25519 key
+   (SPKI DER, base64) that it keeps in memory for 5 minutes and uses once.
+2. The source makes its own X25519 key, derives `HKDF-SHA256(ECDH, salt, "aimaestro-transfer-seal-1|<keyId>")`, and
+   encrypts `{"files": {"keys/private.pem": <base64>, "registrations/<provider>.json": <base64>}}` with AES-256-GCM,
+   additional data `<keyId>|<agent id>`. `amp/sealed.json` is
+   `{ format: "aimaestro-transfer-seal-1", keyId, ephemeralPublicKey, salt, iv, tag, ciphertext }`.
+3. `POST /api/agents/import` takes the package; the key id is in `amp/sealed.json`. The target deletes the one-time
+   key whether the box opens or not.
+
+### Import checks (before anything is written)
+
+- A package with `amp/keys/public.pem` needs a private key: from `amp/sealed.json`, or `keys/private.pem` in a
+  package older than 1.3.0. Missing or empty: `key_missing`. Its derived public key differs from the package's:
+  `key_mismatch`. Unknown, used or expired seal key: `seal_key_unknown`. A box that does not open: `seal_open_failed`.
+  `skipKeys` imports without the identity (the agent makes a new one when it wakes).
+- The organization in `amp/config.json` must be this host's (`organization_mismatch`, 409), unless
+  `renameOrganization`, which moves the address to this host's organization.
+- The AMP folder is written to `~/.agent-messaging/agents/<id>/` with 0700 folders and 0600 files. With the private
+  key there, the wake does not run `amp-init`.
+- The working folder is unpacked only into a missing or empty folder, before any clone. Transcripts go to the folder
+  that the new working directory encodes to; a conversation already there is kept.
+
+### Move order
+
+The source deletes the agent, its messages and its AMP folder only after the target answers with
+`stats.keysImported: true` (and `stats.devicesImported` when it has devices). Otherwise the agent stays on both
+hosts, with a warning. The working folder and the transcripts on the source are never deleted.

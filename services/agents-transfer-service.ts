@@ -11,7 +11,11 @@ import { getSkillById } from '@/lib/marketplace-skills'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 
 export const REMOTE_EXPORT_REFUSED = 'A remote agent lives in its own machine and cannot be exported or transferred. Move or copy that machine instead.'
-import { hasKeyPair, getKeysDir, getRegistrationsDir, listRegisteredProviders, generateKeyPair, saveKeyPair } from '@/lib/amp-keys'
+import { getRegistrationsDir, saveKeyPair, calculateFingerprint } from '@/lib/amp-keys'
+import { getOrganization } from '@/lib/hosts-config'
+import { updateIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
+import { claudeProjectFolders, encodeClaudeProjectDir } from '@/lib/claude-projects'
+import { seal, openSealed, takeSealKey, ed25519PublicHex, ed25519PublicHexOfPrivate, type SealedBox } from '@/lib/transfer-seal'
 import { getSelfHost } from '@/lib/hosts-config'
 import { isSafeAgentId } from '@/lib/safe-ids'
 import archiver from 'archiver'
@@ -25,7 +29,7 @@ import type { Agent, Repository } from '@/types/agent'
 import type { AgentExportManifest, AgentImportOptions, AgentImportResult, PortableRepository, RepositoryImportResult } from '@/types/portable'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
-import { type ServiceResult, notFound, missingField, invalidField, invalidRequest, operationFailed } from '@/services/service-errors'
+import { type ServiceResult, notFound, missingField, invalidField, invalidRequest, operationFailed, isServiceError } from '@/services/service-errors'
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -33,6 +37,12 @@ const VERSION_FILE = path.join(process.cwd(), 'version.json')
 const AIMAESTRO_DIR = path.join(os.homedir(), '.aimaestro')
 const AGENTS_DIR = path.join(AIMAESTRO_DIR, 'agents')
 const MESSAGES_DIR = path.join(AIMAESTRO_DIR, 'messages')
+const AMP_AGENTS_DIR = path.join(os.homedir(), '.agent-messaging', 'agents')
+const CLAUDE_PROJECTS_DIR = () => path.join(os.homedir(), '.claude', 'projects')
+/** The most a transfer carries of the working folder, without the excluded folders. */
+const WORKING_FOLDER_CAP = 2 * 1024 * 1024 * 1024
+/** Rebuilt from package.json / the build on the other side; never the work itself. */
+const TAR_EXCLUDES = ['node_modules', '.next']
 
 export interface TransferRequest {
   targetHostId: string
@@ -40,6 +50,8 @@ export interface TransferRequest {
   mode: 'move' | 'clone'
   newAlias?: string
   cloneRepositories?: boolean
+  /** Carry the working folder's files (default true). false: only the git clone, when cloneRepositories is set. */
+  workingFolder?: boolean
 }
 
 export interface TransferResult {
@@ -61,7 +73,9 @@ export interface TranscriptExportRequest {
 }
 
 export interface ExportZipResult {
-  buffer: Buffer
+  /** The zip on disk, in a temp folder of its own: send it, then removeExport(filePath). */
+  filePath: string
+  size: number
   filename: string
   agentId: string
   agentName: string
@@ -86,6 +100,43 @@ function countJsonFiles(dirPath: string): number {
     return files.filter(f => f.endsWith('.json')).length
   } catch {
     return 0
+  }
+}
+
+function readJsonFile(file: string): any {
+  try { return JSON.parse(fs.readFileSync(file, 'utf-8')) } catch { return null }
+}
+
+function readTextFile(file: string): string | null {
+  try { return fs.readFileSync(file, 'utf-8') } catch { return null }
+}
+
+/** Bytes in a folder without TAR_EXCLUDES and symlinks; stops counting once past `stopAt`. */
+function folderSize(dir: string, stopAt: number): number {
+  let total = 0
+  const walk = (d: string) => {
+    let entries: fs.Dirent[]
+    try { entries = fs.readdirSync(d, { withFileTypes: true }) } catch { return }
+    for (const e of entries) {
+      if (total > stopAt) return
+      if (TAR_EXCLUDES.includes(e.name)) continue
+      const full = path.join(d, e.name)
+      if (e.isDirectory()) walk(full)
+      else if (e.isFile()) { try { total += fs.statSync(full).size } catch { /* gone */ } }
+    }
+  }
+  walk(dir)
+  return total
+}
+
+/** Write a folder with 0700 folders and 0600 files (the AMP dir holds the agent's private key). */
+function copyPrivate(src: string, dest: string): void {
+  fs.mkdirSync(dest, { recursive: true, mode: 0o700 })
+  fs.chmodSync(dest, 0o700)
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, e.name), d = path.join(dest, e.name)
+    if (e.isDirectory()) copyPrivate(s, d)
+    else if (e.isFile()) { fs.copyFileSync(s, d); fs.chmodSync(d, 0o600) }
   }
 }
 
@@ -384,8 +435,10 @@ function resolveAgent(idOrName: string): Agent | null {
  * to set response headers.
  *
  * `devices` adds the agent's devices and the key they trust: whoever holds it can control them, so only when asked.
+ * `sealTo` (a transfer only) seals the agent's private key and provider registrations to the target's one-time key.
+ * Without it the package never holds a private key. `workingFolder` adds the working folder's files as workdir.tar.
  */
-export async function exportAgentZip(agentIdOrName: string, opts: { devices?: boolean } = {}): Promise<ServiceResult<ExportZipResult>> {
+export async function exportAgentZip(agentIdOrName: string, opts: { devices?: boolean; sealTo?: { keyId: string; publicKey: string }; workingFolder?: boolean; maxWorkingFolderBytes?: number } = {}): Promise<ServiceResult<ExportZipResult>> {
   const agent = resolveAgent(agentIdOrName)
   if (!agent) {
     return notFound('Agent', agentIdOrName)
@@ -427,9 +480,6 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
   ))
 
   const hasHooks = !!(agent.hooks && Object.keys(agent.hooks).length > 0)
-  const hasKeys = hasKeyPair(agent.id)
-  const registeredProviders = listRegisteredProviders(agent.id)
-  const hasRegistrations = registeredProviders.length > 0
   const devicesDir = path.join(AGENTS_DIR, agent.id, 'devices')
   const hasDevices = fs.existsSync(path.join(devicesDir, 'identity.json'))
 
@@ -459,7 +509,7 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
 
   // Create manifest
   const manifest: AgentExportManifest = {
-    version: '1.2.0',
+    version: '1.3.0',
     exportedAt: new Date().toISOString(),
     exportedFrom: {
       hostname: os.hostname(),
@@ -488,9 +538,6 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
         custom: skills?.custom.length || 0
       } : undefined,
       hasHooks,
-      hasKeys,
-      hasRegistrations,
-      registrationProviders: hasRegistrations ? registeredProviders : undefined,
       devices: hasDevices ? (opts.devices ? 'included' : 'left-out') : undefined
     },
     repositories: repositories.length > 0 ? repositories : undefined
@@ -514,103 +561,167 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
     }
   }
 
-  // Create ZIP archive
-  const archive = archiver('zip', { zlib: { level: 9 } })
-  const chunks: Buffer[] = []
-
-  archive.on('data', (chunk: Buffer) => {
-    chunks.push(chunk)
-  })
-
-  archive.append(JSON.stringify(manifest, null, 2), { name: 'manifest.json' })
-  archive.append(JSON.stringify(exportableAgent, null, 2), { name: 'registry.json' })
-
-  if (hasDatabase) {
-    archive.file(agentDbFile, { name: 'agent.db' })
+  // The real AMP identity lives in the AMP dir; ~/.aimaestro/agents/<id>/keys only holds the public key the provider saw
+  const ampDir = path.join(AMP_AGENTS_DIR, agent.id)
+  const ampConfig = readJsonFile(path.join(ampDir, 'config.json'))
+  const ampPublicPem = readTextFile(path.join(ampDir, 'keys', 'public.pem'))
+  const ampPrivatePem = readTextFile(path.join(ampDir, 'keys', 'private.pem'))
+  let ampPublicHex: string | undefined
+  try { if (ampPublicPem) ampPublicHex = ed25519PublicHex(ampPublicPem) } catch { /* no usable identity */ }
+  const hasAmpIdentity = !!(ampConfig?.agent?.address && ampPublicHex)
+  if (hasAmpIdentity && opts.sealTo) {
+    // Refuse here rather than send a package the target must refuse
+    let ok = false
+    try { ok = !!ampPrivatePem && ed25519PublicHexOfPrivate(ampPrivatePem) === ampPublicHex } catch { /* below */ }
+    if (!ok) return invalidRequest(`The agent's private key in ${path.join(ampDir, 'keys')} is missing, empty or does not match its public key: it cannot travel with its identity`)
   }
-
-  // Living-avatar loops (lib/avatar-loops.ts): precompiled once, on a machine
-  // that can render them, then they travel with the agent. The destination
-  // only plays them, so it never needs to render anything.
-  const avatarLoopsDir = path.join(agentDbDir, 'avatar')
-  if (fs.existsSync(avatarLoopsDir)) archive.directory(avatarLoopsDir, 'avatar')
-
-  const canvasDir = path.join(agentDbDir, 'canvas')
-  for (const rel of canvasFilePaths(canvasDir)) archive.file(path.join(canvasDir, rel), { name: path.posix.join('canvas', ...rel.split(path.sep)) })
-
-  if (hasInbox) archive.directory(inboxDir, 'messages/inbox')
-  if (hasSent) archive.directory(sentDir, 'messages/sent')
-  if (hasArchived) archive.directory(archivedDir, 'messages/archived')
-
-  // Add skills
-  if (hasSkills && skills) {
-    for (const marketplaceSkill of skills.marketplace) {
-      const skill = await getSkillById(marketplaceSkill.id, true)
-      if (skill?.content) {
-        const skillPath = `skills/marketplace/${marketplaceSkill.marketplace}/${marketplaceSkill.plugin}/${marketplaceSkill.name}/SKILL.md`
-        archive.append(skill.content, { name: skillPath })
-      }
-    }
-    for (const customSkill of skills.custom) {
-      const customSkillDir = path.join(AGENTS_DIR, agent.id, customSkill.path)
-      if (fs.existsSync(customSkillDir)) {
-        archive.directory(customSkillDir, `skills/custom/${customSkill.name}`)
-      }
+  manifest.contents.hasKeys = hasAmpIdentity && !!opts.sealTo
+  if (hasAmpIdentity) {
+    manifest.contents.amp = {
+      address: ampConfig.agent.address,
+      tenant: ampConfig.agent.tenant,
+      publicKeyHex: ampPublicHex!,
+      fingerprint: calculateFingerprint(ampPublicHex!),
+      sealed: !!opts.sealTo,
     }
   }
 
-  // Add hooks
-  if (hasHooks && agent.hooks) {
-    archive.append(JSON.stringify(agent.hooks, null, 2), { name: 'hooks/hooks.json' })
-    for (const [_event, scriptPath] of Object.entries(agent.hooks)) {
-      if (scriptPath && scriptPath.startsWith('./')) {
-        const fullPath = path.join(AGENTS_DIR, agent.id, scriptPath.slice(2))
-        if (fs.existsSync(fullPath)) {
-          archive.file(fullPath, { name: `hooks/${path.basename(scriptPath)}` })
+  const schedulePath = path.join(agentDbDir, 'schedule.json')
+  const hasSchedule = fs.existsSync(schedulePath)
+  manifest.contents.hasSchedule = hasSchedule
+
+  const transcriptsDir = workingDir ? claudeProjectFolders(CLAUDE_PROJECTS_DIR(), [workingDir])[0] : undefined
+  if (transcriptsDir) manifest.contents.transcriptsFrom = workingDir
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aimaestro-export-'))
+  try {
+    if (opts.workingFolder && workingDir && fs.existsSync(workingDir)) {
+      const cap = opts.maxWorkingFolderBytes ?? WORKING_FOLDER_CAP
+      const size = folderSize(workingDir, cap)
+      if (size > cap) {
+        fs.rmSync(tempDir, { recursive: true, force: true })
+        return invalidRequest(`The working folder ${workingDir} holds more than ${Math.round(cap / 1048576)} MB (without node_modules and .next), more than a transfer carries. Make it smaller, or commit and push it and transfer with workingFolder: false and cloneRepositories: true.`)
+      }
+      // argv, no shell. .git goes too: uncommitted work, stashes and unpushed branches live only there
+      execFileSync('tar', ['-cf', path.join(tempDir, 'workdir.tar'), ...TAR_EXCLUDES.flatMap(e => ['--exclude', e]), '-C', workingDir, '.'], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 600000 })
+      manifest.contents.workingFolder = workingDir
+    }
+
+    // Create ZIP archive, written to disk: agent.db alone can be GBs
+    const filePath = path.join(tempDir, `${agentName}.zip`)
+    const out = fs.createWriteStream(filePath, { mode: 0o600 })
+    const archive = archiver('zip', { zlib: { level: 9 } })
+    const archiveComplete = new Promise<void>((resolve, reject) => {
+      out.on('close', resolve)
+      out.on('error', reject)
+      archive.on('error', reject)
+    })
+    archive.pipe(out)
+
+    archive.append(JSON.stringify(manifest, null, 2), { name: 'manifest.json' })
+    archive.append(JSON.stringify(exportableAgent, null, 2), { name: 'registry.json' })
+
+    if (hasDatabase) {
+      archive.file(agentDbFile, { name: 'agent.db' })
+    }
+    if (hasSchedule) archive.file(schedulePath, { name: 'schedule.json' })
+
+    // Living-avatar loops (lib/avatar-loops.ts): precompiled once, on a machine
+    // that can render them, then they travel with the agent. The destination
+    // only plays them, so it never needs to render anything.
+    const avatarLoopsDir = path.join(agentDbDir, 'avatar')
+    if (fs.existsSync(avatarLoopsDir)) archive.directory(avatarLoopsDir, 'avatar')
+
+    const canvasDir = path.join(agentDbDir, 'canvas')
+    for (const rel of canvasFilePaths(canvasDir)) archive.file(path.join(canvasDir, rel), { name: path.posix.join('canvas', ...rel.split(path.sep)) })
+
+    if (hasInbox) archive.directory(inboxDir, 'messages/inbox')
+    if (hasSent) archive.directory(sentDir, 'messages/sent')
+    if (hasArchived) archive.directory(archivedDir, 'messages/archived')
+
+    // Add skills
+    if (hasSkills && skills) {
+      for (const marketplaceSkill of skills.marketplace) {
+        const skill = await getSkillById(marketplaceSkill.id, true)
+        if (skill?.content) {
+          const skillPath = `skills/marketplace/${marketplaceSkill.marketplace}/${marketplaceSkill.plugin}/${marketplaceSkill.name}/SKILL.md`
+          archive.append(skill.content, { name: skillPath })
+        }
+      }
+      for (const customSkill of skills.custom) {
+        const customSkillDir = path.join(AGENTS_DIR, agent.id, customSkill.path)
+        if (fs.existsSync(customSkillDir)) {
+          archive.directory(customSkillDir, `skills/custom/${customSkill.name}`)
         }
       }
     }
-  }
 
-  // Add AMP keys
-  if (hasKeys) {
-    const keysDir = getKeysDir(agent.id)
-    if (fs.existsSync(keysDir)) {
-      archive.directory(keysDir, 'keys')
+    // Add hooks
+    if (hasHooks && agent.hooks) {
+      archive.append(JSON.stringify(agent.hooks, null, 2), { name: 'hooks/hooks.json' })
+      for (const [_event, scriptPath] of Object.entries(agent.hooks)) {
+        if (scriptPath && scriptPath.startsWith('./')) {
+          const fullPath = path.join(AGENTS_DIR, agent.id, scriptPath.slice(2))
+          if (fs.existsSync(fullPath)) {
+            archive.file(fullPath, { name: `hooks/${path.basename(scriptPath)}` })
+          }
+        }
+      }
     }
-  }
 
-  if (hasDevices && opts.devices) archive.directory(devicesDir, 'devices')
-
-  // Add registrations
-  if (hasRegistrations) {
-    const registrationsDir = getRegistrationsDir(agent.id)
-    if (fs.existsSync(registrationsDir)) {
-      archive.directory(registrationsDir, 'registrations')
+    // The AMP dir in clear without its secrets: keys/private.pem and registrations/ (API keys) go only sealed
+    if (hasAmpIdentity) {
+      archive.append(JSON.stringify(ampConfig, null, 2), { name: 'amp/config.json' })
+      archive.append(ampPublicPem!, { name: 'amp/keys/public.pem' })
+      if (fs.existsSync(path.join(ampDir, 'IDENTITY.md'))) archive.file(path.join(ampDir, 'IDENTITY.md'), { name: 'amp/IDENTITY.md' })
+      for (const sub of ['messages/inbox', 'messages/sent', 'attachments']) {
+        if (fs.existsSync(path.join(ampDir, sub))) archive.directory(path.join(ampDir, sub), `amp/${sub}`)
+      }
+      if (opts.sealTo) {
+        const files: Record<string, string> = { 'keys/private.pem': Buffer.from(ampPrivatePem!).toString('base64') }
+        const regDir = path.join(ampDir, 'registrations')
+        // A registration with this host's own provider (any .local domain, as amp-send reads it) names this host's
+        // URL and an API key only it accepts: the target registers again on the first send
+        for (const f of fs.existsSync(regDir) ? fs.readdirSync(regDir) : []) {
+          if (!f.endsWith('.json') || f.replace(/\.json$/, '').endsWith('.local')) continue
+          const full = path.join(regDir, f)
+          if (fs.lstatSync(full).isFile()) files[`registrations/${f}`] = fs.readFileSync(full).toString('base64')
+        }
+        archive.append(JSON.stringify(seal(opts.sealTo, Buffer.from(JSON.stringify({ files })), agent.id)), { name: 'amp/sealed.json' })
+      }
     }
+
+    if (transcriptsDir) archive.directory(transcriptsDir, 'transcripts')
+    if (manifest.contents.workingFolder) archive.file(path.join(tempDir, 'workdir.tar'), { name: 'workdir.tar', store: true } as archiver.ZipEntryData)
+
+    if (hasDevices && opts.devices) archive.directory(devicesDir, 'devices')
+
+    await archive.finalize()
+    await archiveComplete
+    fs.rmSync(path.join(tempDir, 'workdir.tar'), { force: true })
+
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+    const filename = `${agentName}-export-${timestamp}.zip`
+
+    return {
+      data: {
+        filePath,
+        size: fs.statSync(filePath).size,
+        filename,
+        agentId: agent.id,
+        agentName
+      },
+      status: 200
+    }
+  } catch (error) {
+    fs.rmSync(tempDir, { recursive: true, force: true })
+    throw error
   }
+}
 
-  const archiveComplete = new Promise<void>((resolve, reject) => {
-    archive.on('end', resolve)
-    archive.on('error', reject)
-  })
-
-  await archive.finalize()
-  await archiveComplete
-
-  const zipBuffer = Buffer.concat(chunks)
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const filename = `${agentName}-export-${timestamp}.zip`
-
-  return {
-    data: {
-      buffer: zipBuffer,
-      filename,
-      agentId: agent.id,
-      agentName
-    },
-    status: 200
-  }
+/** Delete an export's temp folder once it has been sent. */
+export function removeExport(filePath: string): void {
+  fs.rmSync(path.dirname(filePath), { recursive: true, force: true })
 }
 
 /**
@@ -718,7 +829,7 @@ export async function importAgent(
       fs.readFileSync(manifestPath, 'utf-8')
     )
 
-    const supportedVersions = ['1.0.0', '1.1.0', '1.2.0']
+    const supportedVersions = ['1.0.0', '1.1.0', '1.2.0', '1.3.0']
     if (!manifest.version || !supportedVersions.includes(manifest.version)) {
       warnings.push(`Unknown manifest version: ${manifest.version}. Import may have issues.`)
     }
@@ -764,6 +875,55 @@ export async function importAgent(
     // The id becomes ~/.aimaestro/agents/<id>: a manifest cannot choose a path (B010).
     if (!isSafeAgentId(newAgentId)) {
       return invalidField('agent.id', 'The imported agent id is not a plain name')
+    }
+
+    // The agent's AMP identity is checked before anything is written: a package that cannot keep it is refused
+    const refuse = (code: string, message: string, status = 400): ServiceResult<AgentImportResult> =>
+      ({ data: { success: false, error: code, message, warnings, errors: [message], stats } as AgentImportResult, status })
+    const ampSrc = path.join(tempDir, 'amp')
+    const packagePublicPem = readTextFile(path.join(ampSrc, 'keys', 'public.pem')) ?? readTextFile(path.join(tempDir, 'keys', 'public.pem'))
+    let identity: { privatePem: string; publicPem: string; publicHex: string; config: any; org: string | undefined; orgChanged: boolean; secrets: Record<string, Buffer> } | null = null
+    if (packagePublicPem && !options.skipKeys && !options.newId) {
+      let privatePem = ''
+      const secrets: Record<string, Buffer> = {}
+      const sealedPath = path.join(ampSrc, 'sealed.json')
+      if (fs.existsSync(sealedPath)) {
+        const box = readJsonFile(sealedPath) as SealedBox | null
+        const key = typeof box?.keyId === 'string' ? takeSealKey(box.keyId) : null
+        if (!key) return refuse('seal_key_unknown', 'This package was sealed to a one-time key this host does not have: used already, expired, or issued by another host. Start the transfer again.')
+        try {
+          const files = JSON.parse(openSealed(box!, key, importedAgent.id).toString('utf-8')).files as Record<string, string>
+          for (const [name, b64] of Object.entries(files || {})) {
+            if (name === 'keys/private.pem') privatePem = Buffer.from(b64, 'base64').toString('utf-8')
+            else if (/^registrations\/[A-Za-z0-9._@-]+\.json$/.test(name)) secrets[name] = Buffer.from(b64, 'base64')
+          }
+        } catch {
+          return refuse('seal_open_failed', 'The sealed keys in this package do not open with this host\'s one-time key: they were sealed to another key, or changed on the way.')
+        }
+      } else {
+        privatePem = readTextFile(path.join(tempDir, 'keys', 'private.pem')) ?? '' // a package from before v1.3.0
+      }
+      let publicHex = ''
+      try { publicHex = ed25519PublicHex(packagePublicPem) } catch {
+        return refuse('key_invalid', 'The agent\'s public key in this package is not an Ed25519 key.')
+      }
+      if (!privatePem.trim()) {
+        return refuse('key_missing', `This package carries no private key for "${importedAgentName}" (a plain export never does). Move the agent with Transfer to keep its identity, or import it with skipKeys to give it a new one, which peers that know the old key will refuse.`)
+      }
+      let derived = ''
+      try { derived = ed25519PublicHexOfPrivate(privatePem) } catch { /* below */ }
+      const announced = manifest.contents?.amp?.publicKeyHex
+      if (derived !== publicHex || (announced && announced !== publicHex)) {
+        return refuse('key_mismatch', `The private key in this package does not match the public key of "${importedAgentName}". Nothing was imported.`)
+      }
+      const config = readJsonFile(path.join(ampSrc, 'config.json'))
+      const packageOrg: string | undefined = config?.agent?.tenant || manifest.contents?.amp?.tenant || undefined
+      const hereOrg = getOrganization() || undefined
+      const orgChanged = !!(packageOrg && hereOrg && packageOrg !== hereOrg)
+      if (orgChanged && !options.renameOrganization) {
+        return refuse('organization_mismatch', `"${importedAgentName}" belongs to the organization "${packageOrg}" and this host to "${hereOrg}". Import it with renameOrganization to move its address to "${hereOrg}"; peers will see a new address.`, 409)
+      }
+      identity = { privatePem, publicPem: packagePublicPem, publicHex, config, org: orgChanged ? hereOrg : (packageOrg || hereOrg), orgChanged, secrets }
     }
 
     // The export carries the source host and its home folder: the agent now lives here (#856)
@@ -876,6 +1036,19 @@ export async function importAgent(
             }
           }
         }
+      }
+    }
+
+    const targetDir = agentToImport.workingDirectory
+    // Its working folder's files (before any clone: they hold the uncommitted work), into a folder that is missing or empty: never over someone's files
+    const workdirTar = path.join(tempDir, 'workdir.tar')
+        if (fs.existsSync(workdirTar) && targetDir) {
+      if (fs.existsSync(targetDir) && fs.readdirSync(targetDir).length > 0) {
+        warnings.push(`${targetDir} already has files here, so the working folder in the package was not unpacked`)
+      } else {
+        fs.mkdirSync(targetDir, { recursive: true })
+        execFileSync('tar', ['-xf', workdirTar, '-C', targetDir], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 600000 })
+        stats.workingFolderImported = true
       }
     }
 
@@ -1016,76 +1189,73 @@ export async function importAgent(
       }
     }
 
-    // Import AMP keys
-    const keysDir = path.join(tempDir, 'keys')
-    if (fs.existsSync(keysDir) && !options.skipKeys) {
-      const targetKeysDir = getKeysDir(agentToImport.id)
-      ensureDir(targetKeysDir)
-
-      const privateKeyPath = path.join(keysDir, 'private.pem')
-      const publicKeyPath = path.join(keysDir, 'public.pem')
-
-      if (fs.existsSync(privateKeyPath) && fs.existsSync(publicKeyPath)) {
-        fs.copyFileSync(privateKeyPath, path.join(targetKeysDir, 'private.pem'))
-        fs.chmodSync(path.join(targetKeysDir, 'private.pem'), 0o600)
-
-        fs.copyFileSync(publicKeyPath, path.join(targetKeysDir, 'public.pem'))
-        fs.chmodSync(path.join(targetKeysDir, 'public.pem'), 0o644)
-
-        stats.keysImported = true
-
-        try {
-          const { createPublicKey, createHash } = require('crypto')
-          const publicPem = fs.readFileSync(path.join(targetKeysDir, 'public.pem'), 'utf-8')
-          const pubKeyObj = createPublicKey(publicPem)
-          const rawPubKey = pubKeyObj.export({ type: 'spki', format: 'der' })
-          const publicKeyBytes = rawPubKey.subarray(12)
-          const publicHex = publicKeyBytes.toString('hex')
-          const fingerprint = `SHA256:${createHash('sha256').update(publicKeyBytes).digest('base64')}`
-
-          const agents = loadAgents()
-          const agentIndex = agents.findIndex(a => a.id === agentToImport.id)
-          if (agentIndex >= 0) {
-            agents[agentIndex].ampIdentity = {
-              fingerprint,
-              publicKeyHex: publicHex,
-              keyAlgorithm: 'Ed25519',
-              createdAt: new Date().toISOString(),
-              ampAddress: `${newAgentName}@default.aimaestro.local`,
-              tenant: 'default'
-            }
-            saveAgents(agents)
-            agentToImport.ampIdentity = agents[agentIndex].ampIdentity
-          }
-        } catch (error) {
-          warnings.push(`Failed to extract AMP identity from imported keys: ${error}`)
+    // The AMP identity: the same keys, the same address, written where the agent's AMP tools read them (0700/0600).
+    // Its private key is there before it wakes, so the wake does not run amp-init
+    if (identity && agentToImport.id === importedAgent.id) {
+      const oldAddress: string = identity.config?.agent?.address || ''
+      const domain = identity.orgChanged || !oldAddress.includes('@') ? `${identity.org || 'default'}.aimaestro.local` : oldAddress.split('@')[1]
+      const address = `${newAgentName}@${domain}`
+      const staging = path.join(tempDir, 'amp-out')
+      if (fs.existsSync(ampSrc)) copyPrivate(ampSrc, staging)
+      fs.rmSync(path.join(staging, 'sealed.json'), { force: true })
+      if (options.skipMessages) fs.rmSync(path.join(staging, 'messages'), { recursive: true, force: true })
+      fs.mkdirSync(path.join(staging, 'keys'), { recursive: true, mode: 0o700 })
+      fs.writeFileSync(path.join(staging, 'keys', 'private.pem'), identity.privatePem, { mode: 0o600 })
+      fs.writeFileSync(path.join(staging, 'keys', 'public.pem'), identity.publicPem, { mode: 0o600 })
+      const fingerprint = calculateFingerprint(identity.publicHex)
+      const config = identity.config || { version: '1.1', provider: { domain: 'aimaestro.local', maestro_url: 'http://localhost:23000' } }
+      config.agent = { ...(config.agent || {}), name: newAgentName, address, tenant: identity.org, fingerprint, id: agentToImport.id }
+      fs.writeFileSync(path.join(staging, 'config.json'), JSON.stringify(config, null, 2), { mode: 0o600 })
+      if (!options.skipRegistrations) {
+        for (const [name, bytes] of Object.entries(identity.secrets)) {
+          fs.mkdirSync(path.join(staging, 'registrations'), { recursive: true, mode: 0o700 })
+          fs.writeFileSync(path.join(staging, name), bytes, { mode: 0o600 })
+          stats.registrationsImported = (stats.registrationsImported || 0) + 1
         }
-      } else {
-        warnings.push('Keys directory exists but missing private.pem or public.pem')
       }
-    } else if (!options.skipKeys && manifest.contents?.hasKeys) {
-      try {
-        const keyPair = await generateKeyPair()
-        saveKeyPair(agentToImport.id, keyPair)
-        stats.keysGenerated = true
-        warnings.push('Original keys not found in export - generated new keypair')
+      copyPrivate(staging, path.join(AMP_AGENTS_DIR, agentToImport.id))
+      updateIndex(newAgentName, agentToImport.id)
+      // The provider's record of the key, as /api/v1/register keeps it (public key only)
+      saveKeyPair(agentToImport.id, { privatePem: '', publicPem: identity.publicPem, publicHex: identity.publicHex, fingerprint })
 
-        const agents = loadAgents()
-        const agentIndex = agents.findIndex(a => a.id === agentToImport.id)
-        if (agentIndex >= 0) {
-          agents[agentIndex].ampIdentity = {
-            fingerprint: keyPair.fingerprint,
-            publicKeyHex: keyPair.publicHex,
-            keyAlgorithm: 'Ed25519',
-            createdAt: new Date().toISOString(),
-            ampAddress: `${newAgentName}@default.aimaestro.local`,
-            tenant: 'default'
-          }
-          saveAgents(agents)
-          agentToImport.ampIdentity = agents[agentIndex].ampIdentity
+      const agents = loadAgents()
+      const agentIndex = agents.findIndex(a => a.id === agentToImport.id)
+      if (agentIndex >= 0) {
+        agents[agentIndex].ampIdentity = {
+          fingerprint,
+          publicKeyHex: identity.publicHex,
+          keyAlgorithm: 'Ed25519',
+          createdAt: identity.config?.agent?.createdAt || new Date().toISOString(),
+          ampAddress: address,
+          tenant: identity.org || 'default'
         }
-      } catch (error) {
-        warnings.push(`Failed to generate new keypair: ${error}`)
+        saveAgents(agents)
+        agentToImport.ampIdentity = agents[agentIndex].ampIdentity
+      }
+      stats.keysImported = true
+      if (address !== oldAddress) warnings.push(`The agent's address is now ${address}${oldAddress ? ` (was ${oldAddress})` : ''}`)
+    } else if (identity) {
+      warnings.push('The agent got a new id here, so its messaging identity stayed behind: it makes a new one when it wakes')
+    } else if (packagePublicPem) {
+      warnings.push('Imported without the agent\'s messaging identity: it makes a new one when it wakes, and peers that know the old key will refuse it until they trust the new one')
+    }
+
+    // Its schedule (lib/agent-schedule): readSchedule sets the agent id it reads
+    if (fs.existsSync(path.join(tempDir, 'schedule.json'))) {
+      ensureDir(path.join(AGENTS_DIR, agentToImport.id))
+      fs.copyFileSync(path.join(tempDir, 'schedule.json'), path.join(AGENTS_DIR, agentToImport.id, 'schedule.json'))
+    }
+
+    // Claude Code transcripts, renamed to the folder the new working directory gives (lib/claude-projects)
+    const transcriptsSrc = path.join(tempDir, 'transcripts')
+    if (fs.existsSync(transcriptsSrc) && targetDir) {
+      const encoded = encodeClaudeProjectDir(targetDir)
+      if (encoded.length > 200) {
+        warnings.push(`The conversations were not imported: Claude Code names the folder for ${targetDir} with a hash this host cannot reproduce`)
+      } else {
+        // force false: a conversation already here is kept
+        fs.cpSync(transcriptsSrc, path.join(CLAUDE_PROJECTS_DIR(), encoded), { recursive: true, force: false, errorOnExist: false })
+        stats.transcriptsImported = true
       }
     }
 
@@ -1192,42 +1362,51 @@ export async function transferAgent(
   }
   normalizedUrl = normalizedUrl.replace(/\/+$/, '')
 
-  // Step 1: Export the agent
-  const selfHost = getSelfHost()
-  const exportResponse = await fetch(`${selfHost.url}/api/agents/${agent.id}/export${mode === 'move' ? '?devices=true' : ''}`)
-
-  if (!exportResponse.ok) {
-    const errorText = await exportResponse.text()
-    return operationFailed('export agent', errorText)
+  // Step 1: a one-time key from the target; the agent's private key is sealed to it and to nothing else
+  let sealTo: { keyId: string; publicKey: string } | null = null
+  try {
+    const r = await fetch(`${normalizedUrl}/api/agents/import/seal-key`, { method: 'POST' })
+    const j = r.ok ? await r.json() : null
+    if (typeof j?.keyId === 'string' && typeof j?.publicKey === 'string') sealTo = { keyId: j.keyId, publicKey: j.publicKey }
+  } catch { /* below */ }
+  if (!sealTo) {
+    return operationFailed('get a one-time key from the target host', 'The target host did not give a one-time key for the agent\'s identity (POST /api/agents/import/seal-key). Update AI Maestro there and try again.')
   }
 
-  const exportBuffer = Buffer.from(await exportResponse.arrayBuffer())
+  // Step 2: export the agent to a file
+  const exported = await exportAgentZip(agent.id, { devices: mode === 'move', sealTo, workingFolder: body.workingFolder !== false })
+  if (!exported.data || isServiceError(exported.data)) return exported as ServiceResult<never>
+  const { filePath } = exported.data
 
-  // Step 2: Send to target host
-  const formData = new FormData()
-  const blob = new Blob([exportBuffer], { type: 'application/zip' })
-  formData.append('file', blob, `${agent.alias || agent.id}.zip`)
+  let importResponse: Response
+  try {
+    // Step 3: send it; openAsBlob streams the file instead of reading it into memory
+    const formData = new FormData()
+    formData.append('file', await fs.openAsBlob(filePath, { type: 'application/zip' }), `${agent.alias || agent.id}.zip`)
 
-  const importOptions: Record<string, unknown> = {}
-  if (newAlias) {
-    importOptions.newAlias = newAlias
+    const importOptions: Record<string, unknown> = {}
+    if (newAlias) {
+      importOptions.newAlias = newAlias
+    }
+    if (cloneRepositories) {
+      importOptions.cloneRepositories = true
+    }
+    formData.append('options', JSON.stringify(importOptions))
+
+    importResponse = await fetch(`${normalizedUrl}/api/agents/import`, {
+      method: 'POST',
+      body: formData
+    })
+  } finally {
+    removeExport(filePath)
   }
-  if (cloneRepositories) {
-    importOptions.cloneRepositories = true
-  }
-  formData.append('options', JSON.stringify(importOptions))
-
-  const importResponse = await fetch(`${normalizedUrl}/api/agents/import`, {
-    method: 'POST',
-    body: formData
-  })
 
   if (!importResponse.ok) {
     const errorText = await importResponse.text()
     let errorMessage = 'Failed to import on target host'
     try {
       const errorJson = JSON.parse(errorText)
-      errorMessage = errorJson.error || errorMessage
+      errorMessage = errorJson.message || errorJson.error || errorMessage
     } catch {
       errorMessage = errorText || errorMessage
     }
@@ -1252,7 +1431,24 @@ export async function transferAgent(
     }
   }
 
-  // Step 3: If move mode, delete the local agent
+  // A move deletes the private key here: only once the other host has checked and kept it
+  const ampDir = path.join(AMP_AGENTS_DIR, agent.id)
+  if (mode === 'move' && (readTextFile(path.join(ampDir, 'keys', 'private.pem')) || '').trim() && !importResult.stats?.keysImported) {
+    return {
+      data: {
+        success: true,
+        mode,
+        newAgentId: importResult.agent?.id,
+        newAlias: importResult.agent?.alias,
+        targetHost: normalizedUrl,
+        warning: 'The other host did not confirm it kept the agent\'s messaging identity, so the agent stays here too. Update that host, or delete the agent you do not want.',
+        importResult
+      },
+      status: 200
+    }
+  }
+
+  // Step 4: If move mode, delete the local agent
   if (mode === 'move') {
     try {
       const agentDir = path.join(AGENTS_DIR, agent.id)
@@ -1270,6 +1466,10 @@ export async function transferAgent(
         if (fs.existsSync(sentDir)) fs.rmSync(sentDir, { recursive: true })
         if (fs.existsSync(archivedDir)) fs.rmSync(archivedDir, { recursive: true })
       }
+
+      // Its AMP dir holds the private key the other host now has: one host signs as the agent
+      if (fs.existsSync(ampDir)) fs.rmSync(ampDir, { recursive: true })
+      if (sessionName) removeFromIndex(sessionName)
 
       const agents = loadAgents()
       const filteredAgents = agents.filter(a => a.id !== agent.id)

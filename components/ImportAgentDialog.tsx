@@ -57,6 +57,8 @@ export default function ImportAgentDialog({
   const [result, setResult] = useState<AgentImportResult | null>(null)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [cloneRepos, setCloneRepos] = useState(true)
+  // A plain export never carries the private key: importing it means a new messaging identity
+  const [newIdentity, setNewIdentity] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -96,6 +98,7 @@ export default function ImportAgentDialog({
       formData.append('file', selectedFile)
       formData.append('options', JSON.stringify({
         cloneRepositories: cloneRepos,
+        skipKeys: newIdentity,
       }))
 
       // Start API call
@@ -279,6 +282,25 @@ export default function ImportAgentDialog({
                 <div className="flex-1">
                   <span className="text-sm font-medium text-gray-200">{t('Clone git repositories')}</span>
                   <p className="text-xs text-gray-500">{t('Automatically clone repos to local paths')}</p>
+                </div>
+              </motion.label>
+            )}
+
+            {phase === 'idle' && selectedFile && (
+              <motion.label
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="flex items-center gap-3 p-3 mb-4 bg-gray-800 border border-gray-700 rounded-lg cursor-pointer hover:border-gray-600 transition-all"
+              >
+                <input
+                  type="checkbox"
+                  checked={newIdentity}
+                  onChange={e => setNewIdentity(e.target.checked)}
+                  className="w-4 h-4 rounded bg-gray-700 border-gray-600 text-purple-500 focus:ring-purple-500 focus:ring-offset-gray-900"
+                />
+                <div className="flex-1">
+                  <span className="text-sm font-medium text-gray-200">{t('Give it a new messaging identity')}</span>
+                  <p className="text-xs text-gray-500">{t('An export file has no private key. To keep the identity, move the agent with Transfer.')}</p>
                 </div>
               </motion.label>
             )}

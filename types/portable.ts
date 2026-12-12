@@ -46,6 +46,17 @@ export interface AgentExportManifest {
     hasRegistrations?: boolean // Has external provider registrations
     devices?: 'included' | 'left-out' // It has devices (ADP); their key is in the export only when asked
     registrationProviders?: string[] // List of registered providers (e.g., ["crabmail"])
+    // Real identity and the rest of the agent (v1.3.0)
+    amp?: {                    // The AMP identity in amp/ (config.json, keys/public.pem; private key only in amp/sealed.json)
+      address: string
+      tenant?: string
+      publicKeyHex: string
+      fingerprint: string
+      sealed: boolean          // amp/sealed.json is there (a transfer); a plain export never has it
+    }
+    hasSchedule?: boolean      // schedule.json
+    transcriptsFrom?: string   // transcripts/ came from ~/.claude/projects/<encoding of this folder>
+    workingFolder?: string     // workdir.tar holds this folder's files
   }
   // Git repositories the agent works with (for cloning on import)
   repositories?: PortableRepository[]
@@ -84,6 +95,7 @@ export interface AgentImportOptions {
   // AMP Identity handling (v1.2.0)
   skipKeys?: boolean           // Don't import keys (will generate new ones)
   skipRegistrations?: boolean  // Don't import external provider registrations
+  renameOrganization?: boolean // Accept a package from another organization: its address moves to this one (v1.3.0)
 }
 
 /**
@@ -118,6 +130,8 @@ export interface AgentImportResult {
     keysGenerated?: boolean      // Were new keys generated?
     devicesImported?: boolean    // Were its devices and their key imported?
     registrationsImported?: number // Number of provider registrations imported
+    workingFolderImported?: boolean // workdir.tar was unpacked into the working folder (v1.3.0)
+    transcriptsImported?: boolean   // Claude Code transcripts were copied (v1.3.0)
   }
   // Details about repository handling
   repositoryResults?: RepositoryImportResult[]

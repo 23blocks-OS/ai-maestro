@@ -48,6 +48,7 @@ prints `Not logged in` and exits.
 | s4b | Deregister, pause, wake while paused, resume, wake: no second program |
 | s5 | Rotate tokens (F154), restart only the agent server: heartbeat with the new token; env of programs started later |
 | s6 | F157 restarts: exit, quick exits (variant B), hibernate, agent-server restart, and a person typing in the shell |
+| s6e | F157 and a person at the shell after an exit: a real attached tmux client (`script` gives `tmux attach` a pty; keys go through it) that stays, or detaches 8 s after typing; one who left before the exit (restart expected); input on `/term` through AI Maestro. `tmux send-keys` is a program, not a person, so it is not a case |
 | s7 | AMP message while running, while paused and deregistered, after resume |
 | s8 | F160 chat socket (`chatOnly=1`): history from the transcript, a live line, send, permission card and its answer, send refused while deregistered |
 | s9 | F156 `noResize=1` through AI Maestro |

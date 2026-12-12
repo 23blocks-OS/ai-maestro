@@ -147,9 +147,11 @@ async function hibernate(id) { return api('POST', `/api/agents/${id}/hibernate`,
 async function ensureRunning(S) {
   setVariant('A')
   if (fakes().length === 1) return
+  // A wake before the machine's first beat fails (ECONNREFUSED): a scenario run first would then measure nothing
+  await waitFor(async () => (await agentRecord(S.id))?.session === 'online', { timeout: 90_000, every: 2000 })
   await hibernate(S.id)
-  await wake(S.id)
-  await waitFor(() => fakes().length === 1, { timeout: 15_000 })
+  const w = await wake(S.id)
+  if (!(await waitFor(() => fakes().length === 1, { timeout: 15_000 })).value) throw new Error(`ensureRunning: no program after wake (HTTP ${w.status} ${JSON.stringify(w.json).slice(0, 200)})`)
 }
 async function nextBeat(fromMs = now()) {
   // The agent server beats every 60 s; the maestro's in-memory heartbeat time is not exposed, so wait for the agent's AMP pull
@@ -292,7 +294,7 @@ scenarios.s4 = async (S) => {
   const afterWake = await agentRecord(S.id)
   const fakeAfter = fakes()
   const pane = capture(30)
-  const startLines = (pane.match(/unset CI && claude/g) || []).length
+  const startLines = (pane.match(/(?:unset CI && |env -u CI [^\n]*?)claude/g) || []).length
   record('s4a', 'docker pause without deregister', {
     steps: 'docker pause -> open /term and /term?chatOnly=1 through AI Maestro -> sample GET /api/agents every 10 s',
     expected: 'reads running until the 120 s heartbeat window ends; terminals fail cleanly',
@@ -359,13 +361,13 @@ scenarios.s6 = async (S) => {
   // 6a: variant A exits -> restarted, with the same line as wake
   await ensureRunning(S)
   // The program part of the line (a wake into a new session has no `cd`: tmux made the session in that folder)
-  const prog = (l) => (l.match(/unset CI && claude[^\n]*?(?=claude@|$)/) || [''])[0].trim()
-  const wakeLine = prog((capture(80).match(/^.*unset CI && claude.*$/m) || [''])[0])
+  const prog = (l) => (l.match(/(?:unset CI && |env -u CI )[^\n]*?(?=claude@|$)/) || [''])[0].trim()
+  const wakeLine = prog((capture(80).match(/^.*(?:unset CI && |env -u CI ).*claude.*$/m) || [''])[0])
   let n = launches().length
   let k = now()
   killFake()
   let r = await waitFor(() => launches().length > n, { timeout: 100_000, every: 1000 })
-  const restartFull = (capture(20).match(/^.*unset CI && claude.*$/gm) || []).at(-1) || ''
+  const restartFull = (capture(20).match(/^.*(?:unset CI && |env -u CI ).*claude.*$/gm) || []).at(-1) || ''
   const restartLine = prog(restartFull)
   out.a = { restartedAfterS: r.value ? Math.round(r.ms / 1000) : null, wakeLine, restartLine, restartFull }
   // second exit: the next back-off step
@@ -416,41 +418,59 @@ scenarios.s6 = async (S) => {
   })
 }
 
-// 6e: the review's blocker. A person quits the program and types in the shell (no Enter yet). Two ways in: tmux
-// send-keys (someone in the machine) and an input frame on the terminal WebSocket through AI Maestro (the dashboard).
+// 6e: the review's blocker. A person quits the program and types in the shell (no Enter yet). F157 sees a person only
+// as input on its own /term socket or as another attached tmux client, so the person is simulated as exactly that:
+//   client       a real tmux client (script(1) gives `tmux attach` a pty, keys go in through that pty) stays attached
+//   client-left  the same, but the person detaches ~8 s after typing (after the watcher's 5 s look), half a line left
+//   client-gone  the person attaches, says a whole line to the program, detaches, then the program exits: a restart is right
+//   ws           an input frame on the terminal WebSocket through AI Maestro (the dashboard)
+// (`tmux send-keys` from a shell is a program, not a person: the design cannot see it and is not meant to.)
+const PERSON_FIFO = '/tmp/sim-person.fifo'
+const personAttach = () => {
+  docker('exec', '-d', AGENT_C, 'bash', '-c', `[ -p ${PERSON_FIFO} ] || mkfifo ${PERSON_FIFO}; exec 3<>${PERSON_FIFO}; TERM=xterm-256color exec script -q -c "stty cols 120 rows 30; tmux attach -t =${NAME}" /dev/null <&3 >/dev/null 2>&1`)
+  return waitFor(() => dx(`tmux list-clients -t =${NAME} -F '#{client_pid}' 2>/dev/null || true`).trim(), { timeout: 5000, every: 200 })
+}
+const personKeys = (text) => dx(`cat > ${PERSON_FIFO}`, { input: text })
+const personDetach = async () => { personKeys('\x02d'); await waitFor(() => !dx(`tmux list-clients -t =${NAME} 2>/dev/null || true`).trim(), { timeout: 5000, every: 200 }); dx("pkill -f '^script -q -c stty' || true") }
 async function personCase(S, how) {
   setVariant('A')
   await ensureRunning(S)
   const n = launches().length
   const partial = `git commit -m "half typed ${how}`
+  const expectRestart = how === 'client-gone'
   let wsP = null
   if (how === 'ws') {
     // The person has the terminal open: keystrokes reach the pane through the agent server's /term
     wsP = openWs(`name=${NAME}`, { holdMs: 8000, send: [{ at: 300, frame: { type: 'resize', cols: 120, rows: 30 } }, { at: 2500, frame: { type: 'input', data: partial } }] })
     await sleep(1500)
   }
+  if (how === 'client-gone') { await personAttach(); personKeys(`hello from ${how}\r`); await sleep(1000); await personDetach() }
   killFake()
   await waitFor(() => /bash|sh/.test(paneCmd()), { timeout: 5000, every: 200 })
-  if (how === 'keys') dx(`tmux send-keys -t ${NAME}:0.0 -l -- ${JSON.stringify(partial)}`)
+  if (how === 'client' || how === 'client-left') { await personAttach(); personKeys(partial) }
+  if (how === 'client-left') { await sleep(8000); await personDetach() }
   if (wsP) await wsP
   const typedAt = now()
+  const clients = dx(`tmux list-clients -t =${NAME} -F '#{client_pid} #{client_tty}' 2>/dev/null || true`).trim()
   // Typed over: a new launch, or the start line glued to the person's text (an open quote leaves bash at its > prompt)
-  const over = () => launches().length > n || /half typed.*unset CI/.test(capture(12))
-  const r = await waitFor(over, { timeout: 150_000, every: 1000 })
+  const over = () => launches().length > n || /half typed.*(?:unset CI|env -u CI)/.test(capture(12))
+  const r = await waitFor(over, { timeout: expectRestart ? 60_000 : 150_000, every: 1000 })
   await sleep(1500)
   const pane = capture(12)
   const line = pane.split('\n').filter((l) => l.includes('half typed')).join(' | ')
-  return { how, typedOver: !!r.value, afterS: r.value ? Math.round((now() - typedAt) / 1000) : null, programStarted: launches().length > n, line, pane }
+  if (how === 'client') await personDetach()
+  return { how, expectRestart, clientsAfterTyping: clients, typedOver: !expectRestart && !!r.value, restarted: launches().length > n, afterS: r.value ? Math.round((now() - typedAt) / 1000) : null, line, pane }
 }
 scenarios.s6e = async (S) => {
   const cases = []
-  for (const how of (process.env.SIM_PERSON_WAYS || 'keys,ws').split(',')) cases.push(await personCase(S, how))
+  for (const how of (process.env.SIM_PERSON_WAYS || 'client,client-left,client-gone,ws').split(',')) cases.push(await personCase(S, how))
+  const ok = (c) => c.expectRestart ? c.restarted && !/half typed/.test(c.line) : !c.typedOver
   record('s6e', 'F157: a person typing at the shell after the program exits', {
-    steps: 'program runs -> kill it -> type a partial command, no Enter (tmux send-keys; or an input frame on /term through AI Maestro) -> wait 150 s',
-    expected: 'the watcher never types into a shell a person is using',
+    steps: 'program runs -> kill it -> a person types a partial command, no Enter: through an attached tmux client (stays / detaches after 8 s) or an input frame on /term through AI Maestro -> wait 150 s; and a person who attached, talked to the program and detached before the exit',
+    expected: 'the watcher never types into a shell a person is using (held until the next wake, also after the person detaches); a person who left before the exit does not stop the restart',
     observed: JSON.stringify(cases.map(({ pane, ...c }) => c)),
-    pass: cases.every((c) => !c.typedOver),
-    evidence: cases.map((c) => `${c.how}: ${c.typedOver ? 'TYPED OVER after ' + c.afterS + ' s, line became ' + JSON.stringify(c.line.slice(0, 140)) : 'left alone (150 s)'}`).join('; '),
+    pass: cases.every(ok),
+    evidence: cases.map((c) => `${c.how}: ${c.expectRestart ? (c.restarted ? 'restarted after ' + c.afterS + ' s' : 'NOT restarted in 60 s') : c.typedOver ? 'TYPED OVER after ' + c.afterS + ' s, line became ' + JSON.stringify(c.line.slice(0, 140)) : 'left alone (150 s)'}`).join('; '),
     data: cases,
   })
 }

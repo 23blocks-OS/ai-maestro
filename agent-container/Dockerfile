@@ -7,6 +7,19 @@
 #
 # Can run locally or on AWS/cloud with same image
 
+# tmux from the official release: Debian ships an old one (bookworm 3.3a, backports 3.5a/3.7c, never the newest).
+# scripts/check-tmux-latest.mjs reads this pin and every release says when it is behind; a new release needs both ARGs.
+FROM debian:bookworm-slim AS tmux
+ARG TMUX_VERSION=3.8a
+ARG TMUX_SHA256=fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl build-essential pkg-config bison libevent-dev libncurses-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSLo /tmp/tmux.tar.gz "https://github.com/tmux/tmux/releases/download/${TMUX_VERSION}/tmux-${TMUX_VERSION}.tar.gz" \
+    && echo "${TMUX_SHA256}  /tmp/tmux.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/tmux.tar.gz -C /tmp \
+    && cd "/tmp/tmux-${TMUX_VERSION}" && ./configure --prefix=/usr/local && make -j"$(nproc)" && make install
+
 FROM debian:bookworm-slim
 
 # Install base dependencies and build tools for node-pty
@@ -14,7 +27,7 @@ RUN apt-get update && apt-get install -y \
     curl \
     wget \
     git \
-    tmux \
+    libevent-core-2.1-7 \
     zsh \
     vim \
     nano \
@@ -28,6 +41,8 @@ RUN apt-get update && apt-get install -y \
     locales \
     sudo \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=tmux /usr/local/bin/tmux /usr/local/bin/tmux
 
 # Generate the en_US.UTF-8 locale. Without this, the LANG/LC_ALL envs set
 # below are advisory only — the locale data isn't installed, so every shell

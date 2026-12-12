@@ -89,6 +89,10 @@ const QUICK_EXITS_BEFORE_LINE = 3
 const QUICK_EXIT_MS = 10_000
 // While the program runs (or a person holds the shell), the pane is looked at this often, not only on the heartbeat
 const RESTART_LOOK_MS = 5_000
+// Who holds a restart turn: the pid alone could be a restarted process's predecessor (PID 1 in a container)
+const TURN_ID = `${process.pid}:${Date.now()}`
+// Input a terminal sends by itself, not a person: focus reports, device-attribute and cursor replies, mouse reports, OSC replies
+const TERMINAL_REPORTS_RE = /^(\x1b\[[IO]|\x1b\[[\d;?>]*[cRnMm]|\x1b\[<[\d;]*[Mm]|\x1b\][^\x07]*(\x07|\x1b\\))+$/
 
 /**
  * The line typed to start a program, for /api/wake and for every restart (F157): byte for byte the same.
@@ -383,7 +387,7 @@ async function createAgentServer(cfg) {
     try {
       const out = await tmux(['list-clients', '-t', `=${SESSION_NAME}`, '-F', '#{client_pid}'])
       return out.split('\n').some((pid) => pid.trim() && !ownClientPids.has(Number(pid)))
-    } catch { return false }
+    } catch { return null } // unknown: the caller decides nothing on this look
   }
 
   /**
@@ -393,27 +397,45 @@ async function createAgentServer(cfg) {
   const turnFile = `${desiredFile}.turn`
   function takeRestartTurn() {
     for (let i = 0; i < 2; i++) {
-      try { fs.writeFileSync(turnFile, String(process.pid), { flag: 'wx', mode: 0o600 }); return true } catch { /* taken */ }
+      try { fs.writeFileSync(turnFile, TURN_ID, { flag: 'wx', mode: 0o600 }); return true } catch { /* taken */ }
       let owner = null
       try { owner = fs.readFileSync(turnFile, 'utf8') } catch { /* gone */ }
-      const at = fs.statSync(turnFile, { throwIfNoEntry: false })?.mtimeMs
-      if (owner !== String(process.pid) && at !== undefined && Date.now() - at < RESTART_TURN_MS) return false
-      fs.rmSync(turnFile, { force: true }) // an old turn: take it over
+      const seen = fs.statSync(turnFile, { throwIfNoEntry: false })
+      if (owner !== TURN_ID && seen && Date.now() - seen.mtimeMs < RESTART_TURN_MS) return false
+      if (!seen) continue
+      // An old turn (or ours): move it aside under a unique name, so of two processes only one takes it over
+      const aside = `${turnFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.old`
+      try { fs.renameSync(turnFile, aside) } catch { continue /* another process moved it first */ }
+      const moved = fs.statSync(aside, { throwIfNoEntry: false })
+      if (moved && moved.ino !== seen.ino) { // the other process's fresh turn, written in between: put it back
+        try { fs.linkSync(aside, turnFile) } catch { /* a newer one is there */ }
+        fs.rmSync(aside, { force: true })
+        return false
+      }
+      fs.rmSync(aside, { force: true })
     }
     return false
+  }
+  /** The wake types the program itself: its turn, whoever held one, so no watcher types it again meanwhile. */
+  function claimRestartTurn() {
+    const tmp = `${turnFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+    try { fs.mkdirSync(path.dirname(turnFile), { recursive: true }); fs.writeFileSync(tmp, TURN_ID, { mode: 0o600 }); fs.renameSync(tmp, turnFile) } catch { fs.rmSync(tmp, { force: true }) }
   }
 
   function lookAgainIn(ms) {
     clearTimeout(watchTimer)
-    watchTimer = setTimeout(() => superviseProgram().catch((err) => console.error(`✗ Program watch: ${err.message}`)), ms)
+    watchTimer = setTimeout(() => { watchTimer = null; superviseProgram().catch((err) => console.error(`✗ Program watch: ${err.message}`)) }, ms)
     if (watchTimer.unref) watchTimer.unref()
   }
+  // Bumped by every wake, hibernate and start-up decision: a look that began before one changes nothing
+  let generation = 0
 
   /** Remember (and save) the program a wake or the start-up typed; null forgets it (hibernate, wake 'none'). */
   function rememberProgram(d, { started = false } = {}) {
     desired = d
     starts = 0; quickExits = 0; dueAt = 0; justStarted = started; startedAt = performance.now(); heldByPerson = false
-    clearTimeout(watchTimer)
+    generation++
+    clearTimeout(watchTimer); watchTimer = null
     if (d) lookAgainIn(started ? backoff[0] : lookMs)
     try {
       if (!d) fs.rmSync(desiredFile, { force: true })
@@ -436,16 +458,18 @@ async function createAgentServer(cfg) {
     if (!supervising) {
       supervising = lookAtProgram(now).finally(() => {
         supervising = null
-        // No restart due and none just typed: look again soon, so an exit is not left at a bare shell for a heartbeat
-        if (desired && !dueAt && !justStarted) lookAgainIn(lookMs)
+        // This look set no timer of its own: look again soon, so an exit is not left at a bare shell for a heartbeat
+        if (desired && !watchTimer) lookAgainIn(lookMs)
       })
     }
     return supervising
   }
   async function lookAtProgram(now) {
-    if (!desired || waking || !(await sessionExists())) return
+    const g = generation
+    const stale = () => g !== generation // a wake or hibernate came while this look waited
+    if (!desired || waking || !(await sessionExists()) || stale()) return
     const info = await paneInfo()
-    if (!info.program) return // unreadable: no decision
+    if (stale() || !info.program) return // unreadable: no decision
     if (info.running) {
       heldByPerson = false // started again (by the person, say): a later exit is watched as usual
       if (justStarted) quickExits = 0
@@ -455,10 +479,12 @@ async function createAgentServer(cfg) {
       return
     }
     if (heldByPerson) return
-    // A person who quit the program, or is typing at the shell (in this server's terminal, or in a tmux client of
-    // their own: ssh + tmux attach), is never typed over: their half-typed line and the start line would run as one command.
-    if (!dueAt && (now - typedAt < quietMs || await otherClientAttached())) { heldByPerson = true; justStarted = false; return }
     if (!dueAt) {
+      // A person who quit the program, or is typing at the shell (in this server's terminal, or in a tmux client of
+      // their own: ssh + tmux attach), is never typed over: their half-typed line and the start line would run as one command.
+      const person = now - typedAt < quietMs || await otherClientAttached()
+      if (stale() || person === null) return // unknown: the next look asks again
+      if (person) { heldByPerson = true; justStarted = false; return }
       exitSeenAt = now
       quickExits = justStarted && now - startedAt < quickExitMs ? quickExits + 1 : 0
       justStarted = false
@@ -466,22 +492,25 @@ async function createAgentServer(cfg) {
       if (quickExits === QUICK_EXITS_BEFORE_LINE) { // once: later quick exits keep it on screen, not print it again
         const line = `${PROGRAM_TITLES[desired.program] || desired.program} is not connected for this agent. The owner connects it in Settings.`
         await withPaneLock(async () => {
-          if (!waking && desired && typedAt < exitSeenAt && !(await paneInfo()).running && !(await otherClientAttached())) await sendText(`clear; printf '%s\\n' ${shellQuote(line)}`)
+          if (!stale() && !waking && desired && typedAt < exitSeenAt && !(await paneInfo()).running && (await otherClientAttached()) === false) await sendText(`clear; printf '%s\\n' ${shellQuote(line)}`)
         })
+        if (stale()) return
       }
     }
     if (now < dueAt) return lookAgainIn(dueAt - now)
-    dueAt = 0
     const typed = await withPaneLock(async () => {
       const d = desired
-      if (waking || !d || (await paneInfo()).running) return false
-      if (typedAt > exitSeenAt || await otherClientAttached()) { heldByPerson = true; return false } // a person came during the back-off
+      if (stale() || waking || !d || (await paneInfo()).running || stale()) return false
+      const person = typedAt > exitSeenAt || await otherClientAttached()
+      if (stale() || person === null) return false // unknown: still due, the next look asks again
+      if (person) { heldByPerson = true; dueAt = 0; return false } // a person came during the back-off
       // Two agent servers live for a moment during a restart (a token rotation): only one types
       if (!takeRestartTurn()) return false
+      dueAt = 0
       await sendText(startLine(d))
       return true
     })
-    if (!typed) return
+    if (!typed || stale()) return
     starts++; justStarted = true; startedAt = performance.now()
     lookAgainIn(backoff[0])
   }
@@ -884,6 +913,7 @@ async function createAgentServer(cfg) {
           // Read inside the pane lock: the watcher may be typing a restart this very moment
           const typed = await withPaneLock(async () => {
             if (existed && (await paneInfo()).running) return false
+            claimRestartTurn()
             await sendText(startLine(want, existed))
             return true
           })
@@ -1102,7 +1132,7 @@ async function createAgentServer(cfg) {
       try { data = JSON.parse(message.toString()) } catch { data = undefined }
       if (data && typeof data === 'object') {
         if (data.type === 'input' && typeof data.data === 'string') {
-          typedAt = performance.now() // a person at the terminal (F157 never types over them)
+          if (!TERMINAL_REPORTS_RE.test(data.data)) typedAt = performance.now() // a person at the terminal (F157 never types over them)
           if (ptyProcess) ptyProcess.write(data.data)
           else pendingInput.push(data.data)
         } else if (data.type === 'resize') {
@@ -1119,6 +1149,7 @@ async function createAgentServer(cfg) {
       }
       // Not JSON: raw terminal input.
       const msgStr = message.toString()
+      if (!TERMINAL_REPORTS_RE.test(msgStr)) typedAt = performance.now()
       if (!ptyProcess) { pendingInput.push(msgStr); return }
       ptyProcess.write(msgStr)
     })
@@ -1163,7 +1194,8 @@ async function createAgentServer(cfg) {
 
   function close() {
     desired = null // in memory only (the file stays): a look still in flight schedules no other
-    clearTimeout(watchTimer)
+    generation++
+    clearTimeout(watchTimer); watchTimer = null
     sessions.forEach((s) => {
       s.viewers.forEach((c) => c.close(1000, 'Server shutting down'))
       try { s.pty.kill() } catch { /* already gone */ }

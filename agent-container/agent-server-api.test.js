@@ -800,6 +800,24 @@ async function programRig(name) {
   return { dir, S, make, runs, waitRuns, pane, paneCommand, file: path.join(dir, '.aimaestro', 'agent-program.json') }
 }
 
+/**
+ * A tmux wrapper first on PATH for one test: list-clients fails while the file fail-list exists; the next
+ * display-message waits 0.8 s while slow-once exists. Everything else goes to the real tmux. Returns a restore().
+ */
+function tmuxWrapper(dir) {
+  const real = execFileSync('/bin/sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim()
+  const bin = path.join(dir, 'wrap')
+  fs.mkdirSync(bin, { recursive: true })
+  fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh
+case " $* " in *" list-clients "*) [ -f '${dir}/fail-list' ] && exit 1 ;; esac
+case " $* " in *" display-message "*) [ -f '${dir}/slow-once' ] && rm -f '${dir}/slow-once' && sleep 0.8 ;; esac
+exec '${real}' "$@"
+`, { mode: 0o755 })
+  const before = process.env.PATH
+  process.env.PATH = `${bin}:${before}`
+  return () => { process.env.PATH = before }
+}
+
 test('a program that exits is typed again with the wake\'s own line, the back-off grows, and a quick exit shows one line (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
   const rig = await programRig('f157-loop')
   const { srv, call } = await rig.make()
@@ -948,6 +966,87 @@ test('a person in a tmux client of their own (ssh + tmux attach) is never typed 
   }
 })
 
+test('a look already running when a wake types the program changes nothing: the line is typed once (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-race')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  // No timer of the server's own in this window: only the looks the test starts
+  const { srv, call } = await rig.make({ restartBackoffMs: [60_000, 60_000, 60_000, 60_000], restartLookMs: 60_000 })
+  const restore = tmuxWrapper(rig.dir)
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    fs.rmSync(path.join(rig.dir, 'stay')) // from now on every start exits at once: the pane is back at the shell
+    T(['send-keys', '-t', `${rig.S}:0.0`, 'C-c'])
+    for (let i = 0; i < 100 && !/^(ba|da)?sh$/.test(rig.paneCommand()); i++) await new Promise((r) => setTimeout(r, 50))
+    await srv.superviseProgram() // the exit is seen; the restart is due in a minute
+    // A look for which the restart is due waits on tmux; meanwhile a wake types the program
+    fs.writeFileSync(path.join(rig.dir, 'slow-once'), '')
+    const look = srv.superviseProgram(performance.now() + 120_000)
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    await look
+    await new Promise((r) => setTimeout(r, 800))
+    assert.equal(rig.runs(), 2, 'the wake started it, the old look did not start it again')
+  } finally {
+    restore()
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('a list-clients that fails decides nothing: no restart, no hold, the next look asks again (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-listfail')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  const { srv, call } = await rig.make({ restartLookMs: 200 })
+  const restore = tmuxWrapper(rig.dir)
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    fs.writeFileSync(path.join(rig.dir, 'fail-list'), '')
+    fs.rmSync(path.join(rig.dir, 'stay'))
+    T(['send-keys', '-t', `${rig.S}:0.0`, 'C-c'])
+    await new Promise((r) => setTimeout(r, 2000))
+    assert.equal(rig.runs(), 1, 'not typed while it cannot tell whether a person is attached')
+    fs.rmSync(path.join(rig.dir, 'fail-list'))
+    assert.equal(await rig.waitRuns(2, 5000), 2, 'not held: started again once list-clients answers, without a wake')
+  } finally {
+    restore()
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
+test('an open, idle dashboard terminal and its focus reports do not hold the restart (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const rig = await programRig('f157-idle')
+  fs.writeFileSync(path.join(rig.dir, 'stay'), '30')
+  const { srv, call } = await rig.make({ restartLookMs: 200 })
+  const WebSocket = require('ws')
+  let ws
+  const exitNow = async () => {
+    for (let i = 0; i < 100 && rig.paneCommand() !== 'sleep'; i++) await new Promise((r) => setTimeout(r, 50))
+    T(['send-keys', '-t', `${rig.S}:0.0`, 'C-c'])
+  }
+  try {
+    assert.deepEqual(await call('/api/wake', { program: 'openclaw' }), { started: true, program: 'openclaw' })
+    assert.equal(await rig.waitRuns(1), 1)
+    ws = new WebSocket(`ws://127.0.0.1:${srv.httpServer.address().port}/term?name=${rig.S}&cols=120&rows=40`, { headers: auth })
+    await new Promise((resolve, reject) => { ws.on('error', reject); ws.on('message', (m) => { if (m.toString().includes('history-complete')) resolve() }) })
+    await exitNow()
+    assert.equal(await rig.waitRuns(2, 5000), 2, 'an idle terminal does not hold it')
+    // The tab gets and loses focus (Claude Code turns focus reports on), then the program exits
+    ws.send(JSON.stringify({ type: 'input', data: '\x1b[I' }))
+    ws.send(JSON.stringify({ type: 'input', data: '\x1b[O\x1b[I' }))
+    await new Promise((r) => setTimeout(r, 100))
+    await exitNow()
+    assert.equal(await rig.waitRuns(3, 5000), 3, 'focus reports are not a person typing')
+  } finally {
+    try { ws?.close() } catch {}
+    await srv.close()
+    try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}
+  }
+})
+
 test('an exit is seen by the watcher\'s own look, not only on the heartbeat (F157)', { skip: !hasTmux && 'tmux not installed' }, async () => {
   const rig = await programRig('f157-look')
   fs.writeFileSync(path.join(rig.dir, 'stay'), '1')
@@ -989,6 +1088,10 @@ test('another agent server\'s fresh turn holds the restart; an old turn is taken
   try {
     for (let i = 0; i < 4; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
     assert.equal(rig.runs(), 0, 'not typed while the other server\'s turn is fresh')
+    // A process before this one that had the same pid (PID 1 in a container): its fresh turn is not this one's
+    fs.writeFileSync(turn, String(process.pid))
+    for (let i = 0; i < 3; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }
+    assert.equal(rig.runs(), 0, 'a fresh turn with the same pid from another process holds it too')
     const old = (Date.now() - 60_000) / 1000
     fs.utimesSync(turn, old, old)
     for (let i = 0; i < 4 && rig.runs() === 0; i++) { await srv.superviseProgram(); await new Promise((r) => setTimeout(r, 400)) }

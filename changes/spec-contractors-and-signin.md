@@ -1,0 +1,2 @@
+### Added
+- **Specs for working with outside agents** — three proposals, nothing built yet: the host's rules also bind mail an agent fetches from Crabmail (F164, `docs/SPEC-FETCH-POLICY.md`), company sign-in sets an agent's subscription token in one call that needs the host's access token, and closes the same path through the credential PATCH on hosts with a token (F165, `docs/SPEC-COMPANY-SIGN-IN.md`), and a lent company address ends on a date (F166, `docs/SPEC-ADDRESS-EXPIRY.md`).

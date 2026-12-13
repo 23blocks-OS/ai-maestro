@@ -174,6 +174,9 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F159** — [A remote wake starts the program with the agent's settings and identity](./backlog/F159-remote-wake-launch-settings.md) — `In Progress`
 - **F160** — [The chat of a remote agent reads its machine](./backlog/F160-remote-agent-chat.md) — `Todo`
 - **F161** — [A remote agent can be created with its own id (a restore keeps it)](./backlog/F161-remote-agent-given-id.md) — `In Progress`
+- **F164** — [The host's rules also bind mail an agent fetches from an outside provider](./backlog/F164-policy-on-fetched-mail.md) — `Proposed`
+- **F165** — [Company sign-in: one call sets an agent's subscription token](./backlog/F165-company-sign-in-credential.md) — `Proposed`
+- **F166** — [A lent company address ends on a date](./backlog/F166-address-expiry.md) — `Proposed`
 
 ## Bugs
 

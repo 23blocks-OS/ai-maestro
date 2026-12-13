@@ -254,6 +254,7 @@ export function cannotBeStarted(a: MemberFields): boolean {
  */
 export interface AgentView extends Agent {
   credentialCheck?: CredentialCheck // what its session signs in with, against the profile
+  mcpState?: AgentMcpState // its own MCP servers: what the running program lacks, and a pending restart
   sharedFolder?: { pid: number; where: string }[] // more than one Claude program runs in its folder
   credentialLogin?: CredentialLogin // for a host-login or config-dir profile: the account that login is
   inMeeting?: string // while the agent is in a meeting room (F116): the room
@@ -282,6 +283,8 @@ export interface Agent {
   credentialSwitch?: CredentialSwitch // F128: the last automatic move to a fallback credential
   /** Its own MCP servers (docs/design/per-agent-mcp-config.md), applied at program start. Vault names only, never a token */
   mcp?: AgentMcp
+  /** What its program was started with (per-agent MCP config, step 2): a hash of names, URLs and token presence, never a value */
+  mcpApplied?: AgentMcpApplied
   crashRestarts?: string[]           // F044: automatic restarts after a crash in the last 30 minutes (ISO times)
   crashFailedAt?: string             // F044: set after too many crashes; no more automatic restarts until the program runs again
   /** F103: paired devices that speak for one person, by device key. Set by the operator only; a device can never claim it */
@@ -1047,6 +1050,25 @@ export interface AgentMcpServer {
 export interface AgentMcp {
   servers: AgentMcpServer[]
   updatedAt?: string
+}
+
+/** Why a start left a server out: its token is missing (vault entry or token file), its `.url` file names another URL, or the entry is invalid */
+export interface AgentMcpOmitted { name: string; reason: 'token' | 'url' | 'invalid' }
+
+/** Recorded at each start: `hash` of the set it started with (agent-mcp-service mcpHash), and what that start could not apply */
+export interface AgentMcpApplied {
+  hash: string
+  omitted?: AgentMcpOmitted[]
+  /** The remote agent server does not report the mcp-config feature: it started without the servers */
+  tooOld?: true
+  /** The program cannot take per-agent servers (lib/mcp-render.mjs MCP_KINDS) */
+  unsupported?: true
+}
+
+/** The MCP line on an agent card, from the server only (listAgents): what the last start left out, and a pending restart */
+export interface AgentMcpState extends Omit<AgentMcpApplied, 'hash'> {
+  /** The record changed since the program started: it restarts when idle (services/mcp-restart-service.ts) */
+  pending?: true
 }
 
 export interface AgentCredential {

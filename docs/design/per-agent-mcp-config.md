@@ -1,7 +1,7 @@
 # Per-agent MCP configuration (the hook for an integrations module)
 
-**Status: approved by the customer's reviewer (answers in "Decisions" below).** Nothing in this PR changes behaviour.
-Rollout step 1 is built in its own PR.
+**Status: approved by the customer's reviewer (answers in "Decisions" below).** Rollout steps 1 and 2 are built
+(see "Rollout").
 
 A platform built on AI Maestro wants an integrations module: a company connects its apps (Linear, Notion, Sentry,
 GitHub, ...) once, and grants each app to specific agents and people. The module is a separate private repo. It runs
@@ -293,5 +293,36 @@ rule as the permission flags. Native Windows (PowerShell panes) is later.
    renderer for Claude Code and Codex, the local launch (vault), and the remote path (wake field, agent server
    renderer, token file, `mcp-config` feature). Without `mcp`, nothing changes.
 2. The restart watcher with the company settings, the agent card line, `host.secrets.set` for declared names.
+   **Built** (step 2 PR):
+   - Each start records `mcpApplied` on the record: a hash of the servers' names, URLs and token presence (never a
+     value or a vault name), plus what the start left out (`token`, `url` or `invalid`), `tooOld` (remote agent
+     server without `mcp-config`) or `unsupported` (a program that cannot take the list). Local starts record it in
+     `localMcpLaunch`; remote starts from the agent server's wake answer (`mcp.omitted`, also in `/api/status`).
+     `PATCH` cannot write it. An agent never recorded counts as started with no servers, so an agent that already had
+     servers before this step restarts once at its first idle moment.
+   - `services/mcp-restart-service.ts`, once a minute: restarts with `restartAgentResuming` when the record's hash
+     differs from `mcpApplied`, the change has stood 30 s (quick changes make one restart), the program runs in AI
+     Maestro (terminal here, or a remote agent whose machine beats; offline, hibernated, streaming or outside: no
+     restart), presence is Ready (`getActivity` through `presenceFrom`) for `readyMinutes`, no approval of the agent
+     is open (the quarantine store), nobody typed at its terminal for `personMinutes` (local: the host's terminal
+     WebSocket; remote: `held-person` or the agent server's new `restart.typedMsAgo`), and the pane under
+     `withPaneLock` shows no permission menu, question or unsent text (`typingHold`, capture with escapes; remote
+     through the new `/api/capture?escapes=1`). At most 3 restarts a pass; a failed restart waits 10 minutes.
+   - `restartAgentResuming` now restarts a remote agent too: hibernate on its machine, then wake with `continue`.
+   - **Company settings**: the company is the agent's `org:` tag, and the organization record takes
+     `mcpRestart: { readyMinutes, personMinutes }` (`PATCH /api/orgs/<id>`, whole minutes 0 to 1440; `null` puts the
+     defaults back, 2 and 10). No other per-company settings store exists, so this is the smallest home.
+   - **Card**: `listAgents` adds `mcpState` (from `mcpApplied` and the pending check) to a running agent; the card shows
+     one icon next to the credential alarm (`components/McpAlarm.tsx`) with "MCP token missing: apps", "MCP token is
+     for another URL", "the agent server is too old", "this program cannot take per-agent servers" or "MCP servers
+     changed: restarts when idle".
+   - `host.secrets.set(name, value)`: only names the manifest declares, through `lib/secret-vault.mjs`, returns nothing,
+     logs only the name. No governance check: storing grants nothing; sending the entry to an agent is
+     `agents.setMcpServers`, which runs `secret.grant`.
+
+   **Deferred:** the profile's "Restart now" button; a remote person attached through their own tmux client before
+   the program exits (the agent server reports `held-person` only after an exit, so the host sees only `/term`
+   typing); streaming agents (step 3). The pane check and the restart are not one atomic step: a notice typed in the
+   moment between them is lost with the old pane, and the inbox poll announces the message again.
 3. Streaming (Agent SDK) and Docker agents. Other harnesses when someone asks for one, each checked against its
    current docs first.

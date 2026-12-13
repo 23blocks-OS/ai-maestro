@@ -90,7 +90,7 @@ Each module has `aimaestro-module.json` at its root:
 - `requires.hostApi`: the major version of the host API it was built for (section 6).
 - `requires.modules`: other modules it cannot run without, with their major version. `optional.modules`: ones it uses
   when present (meetings works without org-brain; its coach then has no company brains).
-- `requires.secrets` and `optional.secrets`: vault names it reads. `host.secrets.get` refuses any other name. It is a
+- `requires.secrets` and `optional.secrets`: vault names it reads or stores. `host.secrets.get` and `host.secrets.set` refuse any other name. It is a
   declaration for people (Settings shows it), not a sandbox (section 8).
 - `entry`: the file AI Maestro imports, inside the module (jarvisbot's is `aimaestro/index.mjs`).
 - `license` (optional): an SPDX name, as `MIT`. Settings shows it; the public list requires it.
@@ -159,7 +159,7 @@ module needs a piece of AI Maestro's UI, AI Maestro builds it and hands it over 
 | `host.voice` | `speakWith(text, voice)` (WAV files), `hearingLanguage(voice)` |
 | `host.canvas` | `list(agentId)`, `get(agentId, file)` |
 | `host.memory` | `recall(agentId, { query, limit, maxDistance })` |
-| `host.secrets` | `get(name)`, only for names the manifest declared |
+| `host.secrets` | `get(name)` and `set(name, value)`, only for names the manifest declared. `set` returns nothing and never logs the value; storing grants nothing to an agent (`agents.setMcpServers` does, with the `secret.grant` check) |
 | `host.capabilities` | `canRun(name)` → `{ can, why }` |
 | `host.mesh` | `feed(name)`: this host's answer and the peers' copies |
 | `host.modules` | `get(name)`: another loaded module's `services`, or null |

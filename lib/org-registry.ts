@@ -85,12 +85,13 @@ export function createOrg(data: { id: string; name: string; description?: string
   return o
 }
 
-export function updateOrg(id: string, updates: Partial<Pick<Organization, 'name' | 'description'>>): Organization | null {
+export function updateOrg(id: string, updates: Partial<Pick<Organization, 'name' | 'description'>> & { mcpRestart?: Organization['mcpRestart'] | null }): Organization | null {
   const existing = getOrg(id)
   if (!existing) return null
   const clean = Object.fromEntries(Object.entries(updates).filter(([, v]) => v !== undefined))
   const next: Organization = { ...existing, ...clean, id, updatedAt: new Date().toISOString() }
   if (next.description === '') delete next.description
+  if (updates.mcpRestart === null) delete next.mcpRestart // null puts the defaults back
   if (!write(next)) throw new Error('Could not save the organization')
   return next
 }

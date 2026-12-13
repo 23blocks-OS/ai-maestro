@@ -87,7 +87,7 @@ import { stopStreamSessions, streamClients } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
 import { resolveProgramCommand, isNoProgram, type ResolvedProgram } from '@/lib/program-command'
 import { buildLaunchCommand, launchParts, REMOTE_WAKE_ENV } from '@/lib/launch-command'
-import { localMcpLaunch } from '@/services/agent-mcp-service'
+import { localMcpLaunch, recordMcpApplied, mcpState } from '@/services/agent-mcp-service'
 import { matchProgramName } from '@/lib/program-names'
 import { rememberLaunchChoice } from '@/lib/launch-choice'
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
@@ -115,7 +115,7 @@ import { loginFor } from '@/lib/claude-login'
 import { wakesHeldSince } from '@/lib/wake-queue'
 import { meetingOf } from '@/lib/agent-holds'
 import { activeDeviceOf } from '@/services/agent-devices-service'
-import type { AgentCredential as AgentCredentialRecord } from '@/types/agent'
+import type { AgentCredential as AgentCredentialRecord, AgentMcpOmitted } from '@/types/agent'
 import { agentEnvLine, paneShell, sequence, setEnv, unsetEnv } from '@/lib/pane-shell'
 import { runAmpInit } from '@/lib/amp-init-runner'
 import { withPaneLock } from '@/lib/chat-verify.mjs'
@@ -268,6 +268,14 @@ export interface WakeAgentParams {
 const remoteWakeFeaturesWarned = new Set<string>()
 /** Agents already told (once) that their agent server takes no MCP servers */
 const remoteMcpWarned = new Set<string>()
+
+/** The servers a remote start left out, as its agent server reports them; anything else in the answer is ignored */
+export function remoteOmitted(mcp: unknown): AgentMcpOmitted[] {
+  const list = (mcp as { omitted?: unknown } | null | undefined)?.omitted
+  if (!Array.isArray(list)) return []
+  return list.slice(0, 32).filter((o): o is AgentMcpOmitted => !!o && typeof o.name === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(o.name) && ['token', 'url', 'invalid'].includes(o.reason))
+    .map(o => ({ name: o.name, reason: o.reason }))
+}
 
 /**
  * What a remote wake sends besides the program (F159): the agent's settings by the local rules (lib/launch-command),
@@ -1076,6 +1084,9 @@ export async function listAgents(): Promise<ServiceResult<{
       // #65 part 2: what the running session signs in with, against its profile (only while it runs)
       const credCheck = isOnline || runtime === 'streaming' ? credentialCheck(agent.credential, agent.id) : null
       if (credCheck) updatedAgent.credentialCheck = credCheck
+      // Its own MCP servers: what the running program lacks, and a restart waiting for idle (only while it runs)
+      const mcpLine = isOnline ? mcpState(agent) : undefined
+      if (mcpLine) updatedAgent.mcpState = mcpLine
       // A second Claude in the agent's folder acts as the agent too (same mailbox), and only one remembers what it read
       const inFolder = (!agent.hostId || isSelf(agent.hostId)) ? claudesInFolder(agent, claudeSessions) : []
       if (inFolder.length > 1) {
@@ -1597,7 +1608,7 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
     // The mode and its switch time decide what may resume a conversation: only the mode switch sets them
     // The same goes for who a member is: registration and approval set those
     // MCP servers go through /api/agents/<id>/mcp only, which checks owners and grants
-    const { runtimeMode: _mode, runtimeSwitchedAt: _switched, lastRuntime: _last, registrationStatus: _status, kind: _kind, deviceNetworks: _networks, mcp: _mcp, ...patch } = body as UpdateAgentRequest & { mcp?: unknown }
+    const { runtimeMode: _mode, runtimeSwitchedAt: _switched, lastRuntime: _last, registrationStatus: _status, kind: _kind, deviceNetworks: _networks, mcp: _mcp, mcpApplied: _applied, ...patch } = body as UpdateAgentRequest & { mcp?: unknown; mcpApplied?: unknown }
     // updateAgent renames from name, or from the older alias field
     const newName = typeof patch.name === 'string' ? patch.name : typeof patch.alias === 'string' ? patch.alias : undefined
     if (newName && newName.toLowerCase() !== (existing.name || existing.alias || '').toLowerCase()) {
@@ -2447,12 +2458,17 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
         }
         const settings = remoteWakeSettings(agent, program, params)
         // An agent server without 'mcp-config' would refuse nothing but ignore the list: say so once, send none
-        if (settings.mcp && !state.features?.includes('mcp-config')) {
+        const tooOld = !!settings.mcp && !state.features?.includes('mcp-config')
+        if (tooOld) {
           if (!remoteMcpWarned.has(agentId)) { remoteMcpWarned.add(agentId); console.warn(`[Wake] ${agentName} (${agentId}): its agent server is too old for per-agent MCP servers; starting without them`) }
           delete settings.mcp
         }
         const started = await client.wake({ program, ...settings, ...(agent.workingDirectory ? { cwd: agent.workingDirectory } : {}) })
         console.log(`[Wake] Agent ${agentName} (${agentId}) — REMOTE agent woken (program ${started.program || program})`)
+        // What the machine started with: the servers it left out (no token file, or its .url names another URL)
+        // No program: nothing to load, so nothing waits for a restart
+        if (program === 'none') recordMcpApplied(agent, agent.mcp?.servers)
+        else if (started.started) recordMcpApplied(agent, agent.mcp?.servers, { tooOld: tooOld || undefined, omitted: remoteOmitted(started.mcp) })
         updateAgentSessionInRegistry(agentId, sessionIndex, 'online', workingDirectory, true)
         setRemoteCloudStatus(agentId, 'running')
         agentActivity.set(agentId, Date.now())
@@ -2698,6 +2714,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
           await runtime.sendKeys(sessionName, `"${LAUNCH_LINE_LEAD}${agentEnvLine(paneShell(), { AMP_DIR: ampDir, AIM_AGENT_NAME: agentName, AIM_AGENT_ID: agentId })}"`, { enter: true })
         } catch { /* non-fatal */ }
         console.log(`[Wake] Terminal only mode - no AI program started`)
+        recordMcpApplied(agent, agent.mcp?.servers) // no program: nothing waits for an MCP restart
       } else {
         const resolved = resolveStartCommand(program)
 
@@ -3055,6 +3072,14 @@ export async function restartAgentResuming(agentId: string): Promise<ServiceResu
   const sessionName = computeSessionName(name, 0)
   if (!claimStart(agentId)) return runtimeConflict('This agent is being started right now; try again in a moment')
   try {
+    // A remote agent (F159): its machine stops the program, then starts it again continuing its folder's last conversation
+    if (isRemoteAgent(agent)) {
+      const stopped = await hibernateAgent(agentId, {})
+      if (stopped.status !== 200) return stopped as ServiceResult<never>
+      const woke = await wakeAgentUnlocked(agentId, { startProgram: true, launchOptions: { ...(agent.launchOptions || {}), continue: true } })
+      if (woke.status !== 200) return woke as ServiceResult<never>
+      return { data: { resumed: true }, status: 200 }
+    }
     // Also a stream that ended on its own (a crash): it no longer counts as running, but it is still a streaming agent
     if (runtimeOf(agent) === 'streaming' || (agent.runtimeMode === 'streaming' && !(await runtime.sessionExists(sessionName)))) {
       const views = streamClients(agent)

@@ -5,16 +5,17 @@
  * or `api`, the REST route) replaces only its own entries. Served by app/api/agents/[id]/mcp and the headless router.
  */
 import fs from 'fs'
+import { createHash } from 'crypto'
 import os from 'os'
 import path from 'path'
-import { getAgent, setAgentMcpServers } from '@/lib/agent-registry'
+import { getAgent, setAgentMcpServers, updateAgent } from '@/lib/agent-registry'
 import { checkMcpServer, renderMcp, mcpEnvName, MCP_KINDS, MCP_MAX_SERVERS } from '@/lib/mcp-render.mjs'
 import { writeFileAtomicSync } from '@/lib/atomic-write.mjs'
 import { isSafeAgentId } from '@/lib/safe-ids'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { agentNotFound, invalidField, invalidRequest, operationFailed, type ServiceResult } from '@/services/service-errors'
-import type { Agent, AgentMcpServer } from '@/types/agent'
+import type { Agent, AgentMcpServer, AgentMcpApplied, AgentMcpOmitted, AgentMcpState } from '@/types/agent'
 
 export const MCP_OWNER_RE = /^(api|module:[a-z0-9][a-z0-9-]{0,63})$/
 const BEARER_SECRET_RE = /^[A-Z][A-Z0-9_]{0,63}$/
@@ -124,8 +125,8 @@ export interface LocalMcpLaunch {
   args: string[]
   /** `AIM_MCP_<NAME>=<vault name>` for aim-secret exec, one per server with a token */
   uses: string[]
-  /** Servers left out because their vault entry is missing */
-  omitted: string[]
+  /** Servers left out: their vault entry is missing, or the entry is invalid */
+  omitted: AgentMcpOmitted[]
 }
 
 /**
@@ -134,28 +135,32 @@ export interface LocalMcpLaunch {
  * launcher's `aim-secret exec --use`. Never throws: a start goes on without the servers.
  */
 export async function localMcpLaunch(
-  agent: Pick<Agent, 'id' | 'name' | 'mcp'>,
+  agent: Pick<Agent, 'id' | 'name' | 'mcp' | 'mcpApplied'>,
   kind: string | null,
   deps: { hasSecret?: (name: string) => Promise<boolean>; home?: string } = {},
 ): Promise<LocalMcpLaunch> {
   const none = { args: [], uses: [], omitted: [] }
   const all = agent.mcp?.servers || []
-  if (!all.length || !kind || !MCP_KINDS.includes(kind)) return none
+  if (!all.length || !kind || !MCP_KINDS.includes(kind)) {
+    recordMcpApplied(agent, all, all.length ? { unsupported: true } : {})
+    return none
+  }
   try {
     const hasSecret = deps.hasSecret ?? (async (n: string) => (await import('@/lib/secret-vault.mjs')).hasSecret(n))
     const present: { name: string; url: string; token?: boolean }[] = []
     const uses: string[] = []
-    const omitted: string[] = []
+    const omitted: AgentMcpOmitted[] = []
     for (const s of all) {
-      if (typeof checkMcpServer({ name: s.name, url: s.url }) === 'string') { omitted.push(s.name); continue }
+      if (typeof checkMcpServer({ name: s.name, url: s.url }) === 'string') { omitted.push({ name: s.name, reason: 'invalid' }); continue }
       if (!s.auth) { present.push({ name: s.name, url: s.url }); continue }
       // The REST writer's rule again at start, for a record written by hand or by an older import
       const apiWithoutPrefix = s.owner === 'api' && !s.auth.bearerSecret.startsWith(API_BEARER_PREFIX)
-      if (apiWithoutPrefix || !BEARER_SECRET_RE.test(s.auth.bearerSecret) || !(await hasSecret(s.auth.bearerSecret).catch(() => false))) { omitted.push(s.name); continue }
+      if (apiWithoutPrefix || !BEARER_SECRET_RE.test(s.auth.bearerSecret)) { omitted.push({ name: s.name, reason: 'invalid' }); continue }
+      if (!(await hasSecret(s.auth.bearerSecret).catch(() => false))) { omitted.push({ name: s.name, reason: 'token' }); continue }
       present.push({ name: s.name, url: s.url, token: true })
       uses.push(`${mcpEnvName(s.name)}=${s.auth.bearerSecret}`)
     }
-    for (const n of omitted) console.warn(`[MCP] ${agent.name}: ${n} left out at start (its token is missing from the vault, or the entry is invalid)`)
+    for (const o of omitted) console.warn(`[MCP] ${agent.name}: ${o.name} left out at start (${o.reason === 'token' ? 'its token is missing from the vault' : 'the entry is invalid'})`)
     const file = mcpRenderFile(agent.id, deps.home)
     const r = renderMcp(kind, present, { file })
     if (r.json) {
@@ -163,9 +168,54 @@ export async function localMcpLaunch(
       writeFileAtomicSync(file, JSON.stringify(r.json, null, 2), { mode: 0o600 })
       fs.chmodSync(file, 0o600) // an older file keeps its mode
     }
+    recordMcpApplied(agent, all, { omitted })
     return { args: r.args, uses, omitted }
   } catch (err) {
     console.error(`[MCP] ${agent.name}: starting without its MCP servers: ${(err as Error).message}`)
+    recordMcpApplied(agent, all, { omitted: all.map(s => ({ name: s.name, reason: 'invalid' as const })) })
     return none
   }
+}
+
+/** The set a start applies, as one short hash: names, URLs and whether each needs a token. Never a value or a vault name */
+export function mcpHash(servers: Pick<AgentMcpServer, 'name' | 'url' | 'auth'>[] | undefined): string {
+  const set = (servers || []).map(s => [s.name, s.url, !!s.auth] as const).sort((a, b) => a[0].localeCompare(b[0]))
+  return createHash('sha256').update(JSON.stringify(set)).digest('hex').slice(0, 16)
+}
+
+/**
+ * At each start (local or remote): what the program starts with, so a later change to the record shows as a pending
+ * restart (mcpState) and the restart watcher can apply it. Written only when it changed: most wakes change nothing.
+ */
+export function recordMcpApplied(
+  agent: Pick<Agent, 'id' | 'mcpApplied'>,
+  servers: Pick<AgentMcpServer, 'name' | 'url' | 'auth'>[] | undefined,
+  extra: Omit<AgentMcpApplied, 'hash'> = {},
+): void {
+  const applied: AgentMcpApplied = {
+    hash: mcpHash(servers),
+    ...(extra.omitted?.length && { omitted: extra.omitted }),
+    ...(extra.tooOld && { tooOld: true as const }),
+    ...(extra.unsupported && { unsupported: true as const }),
+  }
+  const current = getAgent(agent.id)?.mcpApplied
+  if (current ? JSON.stringify(current) === JSON.stringify(applied) : applied.hash === mcpHash([]) && Object.keys(applied).length === 1) return
+  updateAgent(agent.id, { mcpApplied: applied } as Partial<Agent>)
+}
+
+/** The record differs from what the running program started with. An agent never recorded started with no servers */
+export function mcpRestartPending(agent: Pick<Agent, 'mcp' | 'mcpApplied'>): boolean {
+  return mcpHash(agent.mcp?.servers) !== (agent.mcpApplied?.hash ?? mcpHash([]))
+}
+
+/** The card line of a running agent (undefined when there is nothing to say): what its start left out, and a pending restart */
+export function mcpState(agent: Pick<Agent, 'mcp' | 'mcpApplied'>): AgentMcpState | undefined {
+  const a = agent.mcpApplied
+  const state: AgentMcpState = {
+    ...(a?.omitted?.length && { omitted: a.omitted }),
+    ...(a?.tooOld && { tooOld: true as const }),
+    ...(a?.unsupported && { unsupported: true as const }),
+    ...(mcpRestartPending(agent) && { pending: true as const }),
+  }
+  return Object.keys(state).length ? state : undefined
 }

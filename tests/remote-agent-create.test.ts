@@ -244,6 +244,33 @@ describe('wake and hibernate through the API', () => {
     }
   })
 
+  it('per-agent MCP: the wake records what the machine left out; a restart stops it and starts it again, continuing', async () => {
+    const d = await makeRemote('max-mcp')
+    const mcpService = await import('@/services/agent-mcp-service')
+    expect(mcpService.setAgentMcp(d.agent.id, { servers: [{ name: 'apps', url: 'https://gw.example/mcp', auth: { bearerSecret: 'AIM_MCP_APPS' } }] }).status).toBe(200)
+    let features = ['wake-env', 'wake-identity', 'mcp-config']
+    fetchMock.mockImplementation(async (url: string) => {
+      const p = new URL(url).pathname
+      if (p === '/api/status') return json({ session: null, running: false, features })
+      if (p === '/api/wake') return json({ started: true, program: 'claude', mcp: { omitted: [{ name: 'apps', reason: 'token' }] } })
+      if (p === '/api/hibernate') return json({ stopped: true })
+      return json({}, 404)
+    })
+    expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).toBe(200)
+    expect(mcpService.mcpState(reg.getAgent(d.agent.id)!)).toEqual({ omitted: [{ name: 'apps', reason: 'token' }] })
+    // An agent server without mcp-config: started without the servers, and the card says so
+    features = ['wake-env', 'wake-identity']
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fetchMock.mockClear()
+    expect((await core.restartAgentResuming(d.agent.id)).status).toBe(200)
+    warn.mockRestore()
+    expect(fetchMock.mock.calls.map(routeOf).filter(r => r !== 'GET /api/status')).toEqual(['POST /api/hibernate', 'POST /api/wake'])
+    const body = JSON.parse(fetchMock.mock.calls.find(c => routeOf(c) === 'POST /api/wake')![1].body)
+    expect(body.continue).toBe(true)
+    expect(body.mcp).toBeUndefined()
+    expect(mcpService.mcpState(reg.getAgent(d.agent.id)!)).toMatchObject({ tooOld: true })
+  })
+
   it('merges concurrent wakes of one agent into one call; a later wake calls again; a failed wake clears the entry', async () => {
     const d = await makeRemote('max-twice')
     let release!: () => void

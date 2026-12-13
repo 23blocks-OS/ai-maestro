@@ -293,7 +293,9 @@ export function remoteProgramName(program: string | undefined | null): RemotePro
 
 export interface RemoteHealth { status?: string }
 /** GET /api/status. `session` is the session's name when it exists (an object {exists} or a boolean is read too) */
-export interface RemoteStatus { session?: string | boolean | { exists?: boolean; name?: string } | null; program?: string | null; running?: boolean; lastActivity?: string | number | null; features?: string[] }
+export interface RemoteStatus { session?: string | boolean | { exists?: boolean; name?: string } | null; program?: string | null; running?: boolean; lastActivity?: string | number | null; features?: string[]
+  /** F157's restart watcher; `typedMsAgo`: how long since a person typed in one of its terminals (absent: never, or an older agent server) */
+  restart?: { state?: string; typedMsAgo?: number } }
 
 /** Does the agent's tmux session exist, by its /api/status answer */
 export function remoteSessionExists(s: RemoteStatus | null | undefined): boolean {
@@ -412,16 +414,17 @@ export function createRemoteAgentClient(
     /** Starting a program can take longer than a plain call */
     /** `env`: names from REMOTE_WAKE_ENV only; `continue`: the agent server adds the program's own continue flag (F159) */
     wake: (body: { program: RemoteProgram; args?: string[]; cwd?: string; env?: Record<string, string>; continue?: boolean; mcp?: { name: string; url: string; token?: boolean }[] }) =>
-      call<{ started?: boolean; program?: string }>('POST', '/api/wake', { body: { args: [], ...body }, timeoutMs: Math.max(timeoutMs, 30_000) }),
+      call<{ started?: boolean; program?: string; mcp?: unknown }>('POST', '/api/wake', { body: { args: [], ...body }, timeoutMs: Math.max(timeoutMs, 30_000) }),
     hibernate: () => call<{ stopped?: boolean }>('POST', '/api/hibernate', { body: {}, timeoutMs: Math.max(timeoutMs, 30_000) }),
     /** `repeat` sends the key that many times in one call (clearing an input box); the agent server caps it */
     input: (text: string, opts: { enter?: boolean; literal?: boolean; repeat?: number } = {}) =>
       call<unknown>('POST', '/api/input', {
         body: { text, enter: opts.enter !== false, literal: opts.literal !== false, ...(opts.repeat && opts.repeat > 1 ? { repeat: Math.floor(opts.repeat) } : {}) },
       }),
-    async capture(lines = 200): Promise<string> {
+    /** `escapes`: with colours (tmux -e), so Claude Code's dim placeholder is told from typed text; an older agent server sends plain text */
+    async capture(lines = 200, opts: { escapes?: boolean } = {}): Promise<string> {
       const n = Math.max(1, Math.floor(lines))
-      const r = await call<{ text?: string }>('GET', `/api/capture?lines=${n}`)
+      const r = await call<{ text?: string }>('GET', `/api/capture?lines=${n}${opts.escapes ? '&escapes=1' : ''}`)
       return typeof r?.text === 'string' ? r.text : ''
     },
     async listTranscripts(): Promise<RemoteTranscript[]> {

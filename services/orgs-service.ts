@@ -12,7 +12,7 @@ import {
 } from '@/lib/org-registry'
 import { getSelfHostId } from '@/lib/hosts-config'
 import { type ServiceResult, missingField, notFound, invalidField, alreadyExists, operationFailed } from '@/services/service-errors'
-import type { OrganizationRecord } from '@/types/org'
+import type { OrganizationRecord, OrgMcpRestart } from '@/types/org'
 
 const MAX_NAME = 80
 const MAX_DESCRIPTION = 2000
@@ -21,7 +21,11 @@ export interface OrgParams {
   id?: unknown
   name?: unknown
   description?: unknown
+  /** { readyMinutes?, personMinutes? } (whole minutes, 0 to 1440), or null for the defaults */
+  mcpRestart?: unknown
 }
+
+const MAX_RESTART_MINUTES = 1440
 
 const withHost = (o: Omit<OrganizationRecord, 'hostId'>): OrganizationRecord => ({ ...o, hostId: getSelfHostId() })
 
@@ -32,6 +36,12 @@ function checkFields(params: OrgParams, creating: boolean): ServiceResult<never>
   }
   if (params.description !== undefined && (typeof params.description !== 'string' || params.description.length > MAX_DESCRIPTION)) {
     return invalidField('description', `description must be text of at most ${MAX_DESCRIPTION} characters`)
+  }
+  const r = params.mcpRestart
+  if (r !== undefined && r !== null) {
+    const ok = typeof r === 'object' && !Array.isArray(r) && Object.entries(r).every(([k, v]) =>
+      ['readyMinutes', 'personMinutes'].includes(k) && Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_RESTART_MINUTES)
+    if (!ok) return invalidField('mcpRestart', `mcpRestart has readyMinutes and personMinutes, whole minutes from 0 to ${MAX_RESTART_MINUTES}`)
   }
   return null
 }
@@ -85,6 +95,7 @@ export function updateOrg(id: string, params: OrgParams): ServiceResult<{ organi
     const o = updateOrgRecord(id, {
       name: typeof params.name === 'string' ? params.name.trim() : undefined,
       description: typeof params.description === 'string' ? params.description.trim() : undefined,
+      mcpRestart: params.mcpRestart as OrgMcpRestart | null | undefined,
     })
     if (!o) return notFound('Organization', id)
     return { data: { organization: withHost(o) }, status: 200 }

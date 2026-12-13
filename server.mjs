@@ -701,6 +701,11 @@ function broadcastJsonlUpdates(sessionName, sessionState) {
 }
 
 /** The session's terminal is gone: no activity, and no idle notice, from it any more */
+/** A person typed in this session's terminal: the per-agent MCP restart waits for a quiet pane (services/mcp-restart-service.ts) */
+function personTyped(sessionName) {
+  (globalThis.__aimPersonTypedAt ??= new Map()).set(sessionName, Date.now())
+}
+
 function forgetActivity(sessionName) {
   sessionActivity.delete(sessionName)
   const idleTimer = idleTimers.get(sessionName)
@@ -1795,6 +1800,7 @@ async function attachOwnTerminal(ws, sessionName, socketPath) {
       if (frame.type === 'ping' && ws.readyState === 1) ws.send(JSON.stringify({ type: 'pong' }))
       return // resize and everything else: dropped, never typed
     }
+    personTyped(sessionName)
     try { ptyProcess.write(text) } catch { /* exited */ }
   })
 }
@@ -2933,6 +2939,7 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
 
         // Send input to PTY
         if (sessionState.ptyProcess) {
+          personTyped(sessionName)
           sessionState.ptyProcess.write(message)
         }
       } catch (error) {
@@ -3164,6 +3171,8 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
     import('./services/credential-fallback-service.ts').then(m => m.ensureCredentialFallbackWatcher()).catch(err => console.warn('[Credential] fallback watcher did not start:', err.message))
     // F044: restart an agent whose Claude Code crashed and left a bare shell (backoff; failed after 6 in 30 minutes)
     import('./services/crash-restart-service.ts').then(m => m.ensureCrashRestartWatcher()).catch(err => console.warn('[CrashRestart] watcher did not start:', err.message))
+    // Per-agent MCP config: restart an agent whose MCP servers changed, at an idle moment, in the same conversation
+    import('./services/mcp-restart-service.ts').then(m => m.ensureMcpRestartWatcher()).catch(err => console.warn('[MCP] restart watcher did not start:', err.message))
 
     // F044 item 8: a woken program stuck before its input box (login, trust dialog) reads as Needs you, not Ready
     import('./services/startup-watch-service.ts').then(m => m.ensureStartupWatcher()).catch(err => console.warn('[Startup] watcher did not start:', err.message))

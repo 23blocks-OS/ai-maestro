@@ -22,6 +22,7 @@ import { AgentView as Agent } from '@/types/agent'
 import InfraIcon from './InfraIcon'
 import CredentialAlarm from './CredentialAlarm'
 import SharedFolderAlarm from './SharedFolderAlarm'
+import McpAlarm from './McpAlarm'
 import ActiveDeviceChip from './ActiveDeviceChip'
 import UsageLimitBadge from './UsageLimitBadge'
 import { SessionActivityStatus } from '@/hooks/useSessionActivity'
@@ -177,6 +178,7 @@ export default function AgentBadge({
 
         <CredentialAlarm check={agent.credentialCheck} />
         <SharedFolderAlarm shared={agent.sharedFolder} />
+        <McpAlarm state={agent.mcpState} />
         <UsageLimitBadge snapshot={snapshotOf(agent)} />
 
         {/* Status indicator - dot for online/offline, Power icon for hibernated */}

@@ -142,9 +142,9 @@ function placedLine(file) {
  * symlink is left out (Claude Code would send the literal "Bearer ${VAR}"), and so is one whose `<name>.url` file does
  * not hold the wake's URL exactly: the token is the platform's, for the URL the platform chose, so a wake cannot
  * re-point it. Claude Code's file is written 0600. The token is read here only to see that it is there; the start
- * line reads the file itself. Null: nothing to add.
+ * line reads the file itself. Null: nothing to add. `omitted` gets each server left out and why (the host's card shows it).
  */
-function mcpStart(d, cfg, mcp) {
+function mcpStart(d, cfg, mcp, omitted = []) {
   if (!d.mcp?.length || !mcp.MCP_KINDS.includes(d.program)) return null
   const present = []
   const tokens = []
@@ -154,8 +154,8 @@ function mcpStart(d, cfg, mcp) {
     let there = false
     let url = null
     try { there = !!placedLine(file)?.trim(); url = placedLine(`${file}.url`) } catch {}
-    if (!there) { console.warn(`MCP: ${s.name} left out: no token in ${file}`); continue }
-    if (url !== s.url) { console.warn(`MCP: ${s.name} left out: ${file}.url does not name ${s.url}`); continue }
+    if (!there) { console.warn(`MCP: ${s.name} left out: no token in ${file}`); omitted.push({ name: s.name, reason: 'token' }); continue }
+    if (url !== s.url) { console.warn(`MCP: ${s.name} left out: ${file}.url does not name ${s.url}`); omitted.push({ name: s.name, reason: 'url' }); continue }
     present.push(s)
     tokens.push([mcp.mcpEnvName(s.name), file])
   }
@@ -591,6 +591,8 @@ async function createAgentServer(cfg) {
   }
   // Bumped by every wake, hibernate and start-up decision: a look that began before one changes nothing
   let generation = 0
+  /** The MCP servers the last start left out ({ name, reason }), for the host's agent card */
+  let mcpOmitted = []
 
   /**
    * The start line with this agent's identity. `continue` only when the folder has a conversation: Claude Code exits
@@ -600,7 +602,10 @@ async function createAgentServer(cfg) {
     // No cwd: the program starts in the pane's folder (a new session's is cfg.workspace)
     const folder = d.cwd || (await tmux(['display-message', '-p', '-t', TARGET, '#{pane_current_path}']).catch(() => '')).trim() || cfg.workspace || ''
     const cont = !!d.continue && hasConversation(cfg.claudeConfigDir || path.join(cfg.home || os.homedir(), '.claude'), folder)
-    return startLine({ ...d, continue: cont }, cd, identityEnv(cfg), mcpStart(d, cfg, mcp))
+    const omitted = []
+    const line = startLine({ ...d, continue: cont }, cd, identityEnv(cfg), mcpStart(d, cfg, mcp, omitted))
+    mcpOmitted = omitted // names and reasons only, for the host's card (wake answer and status)
+    return line
   }
 
 
@@ -712,10 +717,12 @@ async function createAgentServer(cfg) {
     lookAgainIn(backoff[0])
   }
 
+  /** How long since a person typed here: the host's MCP restart waits for a quiet pane (per-agent MCP config) */
+  const typedAgo = () => (typedAt > -Infinity ? { typedMsAgo: Math.round(performance.now() - typedAt) } : {})
   function restartStatus() {
     if (!desired) return { watching: false, program: null, state: 'none' }
     const state = heldByPerson ? 'held-person' : dueAt && restartState !== 'held-unknown' ? 'due' : restartState
-    return { watching: true, program: desired.program, state, ...(state === 'due' && { dueInMs: Math.max(0, Math.round(dueAt - performance.now())) }) }
+    return { watching: true, program: desired.program, state, ...(state === 'due' && { dueInMs: Math.max(0, Math.round(dueAt - performance.now())) }), ...typedAgo() }
   }
 
   // ── Transcripts ──
@@ -1095,13 +1102,15 @@ async function createAgentServer(cfg) {
         const n = Number(url.searchParams.get('lines') || CAPTURE_LINES_DEFAULT)
         const lines = Number.isFinite(n) ? Math.min(Math.max(Math.trunc(n), 1), CAPTURE_LINES_MAX) : CAPTURE_LINES_DEFAULT
         if (!(await sessionExists())) throw new HttpError(409, 'No session')
-        return sendJson(res, 200, { text: await tmux(['capture-pane', '-p', '-J', '-t', TARGET, '-S', `-${lines}`]) })
+        // escapes=1: with colours (-e), so the host can tell Claude Code's dim placeholder from typed text
+        const e = url.searchParams.get('escapes') === '1' ? ['-e'] : []
+        return sendJson(res, 200, { text: await tmux(['capture-pane', '-p', '-J', ...e, '-t', TARGET, '-S', `-${lines}`]) })
       }
 
       case 'GET /api/status': {
         const exists = await sessionExists()
         const info = exists ? await paneInfo() : { program: null, running: false, lastActivity: null }
-        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config'] })
+        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config'], ...(mcpOmitted.length && { mcp: { omitted: mcpOmitted } }) })
       }
 
       case 'POST /api/wake': {
@@ -1151,7 +1160,7 @@ async function createAgentServer(cfg) {
           lastProgram = command
           rememberProgram(want, { started: true })
           pullAfterWake(WAKE_PULL_DELAY_MS)
-          return sendJson(res, 200, { started: true, program: command })
+          return sendJson(res, 200, { started: true, program: command, ...(servers.length && { mcp: { omitted: mcpOmitted } }) })
         } finally { waking-- }
       }
 

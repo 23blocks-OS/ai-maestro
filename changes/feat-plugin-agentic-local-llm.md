@@ -1,0 +1,1 @@
+- **New skill: agentic-local-llm.** Agents can use a small local model through an OpenAI-style gateway for cheap, private jobs (`local-llm status | ask | vision | classify | extract | summarize`). Set `LOCAL_AI_GATEWAY_URL` once where the agent runs and store each agent's key with `aim-secret set LOCAL_AI_GATEWAY_KEY`. Plugin 1.19.65.

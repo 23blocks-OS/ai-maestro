@@ -308,15 +308,15 @@ describe('a transfer package', () => {
     const other = otherKey()
     const zip = await exported({ sealTo: issueSealKey() })
     wipeHost()
-    const real = fs.writeFileSync
-    const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
-      // just before the AMP folder is written: another key lands there
-      if (String(file).endsWith(path.join('amp-out', 'config.json')) && !fs.existsSync(amp('keys', 'public.pem'))) {
+    const real = fs.renameSync
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation(((from: fs.PathLike, to: fs.PathLike) => {
+      // after the checks, when the import saves the agent to the registry: another key lands in its AMP folder
+      if (String(to).endsWith('registry.json') && fs.readFileSync(from, 'utf8').includes(ID) && !fs.existsSync(amp('keys', 'public.pem'))) {
         fs.mkdirSync(amp('keys'), { recursive: true })
-        real(amp('keys', 'public.pem'), other.publicKey)
+        fs.writeFileSync(amp('keys', 'public.pem'), other.publicKey)
       }
-      return (real as (...a: unknown[]) => void)(file, ...rest)
-    }) as typeof fs.writeFileSync)
+      return real(from, to)
+    }) as typeof fs.renameSync)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       const r = await imported(zip)

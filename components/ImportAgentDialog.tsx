@@ -70,6 +70,9 @@ export default function ImportAgentDialog({
     if (file) {
       setSelectedFile(file)
       setError(null)
+      // A new file starts without the unsealed-key choice of the last one
+      setUnsealedRefused(false)
+      setAllowUnsealedKey(false)
     }
   }
 
@@ -79,6 +82,9 @@ export default function ImportAgentDialog({
     if (file && file.name.endsWith('.zip')) {
       setSelectedFile(file)
       setError(null)
+      // A new file starts without the unsealed-key choice of the last one
+      setUnsealedRefused(false)
+      setAllowUnsealedKey(false)
     } else {
       setError(t('Please drop a .zip file'))
     }

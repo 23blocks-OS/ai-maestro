@@ -357,7 +357,9 @@ export const SERVER_TEXTS = [
   msg('Failed to add host'),
   // Import: services/agents-transfer-service.ts
   msg('This package carries the private key of "{name}" unsealed, so anyone who had the file can sign as the agent. Move the agent with Transfer to send its key sealed, import it with skipKeys to give it a new identity, or import it with allowUnsealedKey to accept this key for this one import.'),
-  msg('This host already knows "{name}" with another key, and an import never replaces an agent\'s key. Nothing was imported.'),
+  msg('This host already knows "{name}" with another key ({source}), and an import never replaces an agent\'s key. Nothing was imported. Import it with skipKeys or newId to give it a new identity, or rotate the agent\'s key first.'),
+  msg('The key of "{name}" in this package is revoked on this host. Nothing was imported. Import it with skipKeys to give it a new identity.'),
+  msg('This package carries the device key of "{name}" unsealed, so anyone who had the file can control its devices. Move the agent with Transfer to send it sealed, import it with skipKeys to leave the devices behind, or import it with allowUnsealedKey to accept it for this one import.'),
   msg('Invalid request body'),
   msg('Internal server error'),
   // The browser's own, when the server cannot be reached (Chrome, Safari)

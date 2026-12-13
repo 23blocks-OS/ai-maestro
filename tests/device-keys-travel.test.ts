@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'fs'
 import path from 'path'
+import yauzl from 'yauzl'
 
 const { home } = vi.hoisted(() => {
   // the services read os.homedir() and os.tmpdir() when they load or run
@@ -64,10 +65,37 @@ describe('a device key', () => {
     expect(r.warnings.join()).toContain('made without them')
   })
 
+  it('in clear (a plain export) is refused unless allowUnsealedKey is set for the import', async () => {
+    const zip = await exported({ devices: true })
+    host(false)
+    const r = await importAgent(zip)
+    expect([r.status, (r.data as any).error]).toEqual([400, 'unsealed_key_refused'])
+    expect(fs.existsSync(devices())).toBe(false)
+    expect((await importAgent(zip, { allowUnsealedKey: 'true' } as any)).status).toBe(400)
+  })
+
+  it('in a move travels only inside the sealed box, and comes back the same', async () => {
+    const zip = await exported({ devices: true, sealTo: issueSealKey() })
+    const names = await new Promise<string[]>((resolve, reject) => yauzl.fromBuffer(zip, { lazyEntries: true }, (err, z) => {
+      if (err || !z) return reject(err)
+      const out: string[] = []
+      z.on('entry', e => { out.push(e.fileName); z.readEntry() }).on('end', () => resolve(out))
+      z.readEntry()
+    }))
+    expect(names).toContain('amp/sealed.json')
+    expect(names).toContain('devices/state.json')
+    expect(names).not.toContain('devices/identity.json')
+    host(false)
+    const r = await imported(zip)
+    expect(r.stats.devicesImported).toBe(true)
+    expect(fs.readFileSync(devices('identity.json'), 'utf8')).toBe(KEY)
+    expect(fs.existsSync(devices('state.json')) && fs.existsSync(devices('snapshots', 'a.jpg'))).toBe(true)
+  })
+
   it('asked for, comes back the same and private, with the list and the pictures', async () => {
     const zip = await exported({ devices: true })
     host(false)
-    const r = await imported(zip)
+    const r = await imported(zip, { allowUnsealedKey: true })
     expect(r.stats.devicesImported).toBe(true)
     expect(fs.readFileSync(devices('identity.json'), 'utf8')).toBe(KEY)
     expect(fs.statSync(devices('identity.json')).mode & 0o777).toBe(0o600)
@@ -77,7 +105,7 @@ describe('a device key', () => {
   it('never replaces the one this host has', async () => {
     const zip = await exported({ devices: true })
     write(devices('identity.json'), '{"key":"here","secret":"mine"}')
-    const r = await imported(zip, { overwrite: true })
+    const r = await imported(zip, { overwrite: true, allowUnsealedKey: true })
     expect(r.stats.devicesImported).toBeUndefined()
     expect(fs.readFileSync(devices('identity.json'), 'utf8')).toContain('mine')
   })
@@ -90,7 +118,7 @@ describe('a device key', () => {
     const copy = await imported(zip, { newId: true })
     expect(fs.existsSync(path.join(agents, copy.agent.id, 'devices'))).toBe(false)
     host(false)
-    const r = await imported(broken)
+    const r = await imported(broken, { allowUnsealedKey: true })
     expect(r.success).toBe(true)
     expect(r.warnings.join()).toContain('not a device key')
     expect(fs.existsSync(devices('identity.json'))).toBe(false)

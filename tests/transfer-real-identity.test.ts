@@ -26,6 +26,7 @@ import { makeRegisterProof } from '@/lib/amp-register-proof'
 import { createSchedule, listSchedulesByAgent, addAgentSchedules } from '@/lib/schedule-registry'
 import { setRuntime } from '@/lib/agent-runtime'
 import { createPrivateKey } from 'crypto'
+import { calculateFingerprint } from '@/lib/amp-keys'
 import { agentRegistry, AgentSubconscious } from '@/lib/agent'
 
 const ID = '22222222-2222-4222-8222-222222222222'
@@ -224,21 +225,29 @@ describe('a transfer package', () => {
     }
   })
 
-  it('never replaces the key of an agent this host knows with another key, sealed or unsealed', async () => {
+  it('never replaces the key of an agent this host knows with another key, sealed or unsealed, and names where', async () => {
     const other = otherKey()
+    const OTHER_ID = 'xxxxxxxx-0000-4000-8000-000000000000'
     const base = { hostId: getSelfHostId(), program: 'claude', tools: {}, sessions: [], status: 'offline', deployment: { type: 'local' }, createdAt: '2026-01-01T00:00:00.000Z', lastActive: '2026-01-01T00:00:00.000Z' }
     const known = { fingerprint: 'x', publicKeyHex: hexOf(other.publicKey), keyAlgorithm: 'Ed25519', createdAt: '2026-01-01T00:00:00.000Z', ampAddress: 'acme-bot@acme.aimaestro.local', tenant: 'acme' }
-    const setups: Array<[string, () => void, object]> = [
-      // the same id here, holding another key
-      ['same id', () => write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify([{ ...base, id: ID, name: 'acme-old', alias: 'acme-old', ampIdentity: known }])), {}],
-      // the agent an overwrite replaces, holding another key
-      ['overwrite', () => write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify([{ ...base, id: 'xxxxxxxx-0000-4000-8000-000000000000', name: 'acme-bot', alias: 'acme-bot', ampIdentity: known }])), { overwrite: true }],
+    const registry = (agents: object[]) => write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify(agents))
+    const setups: Array<[string, string, () => void, object]> = [
+      // the agent an overwrite replaces, same id or another, holding another key
+      ['overwrite, same id', 'registry', () => registry([{ ...base, id: ID, name: 'acme-bot', alias: 'acme-bot', ampIdentity: known }]), { overwrite: true }],
+      ['overwrite, other id', 'registry', () => registry([{ ...base, id: OTHER_ID, name: 'acme-bot', alias: 'acme-bot', ampIdentity: known }]), { overwrite: true }],
+      // the AMP folder of the agent an overwrite replaces
+      ['overwrite, its AMP folder', 'AMP folder', () => {
+        registry([{ ...base, id: OTHER_ID, name: 'acme-bot', alias: 'acme-bot' }])
+        write(path.join(home, '.agent-messaging', 'agents', OTHER_ID, 'keys', 'public.pem'), other.publicKey)
+      }, { overwrite: true }],
       // another key already in the AMP folder the key would go into
-      ['AMP folder', () => write(amp('keys', 'public.pem'), other.publicKey), {}],
+      ['AMP folder', 'AMP folder', () => write(amp('keys', 'public.pem'), other.publicKey), {}],
+      // the provider record saveKeyPair would write over
+      ['provider record', 'provider record', () => write(path.join(home, '.aimaestro', 'agents', ID, 'keys', 'public.pem'), other.publicKey), {}],
       // the key ledger knows the address with another key
-      ['ledger', () => write(path.join(home, '.aimaestro', 'amp', 'known-keys.json'), JSON.stringify({ 'acme-bot@acme.aimaestro.local': { fingerprint: 'SHA256:another', firstSeen: 'x', lastSeen: 'x' } })), {}],
+      ['ledger', 'known-keys ledger', () => write(path.join(home, '.aimaestro', 'amp', 'known-keys.json'), JSON.stringify({ 'acme-bot@acme.aimaestro.local': { fingerprint: 'SHA256:another', firstSeen: 'x', lastSeen: 'x' } })), {}],
     ]
-    for (const [name, setup, options] of setups) {
+    for (const [name, source, setup, options] of setups) {
       for (const sealed of [true, false]) {
         sourceHost()
         const zip = sealed ? await exported({ sealTo: issueSealKey() }) : await legacyPackage()
@@ -248,9 +257,82 @@ describe('a transfer package', () => {
         const r = await imported(zip, { ...options, ...(sealed ? {} : { allowUnsealedKey: true }) })
         warn.mockRestore()
         expect([name, sealed, r.status, r.data.error]).toEqual([name, sealed, 409, 'key_conflict'])
+        expect(r.data.message).toContain(`(${source})`)
+        expect(r.data.message).toContain('skipKeys or newId')
         expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(false)
       }
     }
+  })
+
+  it('a package with the id of another agent here imports as a copy with a new id and no key, as before', async () => {
+    const other = otherKey()
+    const zip = await exported({ sealTo: issueSealKey() })
+    wipeHost()
+    write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify([{ id: ID, hostId: getSelfHostId(), name: 'acme-old', alias: 'acme-old', program: 'claude', tools: {}, sessions: [], status: 'offline', deployment: { type: 'local' }, createdAt: '2026-01-01T00:00:00.000Z', lastActive: '2026-01-01T00:00:00.000Z', ampIdentity: { publicKeyHex: hexOf(other.publicKey) } }]))
+    const r = await imported(zip)
+    expect(r.status).toBe(200)
+    expect(r.data.agent.id).not.toBe(ID)
+    expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(false)
+  })
+
+  it('compares keys without regard to case', async () => {
+    const zip = await exported({ sealTo: issueSealKey() })
+    wipeHost()
+    write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify([{ id: ID, hostId: getSelfHostId(), name: 'acme-bot', alias: 'acme-bot', program: 'claude', tools: {}, sessions: [], status: 'offline', deployment: { type: 'local' }, createdAt: '2026-01-01T00:00:00.000Z', lastActive: '2026-01-01T00:00:00.000Z', ampIdentity: { publicKeyHex: publicHex.toUpperCase() } }]))
+    const r = await imported(zip, { overwrite: true })
+    expect(r.status).toBe(200)
+    expect(r.data.stats.keysImported).toBe(true)
+  })
+
+  it('refuses a revoked key', async () => {
+    const zip = await exported({ sealTo: issueSealKey() })
+    wipeHost()
+    write(path.join(home, '.aimaestro', 'amp', 'revoked-keys.json'), JSON.stringify({ [calculateFingerprint(publicHex)]: { reason: 'key_compromise' } }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const r = await imported(zip)
+    warn.mockRestore()
+    expect([r.status, r.data.error]).toEqual([409, 'key_revoked'])
+    expect(getAgent(ID)).toBeNull()
+  })
+
+  it('takes allowUnsealedKey only as true, not as a truthy value', async () => {
+    const zip = await legacyPackage()
+    wipeHost()
+    for (const v of ['true', 1, 'yes']) {
+      const r = await imported(zip, { allowUnsealedKey: v })
+      expect(r.data.error).toBe('unsealed_key_refused')
+    }
+  })
+
+  it('does not write over a key that appears in the AMP folder after the check', async () => {
+    const other = otherKey()
+    const zip = await exported({ sealTo: issueSealKey() })
+    wipeHost()
+    const real = fs.writeFileSync
+    const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      // just before the AMP folder is written: another key lands there
+      if (String(file).endsWith(path.join('amp-out', 'config.json')) && !fs.existsSync(amp('keys', 'public.pem'))) {
+        fs.mkdirSync(amp('keys'), { recursive: true })
+        real(amp('keys', 'public.pem'), other.publicKey)
+      }
+      return (real as (...a: unknown[]) => void)(file, ...rest)
+    }) as typeof fs.writeFileSync)
+    try {
+      const r = await imported(zip)
+      expect([r.status, r.data.error]).toEqual([409, 'key_conflict'])
+    } finally {
+      spy.mockRestore()
+    }
+    expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(false)
+    expect(fs.readFileSync(amp('keys', 'public.pem'), 'utf8')).toBe(other.publicKey)
+  })
+
+  it('a sealed box that is not an object is refused, not a server error', async () => {
+    const entries = await zipEntries(await exported({ sealTo: issueSealKey() }))
+    entries.set('amp/sealed.json', Buffer.from('null'))
+    wipeHost()
+    const r = await imported(await rezip(entries))
+    expect([r.status, r.data.error]).toEqual([400, 'seal_open_failed'])
   })
 
   it('a package sealed to another key, or opened twice, is refused', async () => {

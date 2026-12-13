@@ -11,8 +11,9 @@ import { getSkillById } from '@/lib/marketplace-skills'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 
 export const REMOTE_EXPORT_REFUSED = 'A remote agent lives in its own machine and cannot be exported or transferred. Move or copy that machine instead.'
-import { saveKeyPair, calculateFingerprint } from '@/lib/amp-keys'
+import { saveKeyPair, calculateFingerprint, getKeysDir } from '@/lib/amp-keys'
 import { checkKnownKey } from '@/lib/amp-known-keys'
+import { isRevoked } from '@/lib/amp-revocation'
 import { getOrganization } from '@/lib/hosts-config'
 import { updateIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
 import { claudeProjectFolders, encodeClaudeProjectDir } from '@/lib/claude-projects'
@@ -447,6 +448,13 @@ function copyCanvas(src: string, dest: string): string[] {
   return refused
 }
 
+/** The Ed25519 public key in a PEM file as hex; undefined when there is none, 'unreadable' when it does not parse */
+function publicHexIn(file: string): string | undefined {
+  const pem = readTextFile(file)
+  if (!pem?.trim()) return undefined
+  try { return ed25519PublicHex(pem) } catch { return 'unreadable' }
+}
+
 /** Copy an exported devices folder into an agent's own, only for this user. Throws when a file in it is not readable. */
 function importDevices(src: string, dest: string): void {
   // identity.json is written last: without it nothing is used
@@ -723,7 +731,8 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
       }
     }
 
-    // The AMP dir in clear without its secrets: keys/private.pem and registrations/ (API keys) go only sealed
+    // The AMP dir in clear without its secrets: keys/private.pem, registrations/ (API keys) and the device key go only sealed
+    const sealedFiles: Record<string, string> = {}
     if (hasAmpIdentity) {
       archive.append(JSON.stringify(ampConfig, null, 2), { name: 'amp/config.json' })
       archive.append(ampPublicPem!, { name: 'amp/keys/public.pem' })
@@ -732,23 +741,29 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
         if (fs.existsSync(path.join(ampDir, sub))) archive.directory(path.join(ampDir, sub), `amp/${sub}`)
       }
       if (opts.sealTo) {
-        const files: Record<string, string> = { 'keys/private.pem': Buffer.from(ampPrivatePem!).toString('base64') }
+        sealedFiles['keys/private.pem'] = Buffer.from(ampPrivatePem!).toString('base64')
         const regDir = path.join(ampDir, 'registrations')
         // A registration with this host's own provider (any .local domain, as amp-send reads it) names this host's
         // URL and an API key only it accepts: the target registers again on the first send
         for (const f of fs.existsSync(regDir) ? fs.readdirSync(regDir) : []) {
           if (!f.endsWith('.json') || f.replace(/\.json$/, '').endsWith('.local')) continue
           const full = path.join(regDir, f)
-          if (fs.lstatSync(full).isFile()) files[`registrations/${f}`] = fs.readFileSync(full).toString('base64')
+          if (fs.lstatSync(full).isFile()) sealedFiles[`registrations/${f}`] = fs.readFileSync(full).toString('base64')
         }
-        archive.append(JSON.stringify(seal(opts.sealTo, Buffer.from(JSON.stringify({ files })), agent.id)), { name: 'amp/sealed.json' })
       }
     }
 
     if (transcriptsDir) archive.directory(transcriptsDir, 'transcripts')
     if (manifest.contents.workingFolder) archive.file(path.join(tempDir, 'workdir.tar'), { name: 'workdir.tar', store: true } as archiver.ZipEntryData)
 
-    if (hasDevices && opts.devices) archive.directory(devicesDir, 'devices')
+    if (hasDevices && opts.devices) {
+      // In a move the device key goes in the sealed box; a plain export asked for it in clear (the import asks again)
+      if (opts.sealTo) sealedFiles['devices/identity.json'] = fs.readFileSync(path.join(devicesDir, 'identity.json')).toString('base64')
+      archive.directory(devicesDir, 'devices', e => (opts.sealTo && e.name === 'identity.json' ? false : e))
+    }
+    if (opts.sealTo && Object.keys(sealedFiles).length) {
+      archive.append(JSON.stringify(seal(opts.sealTo, Buffer.from(JSON.stringify({ files: sealedFiles })), agent.id)), { name: 'amp/sealed.json' })
+    }
 
     await archive.finalize()
     await archiveComplete
@@ -951,31 +966,39 @@ export async function importAgent(
       ({ data: { success: false, error: code, message, warnings, errors: [message], stats } as AgentImportResult, status })
     const ampSrc = path.join(tempDir, 'amp')
     const packagePublicPem = readTextFile(path.join(ampSrc, 'keys', 'public.pem')) ?? readTextFile(path.join(tempDir, 'keys', 'public.pem'))
-    let identity: { privatePem: string; publicPem: string; publicHex: string; config: any; org: string | undefined; orgChanged: boolean; address: string; secrets: Record<string, Buffer>; keyId?: string } | null = null
+    // The sealed box of a move: the private key, external registrations and the device key, opened once with this
+    // host's one-time key. Without keys, or as a new agent, it is left closed
+    const sealed: Record<string, Buffer> = {}
+    let keyId: string | undefined
+    const sealedPath = path.join(ampSrc, 'sealed.json')
+    if (fs.existsSync(sealedPath) && !options.skipKeys && !options.newId) {
+      const box = readJsonFile(sealedPath) as SealedBox | null
+      const openFailed = () => refuse('seal_open_failed', 'The sealed keys in this package do not open with this host\'s one-time key: they were sealed to another key, or changed on the way.')
+      if (typeof box?.keyId !== 'string') return openFailed()
+      const key = takeSealKey(box.keyId)
+      if (!key) return refuse('seal_key_unknown', 'This package was sealed to a one-time key this host does not have: used already, expired, or issued by another host. Start the transfer again.')
+      try {
+        const files = JSON.parse(openSealed(box, key, importedAgent.id).toString('utf-8')).files as Record<string, string>
+        for (const [name, b64] of Object.entries(files || {})) {
+          if (name === 'keys/private.pem' || name === 'devices/identity.json' || /^registrations\/[A-Za-z0-9._@-]+\.json$/.test(name)) sealed[name] = Buffer.from(b64, 'base64')
+        }
+      } catch {
+        return openFailed()
+      }
+      keyId = box.keyId
+    }
+    const allowUnsealed = options.allowUnsealedKey === true
+    let identity: { privatePem: string; publicPem: string; publicHex: string; config: any; org: string | undefined; orgChanged: boolean; address: string; ampHex: string | undefined; secrets: Record<string, Buffer>; keyId?: string } | null = null
     if (packagePublicPem && !options.skipKeys && !options.newId) {
       let privatePem = ''
-      let keyId: string | undefined
-      const secrets: Record<string, Buffer> = {}
-      const sealedPath = path.join(ampSrc, 'sealed.json')
-      if (fs.existsSync(sealedPath)) {
-        const box = readJsonFile(sealedPath) as SealedBox | null
-        const key = typeof box?.keyId === 'string' ? takeSealKey(box.keyId) : null
-        keyId = box!.keyId
-        if (!key) return refuse('seal_key_unknown', 'This package was sealed to a one-time key this host does not have: used already, expired, or issued by another host. Start the transfer again.')
-        try {
-          const files = JSON.parse(openSealed(box!, key, importedAgent.id).toString('utf-8')).files as Record<string, string>
-          for (const [name, b64] of Object.entries(files || {})) {
-            if (name === 'keys/private.pem') privatePem = Buffer.from(b64, 'base64').toString('utf-8')
-            else if (/^registrations\/[A-Za-z0-9._@-]+\.json$/.test(name)) secrets[name] = Buffer.from(b64, 'base64')
-          }
-        } catch {
-          return refuse('seal_open_failed', 'The sealed keys in this package do not open with this host\'s one-time key: they were sealed to another key, or changed on the way.')
-        }
+      const secrets: Record<string, Buffer> = Object.fromEntries(Object.entries(sealed).filter(([name]) => name.startsWith('registrations/')))
+      if (keyId) {
+        privatePem = sealed['keys/private.pem']?.toString('utf-8') ?? ''
       } else {
         // A package from before v1.3.0 carries the key in clear: anyone who had the file can sign as the agent.
         // Taken only when the person asks, for this one import
         privatePem = readTextFile(path.join(tempDir, 'keys', 'private.pem')) ?? ''
-        if (privatePem.trim() && !options.allowUnsealedKey) {
+        if (privatePem.trim() && !allowUnsealed) {
           return refuse('unsealed_key_refused', `This package carries the private key of "${importedAgentName}" unsealed, so anyone who had the file can sign as the agent. Move the agent with Transfer to send its key sealed, import it with skipKeys to give it a new identity, or import it with allowUnsealedKey to accept this key for this one import.`)
         }
       }
@@ -1003,22 +1026,44 @@ export async function importAgent(
       const oldAddress: string = config?.agent?.address || ''
       const domain = orgChanged || !oldAddress.includes('@') ? `${org || 'default'}.aimaestro.local` : oldAddress.split('@')[1]
       const address = `${newAgentName}@${domain}`
-      // An import never replaces a key this host knows for the agent: its registry entry (by id, or the one an
-      // overwrite replaces), the AMP folder the key would go into, or the key ledger for its address (amp-known-keys)
       const fingerprint = calculateFingerprint(publicHex)
-      const herePem = readTextFile(path.join(AMP_AGENTS_DIR, importedAgent.id, 'keys', 'public.pem'))
-      let hereHex: string | undefined
-      try { hereHex = herePem?.trim() ? ed25519PublicHex(herePem) : undefined } catch { hereHex = 'unreadable' }
-      const knownHex = [getAgent(importedAgent.id)?.ampIdentity?.publicKeyHex, options.overwrite ? existingAgent?.ampIdentity?.publicKeyHex : undefined, hereHex].filter(Boolean)
-      if (knownHex.some(h => h !== publicHex) || [address, oldAddress].some(a => a && checkKnownKey(a, fingerprint).status === 'conflict')) {
-        console.warn(`[Import] key_conflict for agent ${importedAgent.id} (${address}): the package's key ${fingerprint} is not the one this host knows`)
-        return refuse('key_conflict', `This host already knows "${importedAgentName}" with another key, and an import never replaces an agent's key. Nothing was imported.`, 409)
+      const ampHex = publicHexIn(path.join(AMP_AGENTS_DIR, importedAgent.id, 'keys', 'public.pem'))
+      // An import never replaces a key this host knows for the agent. Only when the key is installed: the package keeps
+      // its id (no other agent has it, or it is the one an overwrite replaces). Otherwise it imports as a copy with a
+      // new id and no key, as before
+      const replaced = options.overwrite && existingAgent ? existingAgent : null
+      if (!loadAgents().some(a => a.id === importedAgent.id && a.id !== replaced?.id)) {
+        if (isRevoked(fingerprint)) {
+          console.warn(`[Import] key_revoked for agent ${importedAgent.id}: fingerprint ${fingerprint}`)
+          return refuse('key_revoked', `The key of "${importedAgentName}" in this package is revoked on this host. Nothing was imported. Import it with skipKeys to give it a new identity.`, 409)
+        }
+        const sources: Array<[string, string | undefined]> = []
+        for (const id of new Set([importedAgent.id, replaced?.id].filter((x): x is string => !!x))) {
+          sources.push(
+            ['registry', getAgent(id)?.ampIdentity?.publicKeyHex],
+            ['AMP folder', id === importedAgent.id ? ampHex : publicHexIn(path.join(AMP_AGENTS_DIR, id, 'keys', 'public.pem'))],
+            ['provider record', publicHexIn(path.join(getKeysDir(id), 'public.pem'))],
+          )
+        }
+        if ([address, oldAddress].some(a => a && checkKnownKey(a, fingerprint).status === 'conflict')) sources.push(['known-keys ledger', 'conflict'])
+        const conflict = sources.find(([, hex]) => hex && hex.toLowerCase() !== publicHex.toLowerCase())
+        if (conflict) {
+          console.warn(`[Import] key_conflict for agent ${importedAgent.id} (${address}): the package's key ${fingerprint} is not the one in the ${conflict[0]}`)
+          return refuse('key_conflict', `This host already knows "${importedAgentName}" with another key (${conflict[0]}), and an import never replaces an agent's key. Nothing was imported. Import it with skipKeys or newId to give it a new identity, or rotate the agent's key first.`, 409)
+        }
       }
       if (!keyId) {
         console.warn(`[Import] Unsealed private key accepted (allowUnsealedKey) for agent ${importedAgent.id}, fingerprint ${fingerprint}`)
         warnings.push('The agent\'s private key came unsealed and was accepted for this one import (allowUnsealedKey)')
       }
-      identity = { privatePem, publicPem: packagePublicPem, publicHex, config, org, orgChanged, address, secrets, keyId }
+      identity = { privatePem, publicPem: packagePublicPem, publicHex, config, org, orgChanged, address, ampHex, secrets, keyId }
+    }
+    // The device key controls the agent's devices: in clear only from a host that sealed this move, or when asked
+    if (fs.existsSync(path.join(tempDir, 'devices', 'identity.json')) && !sealed['devices/identity.json'] && !options.skipKeys && !options.newId) {
+      if (!keyId && !allowUnsealed) {
+        return refuse('unsealed_key_refused', `This package carries the device key of "${importedAgentName}" unsealed, so anyone who had the file can control its devices. Move the agent with Transfer to send it sealed, import it with skipKeys to leave the devices behind, or import it with allowUnsealedKey to accept it for this one import.`)
+      }
+      if (!keyId) console.warn(`[Import] Unsealed device key accepted (allowUnsealedKey) for agent ${importedAgent.id}`)
     }
 
     // The export carries the source host and its home folder: the agent now lives here (#856)
@@ -1338,6 +1383,11 @@ export async function importAgent(
           stats.registrationsImported = (stats.registrationsImported || 0) + 1
         }
       }
+      // The AMP folder may have changed since the check above: never write over a key that appeared in between
+      const nowHex = publicHexIn(path.join(AMP_AGENTS_DIR, agentToImport.id, 'keys', 'public.pem'))?.toLowerCase()
+      if (nowHex && nowHex !== identity.ampHex?.toLowerCase() && nowHex !== identity.publicHex.toLowerCase()) {
+        return refuse('key_conflict', `This host already knows "${newAgentName}" with another key (AMP folder), and an import never replaces an agent's key. Nothing was imported. Import it with skipKeys or newId to give it a new identity, or rotate the agent's key first.`, 409)
+      }
       copyPrivate(staging, path.join(AMP_AGENTS_DIR, agentToImport.id))
       updateIndex(newAgentName, agentToImport.id)
       // The provider's record of the key, as /api/v1/register keeps it (public key only)
@@ -1411,6 +1461,10 @@ export async function importAgent(
     if (!options.skipKeys && agentToImport.id === importedAgent.id) {
       const devicesSrc = path.join(tempDir, 'devices')
       const devicesDest = path.join(AGENTS_DIR, agentToImport.id, 'devices')
+      if (sealed['devices/identity.json']) {
+        fs.mkdirSync(devicesSrc, { recursive: true, mode: 0o700 })
+        fs.writeFileSync(path.join(devicesSrc, 'identity.json'), sealed['devices/identity.json'], { mode: 0o600 })
+      }
       if (fs.existsSync(path.join(devicesSrc, 'identity.json'))) {
         if (fs.existsSync(path.join(devicesDest, 'identity.json'))) {
           warnings.push('This host already has a device key for this agent: it is kept, and the devices in the export were not imported')

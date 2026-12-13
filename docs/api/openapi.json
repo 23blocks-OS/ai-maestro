@@ -15013,6 +15013,53 @@
     }
    }
   },
+  "/api/agents/{id}/restart": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "description": "Agent id",
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Restart the agent's program in the same conversation",
+    "description": "A person's \"Restart now\" (the profile, when changed MCP servers wait for a restart). Proxied to the agent's host. Refused with 409, and nothing stopped, while a question, permission menu or approval is open, a turn is running, there is unsent text, or the pane cannot be read.",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "Restarted"
+     },
+     "404": {
+      "description": "No such agent"
+     },
+     "409": {
+      "description": "Not restarted now: the reason",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string"
+          },
+          "held": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/agents/{id}/rotate-tokens": {
    "parameters": [
     {

@@ -28,7 +28,7 @@ export function discoverAgentDatabases(): string[] {
   try {
     const entries = fs.readdirSync(AGENTS_DIR, { withFileTypes: true })
     const agentIds = entries
-      .filter(entry => entry.isDirectory())
+      .filter(entry => entry.isDirectory() && !entry.name.startsWith('.')) // .transferred/ holds moved agents
       .map(entry => entry.name)
 
     return agentIds

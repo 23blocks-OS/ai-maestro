@@ -26,8 +26,9 @@ Checked before anything is written (`givenIdProblem`, `services/agents-core-serv
    one agent on one computer at a time. A tombstone (the agent was deleted there) does not refuse. An entry whose home
    is this computer (or an old id of it, `isMyHome`) does not refuse either: the registry check above already
    decided, and the next `syncLocal` writes the entry again.
-3. **This host kept a public key for the id that is not `ampPublicKey`** (`keys/public.pem` in the agent folder, left
-   by an incomplete purge): `key_conflict`. The directory carries no keys yet (`lib/mesh-directory.ts`, decision 4),
+3. **This host kept a public key for the id that is not `ampPublicKey`** (`keys/public.pem` in the agent folder or in
+   the AMP folder `~/.agent-messaging/agents/<id>`, left by an incomplete purge): `key_conflict`. A missing file is no
+   key; a file that is there but cannot be read or parsed refuses (fail closed). The directory carries no keys yet (`lib/mesh-directory.ts`, decision 4),
    so the key this host kept is the only key to compare. When the directory has keys, compare them here too.
 
 Same id, same key, and no live home elsewhere: allowed. That is a restore.
@@ -67,6 +68,6 @@ backup. Messages queued for the agent on this host before the purge were removed
 
 `tests/remote-agent-create.test.ts`, "a caller-given id (F161)": a UUID is taken (upper case stored lower case),
 an invalid id is refused and writes nothing, an id in the registry (live or soft-deleted) is refused, a live
-directory entry elsewhere is refused and a tombstone is not, a kept key that differs is refused and the same key is
-taken, a purged agent comes back with its id, key and address while its old API key stops working, and no id makes a
+directory entry elsewhere is refused and a tombstone is not, a kept key that differs (agent folder or AMP folder) or a
+key file that cannot be read is refused and the same key is taken, a purged agent comes back with its id, key and address while its old API key stops working, and no id makes a
 new UUID.

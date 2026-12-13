@@ -1279,12 +1279,15 @@ async function givenIdProblem(rawId: unknown, ampPublicKey: string): Promise<Ser
   if (typeof home === 'string' && !isMyHome(getSelfHostId())(home)) {
     return serviceError('already_exists', `Agent id ${id} lives on ${home}. An agent keeps its id on one computer at a time`, 409, { field: 'id' })
   }
-  // The directory carries no keys yet: the key this host kept for the id, if any, decides
+  // The directory carries no keys yet: the keys this host kept for the id (agent folder, AMP folder) decide.
+  // A missing file is no key; a file that is there but unreadable refuses (fail closed)
   const { getKeysDir } = await import('@/lib/amp-keys')
-  let kept: string | null = null
-  try { kept = fs.readFileSync(path.join(getKeysDir(id), 'public.pem'), 'utf-8') } catch { /* none kept */ }
-  if (kept !== null && !samePublicKey(kept, ampPublicKey)) {
-    return serviceError('key_conflict', `Agent id ${id} belongs to another key. Only the agent's own key pair keeps its id`, 409, { field: 'id' })
+  for (const file of [path.join(getKeysDir(id), 'public.pem'), path.join(getAgentAMPDir('', id), 'keys', 'public.pem')]) {
+    let kept: string | null = null
+    try { kept = fs.readFileSync(file, 'utf-8') } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') kept = '' }
+    if (kept !== null && !samePublicKey(kept, ampPublicKey)) {
+      return serviceError('key_conflict', `Agent id ${id} belongs to another key. Only the agent's own key pair keeps its id`, 409, { field: 'id' })
+    }
   }
   return null
 }

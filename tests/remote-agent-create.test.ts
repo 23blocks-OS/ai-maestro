@@ -748,6 +748,21 @@ describe('a caller-given id (F161): a restore keeps the agent id, and never take
     expect((await create('given-key', id, key)).status).toBe(201)
   })
 
+  it('also compares the AMP folder key, and refuses a key file it cannot read', async () => {
+    const id = gid()
+    const key = keyPem()
+    const dir = path.join(home, '.agent-messaging', 'agents', id, 'keys')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'public.pem'), keyPem())
+    expect(error(await create('given-ampkey', id, key))).toBe('key_conflict')
+    fs.rmSync(path.join(dir, 'public.pem'))
+    fs.mkdirSync(path.join(dir, 'public.pem')) // there, but not a readable file
+    expect(error(await create('given-ampkey', id, key))).toBe('key_conflict')
+    fs.rmdirSync(path.join(dir, 'public.pem'))
+    fs.writeFileSync(path.join(dir, 'public.pem'), key)
+    expect((await create('given-ampkey', id, key)).status).toBe(201)
+  })
+
   it('a purged agent comes back under its id and key; its old AMP key no longer works', async () => {
     const { validateApiKey } = await import('@/lib/amp-auth')
     const id = gid()

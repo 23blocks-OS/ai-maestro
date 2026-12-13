@@ -417,6 +417,28 @@ describe('an agent on another machine checks in with its own token (B054)', () =
   })
 })
 
+describe('an agent on another machine uses its own areas with its token (F162)', () => {
+  const own = async (id: string, bearer: string) => id === 'acme-1' && bearer === 'agent-secret'
+  const at = (url: string, o: Req = {}) => req({ method: 'GET', url, headers: { authorization: 'Bearer agent-secret' }, ...o })
+  const make = () => createAccessGate({ getToken: () => TOKEN, checkAgentBearer: own, env: {}, log: () => {}, now: () => 1_000_000 })
+
+  it('opens its devices, memory, search, tasks, board and canvas, any method', async () => {
+    for (const url of ['/api/agents/acme-1/devices', '/api/agents/acme-1/devices/k1/invoke', '/api/agents/acme-1/memory/recall?q=x',
+      '/api/agents/acme-1/search', '/api/agents/acme-1/tasks/t-1', '/api/agents/acme-1/board', '/api/agents/acme-1/canvas?file=a.html']) {
+      expect(await make().check(at(url)), url).toEqual({ allow: true, why: 'agent-self', subject: null, role: null })
+    }
+    expect((await make().check(at('/api/agents/acme-1/devices/k1/invoke', { method: 'POST' }))).allow).toBe(true)
+  })
+  it('opens nothing of another agent and no other area', async () => {
+    for (const url of ['/api/agents/acme-2/devices', '/api/agents/acme-1', '/api/agents/acme-1/wake', '/api/agents/acme-1/secrets',
+      '/api/agents/acme-1/devices/../../acme-2/devices', '/api/agents/acme-1/devices/%2e%2e/x', '/api/agents/acme-1/devices//x', '/api/agents/acme-1/devicesx']) {
+      expect((await make().check(at(url))).allow, url).toBe(false)
+    }
+    expect((await make().check(at('/api/agents/acme-1/devices', { headers: { authorization: 'Bearer nope' } }))).allow).toBe(false)
+    expect((await make().check(at('/api/agents/acme-1/devices'), { upgrade: true })).allow).toBe(false)
+  })
+})
+
 describe('AMP behind the gate (docs/design/F058-AMP-BEHIND-THE-GATE.md)', () => {
   const GOOD = 'amp_live_sk_' + 'g'.repeat(64)
   const PENDING = 'amp_live_sk_' + 'p'.repeat(64)

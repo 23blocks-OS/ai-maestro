@@ -233,6 +233,7 @@ import {
   broadcastActivityUpdate,
   heartbeat,
 } from '@/services/sessions-service'
+import { remotePartsCall } from '@/services/remote-parts-service'
 import { ringDoorbellService } from '@/services/doorbell-service'
 import { getSnapshots, ingestStatusSnapshot, MAX_REPORT_CHARS } from '@/services/status-snapshots-service'
 
@@ -1640,6 +1641,12 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/heartbeat$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req).catch(() => ({}))
     sendServiceResult(res, await heartbeat(params.id, body.status, body.claudeSessionId, body.credentialSeen, req.headers.authorization, body))
+  }},
+
+  // F162: a remote agent's parts (its cerebellum, in its own machine) use this host as that agent
+  { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/parts$/, paramNames: ['id'], handler: async (req, res, params) => {
+    const body = await readJsonBody(req).catch(() => null)
+    sendServiceResult(res, await remotePartsCall(params.id, req.headers.authorization, body))
   }},
 
   // Agent CRUD (must be LAST among /api/agents/[id]/* routes)

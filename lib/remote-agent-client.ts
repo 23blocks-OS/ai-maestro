@@ -439,6 +439,10 @@ export function createRemoteAgentClient(
       call<{ bytes: Buffer; size: number }>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}&from=${Math.max(0, Math.floor(from))}`, { bytes: true, maxBytes: RESPONSE_CAPS.tail }),
     /** F160 ('chat-state' in status features): the hook state file of the Claude in the pane, or {} */
     chatState: () => call<Record<string, unknown>>('GET', '/api/chat-state', { maxBytes: RESPONSE_CAPS.chatState }),
+    /** F162: a person's words for the agent's cerebellum in its machine; taken false: deliver them the usual way */
+    partsTurn: (turn: Record<string, unknown>) => call<{ taken?: boolean; reason?: string }>('POST', '/api/parts/turn', { body: turn }),
+    /** F162: start the cerebellum now (someone is about to talk) */
+    partsEnsure: () => call<{ ok?: boolean; reason?: string }>('POST', '/api/parts/ensure', { body: {} }),
   }
 }
 

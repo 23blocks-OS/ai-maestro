@@ -101,6 +101,15 @@ describe('create a remote agent', () => {
     expect(core.createNewAgent(remoteBody('evil')).status).toBe(400)
     expect(reg.getAgentByName('evil')).toBeNull()
   })
+
+  it('a Jarvis agent with its cerebellum can be remote (F162); its login stays in its machine, so credential is refused', async () => {
+    const r = await core.createRemoteAgent({ ...remoteBody('lola-remote'), type: 'jarvis', brain: { cerebellum: 'always' } })
+    expect(r.status, JSON.stringify(r.data)).toBe(201)
+    expect((r.data as any).agent).toMatchObject({ type: 'jarvis', brain: { cerebellum: 'always' } })
+    const c = await core.createRemoteAgent({ ...remoteBody('lola-cred'), type: 'jarvis', credential: { kind: 'api-key', secret: 'ACME_KEY' } })
+    expect(c.status).toBe(400)
+    expect(reg.getAgentByName('lola-cred')).toBeNull()
+  })
 })
 
 describe('a created remote agent that beats is online with a terminal', () => {

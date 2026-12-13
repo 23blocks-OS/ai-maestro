@@ -3888,19 +3888,19 @@
            "registrationsImported": {
             "type": "integer"
            },
-          "workingFolderImported": {
-           "type": "boolean"
-          },
-          "transcriptsImported": {
-           "type": "boolean"
-          }
+           "workingFolderImported": {
+            "type": "boolean"
+           },
+           "transcriptsImported": {
+            "type": "boolean"
+           }
           }
          },
          "identityProof": {
-         "type": "string",
-         "description": "After a sealed import: an Ed25519 signature by the installed key over the transfer's key id and the agent id"
-        },
-        "repositoryResults": {
+          "type": "string",
+          "description": "After a sealed import: an Ed25519 signature by the installed key over the transfer's key id and the agent id"
+         },
+         "repositoryResults": {
           "type": "array",
           "items": {
            "type": "object",
@@ -8584,6 +8584,95 @@
     },
     "500": {
      "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/parts": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "tags": [
+    "Agents"
+   ],
+   "x-internal": true,
+   "summary": "A remote agent's parts use this host as that agent",
+   "description": "F162. The cerebellum of a remote Jarvis agent runs in its own machine; its agent server calls this for what needs a host: the agent record and its type's config (agent), say, prefetch, turnDone, partStatus, log, the device operations (look, show, showImage, express, health, listen) and fallback (deliver a turn's words the usual way). Remote agents only, with Authorization: Bearer <the agent's host token>. The agent is the one in the path, never one named in the body.",
+   "requestBody": {
+    "required": true,
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "required": [
+        "op"
+       ],
+       "properties": {
+        "op": {
+         "type": "string",
+         "enum": [
+          "agent",
+          "fallback",
+          "say",
+          "prefetch",
+          "turnDone",
+          "partStatus",
+          "log",
+          "look",
+          "show",
+          "showImage",
+          "express",
+          "health",
+          "listen"
+         ]
+        },
+        "args": {
+         "type": "array",
+         "items": {},
+         "description": "The function's arguments; the first (the agent id) is replaced by the path's"
+        }
+       }
+      }
+     }
+    }
+   },
+   "responses": {
+    "200": {
+     "description": "The function's answer",
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "value": {}
+        }
+       }
+      }
+     }
+    },
+    "400": {
+     "description": "Not a remote agent, or an unknown op"
+    },
+    "401": {
+     "description": "No bearer, or not this agent's"
+    },
+    "404": {
+     "description": "No such agent"
+    },
+    "502": {
+     "description": "The device or the host function refused, with its reason"
+    },
+    "503": {
+     "description": "The host is still starting"
     }
    }
   }

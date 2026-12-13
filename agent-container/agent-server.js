@@ -36,6 +36,7 @@ const path = require('path')
 const crypto = require('crypto')
 const { execFile } = require('child_process')
 const { WebSocketServer } = require('ws')
+const { pathToFileURL } = require('url')
 
 const HEARTBEAT_INTERVAL_MS = 60_000
 const FIRST_RETRY_MS = 1_000
@@ -51,6 +52,9 @@ const TRANSCRIPT_TAIL_LIMIT = 8 * 1024 * 1024 // one ?from= read (F160): the pol
 const CAPTURE_LINES_DEFAULT = 200
 const CAPTURE_LINES_MAX = 50000
 const SUBMIT_DELAY_MS = 150
+// F162: the agent's own calls forwarded to its host (its skills), each way, and how long the host may take (a camera watch is 30 s)
+const FORWARD_LIMIT = 8 * 1024 * 1024
+const FORWARD_TIMEOUT_MS = 90_000
 const SHELLS = new Set(['bash', 'zsh', 'sh', 'dash', 'fish', 'ksh', 'tcsh', 'csh', 'login'])
 
 // ── Program names ───────────────────────────────────────────────────────────
@@ -177,6 +181,8 @@ function mcpStart(d, cfg, mcp, omitted = []) {
 /** Who the program is (F159), from this server's own config, never from a request: the hook and the AMP scripts read it */
 function identityEnv(cfg) {
   const vars = { AMP_DIR: cfg.ampDir, AIM_AGENT_NAME: cfg.agentName, AIM_AGENT_ID: cfg.ampAgentId || cfg.agentId }
+  // F162: the skills' AI Maestro is this server, which forwards the agent's own calls to its host (forwardTarget)
+  if (cfg.hostUrl && (cfg.hostToken || cfg.token) && cfg.port > 0) vars.AIMAESTRO_API = vars.AIMAESTRO_API_BASE = `http://127.0.0.1:${cfg.port}`
   return Object.fromEntries(Object.entries(vars).filter(([, v]) => typeof v === 'string' && v && !CONTROL_RE.test(v)))
 }
 
@@ -248,26 +254,28 @@ function sendJson(res, status, body) {
   res.end(data)
 }
 
-function readJsonBody(req) {
+/** The body as bytes, at most `limit` (413 past it) */
+function readBody(req, limit) {
   return new Promise((resolve, reject) => {
-    if (Number(req.headers['content-length'] || 0) > JSON_BODY_LIMIT) return reject(new HttpError(413, 'Body too large'))
+    if (Number(req.headers['content-length'] || 0) > limit) return reject(new HttpError(413, 'Body too large'))
     const chunks = []
     let size = 0
     let failed = false
     req.on('data', (chunk) => {
       if (failed) return
       size += chunk.length
-      if (size > JSON_BODY_LIMIT) { failed = true; req.resume(); return reject(new HttpError(413, 'Body too large')) }
+      if (size > limit) { failed = true; req.resume(); return reject(new HttpError(413, 'Body too large')) }
       chunks.push(chunk)
     })
-    req.on('end', () => {
-      if (failed) return
-      const text = Buffer.concat(chunks).toString('utf8')
-      if (!text.trim()) return resolve({})
-      try { resolve(JSON.parse(text)) } catch { reject(new HttpError(400, 'Body is not valid JSON')) }
-    })
+    req.on('end', () => { if (!failed) resolve(Buffer.concat(chunks)) })
     req.on('error', (err) => { if (!failed) { failed = true; reject(err) } })
   })
+}
+
+async function readJsonBody(req) {
+  const text = (await readBody(req, JSON_BODY_LIMIT)).toString('utf8')
+  if (!text.trim()) return {}
+  try { return JSON.parse(text) } catch { throw new HttpError(400, 'Body is not valid JSON') }
 }
 
 let libs = null
@@ -361,6 +369,8 @@ function configFromEnv(env = process.env) {
     hostToken: (env.AIMAESTRO_HOST_TOKEN || '').trim(),
     // The agent's MCP gateway tokens, one file per server name, placed by the platform (per-agent MCP config)
     mcpTokenDir: env.AIMAESTRO_MCP_TOKEN_DIR || path.join(os.homedir(), '.aimaestro', 'mcp-tokens'),
+    // F162: where an agent type's parts (the Jarvis module) are installed in this machine
+    modulesDir: env.AIMAESTRO_MODULES_DIR || path.join(os.homedir(), '.aimaestro', 'modules'),
     trustedOrigins: env.AIMAESTRO_TRUSTED_ORIGINS || '',
     home: os.homedir(),
     ampDir: env.AMP_DIR || path.join(os.homedir(), '.agent-messaging', 'agents', agentId),
@@ -1079,8 +1089,140 @@ async function createAgentServer(cfg) {
     return { state, file }
   }
 
+  // ── F162: the agent's own calls to its host (its skills: devices, memory, tasks, board, canvas) ──
+  // From this machine only, for this agent's id only, with the bearer the heartbeat uses: the pane never holds it
+  const selfIds = new Set([cfg.agentId, cfg.ampAgentId].filter(Boolean))
+  const hostBearer = cfg.hostToken || token
+  const hostBase = (cfg.hostUrl || '').replace(/\/$/, '')
+
+  /** The host URL to forward this request to, or null when it is not the agent's own call from this machine */
+  function forwardTarget(req) {
+    if (!hostBase || !hostBearer) return null
+    if (!access.isLoopback(req.socket.remoteAddress) || FORWARDED.some((h) => req.headers[h])) return null
+    const [raw, query] = String(req.url || '').split(/\?(.*)/s)
+    const m = access.plainPath(raw) ? access.AGENT_SELF_PATH.exec(raw) : null
+    if (!m || !selfIds.has(m[1])) return null
+    // The registry id, which the host's gate checks the bearer against (AIM_AGENT_ID may be the AMP id)
+    return `${hostBase}/api/agents/${encodeURIComponent(cfg.agentId)}${raw.slice(`/api/agents/${m[1]}`.length)}${query ? `?${query}` : ''}`
+  }
+
+  async function forwardToHost(req, res, target) {
+    const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req, FORWARD_LIMIT)
+    const headers = { Authorization: `Bearer ${hostBearer}` }
+    if (req.headers['content-type']) headers['Content-Type'] = req.headers['content-type']
+    let r
+    try { r = await fetch(target, { method: req.method, headers, body, signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS) }) } catch (err) {
+      throw new HttpError(502, `The AI Maestro host did not answer: ${err.message}`)
+    }
+    if (Number(r.headers.get('content-length') || 0) > FORWARD_LIMIT) throw new HttpError(502, 'The host\'s answer is larger than 8 MB')
+    let out = Buffer.from(await r.arrayBuffer())
+    if (out.length > FORWARD_LIMIT) throw new HttpError(502, 'The host\'s answer is larger than 8 MB')
+    const type = r.headers.get('content-type') || 'application/octet-stream'
+    if (r.ok && body && /\/devices\/[^/]+\/invoke$/.test(target.split('?')[0])) out = await snapshotHere(target, body, out)
+    res.writeHead(r.status, { 'Content-Type': type, 'Content-Length': out.length })
+    res.end(out)
+  }
+
+  /**
+   * A picture's answer names a file on the host (value.path). The newest picture of the device comes from the host's
+   * snapshot route into a file of this machine, and the answer names that one. Any other answer is unchanged.
+   */
+  async function snapshotHere(target, body, out) {
+    let asked, answer
+    try { asked = JSON.parse(body.toString('utf8')); answer = JSON.parse(out.toString('utf8')) } catch { return out }
+    if (asked?.capability !== 'camera.snapshot' || typeof answer?.value?.path !== 'string') return out
+    try {
+      const r = await fetch(target.split('?')[0].replace(/\/invoke$/, '/snapshot'), { headers: { Authorization: `Bearer ${hostBearer}` }, signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS) })
+      if (!r.ok) return out
+      const bytes = Buffer.from(await r.arrayBuffer())
+      if (bytes.length > FORWARD_LIMIT) return out
+      const dir = path.join(home, '.aimaestro', 'device-media')
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+      const file = path.join(dir, `snapshot-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${answer.value.mime === 'image/png' ? 'png' : 'jpg'}`)
+      fs.writeFileSync(file, bytes, { mode: 0o600 })
+      return Buffer.from(JSON.stringify({ ...answer, value: { ...answer.value, path: file } }))
+    } catch (err) {
+      console.error(`✗ Could not fetch the picture from the host: ${err.message}`)
+      return out
+    }
+  }
+
+  // ── F162: an agent type's parts (the Jarvis cerebellum) in this machine; only a remote agent has them ──
+  const parts = { sides: null, why: '', loading: null, agent: null, config: null, at: 0 }
+
+  /** One call to the managing host's POST /api/agents/<id>/parts, as this agent; resolves with its value */
+  async function hostParts(op, args = []) {
+    if (!hostBase || !cfg.hostToken) throw new Error('no AI Maestro host to manage this agent')
+    const r = await fetch(`${hostBase}/api/agents/${encodeURIComponent(cfg.agentId)}/parts`, {
+      method: 'POST', headers: { Authorization: `Bearer ${cfg.hostToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op, args }), signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS),
+    })
+    const body = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(body.message || body.error || `HTTP ${r.status}`)
+    return body.value
+  }
+
+  /** The agent as its host has it (a minute old at most), in the folder its program runs in here: the module finds the main session by it */
+  async function partsAgent() {
+    if (!parts.agent || Date.now() - parts.at > 60_000) {
+      const v = await hostParts('agent')
+      parts.agent = v?.agent || {}
+      parts.config = v?.config ?? null
+      parts.at = Date.now()
+    }
+    return { ...parts.agent, workingDirectory: desired?.cwd || cfg.workspace }
+  }
+
+  /** The newest conversation of the agent's folder in this machine */
+  function partsTranscript(agent) {
+    const dir = path.join(cfg.claudeConfigDir || path.join(home, '.claude'), 'projects', String(agent?.workingDirectory || '').replace(/[^a-zA-Z0-9]/g, '-'))
+    try {
+      return fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl')).map((n) => path.join(dir, n))
+        .map((p) => ({ p, at: fs.statSync(p).mtimeMs })).sort((a, b) => b.at - a.at)[0]?.p ?? null
+    } catch { return null }
+  }
+
+  /** The parts, loaded once the host says this agent has a cerebellum and a module here provides them; else null (parts.why) */
+  async function loadParts() {
+    if (parts.sides) return parts.sides
+    parts.loading ??= (async () => {
+      try {
+        const agent = await partsAgent()
+        const ph = await import(path.join(__dirname, 'lib', 'parts-host.mjs'))
+        if (!ph.cerebellumOf(agent)) throw new Error('the agent has no cerebellum')
+        const found = ph.findPartsModule(cfg.modulesDir)
+        if (!found.entry) throw new Error(found.why)
+        const mod = await import(pathToFileURL(found.entry).href)
+        if (typeof mod.createParts !== 'function') throw new Error(`${found.name} has no createParts`)
+        const env = () => { const e = paneEnv(); delete e.CI; delete e.CLAUDECODE; return e }
+        parts.sides = await mod.createParts(ph.buildPartsHost({
+          name: found.name, call: hostParts, env, transcriptPath: partsTranscript, configOf: () => parts.config, dataDir: path.join(found.folder, 'data'),
+        }))
+        parts.why = ''
+        console.log(`✓ F162: the ${found.name} parts run in this machine`)
+        return parts.sides
+      } catch (err) {
+        if (parts.why !== err.message) console.log(`ℹ F162: no agent parts here: ${err.message}`)
+        parts.why = err.message
+        return null
+      } finally { parts.loading = null }
+    })()
+    return parts.loading
+  }
+
+  /** On the heartbeat: an 'always' cerebellum runs whenever the main session does, as on a host */
+  async function keepPartsWarm() {
+    if (!hostBase || !cfg.hostToken) return
+    const agent = await partsAgent()
+    if (agent.type !== 'jarvis' || agent.brain?.cerebellum !== 'always') return
+    const sides = await loadParts()
+    if (sides?.keepWarm) await sides.keepWarm([agent])
+  }
+
   // ── Routes behind the token ──
   async function api(req, res, url) {
+    const forward = forwardTarget(req)
+    if (forward) return forwardToHost(req, res, forward)
     switch (`${req.method} ${url.pathname}`) {
       case 'GET /': {
         res.writeHead(200, { 'Content-Type': 'text/plain' })
@@ -1110,7 +1252,7 @@ async function createAgentServer(cfg) {
       case 'GET /api/status': {
         const exists = await sessionExists()
         const info = exists ? await paneInfo() : { program: null, running: false, lastActivity: null }
-        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config'], ...(mcpOmitted.length && { mcp: { omitted: mcpOmitted } }) })
+        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config', 'forward', ...(parts.sides ? ['parts'] : [])], ...(mcpOmitted.length && { mcp: { omitted: mcpOmitted } }) })
       }
 
       case 'POST /api/wake': {
@@ -1171,6 +1313,27 @@ async function createAgentServer(cfg) {
         for (const s of sessions.values()) s.viewers.forEach((c) => c.close(1000, 'Hibernated'))
         await tmux(['kill-session', '-t', `=${SESSION_NAME}`])
         return sendJson(res, 200, { stopped: true })
+      }
+
+      case 'POST /api/parts/turn': {
+        // F162: the host hands a person's words (a device, a call) to the agent's cerebellum here; false: the host delivers them its usual way
+        const body = plainObject(await readJsonBody(req))
+        if (typeof body.text !== 'string' || typeof body.deviceKey !== 'string' || !body.deviceKey) throw new HttpError(400, 'deviceKey and text must be strings')
+        const sides = await loadParts()
+        if (!sides) return sendJson(res, 200, { taken: false, reason: parts.why })
+        const turn = { deviceKey: body.deviceKey, deviceName: typeof body.deviceName === 'string' && body.deviceName ? body.deviceName : body.deviceKey, text: body.text }
+        for (const k of ['source', 'via', 'person', 'note']) if (typeof body[k] === 'string') turn[k] = body[k]
+        // Taken, then failed before it said or handed on anything: the host delivers the words the usual way
+        const fallbackId = typeof body.fallbackId === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(body.fallbackId) ? body.fallbackId : null
+        if (fallbackId) turn.fallback = () => hostParts('fallback', [fallbackId]).catch((err) => console.error(`✗ F162: the fallback did not reach the host: ${err.message}`))
+        return sendJson(res, 200, { taken: !!(await sides.handleReady(await partsAgent(), turn)) })
+      }
+
+      case 'POST /api/parts/ensure': {
+        // F162: someone is about to talk (a tap on a device's microphone): start the cerebellum now
+        const sides = await loadParts()
+        if (sides) { const agent = await partsAgent(); await sides.prepare?.(agent); sides.ensure?.(agent) }
+        return sendJson(res, 200, sides ? { ok: true } : { ok: false, reason: parts.why })
       }
 
       case 'GET /api/chat-state': {
@@ -1461,7 +1624,7 @@ async function createAgentServer(cfg) {
     return new Promise((resolve) => httpServer.close(() => resolve()))
   }
 
-  return { httpServer, listen, close, pullMessages, formatNotification, statusReport, superviseProgram, rememberProgram }
+  return { httpServer, listen, close, pullMessages, formatNotification, statusReport, superviseProgram, rememberProgram, keepPartsWarm }
 }
 
 // ── AMP identity from the machine driver ────────────────────────────────────
@@ -1642,6 +1805,7 @@ function startHeartbeat(cfg, server) {
     lastBeat = Date.now()
     await heartbeat()
     if (server.superviseProgram) await server.superviseProgram().catch((err) => console.error(`✗ Program watch: ${err.message}`))
+    if (server.keepPartsWarm) await server.keepPartsWarm().catch(() => {}) // F162: an older host has no parts route
     try {
       const r = await server.pullMessages()
       if (r.written) console.log(`✓ AMP: ${r.written} message(s) delivered to the inbox`)
@@ -1721,4 +1885,4 @@ function createWrongTokenLimit({ max = 5, windowMs = 60_000, now = Date.now, log
   }
 }
 
-module.exports = { createAgentServer, configFromEnv, mcpStart, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName, createWrongTokenLimit, startLine, hasConversation, initializeTmuxSession, TERMINAL_REPORTS_RE }
+module.exports = { createAgentServer, configFromEnv, identityEnv, mcpStart, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName, createWrongTokenLimit, startLine, hasConversation, initializeTmuxSession, TERMINAL_REPORTS_RE }

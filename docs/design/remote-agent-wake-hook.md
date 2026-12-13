@@ -58,10 +58,11 @@ After `queueForRemoteAgent` has written the message (the queue did not throw), a
 
 1. The hook is configured on this host (see Configuration). Not configured: nothing happens, as today.
 2. The recipient has `preferences.wakeOnMessage` (the F073 preference, unchanged).
-3. The recipient is not live. The test is the one the route already uses for a remote agent:
-   `isOnline` (`services/amp-service.ts` line 573), which calls `liveRuntime(agent, { heartbeatTs })`
-   (`lib/agent-runtime-kind.mjs` line 77): a heartbeat younger than `HEARTBEAT_LIVE_MS` (120 s) and
-   `deployment.cloud.status` not `'stopped'`.
+3. The recipient's VM is not live: no heartbeat younger than `HEARTBEAT_LIVE_MS` (120 s). Use the heartbeat alone,
+   not `isOnline` (`services/amp-service.ts` line 573), because `isOnline` is also false for a program hibernated
+   inside a running VM (`deployment.cloud.status: 'stopped'`). That case (fresh heartbeat, status `stopped`) uses
+   AI Maestro's own `wakeAgent` through the agent server with the F073 preference, never the hook: the platform's wake
+   only starts VMs and answers "already up" for a running one.
 4. The message has no injection flags (see Content security below).
 5. `handOverDue(agentId, messageId)` (`lib/wake-state.ts` line 148) is true. After a call is made,
    `recordWake(agentId, messageId)` is stored, so the same message is not handed over again before its backoff,
@@ -173,7 +174,7 @@ Throttle in AI Maestro, before the platform's own limit:
 No new UI.
 
 - **Logs.** One line per decision and per call, prefixed `[RemoteWake]`, in the server log (`logs/pm2-out.log`):
-  agent name and id, message id, reason, result (`202`, `429 retry in 30s`, `403 stopped`, `skipped: injection
+  agent name and id, message id, reason, result (`202`, `429 retry in 60s`, `403 stopped`, `skipped: injection
   flags`, `skipped: live`, `skipped: cooldown`). Never the token, never content.
 - **Doctor.** One check, `remote-wake-hook`, category `host`, shown in Settings, Doctor:
   - `pass`, "off (not configured)" when there is no config file; nothing to do.
@@ -194,7 +195,7 @@ No new UI.
 | Agent not on that runtime (404) | Stops for that agent for 1 hour. Doctor `fail`. Likely a remote agent of another runtime on the same host (open question 2). |
 | Over the platform limit (429) | Waits and retries. |
 | 202, but the VM never comes back | No heartbeat, so the agent is still not live. The next message after the cooldown calls again; `handOverDue` stops the same message after `MAX_HANDOFFS`. |
-| Agent is live but its program is hibernated in AI Maestro (`cloud.status: 'stopped'`, fresh heartbeat) | `isOnline` is false, so the hook is called. Whether the platform starts the agent's program in a VM that already runs is open question 1. |
+| Agent is live but its program is hibernated in AI Maestro (`cloud.status: 'stopped'`, fresh heartbeat) | No hook call: the heartbeat is fresh, so AI Maestro wakes it with its own `wakeAgent` through the agent server (F073). |
 | Server restarts between queue and call | The call is lost. `recordWake` is persisted (`~/.aimaestro/wake-state.json`), the cooldown and retries are not. The message stays queued. |
 | Two hosts queue for the same agent | Not possible: a remote agent has one home host, and a mesh-forwarded message lands there. |
 
@@ -216,7 +217,7 @@ timers for the backoff. A temp `HOME` for the config file; the vault through the
 2. Configured, remote agent with `wakeOnMessage`, stale heartbeat: one `POST` to
    `{url}/internal/v1/runtimes/{runtimeId}/wake-agent`, header `Authorization: Bearer <token>`, body exactly
    `{"agent_id":"<id>"}`.
-3. No `wakeOnMessage`: no request. Live agent (fresh heartbeat, status not stopped): no request.
+3. No `wakeOnMessage`: no request. Live agent (fresh heartbeat): no request. Fresh heartbeat with status `stopped` and `wakeOnMessage`: no request; `wakeAgent` is called once.
 4. A local agent (not remote): no request; local delivery and F073 unchanged.
 5. A message with injection flags from an untrusted sender: no request, one log line with the categories. The same
    text from a verified sender: request.

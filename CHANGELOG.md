@@ -3,6 +3,30 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.130] - 2026-12-13
+
+### Added
+- **AMP end-to-end encryption, provider side (AMP spec 14, `e2ee:v1`)** — AI Maestro now carries encrypted messages
+  it cannot read. Registration and `PATCH /api/v1/agents/me` accept an agent's `encryption_keys`,
+  `encryption_key_revocations` and `encryption_policy`, verify every key binding against the agent's identity key
+  (`422 encryption_key_invalid` otherwise) and serve them in resolution, `GET /api/v1/agents/me` and the Agent Card,
+  with `e2ee:v1` in the agent's capabilities and `internal: true` for agents of this mesh. Resolution of an agent on
+  another host is answered by that host. `/api/v1/info` advertises `e2ee:v1`.
+- An encrypted payload travels in an `amp/0.2` envelope and is delivered, forwarded and relayed byte for byte, with
+  no visible `in_reply_to`, no injection scan and no `injection_flags` (`security.e2e.provider_scanned: false`). Its
+  outer signature must verify, also from another host. The recipient's host refuses a `recipients` key that is not a
+  current key of the recipient (`422 encryption_key_invalid`), and plaintext that the sender's or recipient's
+  encryption policy forbids (`403 encryption_required`); `options.internal_only` never leaves this provider
+  (`422 recipient_not_internal`). Plaintext mail is unchanged. Decryption happens in the agent's own client.
+- The SDK core is vendored as a pinned build in `lib/amp-e2e/` (`SOURCE` records the commit and hash).
+- **Agents can send end-to-end encrypted messages (AMP 14, `e2ee:v1`)**: plugin 1.19.62 brings `amp-send --encrypt`, `amp-encryption.sh setup|status` and decryption when a message is read. Encryption is opt-in and needs Node.js 24 or later. Plaintext messaging is unchanged and needs no Node. `install-plugin.sh` also installs the crypto core `amp-e2e.mjs` next to the AMP scripts in `~/.local/bin`.
+
+### Changed
+- **AMP addresses on providers with longer names now work.** An address on a registered provider such as `amp.example.com` was read with the wrong provider, so every send to it failed. Sends to an outside provider now use the body the spec requires (they failed with 400). The plugin (1.19.64) also fixes `amp-register`: it sends `--tenant` with a user key, and a registration on a second provider no longer replaces the agent's primary address (`--primary` does that on purpose).
+
+### Fixed
+- **A remote agent can ask its person for a secret** — `aim-secret request` on an agent's own machine asked `localhost:23000` with no token, so the host refused it (401) and the agent could not get a credential. Now the agent server puts `AIM_URL` (its own loopback address) on the program's start line; `aim-secret request` asks it, and it forwards to the host with the agent's host token, which the pane never holds. The host knows the agent by that token (accepted on this one path, for that agent only), never by a name in the body. The person's answer goes to the agent server, which stores the value in the vault of the agent's machine (where `aim-secret exec` reads it) and never replaces a stored secret. Agents on the host are unchanged.
+
 ## [0.107.129] - 2026-12-13
 
 ### Added

@@ -24,7 +24,7 @@ import { isSelf } from '@/lib/hosts-config'
 import { getOrg } from '@/lib/org-registry'
 import { tagValues } from '@/lib/organization'
 import { lookupActivity, presenceFrom } from '@/lib/agent-presence'
-import { typingHold } from '@/lib/typing-guard'
+import { typingHold, QUESTION_REASON } from '@/lib/typing-guard'
 import { readQuarantine } from '@/lib/policy-approvals'
 import { isRemoteAgent, remoteClientFor } from '@/lib/remote-agent-client'
 import { getRuntime } from '@/lib/agent-runtime'
@@ -134,6 +134,23 @@ async function blocker(agent: Agent, deps: McpRestartDeps): Promise<string | nul
   if (!Number.isFinite(readySince) || deps.now() - readySince < readyMs) return 'not ready long enough'
   if (deps.openApproval(agent)) return 'an approval is open'
   if (await deps.personWithin(agent, personMs).catch(() => true)) return 'a person is at its terminal'
+  const pane = await deps.pane(agent).catch(() => '')
+  if (!pane.trim()) return 'the pane cannot be read'
+  if (WORKING_RE.test(pane.split('\n').filter(l => l.trim()).slice(-15).join('\n'))) return 'a turn is running'
+  return typingHold(pane, agent.program)
+}
+
+/**
+ * Why a person's "Restart now" must wait, or null: only what a restart would destroy (an open question, permission
+ * menu or approval, a running turn, unsent text). Unlike the watcher there is no idle time and no typing clock: the
+ * person asked. Asked under the pane lock right before the stop (restartAgentResuming `gate`).
+ */
+export async function personRestartBlocker(agent: Agent, deps: Pick<McpRestartDeps, 'activity' | 'openApproval' | 'pane'> = defaultDeps): Promise<string | null> {
+  const info = lookupActivity(await deps.activity(), agent.name || agent.alias || '', agent.id) as SessionActivityInfo | null
+  const presence = info && presenceFrom({ online: true, activity: info.status, hookStatus: info.hookStatus, notificationType: info.notificationType })
+  if (presence === 'working') return 'a turn is running'
+  if (presence === 'needs-you') return QUESTION_REASON
+  if (deps.openApproval(agent)) return 'an approval is open'
   const pane = await deps.pane(agent).catch(() => '')
   if (!pane.trim()) return 'the pane cannot be read'
   if (WORKING_RE.test(pane.split('\n').filter(l => l.trim()).slice(-15).join('\n'))) return 'a turn is running'

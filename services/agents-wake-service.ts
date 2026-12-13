@@ -8,7 +8,8 @@
  * from it (B012). Both now call these two functions.
  */
 
-import { wakeAgent, hibernateAgent, switchRuntimeMode, type WakeAgentParams } from '@/services/agents-core-service'
+import { wakeAgent, hibernateAgent, switchRuntimeMode, restartAgentResuming, type WakeAgentParams } from '@/services/agents-core-service'
+import { personRestartBlocker } from '@/services/mcp-restart-service'
 import { getAgent } from '@/lib/agent-registry'
 import { findHostByAnyIdentifier, isSelf } from '@/lib/hosts-config'
 import type { ServiceResult } from '@/services/service-errors'
@@ -37,7 +38,7 @@ function remoteUrlOf(agentId: string, bodyHostUrl: unknown): string | undefined 
   return known && !isSelf(known.id) ? known.url : undefined
 }
 
-async function proxyPost(remoteHostUrl: string, agentId: string, action: 'wake' | 'hibernate' | 'runtime-mode', payload: unknown, label: string): Promise<ServiceResult<any>> {
+async function proxyPost(remoteHostUrl: string, agentId: string, action: 'wake' | 'hibernate' | 'runtime-mode' | 'restart', payload: unknown, label: string): Promise<ServiceResult<any>> {
   console.log(`[${label}] Agent ${agentId} is on remote host (${remoteHostUrl}), proxying...`)
   try {
     const controller = new AbortController()
@@ -116,4 +117,21 @@ export async function runtimeModeRequest(agentId: string, rawBody: unknown): Pro
   const remoteHostUrl = remoteUrlOf(agentId, body.hostUrl)
   if (remoteHostUrl) return proxyPost(remoteHostUrl, agentId, 'runtime-mode', { mode: body.mode }, 'Mode')
   return switchRuntimeMode(agentId, body.mode)
+}
+
+/**
+ * A person's "Restart now" (the profile, when changed MCP servers wait for a restart): stop the program and start it
+ * again in the same conversation, on the agent's host. Never over an open question or approval, a running turn or
+ * unsent text (personRestartBlocker, asked under the pane lock right before the stop): then 409 and nothing stops.
+ */
+export async function restartAgentRequest(agentId: string, rawBody: unknown): Promise<ServiceResult<any>> {
+  const remoteHostUrl = remoteUrlOf(agentId, asObject(rawBody).hostUrl)
+  if (remoteHostUrl) return proxyPost(remoteHostUrl, agentId, 'restart', {}, 'Restart')
+  const r = await restartAgentResuming(agentId, { gate: async () => {
+    const agent = getAgent(agentId)
+    return agent ? personRestartBlocker(agent) : 'the agent is gone'
+  } })
+  const held = (r.data as { held?: string } | undefined)?.held
+  if (held) return { data: { error: `Not restarted now: ${held}`, held }, status: 409 }
+  return r
 }

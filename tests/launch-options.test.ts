@@ -9,7 +9,7 @@ describe('launchOptionsFor: what each tool declares', () => {
     expect(launchOptionsFor('grok').map((o) => o.id)).toEqual(['model', 'continue'])
     expect(launchOptionsFor('copilot').map((o) => o.id)).toEqual(['model', 'effort', 'continue', 'addDir'])
     expect(launchOptionsFor('pi').map((o) => o.id)).toEqual(['model', 'thinking', 'continue', 'noSession', 'tools'])
-    expect(launchOptionsFor('codex').map((o) => o.id)).toEqual(['model', 'search', 'addDir'])
+    expect(launchOptionsFor('codex').map((o) => o.id)).toEqual(['model', 'search', 'addDir', 'continue'])
     for (const k of ['gemini', 'opencode', 'openclaw', 'cursor', 'aider', null, undefined] as const) {
       expect(launchOptionsFor(k as never)).toEqual([])
     }
@@ -95,6 +95,8 @@ describe('previewCommand: the line the screen shows is what the server builds', 
       .toBe('claude --model opus --permission-mode acceptEdits')
     expect(previewCommand({ command: 'grok', kind: 'grok', mode: 'fullAutonomy' })).toBe('grok --always-approve')
     expect(previewCommand({ command: 'pi', kind: 'pi', mode: 'fullAutonomy', options: { thinking: 'high' } })).toBe('pi --thinking high')
+    // Codex's continue is a subcommand: first
+    expect(previewCommand({ command: 'codex', kind: 'codex', mode: 'smartAuto', options: { continue: true, search: true } })).toBe('codex resume --last --approve-for-me --search')
   })
 
   it('supervised adds nothing, and an invalid value never reaches the line', () => {

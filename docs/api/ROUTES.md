@@ -284,7 +284,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `DELETE /api/webhooks/{id}` | Delete a webhook |
 | `POST /api/webhooks/{id}/test` | Send a test event to a webhook |
 
-## Internal (92)
+## Internal (93)
 
 These can change in any release.
 
@@ -332,6 +332,7 @@ These can change in any release.
 | `GET /api/agents/{id}/playback` | Get playback state (not working yet) |
 | `POST /api/agents/{id}/playback` | Control playback (not working yet) |
 | `POST /api/agents/{id}/recreate` | Rebuild a Docker agent's container |
+| `POST /api/agents/{id}/restart` | Restart the agent's program in the same conversation |
 | `POST /api/agents/{id}/search` | Index given conversation files |
 | `POST /api/agents/{id}/secret-requests` | Ask the person for a credential |
 | `POST /api/agents/{id}/session` | Link a tmux session to an agent |

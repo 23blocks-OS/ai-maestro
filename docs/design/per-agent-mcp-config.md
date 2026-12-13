@@ -346,10 +346,14 @@ rule as the permission flags. Native Windows (PowerShell panes) is later.
    - The Ready clock starts at the last activity the feed knows; with Claude Code's hook that is in practice about
      60 s after Stop (the idle_prompt notification), so the wait is about a minute longer than `readyMinutes`.
    - A restart applies the agent's stored launch options again: a permission mode changed by hand inside the pane is
-     not kept. It resumes the same conversation only when the agent's `claudeSessionId` is known (remote: the
-     machine's `--continue`, its folder's last conversation).
+     not kept. Claude Code resumes the same conversation only when the agent's `claudeSessionId` is known
+     (remote: the machine's `--continue`, its folder's last conversation); Codex continues its folder's last
+     conversation (`codex resume --last`), local and remote.
+   - The profile's "Restart now" (`POST /api/agents/[id]/restart`) asks only what a restart would destroy: an open
+     question, permission menu or approval, a running turn, unsent text, or a pane it cannot read. No idle time and
+     no typing clock: the person asked. The unsent-text check reads Claude Code's input box only.
 
-   **Deferred:** the profile's "Restart now" button; a remote person attached through their own tmux client before
+   **Deferred:** a remote person attached through their own tmux client before
    the program exits (the agent server reports `held-person` only after an exit, so the host sees only `/term`
    typing); streaming agents (step 3); automatic restarts for programs other than Claude Code.
 3. Streaming (Agent SDK) and Docker agents. Other harnesses when someone asks for one, each checked against its

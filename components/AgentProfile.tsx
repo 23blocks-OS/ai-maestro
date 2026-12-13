@@ -30,6 +30,8 @@ import { ManagerSection } from './ReportsTo'
 import { useReportsTo } from '@/hooks/useReportsTo'
 import { useExperiment } from '@/hooks/useExperiment'
 import { useT } from '@/lib/i18n'
+import { McpRestartNow } from './McpAlarm'
+import type { AgentMcpState } from '@/types/agent'
 
 interface AgentProfileProps {
   isOpen: boolean
@@ -63,6 +65,8 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [showAvatarPicker, setShowAvatarPicker] = useState(false)
   const [usedAvatars, setUsedAvatars] = useState<string[]>([])
+  // Its MCP line from the listing (computed there while it runs, not stored on the agent)
+  const [mcpState, setMcpState] = useState<AgentMcpState | undefined>()
 
   // Repository state
   const [repositories, setRepositories] = useState<Repository[]>([])
@@ -161,6 +165,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
         const response = await fetch(`${baseUrl}/api/agents`)
         if (response.ok) {
           const data = await response.json()
+          setMcpState((data.agents || []).find((a: { id: string }) => a.id === agentId)?.mcpState)
           const avatars = (data.agents || [])
             .filter((a: Agent) => a.id !== agentId && a.avatar)
             .map((a: Agent) => a.avatar as string)
@@ -791,6 +796,8 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                   </div>
                 )}
               </section>
+
+              <McpRestartNow agentId={agent.id} baseUrl={baseUrl} state={mcpState} />
 
               {/* Deployment Section */}
               <section>

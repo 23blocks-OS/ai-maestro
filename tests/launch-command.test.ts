@@ -95,6 +95,10 @@ describe('buildLaunchCommand: the other tools', () => {
     expect(buildLaunchCommand({ ...codex, permissionMode: 'smartAuto' })).toBe('codex --approve-for-me')
     expect(buildLaunchCommand({ ...codex, permissionMode: 'fullAutonomy', launchOptions: { model: 'gpt-5', search: true } })).toBe('codex --model gpt-5 --dangerously-bypass-approvals-and-sandbox --search')
     expect(buildLaunchCommand({ ...codex, permissionMode: 'trustEdits' })).toBe('codex')
+    // Continue is `codex resume --last` (0.174.0): the subcommand before every flag, the extra arguments too
+    expect(buildLaunchCommand({ ...codex, permissionMode: 'smartAuto', programArgs: '--no-alt-screen', launchOptions: { continue: true, model: 'gpt-5' } }))
+      .toBe('codex resume --last --no-alt-screen --model gpt-5 --approve-for-me')
+    expect(launchParts({ ...codex, launchOptions: { continue: true }, remote: true }).argv).toEqual(['codex', 'resume', '--last'])
     expect(buildLaunchCommand({ ...base, command: 'gemini', kind: 'gemini', permissionMode: 'fullAutonomy', launchOptions: { continue: true } })).toBe('gemini')
   })
 })

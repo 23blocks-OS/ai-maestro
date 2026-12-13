@@ -192,7 +192,7 @@ import {
 } from '@/services/agents-playback-service'
 
 import { receiveUpload } from '@/services/agents-upload-service'
-import { wakeAgentRequest, hibernateAgentRequest, runtimeModeRequest } from '@/services/agents-wake-service'
+import { wakeAgentRequest, hibernateAgentRequest, runtimeModeRequest, restartAgentRequest } from '@/services/agents-wake-service'
 import { getOwnSchedule, setOwnSchedule } from '@/services/agent-own-schedule-service'
 import { createSecretRequest, listSecretRequests, answerSecretRequest } from '@/services/agent-secret-requests-service'
 import { listSqlWriteRequests, answerSqlWriteRequest } from '@/services/agent-sql-write-requests-service'
@@ -989,6 +989,10 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/hibernate$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req).catch(() => ({}))
     sendServiceResult(res, await hibernateAgentRequest(params.id, body))
+  }},
+  { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/restart$/, paramNames: ['id'], handler: async (req, res, params) => {
+    const body = await readJsonBody(req).catch(() => ({}))
+    sendServiceResult(res, await restartAgentRequest(params.id, body))
   }},
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/runtime-mode$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req).catch(() => ({}))

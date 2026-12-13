@@ -2356,6 +2356,8 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
   setInterval(() => {
     import('./lib/webhook-needs.ts').then(m => m.needsChanged()).catch(() => {})
     import('./lib/webhook-service.ts').then(m => m.sendAllQueued()).catch(() => {})
+    // F013: tell a person when an agent of this host is stuck (lib/stall-alarm.ts)
+    import('./lib/stall-alarm.ts').then(m => m.stallTick()).catch(() => {})
   }, 60_000).unref?.()
 
   // Store and forward (F089 step 2, B034): messages for a host that did not answer are forwarded again until it does

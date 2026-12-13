@@ -22,6 +22,7 @@
 import { peerAuth } from '@/lib/host-sync'
 import { typingHoldFor } from '@/lib/typing-guard'
 import { startupBlockedReason } from '@/lib/startup-watch'
+import { stallOf, type Stall } from '@/lib/stall-alarm'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult } from '@/lib/policy'
 import { hookNeedsYou, normalizeActivityStatus, claimsActivity } from '@/lib/agent-presence'
@@ -114,6 +115,8 @@ export interface SessionActivityInfo {
   blocked?: string
   /** A remote agent whose machine reports what it does (F151) */
   remote?: RemoteState
+  /** Stuck for too long: waiting for a person, or working with no progress (F013, lib/stall-alarm.ts) */
+  stall?: Stall
 }
 
 export interface CreateSessionParams {
@@ -966,6 +969,13 @@ export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<R
         status: p.status,
       }
     }
+  }
+
+  // The stall alarm of this host's agents (lib/stall-alarm.ts reads this feed and keeps its verdict there)
+  for (const agent of agents) {
+    const sessionName = agent.name || agent.alias
+    const stall = sessionName && activity[sessionName] ? stallOf(agent.id) : undefined
+    if (stall) activity[sessionName!] = { ...activity[sessionName!], stall }
   }
 
   // Agents of other hosts, exactly as their own host published them over /mesh

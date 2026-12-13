@@ -33,7 +33,7 @@ Index of features and bugs. Each entry links to a detail file under [`backlog/`]
 - **F010** — [Deliver AMP messages through Claude Code's own session inbox](./backlog/F010-cross-session-inbox-delivery.md) — `Todo`
 - **F011** — [Each agent has its own browser, and you can watch it work](./backlog/F011-agent-browser.md) — `Todo`
 - **F012** — [Agents that look alive (animated avatars)](./backlog/F012-living-avatars.md) — `In Progress` (loops and LiveAvatar in 0.44.0-0.44.1; open: Veo loops (needs a paid Gemini key), a sleeping loop, a generate-loops UI; untouched since 2026-09-23)
-- **F013** — [Stall alarm: tell a human when an agent is stuck](./backlog/F013-stall-alarm.md) — `In Progress` (needs-you push 0.106.17, startup blocked 0.106.249; left: the stall alarms themselves)
+- **F013** — [Stall alarm: tell a human when an agent is stuck](./backlog/F013-stall-alarm.md) — `In Progress` (needs-you push 0.106.17, startup blocked 0.106.249, stall alarms for needs-you and no-progress; left: unconfirmed and unflushed wakes, webhook/AMP channels, Settings → Alerts)
 - **F014** — [Ambiguity-aware restore: when unsure, do nothing](./backlog/F014-ambiguity-aware-restore.md) — `In Progress` (duplicate-start guards 0.106.34, 0.106.37; left: the ambiguous outcome and badge)
 - **F015** — [AMP topics (channels) with replayable offsets](./backlog/F015-amp-topics.md) — `Todo`
 - **F016** — [Context budget: agents compact before they get expensive](./backlog/F016-context-budget.md) — `In Progress` (status line 0.45.9, chat header hint 0.49.4; left: automatic compact, budget per agent)

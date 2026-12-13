@@ -9,7 +9,8 @@
 Mail that an agent pulls from an outside provider (Crabmail) with `amp-fetch.sh` goes straight into its inbox. Only
 the agent checks the signature. The host rules (`~/.aimaestro/policy.json`, F042) never see it, but they refuse the
 same message on the federation path. The script will ask the agent's own host (`POST /api/policy/check`) before it
-writes or acknowledges each message. Spec: [docs/SPEC-FETCH-POLICY.md](../docs/SPEC-FETCH-POLICY.md).
+writes or acknowledges each message. A remote agent asks through
+its agent server, which adds the agent's own host token (`POST /api/agents/:id/policy-check`). Spec: [docs/SPEC-FETCH-POLICY.md](../docs/SPEC-FETCH-POLICY.md).
 
 ## Why It's Needed
 
@@ -26,5 +27,6 @@ the rules are a promise the product does not keep.
 1. Host: `POST /api/policy/check` (service `checkFetchedMessage`), headless twin, `amp-refusals` endpoint `fetch`, tests.
 2. Upstream PR to `agentmessaging/claude-plugin`: `amp-fetch.sh` asks, keeps refused mail in `refused/` for 7 days,
    leaves mail at the provider when the host does not answer; `amp-prune.sh` cleans `refused/`.
-3. Plugin build, version bump, `git add plugin`.
-4. Phase 2 (separate decision): hold `ask` messages in quarantine.
+3. Agent server: loopback `POST /api/policy/check` that forwards with the host token; `policy.url` in its AMP config.
+4. Plugin build, version bump, `git add plugin`.
+5. Phase 2 (separate decision): hold `ask` messages in quarantine.

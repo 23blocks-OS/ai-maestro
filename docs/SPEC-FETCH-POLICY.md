@@ -29,10 +29,10 @@ Path 2 has no policy check. The script checks the signature on the agent side an
 
 1. **Not a defence against a hostile agent.** The agent runs the script in its own shell. It can skip the check or write files into its own inbox. Agents on one host run as one OS user (B021). This spec makes the honest path obey the company's rules. It does not isolate agents.
 2. No new rule language. Rules, layers, `audit` mode and the decision log stay as in `docs/SPEC-POLICY-RULES.md`.
-3. No hold for `ask` in phase 1. An `ask` refuses, as on the federation path (section 5.4). A hold is phase 2.
+3. No hold for `ask` in phase 1. An `ask` refuses, as on the federation path (section 5.5). A hold is phase 2.
 4. No server-side fetch. Section 11 says why.
 5. No change to how the agent picks providers or reads its inbox.
-6. No remote agents in phase 1. A remote agent fetches on its own machine, and its outside registrations are there, so the host cannot check that the address is its own. AI Maestro writes `policy.url` only for agents on the host.
+Remote agents (an agent in its own machine with `agent-container/agent-server.js`) are in phase 1 too. On some platforms every agent is remote. Section 4.6 says how.
 
 ## 4. Design
 
@@ -101,7 +101,46 @@ The answer is the decision. It never contains the message text.
 
 **404 and 405 from an older host mean allow.** A host older than this spec has no POST route. Its federation path has the check, but its fetch path never did. Treating it as allow keeps today's behaviour on old hosts, as `explainPolicy` treats a 404 from an older peer. It is safe: a stranger cannot make the agent's own host answer 404.
 
-### 4.5 The order inside the script
+### 4.5 Remote agents
+
+A remote agent runs in its own machine. `amp-fetch.sh` runs there, in the agent's pane, and its outside registrations (for example Crabmail) are there too. The host holds the agent's record and the token the agent presents to the host (`REMOTE_AGENT_<ID>_HOST_TOKEN`, F154). The token is not in the pane's environment: the agent server keeps `AIMAESTRO_HOST_TOKEN`, `AGENT_TOKEN` and `AMP_API_KEY` out of it (`PANE_SECRET_NAMES`). That is tidiness, not a boundary: the agent and the agent server run as one OS user, so the agent could read the token (the agent machine is one trust domain). What matters is that the token proves only this agent, so the agent can ask only about its own mail. The check goes through the agent server, which holds the token:
+
+```
+amp-fetch.sh (pane)  ->  agent server, loopback   ->  company host
+POST 127.0.0.1:<port>/api/policy/check              POST /api/agents/<id>/policy-check
+                         adds agent_id = its own     Authorization: Bearer <host token>
+                         agent, adds the bearer      checkRemoteAgentBearer(agent, ...)
+                                                     checkFetchedMessage(...)
+```
+
+**How the agent knows its policy URL.** On every start, the agent server merges `policy.url = http://127.0.0.1:<AGENT_PORT>/api/policy/check` into the agent's `config.json` (atomic write, mode 600 kept): its own loopback address, never the host's URL. This is a separate step from `installAmpIdentity`, which returns early when an identity already exists, so existing remote agents get the key too. The script needs no new knowledge: it posts to `policy.url` as on a host.
+
+**The agent server route.** `POST /api/policy/check` in `agent-container/agent-server.js`:
+
+- From loopback, as the agent server's other routes allow. The machine has one agent, so the caller is that agent.
+- It checks the body (the fields of 5.1). It sets `agent_id` to its own agent (`cfg.agentId`); a body with another `agent_id` gets 400. An agent cannot ask about another agent through it.
+- It forwards to `<AIMAESTRO_HOST_URL>/api/agents/<agentId>/policy-check` with `Authorization: Bearer <AIMAESTRO_HOST_TOKEN>`, timeout 5 s, answer capped at 64 KB. It passes a 200 and a 400 back unchanged. A host 401, 403 or 404 means the agent server's own setup is wrong (a stale token after a rotation deadline, an older host with the gate on), not the message: it answers 503 `host_auth_failed` and logs it once. Otherwise the script would store every message as `unchecked` and ack it.
+- The host does not answer (down, timeout, network): 503 with a JSON body `{ "error": "host_unavailable" }`. The script treats 503 as "no answer" (table in 4.4), so the mail stays at the provider. Fail closed stays.
+- No `AIMAESTRO_HOST_URL` or no host token configured: 503 the same way. The agent server logs one line per message id, never addresses or text.
+
+**How the host knows which agent asks.** By the token, not by the body. The host route is `POST /api/agents/:id/policy-check`:
+
+0. The route resolves the agent with `getAgent(id)` only (no name fallback, unlike the heartbeat route) and answers 404 unless `isRemoteAgent(agent)`. `checkRemoteAgentBearer` returns "proceed" for any agent that is not remote, and the gate's `isAgentBearer` also accepts local and Docker agent tokens, so this check comes first.
+1. The F058 gate already lets a remote agent's host token through on exactly one path, its own heartbeat (`HEARTBEAT_PATH` in `lib/access-token.mjs`, "good for its own heartbeat and nothing else"). It gets a second path with the same rule: `POST /api/agents/<id>/policy-check`, accepted only when `checkAgentBearer(<id>, bearer)` is true. No subject, no role, nothing else opens.
+2. The route checks again with `checkRemoteAgentBearer(agent, authorization)`, as the heartbeat route does (also during a rotation, F154). It passes no `onNewToken`, so a rotation still ends only on a heartbeat. Each remote agent has its own host token, and it matches only its own id. So agent A's token on `/api/agents/<B>/policy-check` gets 401: one agent cannot ask on behalf of another.
+3. The recipient party is always `agentParty(<the agent the token proves>)`. It is never derived from `to`.
+4. The `to` check (4.3 step 2) is not done for a remote agent: its outside registrations are on its machine, and the host does not have them. This is safe because the decision is always about the proven agent's own inbox. A wrong `to` can only change which of its own addresses the log line names. `to` is logged as given, after the same address shape check as `from`.
+
+**Cost.** The gate and the route each read the agent's host token from the vault (on macOS a keychain subprocess), twice during a rotation. So the routes take a batch: `messages: [ ... ]` of up to 50 items, one decision each, and the script sends each fetched batch in one request. One fetch then costs one check. Both routes (5.1 and 5.4) and the agent server accept the batch form and the single-message form.
+
+**Docker agents** (`provider: 'local-container'`) are not in phase 1. Their agent server has no host token (it uses `AGENT_TOKEN`), and the host route answers 404 for them. AI Maestro does not write `policy.url` for them, so their fetches behave as today. A later step can let the route accept their `AGENT_TOKEN` through `isAgentBearer`.
+5. The rest is the same `checkFetchedMessage`: sender party, the `provider_trusted` rule, `checkPolicy`, `ask` refused, the decision log and `amp-refusals` with endpoint `fetch`.
+
+**Why the host token, not the AMP key.** The agent server also holds the agent's AMP API key, and `callerFromHeaders` could identify an agent by it. But the gate accepts an AMP key only on `/api/v1/*` (the AMP provider API) and only under `AIMAESTRO_ACCESS_TOKEN_AMP=require`. Using it on this route would widen what an AMP key opens. The host token is already the agent-server-to-host credential, with rotation (F154) and a gate rule for one path.
+
+An agent on the host keeps using `POST /api/policy/check` on loopback (5.1). Both routes call the same `checkFetchedMessage`; the remote route passes the proven agent instead of `agent_id`.
+
+### 4.6 The order inside the script
 
 1. Fetch the batch (as today).
 2. For each message: id check, "already exists" check (it also looks in `refused/`, so a message refused before is not checked and logged again after a failed ack), signature check (as today).
@@ -174,7 +213,23 @@ The script runs in the agent's pane on the agent's own host, so the request come
 
 `services/headless-router.ts` gets the same route, calling the same `checkFetchedMessage`, next to its `GET /api/policy/check` entry. A worker host in headless mode then enforces the same rules.
 
-### 5.4 Ask in phase 1, hold in phase 2
+### 5.4 `POST /api/agents/:id/policy-check` (remote agents)
+
+Request: the body of 5.1 without `agent_id` (the path names the agent), and `Authorization: Bearer <the agent's host token>`. Response: as 5.1.
+
+| Status | `error` | When |
+|---|---|---|
+| 400 | `missing_field` / `invalid_field` | A field is missing or malformed |
+| 401 | `unauthorized` | No bearer, or a bearer that is not this agent's host token |
+| 403 | `forbidden` | The remote agent's record is not valid (`checkRemoteAgentBearer`) |
+| 404 | `not_found` | No agent with this id (by id only), or the agent is not a remote agent (an agent on the host uses 5.1; a Docker agent is not in phase 1) |
+| 503 | `service_unavailable` | The host cannot read the agent's token from its vault |
+
+The body may also be `{ "messages": [ ...up to 50 items of the 5.1 form without agent_id ] }`; the answer is then `{ "decisions": [ ... ] }` in the same order.
+
+The headless router gets the same route. The agent server's `POST /api/policy/check` answers as 5.1, plus 503 `host_unavailable` and 503 `host_auth_failed`.
+
+### 5.5 Ask in phase 1, hold in phase 2
 
 Phase 1: `ask` refuses, with the reason, as federation does. Phase 2 (a separate item when wanted): the script sends the whole message, the host creates a quarantine entry with a new held path (`amp-fetch`, next to `amp-route` in `lib/policy-approvals.ts`), and an approval delivers the held message through `deliver()`. A fetched message, unlike a federated one, is already in hand, so a hold is possible here. It needs the payload on the host, so it is not in phase 1.
 
@@ -183,7 +238,7 @@ Phase 1: `ask` refuses, with the reason, as federation does. Phase 2 (a separate
 Changes to `amp-fetch.sh` and `amp-helper.sh`, in a PR to the upstream repo. Then a plugin build here (`cd plugin && ./build-plugin.sh --clean`, version bump, `git add plugin`).
 
 1. A function `amp_policy_check` in `amp-helper.sh`: builds the JSON with `jq -n --arg` (never string concatenation), posts it with `curl --connect-timeout 2 --max-time 5`, prints `allow`, `refuse`, `unchecked`, `legacy` or `unavailable`. It prints nothing else.
-2. In `amp-fetch.sh`, the steps of 4.5 and the table of 4.4. The ack call moves into one function, called after an allow and after a refusal.
+2. In `amp-fetch.sh`, the steps of 4.6 and the table of 4.4. The ack call moves into one function, called after an allow and after a refusal.
 3. `--no-policy` is not added. An agent that wants to skip the check can already edit the script; a flag would make skipping look normal.
 4. `amp-fetch.sh` removes `messages/refused/` files older than 7 days at the start of each run (4.4).
 5. With `--verbose`, a refused message prints its id, its sender and the host's reason, never its text.
@@ -197,8 +252,9 @@ The upstream PR must not name AI Maestro paths that a plain AMP client does not 
 2. **The value of a sender check depends on the signature.** Step 5 of 4.3 refuses unverified mail when rules exist. Without it, an allow rule for `agent:bob@crabmail.ai` would let anything that claims to be Bob through.
 3. **No message text leaves the agent.** The request carries addresses, the provider, the id and the verification result. The host keeps no text.
 4. **Injection.** The script builds JSON with `jq --arg`. The host checks every field (`isSafeMessageId`, address shape) before use. Nothing reaches a shell.
-5. **Network trust.** The route is on loopback in normal use. On a host with the F058 token on and `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require`, the script needs the token. No AMP script reads the token today. The script sends `Authorization: Bearer $AMP_POLICY_TOKEN` when that variable is set; AI Maestro sets it in agent sessions only on hosts where loopback needs the token. Agents can read the token file anyway (B021), so this exposes nothing new. Without it, such a host answers 401 with a JSON error, and the message goes to `refused/` as `unchecked` (4.4), visible in the Doctor.
-6. **A hostile agent can skip the check** (non-goal 1). The refusal log on the host shows only the checks that ran. A message in an agent's inbox with no matching decision line was not checked.
+5. **Remote agents ask with their own host token** (4.5). It is accepted on one more path, for that agent only; one agent cannot ask for another. The pane never holds the token: it asks the agent server on loopback, which adds it.
+6. **Network trust.** The route is on loopback in normal use. On a host with the F058 token on and `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require`, the script needs the token. No AMP script reads the token today. The script sends `Authorization: Bearer $AMP_POLICY_TOKEN` when that variable is set; AI Maestro sets it in agent sessions only on hosts where loopback needs the token. Agents can read the token file anyway (B021), so this exposes nothing new. Without it, such a host answers 401 with a JSON error, and the message goes to `refused/` as `unchecked` (4.4), visible in the Doctor.
+7. **A hostile agent can skip the check** (non-goal 1). The refusal log on the host shows only the checks that ran. A message in an agent's inbox with no matching decision line was not checked.
 
 ## 8. Failure modes
 
@@ -232,7 +288,15 @@ A second gap: **pending messages carry no sender key** (08 "Get Pending Messages
   - A sender address whose derived provider names this host (`x.local`, this host's name): treated as an outside party with no host, never as a local agent.
   - A refusal writes one decision log line and one `amp-refusals` line with `endpoint: 'fetch'`; an allow writes neither (unless `logAllows`).
   - Third-provider sender relayed by Crabmail: the party host is the sender's own provider.
-- Headless parity: `tests/route-parity.test.ts` covers the new route.
+- Remote agents (`tests/policy-fetch-check.test.ts` and `tests/access-token*.test.ts`):
+  - the gate lets a remote agent's host token through on `POST /api/agents/<its id>/policy-check` and on nothing else; another agent's id: 401;
+  - the route checks the bearer again (also the old token during a rotation, until its deadline);
+  - the recipient party is the proven agent; `to` is not matched and is logged as given;
+  - an agent on the host calling the remote route: 404; a Docker agent's `AGENT_TOKEN` on `/policy-check`: 404, never allow; a lookup by name: 404;
+  - a batch of messages gives one decision each, in order, with one bearer check;
+  - vault unreadable: 503; invalid record: 403.
+- Agent server (`agent-container/agent-server-api.test.js`): `policy.url` is merged into `config.json` on start, also for an identity that already exists, and is its own loopback URL; a host 401/403/404 becomes 503 `host_auth_failed`; the route sets `agent_id` itself and refuses another; it forwards with the host token; host down or no host configured: 503 `host_unavailable`; the answer passes through unchanged; no addresses or text in its log.
+- Headless parity: `tests/route-parity.test.ts` covers both new routes.
 - Upstream, in the claude-plugin repo's tests: a stub host that answers allow, refuse, 404, 500 and a timeout; check inbox, `refused/`, and which ids were acknowledged, for each.
 
 ## 11. Alternatives considered
@@ -243,11 +307,12 @@ A second gap: **pending messages carry no sender key** (08 "Get Pending Messages
 
 ## 12. Rollout
 
-1. Host: `POST /api/policy/check`, headless route, `recordAmpRefusal` endpoint `fetch`, tests. Ships first. Nothing calls it yet, so it changes nothing.
-2. Upstream PR to `agentmessaging/claude-plugin` with the script changes. Merge.
-3. Plugin build here, version bump, `git add plugin`. Hosts get it with `./update-aimaestro.sh -y`.
-4. AI Maestro writes `policy.url` into the AMP config of each agent on the host (at identity creation, and once for existing agents at startup). Until then the new script behaves as today.
-5. The Doctor (F005 script drift check) shows hosts whose `amp-fetch.sh` has no policy check.
+1. Host: `POST /api/policy/check` and `POST /api/agents/:id/policy-check`, the gate's second agent-token path, headless routes, `recordAmpRefusal` endpoint `fetch`, tests. Ships first. Nothing calls it yet, so it changes nothing.
+2. Agent server: `POST /api/policy/check` and `policy.url` in the config it writes. Platforms rebuild the agent image.
+3. Upstream PR to `agentmessaging/claude-plugin` with the script changes. Merge.
+4. Plugin build here, version bump, `git add plugin`. Hosts get it with `./update-aimaestro.sh -y`.
+5. AI Maestro writes `policy.url` into the AMP config of each tmux agent on the host (not Docker agents, 4.5) (at identity creation, and once for existing agents at startup). Until then the new script behaves as today.
+6. The Doctor (F005 script drift check) shows hosts whose `amp-fetch.sh` has no policy check.
 
 ## 13. Open questions for the operator
 

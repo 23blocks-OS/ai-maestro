@@ -6,30 +6,28 @@
 
 ## Description
 
-A company machine sends one agent a Claude subscription token in one call, `PUT /api/agents/:id/credential`. The host
-writes or replaces the agent's own vault entry (`SIGNIN_<id>`), points the agent at it (`oauth-token`), writes one
-audit line with the entry name, and does nothing else: no wake, no restart, no value in any answer or log. The call
-must pass this host's F058 gate with a credential (Bearer token or the dashboard cookie), never by loopback; a host
-with no token refuses it. On token hosts the PATCH step that points an agent at a new vault name needs the same, which
-closes today's three-call path. Spec:
-[docs/SPEC-COMPANY-SIGN-IN.md](../docs/SPEC-COMPANY-SIGN-IN.md).
+The company machine sends one agent a Claude subscription token in one call, `PUT /api/agents/:id/credential`. For
+an agent on the host, the host writes or replaces its vault entry `SIGNIN_<id>_OAUTH` and points the agent at it. For
+a remote agent, the host forwards the call with the bearer it already holds to the agent server, which stores the
+token on the agent's machine and uses it at the next launch. No wake, no restart, no value in any answer or log; one
+audit line on the host. Only the company machine can call it: a separate sign-in token in the host vault, read by a
+local runner through `aim-secret exec`, sent only from loopback. On hosts with an F058 token, the credential PATCH that
+grants a new vault name also needs an F058 credential. Spec: [docs/SPEC-COMPANY-SIGN-IN.md](../docs/SPEC-COMPANY-SIGN-IN.md).
 
 ## Why It's Needed
 
-- Today it takes two calls, and the secret-request answer cannot replace an entry (PR #1187), so a token cannot be
-  rotated through the API.
-- Replacing an agent's token moves all its model traffic to another account, so this one route needs proof that the
-  caller is the company.
+- Today it takes two calls for an agent on the host, and none for a remote agent.
+- Replacing an agent's token moves all its model traffic to another account, so only the company machine may do it.
 
 ## Business Case
 
-Companies that run their agents on their own subscription need a safe way to set and rotate the token. Known risk:
-storing Claude.ai tokens may conflict with Anthropic's terms; way A is the operator's explicit choice.
+Companies that run their agents on their own subscription need a safe way to set and rotate the token, also on
+platforms where every agent is remote. Known risk: storing Claude.ai tokens may conflict with Anthropic's terms; way A
+is the operator's explicit choice.
 
 ## Implementation Plan
 
-1. `setSignInCredential` in `services/agents-core-service.ts`; route and headless twin.
-2. server.mjs sets an internal header when the gate passed with a credential over a safe transport; the route and
-   the PATCH grant check read it.
-3. `secret.grant` policy check; per-agent lock; decision log line.
-4. Tests (`tests/company-sign-in.test.ts`), API docs with the terms note.
+1. Sign-in token command; server.mjs verdict (loopback, vault match, header stripped).
+2. `setSignInCredential`, route and headless twin; host vault path; forward to the agent server for remote agents.
+3. Agent server `PUT /api/credential` (AGENT_TOKEN even from loopback), file store, launcher in the image.
+4. PATCH check on F058 hosts; tests at both ends; docs with the terms note.

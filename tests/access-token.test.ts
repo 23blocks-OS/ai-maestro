@@ -415,6 +415,17 @@ describe('an agent on another machine checks in with its own token (B054)', () =
     for (let i = 0; i < 60; i++) expect((await g.check(at())).allow).toBe(true)
     expect((await make({ checkAgentBearer: async () => { throw new Error('vault') } }).check(at())).allow).toBe(false)
   })
+  it('also opens its own secret request (POST), for that agent only', async () => {
+    const ask = (o: Req = {}) => at({ url: '/api/agents/acme-1/secret-requests', ...o })
+    expect(await make().check(ask())).toEqual({ allow: true, why: 'agent-secret-request', subject: null, role: null })
+    for (const [name, o] of [
+      ['another agent', { url: '/api/agents/acme-2/secret-requests' }],
+      ['an answer to a request', { url: '/api/agents/acme-1/secret-requests/abcdef12' }],
+      ['the list', { method: 'GET' }],
+      ['no token', { headers: {} }],
+      ['a wrong token', { headers: { authorization: 'Bearer nope' } }],
+    ] as Array<[string, Req]>) expect((await make().check(ask(o))).allow, name).toBe(false)
+  })
 })
 
 describe('AMP behind the gate (docs/design/F058-AMP-BEHIND-THE-GATE.md)', () => {

@@ -9,9 +9,15 @@
  * the vault (lib/secret-vault.mjs, which hands it to the OS keychain on stdin) and is dropped.
  * It is never logged, never put in an error message or a response, never stored in a request
  * record, and never sent to the agent: the agent is only told the NAME was stored.
- * A remote agent's request is forwarded to its host, which owns the vault.
+ * A request for an agent on a peer host is forwarded to that host, which owns the vault.
+ *
+ * An agent on a machine of its own (provider 'remote', lib/remote-agent-client.ts) asks through its agent server,
+ * which adds the agent's host token: this host knows the agent by that token, never by a name in the body. Its vault
+ * is on its machine, so the person's answer goes to its agent server (answerSecret), which stores the value there.
  */
 import { getAgent } from '@/lib/agent-registry'
+import { isRemoteAgent, checkRemoteAgentBearer, remoteClientFor, RemoteAgentError } from '@/lib/remote-agent-client'
+import type { Agent } from '@/types/agent'
 import { isSelf } from '@/lib/hosts-config'
 import { findPeerHostUrl } from '@/lib/owning-host'
 import { isSafeAgentId } from '@/lib/safe-ids'
@@ -55,8 +61,11 @@ async function proxy(remoteUrl: string, method: 'GET' | 'POST', path: string, pa
   }
 }
 
-async function checkAgent(agentId: string): Promise<ServiceResult<never> | { remoteUrl?: string }> {
+async function checkAgent(agentId: string): Promise<ServiceResult<never> | { remoteUrl?: string; machine?: Agent }> {
   if (!isSafeAgentId(agentId)) return agentNotFound(agentId)
+  // An agent on a machine of its own: by id only, never by name
+  const agent = getAgent(agentId)
+  if (agent && isRemoteAgent(agent)) return { machine: agent }
   const where = await remoteHostOf(agentId)
   if (!where.known) return agentNotFound(agentId)
   return { remoteUrl: where.remoteUrl }
@@ -92,12 +101,26 @@ async function notifyAgent(agentId: string, requestId: string, text: string, sub
   }
 }
 
-export async function createSecretRequest(agentId: string, rawBody: unknown): Promise<ServiceResult<any>> {
+/**
+ * @param authorization the request's Authorization header. An agent on a machine of its own must present its host
+ *   token (its agent server adds it); every other agent is unchanged.
+ */
+export async function createSecretRequest(agentId: string, rawBody: unknown, authorization?: string | null): Promise<ServiceResult<any>> {
   const where = await checkAgent(agentId)
   if ('status' in where) return where
+  if (where.machine) {
+    const refused = await checkRemoteAgentBearer(where.machine, authorization)
+    if (refused) return serviceError(refused.status === 401 ? 'unauthorized' : refused.status === 403 ? 'forbidden' : 'internal_error', refused.error, refused.status)
+  }
   const body = asObject(rawBody)
   const named = validName(body.name)
   if ('status' in named) return named
+
+  // Its vault is on its machine (aim-secret looked there before asking); this host's vault says nothing about it
+  if (where.machine) {
+    const req = createRequest(where.machine.id, named.name, body.note)
+    return { data: { requestId: req.id, name: req.name, alreadyStored: false }, status: 201 }
+  }
 
   if (where.remoteUrl) {
     return proxy(where.remoteUrl, 'POST', `/api/agents/${agentId}/secret-requests`, { name: named.name, note: body.note })
@@ -131,6 +154,7 @@ export async function answerSecretRequest(agentId: string, requestId: string, ra
 
   const req = getRequest(requestId)
   if (!req || req.agentId !== agentId) return serviceError('not_found', 'No such request (it may have expired).', 404)
+  if (where.machine) return answerOnMachine(where.machine, requestId, req.name, body)
 
   if (body.decline === true) {
     removeRequest(requestId)
@@ -164,4 +188,36 @@ export async function answerSecretRequest(agentId: string, requestId: string, ra
     `The user stored ${named.name} in the vault${renamed}. Continue your task. Use it with: aim-secret exec --use ${named.name} -- <command>. Never print or ask for its value.`,
     `Secret stored: ${named.name}`)
   return { data: { stored: true, name: named.name, notified }, status: 200 }
+}
+
+/** The answer for an agent on a machine of its own: its agent server stores the value there and tells the program the name. */
+async function answerOnMachine(agent: Agent, requestId: string, asked: string, body: Record<string, unknown>): Promise<ServiceResult<any>> {
+  const label = agent.name || agent.id
+  if (body.decline === true) {
+    removeRequest(requestId)
+    const notified = await (async () => remoteClientFor(agent).answerSecret({ name: asked, asked, decline: true }))()
+      .then((r) => r?.notified === true, () => false)
+    return { data: { declined: true, name: asked, notified }, status: 200 }
+  }
+  const named = validName(body.name ?? asked)
+  if ('status' in named) return named
+  const value = body.value
+  if (typeof value !== 'string' || value.length === 0) return missingField('value')
+  if (value.length > MAX_VALUE) return invalidField('value', 'value is too long')
+  try {
+    const r = await remoteClientFor(agent).answerSecret({ name: named.name, asked, value })
+    removeRequest(requestId)
+    return { data: { stored: true, name: named.name, notified: r?.notified === true }, status: 200 }
+  } catch (e) {
+    // A RemoteAgentError names the method, the path and the status, never a body: the value cannot be in it
+    const status = e instanceof RemoteAgentError ? e.status : undefined
+    if (status === 409) {
+      return serviceError('already_exists', `${named.name} is already stored on ${label}'s machine. Choose another name, or replace it there with aim-secret set.`, 409)
+    }
+    if (status === 404) {
+      return serviceError('operation_failed', `${label}'s machine runs an agent server that cannot store secrets yet. Update it, then answer again.`, 502)
+    }
+    if (status === 400) return invalidRequest(`${label}'s machine could not store ${named.name}. Check its vault with aim-secret doctor there.`)
+    return serviceError('operation_failed', `Could not reach ${label}'s machine: ${e instanceof Error ? e.message : 'no answer'}`, 502)
+  }
 }

@@ -130,6 +130,8 @@ JSON in and out. `GET /health` is open; everything else needs the token off loop
 | `GET /api/transcripts/file?path=<relative>` | The file's bytes, only inside those folders (max 50 MB) |
 | `GET /api/transcripts/file?path=<relative>&from=<byte>` | The bytes from that offset on (at most 8 MB per read), with `X-File-Size`; `from` is 0 to 15 digits, past the end gives an empty body (F160) |
 | `GET /api/chat-state` | The hook's state file that the Claude in the pane wrote (the one the heartbeat report reads), else `{}` (F160) |
+| `POST /api/agents/<its id>/secret-requests` | Loopback only: `aim-secret request` in the pane (`AIM_URL` on the start line points here). Forwarded to `AIMAESTRO_HOST_URL` with `AIMAESTRO_HOST_TOKEN`; a host 401/403/404 is 503 `host_auth_failed`, no host or no answer 503 `host_unavailable` (F033) |
+| `POST /api/secret-answer` | From the host: `{name, asked, value}` stores the value in this machine's vault (409 when the name is stored already, never replaced) or `{name, asked, decline: true}`; the program is told the name only. `{stored|declined, name, notified}` |
 
 ## Messages
 

@@ -1401,7 +1401,7 @@ const routes: Route[] = [
   }},
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/secret-requests$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req).catch(() => ({}))
-    sendServiceResult(res, await createSecretRequest(params.id, body))
+    sendServiceResult(res, await createSecretRequest(params.id, body, req.headers.authorization))
   }},
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/secret-requests\/([^/]+)$/, paramNames: ['id', 'rid'], handler: async (req, res, params) => {
     const body = await readJsonBody(req).catch(() => ({}))

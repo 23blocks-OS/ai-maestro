@@ -1,0 +1,2 @@
+### Security
+- **Answering a secret request can no longer replace a stored secret** — the answer step let the person rename the secret, and stored it under the new name even when that name was already in the vault, so any caller on the network could overwrite a key such as `ANTHROPIC_API_KEY` through a fresh request. The answer now refuses a name that is already stored (409); replacing a secret stays a step at the machine (`aim-secret set`).

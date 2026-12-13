@@ -145,6 +145,10 @@ export async function answerSecretRequest(agentId: string, requestId: string, ra
   const value = body.value
   if (typeof value !== 'string' || value.length === 0) return missingField('value')
   if (value.length > MAX_VALUE) return invalidField('value', 'value is too long')
+  // This route has no caller identity: it may add a secret, never replace one (a rename to a stored name would overwrite it)
+  if (await hasSecret(named.name)) {
+    return serviceError('already_exists', `${named.name} is already stored. Choose another name, or replace it at the machine with aim-secret set.`, 409)
+  }
 
   try {
     await setSecret(named.name, value)

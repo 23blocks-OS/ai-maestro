@@ -113,6 +113,18 @@ describe('answering', () => {
     expect(mocks.runWakeChain.mock.calls[0][0].injectBody).toContain('use OPENAI_API_KEY')
   })
 
+  it('never overwrites a stored secret, even through a corrected name', async () => {
+    const { requestId } = await ask('NEW_TOOL_KEY')
+    mocks.hasSecret.mockImplementation(async (n: string) => n === 'ANTHROPIC_API_KEY')
+    const r = await answerSecretRequest('agent-1', requestId, { value: VALUE, name: 'ANTHROPIC_API_KEY' })
+    expect(r.status).toBe(409)
+    expect(mocks.setSecret).not.toHaveBeenCalled()
+    expect(JSON.stringify(r)).not.toContain(VALUE)
+    const ok = await answerSecretRequest('agent-1', requestId, { value: VALUE })
+    expect(ok.status).toBe(200)
+    expect(mocks.setSecret).toHaveBeenCalledWith('NEW_TOOL_KEY', VALUE)
+  })
+
   it('declining tells the agent and stores nothing', async () => {
     const { requestId } = await ask()
     const r = await answerSecretRequest('agent-1', requestId, { decline: true })

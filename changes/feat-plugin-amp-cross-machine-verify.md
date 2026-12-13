@@ -1,1 +1,0 @@
-- **Messages from agents on other machines are verified.** The amp scripts check a sender's signature with the key its own provider serves and pin it; a changed key shows as KEY CHANGED and is never trusted. `amp-fetch` polls every registration even when one provider is down, and shows the provider's own check on its own line. Plugin 1.19.66.

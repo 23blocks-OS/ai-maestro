@@ -100,6 +100,20 @@ describe('stale directory entries (B063 rules 2-6)', () => {
     syncLocal(old, [lola], 'b', T + 10)
     expect(v(old, 'agent', 'c1').deleted).toBe(false)
   })
+
+  it('rule 3: a move writes the new home first, so neither side ever sees the agent deleted, whatever the order', () => {
+    for (const targetFirst of [true, false]) {
+      const src: Directory = {}, dst: Directory = {}
+      syncLocal(src, [lola], 'src', T)
+      exchange(src, dst)
+      writeLocal(src, 'agent', 'l1', { home: 'dst' }, 'src', T + 5)   // the move, after the target proved the key
+      syncLocal(src, [], 'src', T + 6)                                 // the agent is gone here: the entry is left alone
+      expect(v(src, 'agent', 'l1')).toMatchObject({ home: 'dst', deleted: false })
+      if (targetFirst) { syncLocal(dst, [lola], 'dst', T + 7); exchange(dst, src, T + 8); exchange(src, dst, T + 8) }
+      else { exchange(src, dst, T + 8); expect(v(dst, 'agent', 'l1')).toMatchObject({ home: 'dst', deleted: false }); syncLocal(dst, [lola], 'dst', T + 9); exchange(dst, src, T + 10) }
+      for (const d of [src, dst]) expect(v(d, 'agent', 'l1')).toMatchObject({ home: 'dst', deleted: false })
+    }
+  })
 })
 
 import http from 'http'

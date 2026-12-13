@@ -16,7 +16,8 @@ import { getOrganization } from '@/lib/hosts-config'
 import { updateIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
 import { claudeProjectFolders, encodeClaudeProjectDir } from '@/lib/claude-projects'
 import { seal, openSealed, takeSealKey, ed25519PublicHex, ed25519PublicHexOfPrivate, proveKeyInstalled, checkKeyProof, type SealedBox } from '@/lib/transfer-seal'
-import { getSelfHost, getHostById, isSelfHost } from '@/lib/hosts-config'
+import { getSelfHost, getSelfHostId, getHostById, isSelfHost } from '@/lib/hosts-config'
+import { loadDirectory, saveDirectory, writeLocal, entryKey } from '@/lib/mesh-directory'
 import { isSafeAgentId } from '@/lib/safe-ids'
 import { listSchedulesByAgent, addAgentSchedules, deleteSchedulesByAgent } from '@/lib/schedule-registry'
 import { getRuntime } from '@/lib/agent-runtime'
@@ -1625,6 +1626,14 @@ export async function transferAgent(
       }
     }
     const sessionName = agent.name || agent.alias
+    // B063 rule 3: the target proved it holds the key, so the directory names it as home now, before this host lets go;
+    // the next syncLocal here then leaves the entry alone instead of tombstoning it. Best effort: a miss heals in one poll
+    try {
+      const dir = loadDirectory()
+      if (dir[entryKey('agent', agent.id)] && writeLocal(dir, 'agent', agent.id, { home: targetHost.id }, getSelfHostId())) saveDirectory(dir)
+    } catch (error) {
+      console.warn(`[Transfer] Move of ${agent.id}: could not write the new home to the directory:`, (error as Error).message)
+    }
     await step('registry entry', () => saveAgents(loadAgents().filter(a => a.id !== agent.id)))
     await step('in-memory agent', () => unloadAgent(agent.id)) // its subconscious runs on the other host now
     await step('schedules', () => deleteSchedulesByAgent(agent.id)) // the other host runs them now

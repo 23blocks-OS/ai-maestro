@@ -1,5 +1,5 @@
 import type { Identity, DeviceEndpoint } from "./index.mjs";
-import type { ReverseHub, Talk, TalkOpener } from "./reverse.mjs";
+import type { ReverseHub, Talk, TalkOpener, Playback } from "./reverse.mjs";
 export type { Talk, TalkOpener } from "./reverse.mjs";
 /** S012: "audio/pcm;format=s16le;rate=16000;channels=1", the one streamed talk format */
 export const TALK_FORMAT: string;
@@ -94,6 +94,11 @@ export class Controller {
   ): Promise<unknown>;
   /** S012: turns streamed talk on or off for the device's current connection. `invoke` refuses `audio.stream`. */
   setTalkStream(address: string, key: string, enabled: boolean): Promise<unknown>;
+  /**
+   * S014: opens a playback stream (a signed speaker.stream call) on a device on /v1/secure that lists it. Write PCM as
+   * it is made, then end(); `result` is the device's answer when it played or stopped. `invoke` refuses speaker.stream.
+   */
+  playStream(address: string, key: string, options?: { signal?: AbortSignal }): Playback & { result: Promise<{ played: boolean }> };
   media(
     address: string,
     key: string,

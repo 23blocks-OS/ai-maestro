@@ -75,6 +75,8 @@ export function exchange(
   command: Record<string, unknown>,
   responseType: string,
   fetcher?: typeof fetch,
+  /** S014: the request's id, when the caller must know it before it is sent */
+  id?: string,
 ): Promise<Record<string, unknown>>;
 
 import type { DeviceAbout, GenuineResult, TrustedMaker } from "./controller.mjs";

@@ -54,7 +54,12 @@ export function acceptE2EUpload(
 
   if (revs !== undefined) {
     if (!Array.isArray(revs) || revs.length > MAX_REVOCATIONS) return { ok: false, refusal: refuse(400, 'invalid_field', `encryption_key_revocations must be an array of at most ${MAX_REVOCATIONS}`, 'encryption_key_revocations') }
-    const merged = new Map((stored?.revocations ?? []).map(r => [r.fingerprint as string, r]))
+    // A revocation outlives every key it can name: no binding lives past 180 days, plus the 7-day relay TTL. Older ones
+    // are dropped, so the list never fills up and blocks a key_compromise revocation.
+    const keepAfter = now.getTime() - (180 + 7) * 86_400_000
+    const merged = new Map((stored?.revocations ?? [])
+      .filter(r => !(Date.parse(r.revoked_at as string) < keepAfter))
+      .map(r => [r.fingerprint as string, r]))
     for (const r of revs) {
       const v = verifyKeyRevocation(r, { identityPublicKey: idKey })
       if (!v.ok) return { ok: false, refusal: refuse(422, 'encryption_key_invalid', `A key revocation does not verify: ${v.reason}`, 'encryption_key_revocations') }

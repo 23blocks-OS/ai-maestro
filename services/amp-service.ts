@@ -409,7 +409,7 @@ async function forwardToHost(
   senderPublicPem?: string,
   /** The agent this host chose: the receiving host delivers to it and does not choose again (B061) */
   agentId?: string
-): Promise<{ ok: boolean; result?: Record<string, unknown>; error?: string; status?: number; denied?: { error: string; message: string }; held?: Record<string, unknown> }> {
+): Promise<{ ok: boolean; result?: Record<string, unknown>; error?: string; status?: number; denied?: { error: string; message: string }; held?: Record<string, unknown>; refused?: { status: number; data: { error: string; message: string } } }> {
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS)
 
@@ -450,7 +450,7 @@ async function forwardToHost(
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => 'unknown')
-      return { ok: false, error: `Remote host returned ${response.status}: ${errorText}`, status: response.status, denied: policyDenial(response.status, errorText) }
+      return { ok: false, error: `Remote host returned ${response.status}: ${errorText}`, status: response.status, denied: policyDenial(response.status, errorText), refused: e2eRefusalOf(response.status, errorText) }
     }
 
     const result = await response.json()
@@ -465,6 +465,19 @@ async function forwardToHost(
   } finally {
     clearTimeout(timeoutId)
   }
+}
+
+/**
+ * AMP 14.9.7 / 14.9.2: the recipient's host refused it for a reason the sender must act on (re-resolve, encrypt, send
+ * by the external rules). Passed on as it is, never queued for a retry and never reported as delivered.
+ */
+const E2E_REFUSALS = new Set(['encryption_key_invalid', 'encryption_required', 'encryption_not_allowed', 'encryption_not_supported', 'recipient_not_internal'])
+function e2eRefusalOf(status: number, text: string): { status: number; data: { error: string; message: string } } | undefined {
+  if (status < 400 || status >= 500) return undefined
+  try {
+    const d = JSON.parse(text)
+    return E2E_REFUSALS.has(d?.error) ? { status, data: { error: d.error, message: typeof d.message === 'string' ? d.message : d.error } } : undefined
+  } catch { return undefined }
 }
 
 /** The other host's policy refused it (F042): a final answer with its reason, never queued for a retry. policy_denied: a host before 0.106.233 */
@@ -695,11 +708,12 @@ function saveE2E(agentId: string, e2e: StoredE2E): void {
  * AMP 14 at the recipient's provider: an encrypted payload must name the recipient's current keys (14.9.7); a
  * plaintext one must be allowed by the recipient's effective policy for its class (14.9.5). `_provider` is exempt.
  */
-function recipientE2ERefusal(payload: unknown, agent: { id: string; metadata?: Record<string, any> }, from: string, cls: 'internal' | 'external') {
+function recipientE2ERefusal(payload: unknown, agent: { id: string; metadata?: Record<string, any> }, cls: 'internal' | 'external', verifiedNotice: boolean) {
   const stored = storedE2EOf(agent)
   const keys = validKeys(stored, loadKeyPair(agent.id)?.publicPem)
   if (isEncryptedPayload(payload)) return recipientsRefusal(payload, keys)
-  if (isProviderAddress(from)) return null
+  // Only a provider notice whose provider signature verified; a sender merely named _provider is not exempt
+  if (verifiedNotice) return null
   return plaintextRefusal('recipient', effectivePolicy(stored, keys.length > 0), cls)
 }
 
@@ -1354,6 +1368,12 @@ async function routeMessageUnrecorded(
       thread_id: body.in_reply_to || messageId,
       reply_to: senderAddress,
     }
+    // AMP 14.4: an amp/0.2 envelope has lowercase addresses; the client signed them that way
+    if (encrypted) {
+      envelope.from = envelope.from.toLowerCase()
+      envelope.to = envelope.to.toLowerCase()
+      envelope.reply_to = envelope.from
+    }
 
     // ── Signature Verification ─────────────────────────────────────────
     // A signature proves the sender holds the private key for its address. Rules:
@@ -1584,6 +1604,8 @@ async function routeMessageUnrecorded(
     }
     if (personRecipient) {
       routed.personRecipient = personRecipient
+      // AMP 14.8: no person device key is served here yet; refused before anything is held for approval
+      if (encrypted && getPerson(personRecipient)) return { data: { error: 'encryption_key_invalid', message: 'This person has no encryption key here' } as any, status: 422 }
       const refused = providerNotice ? null : policyRefusal(senderParty, { kind: 'person', id: personRecipient }, envelope.from, routed)
       if (refused) return refused
       return await deliverRouted(routed, rateLimitHeaders)
@@ -1655,6 +1677,11 @@ async function routeMessageUnrecorded(
 
     const recipientAgent = resolvedAgentId ? getAgent(resolvedAgentId) : null
     Object.assign(routed, { recipientName, resolvedHostId, resolvedAgentId })
+    // AMP 14.9.7 / 14.9.5 at this host, before anything is held for approval (F118): a held message would be refused only after the approval
+    if (recipientAgent && livesHere(recipientAgent)) {
+      const e2eRefused = recipientE2ERefusal(body.payload, recipientAgent, 'internal', providerNotice)
+      if (e2eRefused) return e2eRefused as ServiceResult<AMPRouteResponse>
+    }
     const refused = providerNotice ? null : policyRefusal(senderParty, recipientAgent ? agentParty(recipientAgent) : { kind: 'agent', id: resolvedAgentId, name: recipientName, host: resolvedHostId || selfHostIdValue }, envelope.from, routed)
     if (refused) return refused
     return await deliverRouted(routed, rateLimitHeaders)
@@ -1740,6 +1767,7 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
       }
       const fwd = await forwardToHost(home, `p-${personRecipient}`, envelope, body, getSelfHostId(), senderKeyPair?.publicPem)
       if (fwd.denied) return { data: fwd.denied as any, status: 403 }
+      if (fwd.refused) return fwd.refused as any
       if (!fwd.ok) {
         if (fwd.status && fwd.status < 500) return { data: { error: 'internal_error', message: `Delivery to ${home.id} failed: ${fwd.error}` }, status: 502 }
         enqueueOutbox({ id: messageId, hostId: home.id, recipient: `p-${personRecipient}`, envelope: envelope as any, body: body as any, senderPublicPem: senderKeyPair?.publicPem })
@@ -1776,6 +1804,7 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
       console.log(`[AMP Route] Forwarding to ${recipientName}@${resolvedHostId} via ${remoteHost.url}`)
       const fwd = await forwardToHost(remoteHost, recipientName, envelope, body, selfHostIdValue, senderKeyPair?.publicPem, resolvedAgentId)
       if (fwd.denied) return { data: fwd.denied as any, status: 403 }
+      if (fwd.refused) return fwd.refused as any
       if (fwd.held) return { data: fwd.held as any, status: 202 }
 
       if (fwd.ok) {
@@ -1849,7 +1878,7 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
     }
 
     // AMP 14.9.7 and 14.9.5: the recipient's provider checks the keys named, or the recipient's policy for plaintext
-    const e2eRefused = recipientE2ERefusal(body.payload, localAgent, envelope.from, 'internal')
+    const e2eRefused = recipientE2ERefusal(body.payload, localAgent, 'internal', isProviderAddress(envelope.from) && verification.state === 'verified')
     if (e2eRefused) return e2eRefused as ServiceResult<AMPRouteResponse>
 
     const recipientAgentName = localAgent.name || localAgent.alias || recipientName
@@ -2350,8 +2379,9 @@ export async function resolveAgentAddressInMesh(
     if (!r.ok) return local
     const data = await r.json() as AMPAgentResolveResponse
     if (!data || typeof data.address !== 'string') return local
-    // The answer is about an agent of this provider's own mesh: internal, as the host that holds it says
-    return { data: { ...data, internal: true }, status: 200 }
+    // Same provider (one mesh): `internal` only as the host that serves the address says it (14.9.2 check 4)
+    const { internal, ...rest } = data
+    return { data: { ...rest, ...(internal === true ? { internal: true } : {}) } as AMPAgentResolveResponse, status: 200 }
   } catch {
     return local
   }
@@ -2412,7 +2442,8 @@ export function resolveAgentAddress(
       fingerprint: keyPair?.fingerprint || registration?.fingerprint || (isLocalIdentity ? (agent.metadata?.amp?.fingerprint as string) : '') || '',
       did: isLocalIdentity ? (deriveDidKey(keyPair?.publicHex) || (agent.metadata?.amp?.did as string) || null) : null,
       online: isOnline(agent),
-      // AMP 14.3.3: its keys and policy, and `internal` (14.9.2): this provider serves the address itself.
+      // AMP 14.3.3: its keys and policy, and `internal` (14.9.2): this provider serves the address itself. One
+      // AI Maestro instance has one organization (getOrganization), so its tenants are never of different operators.
       // An address the agent has at another provider is that provider's to answer.
       ...(isLocalIdentity ? { ...e2eFor(agent, keyPair?.publicPem), internal: true } : {}),
     } as AMPAgentResolveResponse,
@@ -2803,7 +2834,7 @@ async function deliverFederatedUnrecorded(
       const bad = encryptedShapeRefusal({ from: envelope.from, to: envelope.to, subject: envelope.subject, in_reply_to: envelope.in_reply_to, payload })
       if (bad) return bad
     }
-    const e2eRefused = recipientE2ERefusal(payload, localAgent, envelope.from, 'external')
+    const e2eRefused = recipientE2ERefusal(payload, localAgent, 'external', notice)
     if (e2eRefused) return e2eRefused
 
     // A remote agent pulls its messages from the relay queue (as in the route's local branch)

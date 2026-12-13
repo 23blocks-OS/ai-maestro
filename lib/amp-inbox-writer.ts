@@ -447,7 +447,7 @@ export async function writeToAMPSent(
         priority: envelope.priority || 'normal',
         timestamp: envelope.timestamp,
         thread_id: envelope.thread_id || envelope.in_reply_to || envelope.id,
-        in_reply_to: envelope.in_reply_to || null,
+        ...(envelope.version === 'amp/0.2' && !envelope.in_reply_to ? {} : { in_reply_to: envelope.in_reply_to || null }),
         reply_to: envelope.reply_to || envelope.from,
         expires_at: envelope.expires_at || null,
         signature: envelope.signature || null

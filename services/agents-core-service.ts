@@ -30,6 +30,7 @@ import { checkCopilotFields } from '@/lib/transcript-copilot.mjs'
 import { CEREBELLUM_WARMTH, cerebellumOf, typeProblem } from '@/lib/agent-brain.mjs'
 import { installedBases } from '@/lib/agent-types.mjs'
 import fs from 'fs'
+import { createPublicKey } from 'crypto'
 import { parseManagerPatch, wouldLoop } from '@/lib/agent-manager'
 import path from 'path'
 import os from 'os'
@@ -109,7 +110,7 @@ import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { raisesMode } from '@/lib/freedom'
 import { withoutAmp } from '@/lib/request-metadata'
-import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict, nameTakenOn } from '@/services/service-errors'
+import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict, nameTakenOn, serviceError } from '@/services/service-errors'
 import { parseCredential, settingsWarnings, describeCredential, credentialCheck, forgetCredentialSeen, grantedNames, credentialLauncherPath } from '@/lib/agent-credential'
 import { loginFor } from '@/lib/claude-login'
 import { wakesHeldSince } from '@/lib/wake-queue'
@@ -1258,13 +1259,50 @@ type RemoteVault = {
   deleteSecret: (name: string) => Promise<unknown>
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * F161: a remote agent created with the caller's id, so a restore keeps it (docs/design/remote-agent-given-id.md).
+ * Refused when the id is not a UUID; when any record here has it (a soft-deleted one too: its folder and key stay
+ * until it is purged); when the mesh directory has it live on another computer; or when this host still keeps a
+ * public key for it that is not ampPublicKey. The same id with the same key and no live home elsewhere is a restore.
+ */
+async function givenIdProblem(rawId: unknown, ampPublicKey: string): Promise<ServiceResult<never> | null> {
+  if (typeof rawId !== 'string' || !UUID_RE.test(rawId)) return invalidField('id', 'An agent id is a UUID')
+  const id = rawId.toLowerCase()
+  if (loadAgents().some(a => a.id.toLowerCase() === id)) {
+    return serviceError('already_exists', `Agent id ${id} is already used on this host (a deleted agent keeps its id until it is purged)`, 409, { field: 'id' })
+  }
+  const { lookupEntity } = await import('@/lib/mesh-directory')
+  const { isMyHome } = await import('@/lib/mesh-directory-own')
+  const home = lookupEntity('agent', id)?.home
+  if (typeof home === 'string' && !isMyHome(getSelfHostId())(home)) {
+    return serviceError('already_exists', `Agent id ${id} lives on ${home}. An agent keeps its id on one computer at a time`, 409, { field: 'id' })
+  }
+  // The directory carries no keys yet: the key this host kept for the id, if any, decides
+  const { getKeysDir } = await import('@/lib/amp-keys')
+  let kept: string | null = null
+  try { kept = fs.readFileSync(path.join(getKeysDir(id), 'public.pem'), 'utf-8') } catch { /* none kept */ }
+  if (kept !== null && !samePublicKey(kept, ampPublicKey)) {
+    return serviceError('key_conflict', `Agent id ${id} belongs to another key. Only the agent's own key pair keeps its id`, 409, { field: 'id' })
+  }
+  return null
+}
+
+function samePublicKey(a: string, b: string): boolean {
+  try {
+    const der = (pem: string) => createPublicKey(pem).export({ type: 'spki', format: 'der' })
+    return der(a).equals(der(b))
+  } catch { return false }
+}
+
 /**
  * POST /api/agents with deployment.cloud.provider 'remote': an agent in another machine.
  *
  * The caller (the machine driver) gives apiUrl, optionally websocketUrl, and ampPublicKey: the agent's Ed25519
  * public key, generated in the agent's machine (the private key never reaches this host). It never names a vault
- * entry. AI Maestro picks the agent's id, derives the two entry names from it (remoteTokenNames), generates both
- * bearer values and writes them to the vault, creates the record, and registers ampPublicKey for it through
+ * entry. AI Maestro picks the agent's id (or takes the caller's `id`: givenIdProblem), derives the two entry names
+ * from it (remoteTokenNames), generates both bearer values and writes them to the vault, creates the record, and registers ampPublicKey for it through
  * registerAgent (services/amp-service.ts), the function POST /api/v1/register runs, as this host's own call: the
  * same checks, and it adopts this registry agent. AMP is unchanged.
  *
@@ -1286,12 +1324,17 @@ export async function createRemoteAgent(
   if (cloudIn.tokenSecret !== undefined || cloudIn.hostTokenSecret !== undefined) {
     return invalidRequest('tokenSecret and hostTokenSecret are set by AI Maestro; a caller cannot name a vault entry')
   }
-  const id = uuidv4()
-  const checked = validateRemoteDeployment(cloudIn, id)
-  if (!checked.ok) return invalidRequest(checked.error)
   const keyProblem = ampPublicKeyProblem(cloudIn.ampPublicKey)
   if (keyProblem) return invalidRequest(keyProblem)
   const ampPublicKey = cloudIn.ampPublicKey as string
+  const givenId = body.id !== undefined
+  if (givenId) {
+    const idProblem = await givenIdProblem(body.id, ampPublicKey)
+    if (idProblem) return idProblem
+  }
+  const id = givenId ? (body.id as string).toLowerCase() : uuidv4()
+  const checked = validateRemoteDeployment(cloudIn, id)
+  if (!checked.ok) return invalidRequest(checked.error)
   // The same checks as any creation, before anything is written
   const { deployment: _d, ...rest } = body
   void _d
@@ -1334,6 +1377,8 @@ export async function createRemoteAgent(
   try {
     agent = createAgent({ ...dry, deployment: { type: 'cloud', cloud: { ...checked.cloud } } })
     created = true
+    // A purge does not revoke AMP API keys: one left for this id would act as the restored agent
+    if (givenId) (await import('@/lib/amp-auth')).revokeAllKeysForAgent(id)
   } catch (error) {
     await undo()
     return invalidRequest((error as Error).message || 'Failed to create agent')

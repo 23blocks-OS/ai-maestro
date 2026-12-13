@@ -1,5 +1,5 @@
 # Copied unchanged from agentmessaging/agent-device-protocol (MIT, see LICENSE here). Do not edit: fix it there, then copy again.
-commit 2022ba9d6c2c7a5bea57207bec39c5160fb6810a
+commit 82194025454e5fbd0b7f415d6ad22b026bd3aad8
 fb3dce47e70bdce3088a9c04e7765c55edd7459bd5fa4fff034c02dbcfee7435  lib/device-sdk/capabilities.mjs
 d5aed1e3723202f012350027a4a67ca1967ad069055e75fa75e61fe16438f701  lib/device-sdk/changes.mjs
 51f5688e2c167c03a2adbb70478d7e4e7755abd9db3d4efd56edae311085a276  lib/device-sdk/controller-state.mjs
@@ -7,7 +7,7 @@ d5aed1e3723202f012350027a4a67ca1967ad069055e75fa75e61fe16438f701  lib/device-sdk
 b61b2809d0fd2b4bf083590824c2ab8516e89671464de52a45d9445d2fab2c32  lib/device-sdk/index.mjs
 adb2f9a93432c4f3b34d1416ecb371f87c3b27dc92e9643b9a4826d64d4e61f6  lib/device-sdk/identity.mjs
 1a5d60a2922af0603523476f588758435156acd906977bef60007fe2b8cad0bc  lib/device-sdk/media.mjs
-d00797d9dbec115741cd1ae7c7b6ceb709662b90be2669f47d48f3788997ece6  lib/device-sdk/reverse.mjs
+90b7bafe223fc206d18c8b6c5b168da1c6527e4ea00ae5f0e1eb3159d760065a  lib/device-sdk/reverse.mjs
 4559c4e85eb7948bc6644146e2846c0e9ab4c9aa0dde44b1c4a21901adf5fa77  lib/device-sdk/secure.mjs
 d104ab12cf0215c618ee25728807a45b8ebfa8c237dc7025f9c91004f929bb48  lib/device-sdk/state.mjs
 c0236477d2777f823df3c7c613ced5194c2ab3e852c4d06c380de18deeeda245  lib/device-sdk/controller.d.mts

@@ -650,10 +650,11 @@ describe('the agent speaking at a device that plays speech as it arrives (ADP S0
 
   it('a person talking at the device stops the answer: played:false, and nothing more is made', async () => {
     const { host, speech, got, key, connection } = await board({ early: true })
-    expect(await host.speak(agents.get('a'), key, 'Hello there.|How are you?', { engine: 'elevenlabs', voiceId: 'v' })).toEqual({ played: false, voice: 'agent' })
+    expect(await host.speak(agents.get('a'), key, 'Hello there.|How are you?|Fine.|Bye.', { engine: 'elevenlabs', voiceId: 'v' })).toEqual({ played: false, voice: 'agent' })
     await new Promise((r) => setTimeout(r, 50))
-    expect(got.streams.length).toBe(1)
-    expect(speech.stream).toHaveBeenCalledTimes(1)
+    // The first group is short, so the second may already be on its way when the answer comes; never more
+    expect(got.streams.length).toBeLessThanOrEqual(2)
+    expect(speech.stream.mock.calls.length).toBeLessThanOrEqual(2)
     await connection.stop()
   })
 })

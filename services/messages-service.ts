@@ -135,15 +135,16 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
     if (refused) return refused
   }
 
-  const remote = params.local ? null : remoteMailbox(agentIdentifier)
+  const remote = params.local === '1' ? null : remoteMailbox(agentIdentifier)
 
-  // Get specific message
+  // Get specific message: the host's copy first, then the remote agent's machine
   if (agentIdentifier && messageId) {
-    if (remote && box !== 'sent') {
+    let message = await getMessage(agentIdentifier, messageId, box as 'inbox' | 'sent')
+    if (!message && remote && box !== 'sent') {
       const fromMachine = await remoteInboxMessage(remote, messageId)
-      if (fromMachine && fromMachine !== 'unreachable') return { data: fromMachine, status: 200 }
+      if (fromMachine === 'unreachable') return machineUnreachable()
+      message = fromMachine
     }
-    const message = await getMessage(agentIdentifier, messageId, box as 'inbox' | 'sent')
     if (!message) {
       return notFound('Message', messageId)
     }
@@ -177,7 +178,7 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
     const counts = await getUnreadCountsOnHost()
     // Remote agents: their machines too, in parallel; one that just failed is skipped for a minute (the poll is 10 s)
     await Promise.all(remoteAgents().map(async (agent) => {
-      const { count } = await mergedUnreadCount(agent, await hostUnread(agent.id), { backoff: true })
+      const { count } = await mergedUnreadCount(agent, await hostUnread(agent.id))
       if (count > 0) counts[agent.id] = count
       else delete counts[agent.id]
     }))
@@ -322,10 +323,10 @@ export async function updateMessage(
   messageId: string | null,
   action: string | null,
   caller?: Caller,
-): Promise<ServiceResult<{ success: boolean }>> {
+): Promise<ServiceResult<{ success: boolean; unreachable?: string[] }>> {
   if (!agentIdentifier && caller?.kind === 'agent') agentIdentifier = caller.agentId!
   const refused = checkMailbox(caller, agentIdentifier, agentIdOf)
-  if (refused) return refused as ServiceResult<{ success: boolean }>
+  if (refused) return refused as ServiceResult<{ success: boolean; unreachable?: string[] }>
   if (!agentIdentifier || !messageId) {
     return invalidRequest('Agent identifier and message ID required')
   }
@@ -344,7 +345,8 @@ export async function updateMessage(
       return onMachine === 'unreachable' ? machineUnreachable() : notFound('Message', messageId)
     }
 
-    return { data: { success: true }, status: 200 }
+    // Done here, but the machine did not answer: its copy (if any) is unchanged
+    return { data: { success: true, ...(onMachine === 'unreachable' ? { unreachable: [remote!.id] } : {}) }, status: 200 }
   } catch (error) {
     console.error('Error updating message:', error)
     return operationFailed('update message', (error as Error).message)
@@ -359,10 +361,10 @@ export async function removeMessage(
   agentIdentifier: string | null,
   messageId: string | null,
   caller?: Caller,
-): Promise<ServiceResult<{ success: boolean }>> {
+): Promise<ServiceResult<{ success: boolean; unreachable?: string[] }>> {
   if (!agentIdentifier && caller?.kind === 'agent') agentIdentifier = caller.agentId!
   const refused = checkMailbox(caller, agentIdentifier, agentIdOf)
-  if (refused) return refused as ServiceResult<{ success: boolean }>
+  if (refused) return refused as ServiceResult<{ success: boolean; unreachable?: string[] }>
   if (!agentIdentifier || !messageId) {
     return invalidRequest('Agent identifier and message ID required')
   }
@@ -376,7 +378,7 @@ export async function removeMessage(
       return onMachine === 'unreachable' ? machineUnreachable() : notFound('Message', messageId)
     }
 
-    return { data: { success: true }, status: 200 }
+    return { data: { success: true, ...(onMachine === 'unreachable' ? { unreachable: [remote!.id] } : {}) }, status: 200 }
   } catch (error) {
     console.error('Error deleting message:', error)
     return operationFailed('delete message', (error as Error).message)

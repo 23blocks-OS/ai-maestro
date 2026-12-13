@@ -14,8 +14,10 @@ import type { Agent } from '@/types/agent'
 
 /** The agent server's own cap on one listing */
 export const REMOTE_INBOX_MAX = 500
-/** After a failed count, the sidebar asks that agent server again only after this */
+/** After a failed count, that agent server is asked for a count again only after this */
 export const COUNT_RETRY_MS = 60_000
+/** A count is polled (sidebar, header, inbox): a machine that does not answer must not hold the poll for long */
+export const COUNT_TIMEOUT_MS = 3_000
 
 type Filter = { status?: Message['status']; priority?: Message['priority']; from?: string; limit?: number; previewLength?: number }
 const norm = (id: string) => id.replace(/_/g, '-')
@@ -53,18 +55,22 @@ export async function mergedInbox(
   const statuses = answer?.statuses && typeof answer.statuses === 'object' ? answer.statuses : {}
   const out: MessageSummary[] = []
   const seen = new Set<string>()
-  for (const raw of Array.isArray(answer?.messages) ? answer.messages.slice(0, REMOTE_INBOX_MAX) : []) {
-    const msg = messageFromRemoteStore(raw)
-    if (!msg || seen.has(msg.id)) continue
-    seen.add(msg.id)
-    out.push(summaryOf(msg, filter.previewLength))
-  }
+  // An id on both sides keeps the host's copy (its trust and sender labels), with the machine's read state
   for (const m of host) {
     const id = norm(m.id)
     if (seen.has(id)) continue
     seen.add(id)
-    const status = statuses[id]
+    const status = Object.prototype.hasOwnProperty.call(statuses, id) ? statuses[id] : undefined
     out.push(status === 'unread' || status === 'read' || status === 'archived' ? { ...m, status } : m)
+  }
+  for (const raw of Array.isArray(answer?.messages) ? answer.messages.slice(0, REMOTE_INBOX_MAX) : []) {
+    const msg = messageFromRemoteStore(raw)
+    if (!msg) continue
+    const i = out.findIndex(m => norm(m.id) === msg.id)
+    if (i >= 0) { out[i] = { ...out[i], status: msg.status }; continue }
+    if (seen.has(msg.id)) continue
+    seen.add(msg.id)
+    out.push(summaryOf(msg, filter.previewLength))
   }
   const kept = out.filter(m =>
     (!filter.status || m.status === filter.status) &&
@@ -75,23 +81,25 @@ export async function mergedInbox(
 }
 
 const countFailedAt = new Map<string, number>()
+/** For tests: forget the failed counts */
+export const forgetCountFailures = () => countFailedAt.clear()
 
 /**
  * Unread messages of the agent: the agent server's, plus the host's that it does not hold. `hostUnread` is the host's
- * unread list. With `backoff` (the sidebar's poll) an agent server that just failed is not asked again for a minute.
+ * unread list. An agent server that just failed is not asked again for a minute (the counts are polled).
  */
 export async function mergedUnreadCount(
   agent: Agent,
   hostUnread: MessageSummary[],
-  opts: { backoff?: boolean; client?: RemoteAgentClient; now?: number } = {},
+  opts: { client?: RemoteAgentClient; now?: number } = {},
 ): Promise<{ count: number; unreachable: boolean }> {
   const now = opts.now ?? Date.now()
-  if (opts.backoff && now - (countFailedAt.get(agent.id) ?? -Infinity) < COUNT_RETRY_MS) return { count: hostUnread.length, unreachable: true }
+  if (now - (countFailedAt.get(agent.id) ?? -Infinity) < COUNT_RETRY_MS) return { count: hostUnread.length, unreachable: true }
   try {
-    const answer = await (opts.client ?? remoteClientFor(agent)).inbox({ limit: 0 })
+    const answer = await (opts.client ?? remoteClientFor(agent, { timeoutMs: COUNT_TIMEOUT_MS })).inbox({ limit: 0 })
     countFailedAt.delete(agent.id)
     const statuses = answer?.statuses && typeof answer.statuses === 'object' ? answer.statuses : {}
-    const remote = Number.isFinite(answer?.unread) ? Math.max(0, Math.floor(answer!.unread!)) : 0
+    const remote = Number.isFinite(answer?.unread) ? Math.min(Math.max(0, Math.floor(answer!.unread!)), 1_000_000) : 0
     return { count: remote + hostUnread.filter(m => !Object.prototype.hasOwnProperty.call(statuses, norm(m.id))).length, unreachable: false }
   } catch (err) {
     countFailedAt.set(agent.id, now)

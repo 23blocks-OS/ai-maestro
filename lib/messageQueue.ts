@@ -287,17 +287,23 @@ export function messageFromRemoteStore(raw: any): Message | null {
   if (!from || !to || !subject) return null
   const status = raw.metadata?.status ?? raw.local?.status
   const level = raw.security?.trust_level ?? raw.local?.security?.trust
-  return convertAMPToMessage({
+  const ts = str(e.timestamp, 64)
+  // Always wrapped: a wrapper tag inside the text would make the backstop take it as already wrapped
+  const text = typeof p.message === 'string' ? p.message.replace(/<(\/?)external-content/gi, '&lt;$1external-content') : ''
+  const msg = convertAMPToMessage({
     envelope: {
       id, from, to, subject,
-      timestamp: str(e.timestamp, 64),
+      timestamp: ts && !Number.isNaN(Date.parse(ts)) ? ts : undefined,
       priority: PRIORITIES.has(e.priority) ? e.priority : 'normal',
       in_reply_to: str(e.in_reply_to, 128),
     },
-    payload: { type: TYPES.has(p.type) ? p.type : 'notification', message: typeof p.message === 'string' ? p.message : '' },
+    payload: { type: TYPES.has(p.type) ? p.type : 'notification', message: text },
     metadata: { status: STATUSES.has(status) ? status : 'unread' },
     security: { trust_level: level === 'untrusted' ? 'untrusted' : 'external' },
   })
+  // The sender address is the machine's word: no directory name is put on it
+  if (msg) delete msg.fromLabel
+  return msg
 }
 
 /** The list form of a message, as collectMessagesFromAMPDir builds it */

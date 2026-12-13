@@ -16,13 +16,16 @@ items:
     source: host                      # carried
   - path: ~/.aimaestro/agents/<id>/tasks.json
     source: board                     # the board; always carried with the agent's data
+  - path: ~/.agent-files/            # a dot-folder: carried only because it is secret
+    source: host
+    secret: true                      # carried sealed, in a move only; modes kept
   - path: ~/src/shared-brain
     source: clone                     # git | clone | sync | rebuild: the agent restores it
     origin: https://github.com/acme/shared-brain
 ```
 
 Read: `items[].path`, `source` (`git | clone | sync | rebuild | host | board`), `origin`, `rebuild`, `transfer:
-exclude`. Other fields (`link_from`, `note`, `file`, top-level keys) are kept for the agent and ignored here. `~`
+exclude`, `secret: true`. Other fields (`link_from`, `note`, `file`, top-level keys) are kept for the agent and ignored here. `~`
 is the home folder, `<id>` the agent's id, a relative path is inside the working folder. The file is parsed with
 the safe YAML loader (no custom tags, no code); a file that does not parse is reported and Transfer goes on
 without it.
@@ -37,9 +40,23 @@ without it.
 | `host` or `board` elsewhere under the home folder | carried in the package under `estate/`, counted against the same 2 GB cap |
 | `git`, `clone`, `sync`, `rebuild` outside the working folder | not carried; reported "restored by the agent", with its `origin` or `rebuild` |
 
+**Secret items.** For the agent's own tools `secret: true` means "never pack or sync". Transfer is the one channel
+that carries them: a `host` or `board` item with `secret: true` goes inside the sealed box of a move (sealed to the
+destination's one-time key, like the agent's private key), never in clear, and only in a move (a clone or a plain
+export reports it as not carried). Every file goes, with no secret-name filter; the modes of its files and folders
+travel too and are applied with owner bits only (600 stays 600, 700 stays 700, nothing comes out wider). The report
+names secret items by their item path only, never their files, and nothing logs their contents. A secret item may be
+in a dot-folder, but never in `~/.ssh`, `~/.gnupg`, `~/.aimaestro`, `~/.agent-messaging`, `~/.local`,
+`~/.config/autostart`, `~/.config/systemd`, `~/.config/environment.d`, nor a file at the top of the home folder
+(`.bashrc` and the like): those hold login keys or run at login. The agent's own AMP folder (identity, private key,
+provider registrations) is carried by Transfer itself, sealed, whatever estate.yaml says. The secret items share one
+64 MB limit (the sealed box is read into memory) and count against the 2 GB cap.
+
+**Crontabs.** Transfer does not touch crontabs. Agents may share one unix user, so a tool that restores one must
+merge its lines into the user's crontab, never replace it.
+
 A carried path is refused (and reported) when it is outside the home folder (system folders), has a `..` segment,
-passes through a symlink, or is inside `~/.aimaestro`, `~/.agent-messaging`, `~/.ssh` or `~/.gnupg` (keys and other
-agents' data). Inside a carried folder only regular files go: symlinks are skipped, and files that look like
+passes through a symlink, or is in a dot-folder or `~/Library` (unless secret, above). Inside a carried folder only regular files go: symlinks are skipped, and files that look like
 secrets are left out by the same rule as the agent folder. The destination checks every path again (a package can
 be crafted), writes under its own home folder, never through a symlink, and never over a file that is there.
 

@@ -479,6 +479,32 @@ function estateItemFiles(rel: string, left: { path: string; reason: string }[]):
   return st?.isFile() && !skip(rel) ? [rel] : []
 }
 
+/** The most the secret items of an estate may hold: they travel inside the sealed box, which is read into memory */
+const ESTATE_SECRET_CAP = 64 * 1024 * 1024
+
+/**
+ * A secret: true estate item for the sealed box (F168): every regular file as `estate/<path under home>` (base64), and
+ * the modes of its files and folders in `estate-modes.json`, so 600/700 stay 600/700. No secret-name filter: the item
+ * is secret by design. Symlinks and paths estatePathRefusal(…, true) refuses are left out. Never logged.
+ */
+function sealedEstateItem(rel: string, out: Record<string, string>, modes: Record<string, number>): number {
+  const home = os.homedir()
+  const st = fs.lstatSync(path.join(home, rel), { throwIfNoEntry: false })
+  const skip = (r: string) => !!estatePathRefusal(r, true)
+  const files = st?.isDirectory() ? regularFiles(home, skip, rel) : st?.isFile() && !skip(rel) ? [rel] : []
+  let bytes = 0
+  for (const f of files) {
+    const data = fs.readFileSync(path.join(home, f))
+    bytes += data.length
+    out[path.posix.join(ESTATE_PACKAGE_DIR, ...f.split(path.sep))] = data.toString('base64')
+    for (let p = f; p && p !== '.' && (p === rel || isInsideDir(path.join(home, rel), path.join(home, p))); p = path.dirname(p)) {
+      modes[p.split(path.sep).join('/')] = fs.statSync(path.join(home, p)).mode & 0o777
+      if (p === rel) break
+    }
+  }
+  return bytes
+}
+
 /** Copy a folder's files (canvas pages by default) into another one, replacing files that exist. Returns the paths it could not write. */
 function copyCanvas(src: string, dest: string, files = canvasFilePaths(src)): string[] {
   const refused: string[] = []
@@ -706,6 +732,7 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
   // F168: the agent's estate.yaml, read only when the working folder travels (a transfer)
   let estate: EstatePlan | null = null
   let estateFiles: string[] = []
+  const estateSealed: Record<string, string> = {}
   try {
     if (opts.workingFolder && workingDir && fs.existsSync(workingDir)) {
       const cap = opts.maxWorkingFolderBytes ?? WORKING_FOLDER_CAP
@@ -716,7 +743,26 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
         estate.refused.push(...left)
       }
       // One cap for the working folder and what estate.yaml carries from outside it
-      const estateBytes = estateFiles.reduce((n, rel) => n + fs.statSync(path.join(os.homedir(), rel)).size, 0)
+      let estateBytes = estateFiles.reduce((n, rel) => n + fs.statSync(path.join(os.homedir(), rel)).size, 0)
+      // secret: true items travel only in the sealed box of a move, never in clear
+      if (estate?.secrets.length) {
+        estate.secretCarried = []
+        const modes: Record<string, number> = {}
+        let secretBytes = 0
+        for (const item of estate.secrets) {
+          if (!opts.sealTo) { estate.refused.push({ path: item.path, reason: 'secret: it travels only sealed, in a move' }); continue }
+          const one: Record<string, string> = {}
+          const itemModes: Record<string, number> = {}
+          const bytes = sealedEstateItem(item.rel, one, itemModes)
+          if (secretBytes + bytes > ESTATE_SECRET_CAP) { estate.refused.push({ path: item.path, reason: `secret items over ${ESTATE_SECRET_CAP / 1048576} MB` }); continue }
+          secretBytes += bytes
+          Object.assign(estateSealed, one)
+          Object.assign(modes, itemModes)
+          estate.secretCarried.push(item.path)
+        }
+        if (Object.keys(modes).length) estateSealed['estate-modes.json'] = Buffer.from(JSON.stringify(modes)).toString('base64')
+        estateBytes += secretBytes
+      }
       const size = estateBytes + folderSize(workingDir, cap, estate?.excludes)
       if (size > cap) {
         fs.rmSync(tempDir, { recursive: true, force: true })
@@ -736,7 +782,7 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
       fs.rmSync(path.join(tempDir, 'workdir.list'), { force: true })
       manifest.contents.workingFolder = workingDir
       if (estate) {
-        const { excludes: _excludes, ...report } = estate
+        const { excludes: _excludes, secrets: _secrets, ...report } = estate
         manifest.contents.estate = report
       }
     }
@@ -808,7 +854,7 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
     }
 
     // The AMP dir in clear without its secrets: keys/private.pem, registrations/ (API keys) and the device key go only sealed
-    const sealedFiles: Record<string, string> = {}
+    const sealedFiles: Record<string, string> = { ...estateSealed }
     if (hasAmpIdentity) {
       archive.append(JSON.stringify(ampConfig, null, 2), { name: 'amp/config.json' })
       archive.append(ampPublicPem!, { name: 'amp/keys/public.pem' })
@@ -1058,6 +1104,7 @@ export async function importAgent(
     // The sealed box of a move: the private key, external registrations and the device key, opened once with this
     // host's one-time key. Without keys, or as a new agent, it is left closed
     const sealed: Record<string, Buffer> = {}
+    const sealedEstate: Record<string, Buffer> = {} // F168: secret: true items, by path under the home folder
     let keyId: string | undefined
     const sealedPath = path.join(ampSrc, 'sealed.json')
     if (fs.existsSync(sealedPath) && !options.skipKeys && !options.newId) {
@@ -1070,6 +1117,7 @@ export async function importAgent(
         const files = JSON.parse(openSealed(box, key, importedAgent.id).toString('utf-8')).files as Record<string, string>
         for (const [name, b64] of Object.entries(files || {})) {
           if (name === 'keys/private.pem' || name === 'devices/identity.json' || /^registrations\/[A-Za-z0-9._@-]+\.json$/.test(name)) sealed[name] = Buffer.from(b64, 'base64')
+          else if (name === 'estate-modes.json' || name.startsWith(`${ESTATE_PACKAGE_DIR}/`)) sealedEstate[name] = Buffer.from(String(b64), 'base64')
         }
       } catch {
         return openFailed()
@@ -1347,6 +1395,45 @@ export async function importAgent(
       const notWritten = [...refusedHere, ...failed]
       if (kept.length) warnings.push(`Already on this host, kept as they are (estate.yaml): ${kept.map(f => `~/${f}`).join(', ')}`)
       if (notWritten.length) warnings.push(`Not written (estate.yaml): ${notWritten.map(f => `~/${f}`).join(', ')}`)
+    }
+    // Secret items, from the sealed box only: the same checks with the secret rule, their modes kept. Named by count,
+    // never by file
+    const secretNames = Object.keys(sealedEstate).filter(n => n !== 'estate-modes.json')
+    if (secretNames.length) {
+      const home = os.homedir()
+      let modes: Record<string, unknown> = {}
+      try { modes = JSON.parse(sealedEstate['estate-modes.json']?.toString('utf-8') || '{}') } catch { /* defaults below */ }
+      // owner bits only: a secret never comes out wider than it went in, and never readable by others here
+      const modeOf = (rel: string, fallback: number) => (typeof modes[rel] === 'number' ? (modes[rel] as number) & 0o700 : fallback)
+      let written = 0, kept = 0, refused = 0
+      for (const name of secretNames) {
+        const rel = name.slice(ESTATE_PACKAGE_DIR.length + 1)
+        const target = path.join(home, ...rel.split('/'))
+        let onTheWay = false
+        for (let p = path.dirname(target); p !== home && isInsideDir(home, p); p = path.dirname(p)) {
+          if (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) onTheWay = true
+        }
+        if (estatePathRefusal(rel, true) || onTheWay || !isInsideDir(home, target)) { refused++; continue }
+        if (fs.lstatSync(target, { throwIfNoEntry: false })) { kept++; continue }
+        try {
+          // Folders the package makes get their mode from the source (owner bits only); folders already here keep theirs
+          const segs = rel.split('/')
+          for (let i = 1; i < segs.length; i++) {
+            const dir = path.join(home, ...segs.slice(0, i))
+            if (fs.existsSync(dir)) continue
+            fs.mkdirSync(dir)
+            fs.chmodSync(dir, modeOf(segs.slice(0, i).join('/'), 0o700) | 0o700)
+          }
+          fs.writeFileSync(target, sealedEstate[name], { mode: 0o600, flag: 'wx' })
+          fs.chmodSync(target, modeOf(rel, 0o600))
+          written++
+        } catch { refused++ }
+      }
+      stats.estateFilesImported = (stats.estateFilesImported || 0) + written
+      if (kept) warnings.push(`${kept} secret file(s) were already on this host and were kept as they are (estate.yaml)`)
+      if (refused) warnings.push(`${refused} secret file(s) were not written (estate.yaml): a refused folder or a symlink on the way`)
+    } else if ((manifest.contents?.estate?.secretCarried?.length ?? 0) > 0 && (options.newId || options.skipKeys)) {
+      warnings.push('The secret items in estate.yaml travel only with the agent itself (a move): a copy does not get them')
     }
     warnings.push(...estateReportLines(manifest.contents?.estate))
 

@@ -60,6 +60,12 @@ items:
     source: host
   - path: ~/.agent-files/
     source: host
+    secret: true
+  - path: ~/.ssh/
+    source: host
+    secret: true
+  - path: ~/.hidden-notes/
+    source: host
   - path: ~/linked
     source: host
 `
@@ -76,6 +82,11 @@ function sourceHost() {
   write(path.join(home, 'docs', 'sub', 'b.md'), 'b')
   write(path.join(home, 'docs', 'api-token.txt'), 'secret')
   write(path.join(home, '.agent-files', 'config.json'), '{}')
+  write(path.join(home, '.agent-files', 'space.key'), 'SECRET-BYTES')
+  fs.chmodSync(path.join(home, '.agent-files', 'space.key'), 0o600)
+  fs.chmodSync(path.join(home, '.agent-files'), 0o700)
+  write(path.join(home, '.ssh', 'id_ed25519'), 'login key')
+  write(path.join(home, '.hidden-notes', 'n.md'), 'n')
   write(path.join(home, 'outside-target', 'x.md'), 'x')
   fs.symlinkSync(path.join(home, 'outside-target'), path.join(home, 'linked'))
   // the board and the rest of the agent folder, with no estate entry needed
@@ -133,7 +144,9 @@ describe('estate.yaml', () => {
     const refused = Object.fromEntries(plan.refused.map(r => [r.path, r.reason]))
     expect(refused['/etc/hosts']).toBe('outside the home folder')
     expect(refused['../escape']).toMatch(/\.\./)
-    expect(refused['~/.agent-files/']).toMatch(/dot-folder/)
+    expect(refused['~/.hidden-notes/']).toMatch(/dot-folder/)
+    expect(refused['~/.ssh/']).toMatch(/never writes/)
+    expect(plan.secrets).toEqual([{ path: '~/.agent-files/', rel: '.agent-files' }])
     expect(refused['~/linked']).toBe('a symlink on the way')
   })
 
@@ -194,6 +207,36 @@ describe('a transfer with an estate', () => {
     expect(sent[0].to).toBe(ID)
     expect(sent[0].content.message).toContain('tools/estate.sh check')
     expect(sent[0].content.message).toContain('~/src/brain (clone')
+  })
+
+  it('secret: true items travel only in the sealed box of a move, keep their modes, and are reported by item path only', async () => {
+    const plain = await exported()
+    expect((await entries(plain)).some(n => n.includes('agent-files') || n.includes('space.key'))).toBe(false)
+
+    const zip = await exported({ workingFolder: true, sealTo: issueSealKey() })
+    const names = await entries(zip)
+    expect(names.some(n => n.includes('agent-files') || n.includes('space.key') || n.includes('id_ed25519'))).toBe(false)
+    expect(zip.includes(Buffer.from('SECRET-BYTES'))).toBe(false)
+
+    wipe()
+    const data = (await importAgent(zip)).data as any
+    expect(data.success).toBe(true)
+    const key = path.join(home, '.agent-files', 'space.key')
+    expect(fs.readFileSync(key, 'utf8')).toBe('SECRET-BYTES')
+    expect(fs.statSync(key).mode & 0o777).toBe(0o600)
+    expect(fs.statSync(path.join(home, '.agent-files')).mode & 0o777).toBe(0o700)
+    expect(fs.existsSync(path.join(home, '.ssh', 'id_ed25519'))).toBe(false)
+    const report = data.warnings.join('\n')
+    expect(report).toContain('Secret items carried sealed, with their file modes (estate.yaml): ~/.agent-files/')
+    expect(report).not.toContain('space.key')
+  })
+
+  it('a secret item from a plain export (no seal) is refused, not sent in clear', async () => {
+    const zip = await exported()
+    wipe()
+    const data = (await importAgent(zip)).data as any
+    expect(data.warnings.join('\n')).toContain('Not carried: ~/.agent-files/ (secret: it travels only sealed, in a move)')
+    expect(fs.existsSync(path.join(home, '.agent-files'))).toBe(false)
   })
 
   it('.venv does not count against the cap; host items do', async () => {

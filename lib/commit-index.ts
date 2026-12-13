@@ -67,8 +67,9 @@ export function emptyIndex(agentId: string): AgentCommitIndex {
 export function loadIndex(agentId: string): AgentCommitIndex {
   try {
     const parsed = JSON.parse(fs.readFileSync(indexFilePath(agentId), 'utf-8')) as AgentCommitIndex
-    if (parsed && parsed.version === INDEX_VERSION && Array.isArray(parsed.commits) && Array.isArray(parsed.prs) && parsed.files) return parsed
+    if (parsed && parsed.version === INDEX_VERSION && Array.isArray(parsed.commits) && Array.isArray(parsed.prs) && parsed.files && parsed.agentId === agentId) return parsed
   } catch { /* none yet, or unreadable: start again from the transcripts */ }
+  // another agent's index (copied under a new id) is ignored too: saveIndex would write it to that agent's folder
   return emptyIndex(agentId)
 }
 

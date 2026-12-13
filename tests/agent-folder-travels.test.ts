@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import fs from 'fs'
 import path from 'path'
+import archiver from 'archiver'
 
 const { home } = vi.hoisted(() => {
   // the services read os.homedir() when they load
@@ -34,8 +35,9 @@ const CARRIED: Record<string, string> = {
   'memory-recalls.jsonl': '{"q":"x"}\n',
   'memory-recalls.offset': '12',
   'brain/cortex-inbox.jsonl': '{}\n',
+  'commits.json': JSON.stringify({ version: 1, agentId: ID, commits: [], prs: [], files: {} }),
 }
-const LEFT = ['keys/private.pem', 'registrations/acme.json', 'agent-token', 'claude-credentials.json', 'status.json', 'agent.db-wal', 'tasks.json.lock']
+const LEFT = ['keys/private.pem', 'registrations/acme.json', 'agent-token', 'claude-credentials.json', 'status.json', 'agent.db-wal', 'tasks.json.lock', 'notes/.env', 'notes/id_ed25519']
 
 async function exported(): Promise<Buffer> {
   const r = await exportAgentZip(ID)
@@ -71,6 +73,7 @@ describe('the agent folder travels', () => {
     const r = await imported(zip, { newId: true, overwrite: true })
     expect(r.agent.id).not.toBe(ID)
     expect(JSON.parse(fs.readFileSync(dir(r.agent.id, 'tasks.json'), 'utf8'))[0].assigneeAgentId).toBe(r.agent.id)
+    expect(JSON.parse(fs.readFileSync(dir(r.agent.id, 'commits.json'), 'utf8')).agentId).toBe(r.agent.id)
   })
 
   it('after a move the source folder goes to .transferred, not deleted', () => {
@@ -80,5 +83,29 @@ describe('the agent folder travels', () => {
     expect(fs.statSync(path.dirname(aside)).mode & 0o777).toBe(0o700)
     expect(fs.readFileSync(path.join(aside, 'tasks.json'), 'utf8')).toBe(TASKS)
     expect(fs.readFileSync(path.join(aside, 'keys', 'private.pem'), 'utf8')).toBe('secret or host state')
+  })
+})
+
+describe('a crafted agent-folder/', () => {
+  beforeEach(() => host(false))
+
+  it('cannot reach agent.db, devices, registrations or other own paths through another letter case', async () => {
+    const a = archiver('zip')
+    const chunks: Buffer[] = []
+    a.on('data', c => chunks.push(c))
+    a.append(JSON.stringify({ version: '1.3.0', contents: {} }), { name: 'manifest.json' })
+    a.append(JSON.stringify(agent()), { name: 'registry.json' })
+    a.append('real db', { name: 'agent.db' })
+    for (const name of ['Agent.db', 'AGENT.DB-WAL', 'Devices/identity.json', 'Registrations/x.json', 'Keys/private.pem', 'Schedule.json', 'Status.json', 'Hooks/evil.sh'])
+      a.append('evil', { name: `agent-folder/${name}` })
+    a.append('ok', { name: 'agent-folder/notes.txt' })
+    const end = new Promise(r => a.on('end', r))
+    await a.finalize()
+    await end
+    const r = await imported(Buffer.concat(chunks))
+    expect(r.success).toBe(true)
+    const files = (fs.readdirSync(dir(r.agent.id), { recursive: true }) as string[]).filter(f => fs.statSync(dir(r.agent.id, f)).isFile()).sort()
+    expect(files).toEqual(['agent.db', 'notes.txt'])
+    expect(fs.readFileSync(dir(r.agent.id, 'agent.db'), 'utf8')).toBe('real db')
   })
 })

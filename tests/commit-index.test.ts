@@ -133,6 +133,12 @@ describe('the per-agent index', () => {
     expect(loadIndex('agent-1').prs).toHaveLength(1)
   })
 
+  it('ignores an index that names another agent (copied under a new id)', () => {
+    fs.mkdirSync(path.dirname(indexFilePath('agent-2')), { recursive: true })
+    fs.writeFileSync(indexFilePath('agent-2'), JSON.stringify({ ...loadIndex('agent-1'), prs: [{ pr: 1 }] }))
+    expect(loadIndex('agent-2')).toMatchObject({ agentId: 'agent-2', prs: [] })
+  })
+
   it('does not consume a line that is still being written, and carries a call whose answer comes later', async () => {
     const file = transcript('/work/app', 's1', [call('c1', 'git commit -m "feat: late"', '2026-10-20T10:00:00.000Z', '/work/app')])
     const a = await refreshAgentIndex(agent, { home, git: noGit })

@@ -214,3 +214,65 @@ describe('hearing with Scribe (F099)', async () => {
     expect(await hearingBy({ engine: 'local' }, engines())).toBeNull()
   })
 })
+
+describe('speech streamed to a device as it is made (ADP S014)', () => {
+  it('groups the text as synthesize asks for it: the first sentence alone', async () => {
+    const { groupSentences } = await import('@/lib/speech-elevenlabs.mjs')
+    expect(groupSentences('Clean again. Fast speech, no errors. Enough testing. Ready for calls.')).toEqual(['Clean again.', 'Fast speech, no errors. Enough testing. Ready for calls.'])
+    expect(groupSentences('  ')).toEqual([])
+  })
+
+  it('asks the streaming endpoint for 16 kHz PCM and yields each piece as the server sends it', async () => {
+    const { streamSpeech } = await import('@/lib/speech-elevenlabs.mjs')
+    const http = await import('http')
+    let release: () => void = () => {}
+    const asked: any[] = []
+    // A fake ElevenLabs: the first piece at once, the second only when the test says
+    const server = http.createServer((req, res) => {
+      let body = ''
+      req.on('data', (c) => (body += c))
+      req.on('end', () => {
+        asked.push({ url: req.url, key: req.headers['xi-api-key'], body: JSON.parse(body) })
+        res.writeHead(200, { 'Content-Type': 'audio/pcm' })
+        res.write(Buffer.alloc(3201, 1))
+        release = () => res.end(Buffer.alloc(799, 2))
+      })
+    })
+    server.listen(0, '127.0.0.1')
+    await new Promise((r) => server.once('listening', r))
+    const port = (server.address() as any).port
+    const fetcher: any = (url: string, init: any) => fetch(url.replace('https://api.elevenlabs.io', `http://127.0.0.1:${port}`), init)
+    const pieces: Buffer[] = []
+    try {
+      for await (const piece of streamSpeech('How are you?', 'voice/1', { previous: 'Hello.', getKey: async () => KEY, fetcher } as any)) {
+        pieces.push(piece)
+        if (pieces.length === 1) release() // the first piece came before the server finished
+      }
+    } finally {
+      server.close()
+    }
+    expect(Buffer.concat(pieces).length).toBe(4000)
+    expect(asked[0].url).toBe('/v1/text-to-speech/voice%2F1/stream?output_format=pcm_16000')
+    expect(asked[0].key).toBe(KEY)
+    expect(asked[0].body).toMatchObject({ text: 'How are you?', previous_text: 'Hello.', model_id: 'eleven_flash_v2_5' })
+  })
+
+  it('no audio, no key or no voice is an error, so the device gets whole clips', async () => {
+    const { streamSpeech } = await import('@/lib/speech-elevenlabs.mjs')
+    const read = async (it: AsyncIterable<Buffer>) => { for await (const _ of it) { /* drain */ } }
+    await expect(read(streamSpeech('Hi.', 'v', { getKey: async () => KEY, fetcher: async () => new Response(new Uint8Array(0)) }))).rejects.toThrow('no audio')
+    await expect(read(streamSpeech('Hi.', 'v', { getKey: async () => null, fetcher: async () => pcm(10) }))).rejects.toThrow('ELEVENLABS_API_KEY')
+    await expect(read(streamSpeech('Hi.', '', { getKey: async () => KEY, fetcher: async () => pcm(10) }))).rejects.toThrow('voice')
+  })
+
+  it('speechStream makes it louder as it comes, and only ElevenLabs voices stream', async () => {
+    const { speechStream, streamable } = await import('@/lib/speech.mjs')
+    const engines: any = { elevenLabsKey: async () => KEY, elevenLabsStream: async function* () { yield Buffer.alloc(1001, 3); yield Buffer.alloc(999, 4) } }
+    let bytes = 0
+    for await (const piece of speechStream('Hi.', { engine: 'elevenlabs', voiceId: 'v' }, {}, engines)) bytes += piece.length
+    expect(bytes).toBe(2000)
+    expect(await streamable({ engine: 'elevenlabs', voiceId: 'v' }, engines)).toBe(true)
+    expect(await streamable({ engine: 'local', voiceId: 'v' }, engines)).toBe(false)
+    expect(await streamable({ engine: 'elevenlabs', voiceId: 'v' }, { ...engines, elevenLabsKey: async () => null })).toBe(false)
+  })
+})

@@ -40,6 +40,35 @@ export interface TalkSender extends EventEmitter {
   end(reason?: TalkEnd): void;
   on(event: "stop" | "close", listener: () => void): this;
 }
+/**
+ * S014: the controller's side of one playback stream (Controller.playStream). write() takes 16 kHz mono s16le PCM as
+ * it is made, any length (an odd last byte waits for the next write), and sends frames of at most 8,000 bytes; it
+ * returns false once the device answered or the connection closed, and throws past 256,000 bytes or after end().
+ */
+export class Playback {
+  readonly id: string;
+  readonly forwarded: boolean;
+  readonly closed: boolean;
+  /** PCM bytes sent or queued */
+  readonly bytes: number;
+  /** From Controller.playStream: the device's answer when the stream played or stopped */
+  result?: Promise<{ played: boolean }>;
+  write(pcm: Uint8Array): boolean;
+  /** "completed": no more audio. "stopped": silence now, and earlier pending streams end too */
+  end(reason?: "completed" | "stopped"): boolean;
+  stop(): boolean;
+  close(): void;
+}
+/** S014: the device's side of one playback stream (DeviceConnection.playback) */
+export class PlaybackReceiver implements AsyncIterable<Buffer> {
+  readonly id: string;
+  readonly done: boolean;
+  /** "completed" or "stopped"; rejects when the connection drops */
+  readonly ended: Promise<"completed" | "stopped">;
+  /** The app answered early (a person talked): later frames are ignored */
+  close(): void;
+  [Symbol.asyncIterator](): AsyncIterator<Buffer>;
+}
 /** S012 limits the hub enforces (bytes and milliseconds) */
 export const TALK_LIMITS: { maxBytes: number; frameBytes: number; leadMs: number; maxMs: number; bytesPerSecond: number };
 /** A 16 kHz mono 16-bit WAV of these PCM bytes */
@@ -69,6 +98,8 @@ export class ReverseHub extends EventEmitter {
   });
   server: Server;
   connections: ReadonlyMap<string, unknown>;
+  /** S014: the writer for the speaker.stream call about to be sent with this id; frames wait until it is forwarded */
+  playback(key: string, id: string): Playback;
   close(): Promise<void>;
 }
 export class DeviceConnection extends EventEmitter {
@@ -100,6 +131,11 @@ export class DeviceConnection extends EventEmitter {
   setTalkFormat(format: string | null): void;
   /** S012: opens a streamed talk (signed audio.start). Throws when streaming is off, a talk is open, or no event can go now. */
   talk(options?: { openedBy?: TalkOpener }): TalkSender;
+  /**
+   * S014: the device app calls this when it accepts a speaker.stream call, with the call's signed id, before its
+   * adapter's first await (frames follow the call at once). One stream receives at a time; /v1/secure only.
+   */
+  playback(id: string): PlaybackReceiver;
   finishProposal(receipt: Record<string, unknown>): Promise<void>;
   stop(): Promise<void>;
 }

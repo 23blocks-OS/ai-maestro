@@ -89,6 +89,8 @@ What changes, everywhere the engine is checked:
 
 `speaker.say` becomes `speaker.play` sentence by sentence, as with Kokoro. Hold to talk keeps working: while a person talks, the device plays nothing and answers `{played:false}`. **New:** `speak` must stop at that answer, so no more sentences are bought for audio nobody will hear. Today it keeps going.
 
+**Streamed playback (ADP S014).** A device that offers `speaker.stream` (on `/v1/secure`) gets each sentence group while it is made. The host asks `POST /v1/text-to-speech/{voice}/stream?output_format=pcm_16000`, the endpoint the ElevenLabs latency guide recommends when the text is known up front, and sends each piece to the device as it arrives. The device starts after 250 ms of audio. Loudness runs piece by piece (`louderStream`) and gives the same samples as the whole-clip path. One stream per group, at most 250,000 bytes (about 8 s), the next opened shortly before the current one ends. `{played:false}` stops the rest, as with `speaker.play`. A device without `speaker.stream`, a local voice, or a stream that fails gets whole clips. The log says how long after asking the first audio went (`[Devices] Streamed speech to …: first audio sent N ms after asking`). `AIMAESTRO_STREAMED_PLAYBACK=0` turns it off.
+
 ### Companion mode
 
 `/speech` stays the same: same route, same WAV, same `409 no_voice`. One small app change: fall back to the phone voice on any answer other than 200, not only 404 and 409.

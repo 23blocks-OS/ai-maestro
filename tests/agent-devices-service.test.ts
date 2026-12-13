@@ -12,7 +12,8 @@ const updateAgent = vi.fn((id: string, u: any) => { const a = agents.get(id); if
 vi.mock('@/lib/agent-registry', () => ({ getAgent: (id: string) => agents.get(id), loadAgents: () => [...agents.values()], updateAgent: (id: string, u: any) => updateAgent(id, u) }))
 
 const { createDeviceHost } = await import('@/lib/device-host.mjs')
-const { identity } = await import('@/lib/device-sdk/index.mjs')
+const { identity, seal, open: openPacket, nonce } = await import('@/lib/device-sdk/index.mjs')
+const { builtinCapabilities } = await import('@/lib/device-sdk/capabilities.mjs') as any
 const { bridge } = await import('./fixtures/device-protocol/clients/linux/server.mjs')
 const { DeviceConnection } = await import('@/lib/device-sdk/reverse.mjs')
 const svc = await import('@/services/agent-devices-service')
@@ -549,6 +550,111 @@ describe('a person speaking at a device', () => {
       const { options } = await hubOptions({ ready: () => false, transcribe: async () => 'batch' })
       expect(options.transcribeStream).toBeUndefined()
     })
+  })
+})
+
+describe('the agent speaking at a device that plays speech as it arrives (ADP S014)', () => {
+  const pcm = (n: number, at = 0) => Buffer.from(Array.from({ length: n }, (_, i) => (i + at) % 251))
+
+  /** A board on /v1/secure that offers speaker.play, and speaker.stream unless told not to */
+  async function board({ stream = true, early = false } = {}) {
+    const speech = {
+      ready: async () => true,
+      streamable: async () => true,
+      groups: (text: string) => text.split('|'),
+      synthesize: vi.fn(async function* (text: string) {
+        const file = path.join(dir, `clip-${nonce()}.wav`)
+        const wav = Buffer.alloc(44 + 3200)
+        wav.write('RIFF', 0); wav.writeUInt32LE(36 + 3200, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22)
+        wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(3200, 40)
+        fs.writeFileSync(file, wav)
+        for (const _ of text.split('|')) yield file
+      }),
+      stream: vi.fn(async function* (text: string) {
+        if (text === 'broken') throw new Error('vendor down')
+        yield pcm(3001)
+        await new Promise((r) => setTimeout(r, 10))
+        yield pcm(3001, 1)
+      }),
+    }
+    const host = createDeviceHost({ agentsDir: dir, hubAddress: '127.0.0.1', speech } as any)
+    hosts.push(host)
+    g._deviceHost = host
+    const { data } = await svc.getAgentDeviceIdentity('a') as any
+    const device = identity()
+    const peer = { key: data.key, assignedAgent: data.address }
+    const got = { streams: [] as Buffer[][], plays: 0 }
+    const challenges = new Set<string>()
+    let connection: any
+    const adapter = async (method: string, body: any) => {
+      if (method === 'challenge') { const challenge = nonce(); challenges.add(challenge); return { status: 200, body: { challenge } } }
+      const cmd: any = openPacket(body, peer.key)
+      if (!challenges.delete(cmd.challenge)) return { status: 403, body: {} }
+      const answer = (f: any) => ({ status: 200, body: seal({ id: cmd.id, challenge: cmd.challenge, to: peer.key, ...f }, device.secret) })
+      if (cmd.type === 'discover') {
+        const caps = ['device.health', 'speaker.play', ...(stream ? ['speaker.stream'] : [])]
+        return answer({ type: 'register', version: 1, bootId: 'b', revision: 'r1', assignedAgent: peer.assignedAgent, capabilities: caps, capabilityDefinitions: Object.fromEntries(caps.filter((c) => c !== 'device.health').map((c) => [c, builtinCapabilities[c]])), streams: [], permissions: { speaker: true } })
+      }
+      if (cmd.capability === 'speaker.stream') {
+        const receiver = connection.playback(cmd.id)
+        const chunks: Buffer[] = []
+        got.streams.push(chunks)
+        if (early) { receiver.close(); return answer({ type: 'result', ok: true, value: { played: false } }) }
+        for await (const c of receiver) chunks.push(c)
+        return answer({ type: 'result', ok: true, value: { played: (await receiver.ended) === 'completed' } })
+      }
+      if (cmd.capability === 'speaker.play') { got.plays++; return answer({ type: 'result', ok: true, value: { played: true } }) }
+      return answer({ type: 'result', ok: true, value: { status: 'ok' } })
+    }
+    await svc.addAgentDevice('a', { key: device.key, endpoint: 'reverse', name: 'toy' })
+    connection = new DeviceConnection({ origin: data.hub, identity: device, getPeer: () => peer, retryMinMs: 10, retryMaxMs: 20, secure: true, adapter })
+    await connection.ready
+    await vi.waitFor(async () => expect(((await svc.refreshAgentDevice('a', device.key)) as any).data.device.verified).toBe(true))
+    await svc.jumpAgentDevice('a', device.key)
+    return { host, speech, got, key: device.key, connection }
+  }
+
+  it('streams each group while it is made, and logs when the first audio went', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const { host, speech, got, key, connection } = await board()
+    expect(await host.speak(agents.get('a'), key, 'Hello there.|How are you?', { engine: 'elevenlabs', voiceId: 'v' })).toEqual({ played: true, voice: 'agent' })
+    await vi.waitFor(() => expect(got.streams.length).toBe(2))
+    await vi.waitFor(() => expect(Buffer.concat(got.streams[1]).length).toBe(6002))
+    const expected = Buffer.concat([pcm(3001), pcm(3001, 1)]).subarray(0, 6002)
+    expect(Buffer.concat(got.streams[0]).equals(expected)).toBe(true)
+    expect(got.plays).toBe(0)
+    expect(speech.synthesize).not.toHaveBeenCalled()
+    expect((speech.stream.mock.calls[1] as any[])[2]).toEqual({ previous: 'Hello there.', next: undefined })
+    expect(log.mock.calls.flat().join('\n')).toMatch(/\[Devices\] Streamed speech to .+: first audio sent \d+ ms after asking/)
+    log.mockRestore()
+    await connection.stop()
+  })
+
+  it('a device without speaker.stream gets whole clips', async () => {
+    const { host, speech, got, key, connection } = await board({ stream: false })
+    expect(await host.speak(agents.get('a'), key, 'Hello there.', { engine: 'elevenlabs', voiceId: 'v' })).toEqual({ played: true, voice: 'agent' })
+    expect(got.plays).toBe(1)
+    expect(speech.stream).not.toHaveBeenCalled()
+    await connection.stop()
+  })
+
+  it('speech that cannot stream falls back to whole clips', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { host, got, key, connection } = await board()
+    expect(await host.speak(agents.get('a'), key, 'broken', { engine: 'elevenlabs', voiceId: 'v' })).toEqual({ played: true, voice: 'agent' })
+    expect(got.plays).toBe(1)
+    expect(err.mock.calls.flat().join('\n')).toMatch(/Streamed speech to .+ failed, sending whole clips: vendor down/)
+    err.mockRestore()
+    await connection.stop()
+  })
+
+  it('a person talking at the device stops the answer: played:false, and nothing more is made', async () => {
+    const { host, speech, got, key, connection } = await board({ early: true })
+    expect(await host.speak(agents.get('a'), key, 'Hello there.|How are you?', { engine: 'elevenlabs', voiceId: 'v' })).toEqual({ played: false, voice: 'agent' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(got.streams.length).toBe(1)
+    expect(speech.stream).toHaveBeenCalledTimes(1)
+    await connection.stop()
   })
 })
 

@@ -77,3 +77,25 @@ describe('speech for a device at 16 kHz', () => {
     expect(atRate(junk, 16000)).toBe(junk)
   })
 })
+
+describe('louder speech that arrives in pieces (ADP S014)', () => {
+  it('gives louder() of the whole clip, sample for sample, however it is cut', async () => {
+    const { louder, louderStream } = await import('@/lib/speech-loudness.mjs')
+    const n = 16000
+    const pcm = Buffer.alloc(n * 2)
+    let seed = 7
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31)
+    for (let i = 0; i < n; i++) pcm.writeInt16LE(Math.round(9000 * Math.sin(i / 7) * Math.sin(i / 900) + (rand() - 0.5) * 3000), i * 2)
+    const h = Buffer.alloc(44)
+    h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22)
+    h.writeUInt32LE(16000, 24); h.writeUInt32LE(32000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40)
+    const whole = louder(Buffer.concat([h, pcm])).subarray(44)
+    for (const cut of [1, 3, 997, 4096]) {
+      const stream = louderStream(16000)
+      const parts: Buffer[] = []
+      for (let at = 0; at < pcm.length; at += cut) parts.push(stream.push(pcm.subarray(at, at + cut)))
+      parts.push(stream.end())
+      expect(Buffer.concat(parts).equals(whole), `cut ${cut}`).toBe(true)
+    }
+  })
+})

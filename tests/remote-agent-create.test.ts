@@ -10,6 +10,7 @@ import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { remoteTokenNames } from '@/lib/remote-agent-client'
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'aim-remote-'))
 const { store, tmux } = vi.hoisted(() => ({
@@ -686,5 +687,100 @@ describe('F158: deregister takes a remote agent out of service before its machin
     expect(local.status, JSON.stringify(local.data)).toBe(201)
     expect(core.deregisterRemoteAgent((local.data as any).agent.id).status).toBe(400)
     expect(core.deregisterRemoteAgent('no-such-agent').status).toBe(404)
+  })
+})
+
+describe('a caller-given id (F161): a restore keeps the agent id, and never takes another agent\'s', () => {
+  const gid = () => crypto.randomUUID()
+  const create = (name: string, id: unknown, ampPublicKey = keyPem()) => core.createRemoteAgent({ ...remoteBody(name, { ampPublicKey }), id })
+  const error = (r: { data?: unknown }) => (r.data as any).error
+
+  it('takes a UUID, and the vault entries and the record use it', async () => {
+    const id = gid()
+    const r = await create('given-ok', id.toUpperCase())
+    expect(r.status, JSON.stringify(r.data)).toBe(201)
+    expect((r.data as any).agent.id).toBe(id)
+    expect(reg.getAgent(id)!.deployment.cloud!.tokenSecret).toBe(remoteTokenNames(id).tokenSecret)
+  })
+
+  it('refuses an id that is not a UUID, and writes nothing', async () => {
+    const before = store.size
+    for (const id of ['../x', 'not-a-uuid', 42, null, '']) {
+      const r = await create('given-bad', id)
+      expect(r.status).toBe(400)
+      expect((r.data as any).field).toBe('id')
+    }
+    expect(reg.getAgentByName('given-bad')).toBeNull()
+    expect(store.size).toBe(before)
+  })
+
+  it('refuses an id this host has, deleted or not', async () => {
+    const live = await makeRemote('given-live')
+    const r = await create('given-clash', live.agent.id)
+    expect(r.status).toBe(409)
+    expect(error(r)).toBe('already_exists')
+    const gone = await makeRemote('given-soft')
+    reg.deleteAgent(gone.agent.id)
+    expect((await create('given-clash', gone.agent.id)).status).toBe(409)
+    expect(reg.getAgentByName('given-clash')).toBeNull()
+  })
+
+  it('refuses an id the directory has live on another computer, not a tombstone there', async () => {
+    const { loadDirectory, writeLocal } = await import('@/lib/mesh-directory')
+    const id = gid()
+    writeLocal(loadDirectory(), 'agent', id, { name: 'elsewhere', home: 'far-host', deleted: false }, 'far-host')
+    const r = await create('given-far', id)
+    expect(r.status).toBe(409)
+    expect((r.data as any).message).toMatch(/far-host/)
+    writeLocal(loadDirectory(), 'agent', id, { deleted: true }, 'far-host')
+    expect((await create('given-far', id)).status).toBe(201)
+  })
+
+  it('refuses an id whose kept key is another one, and takes it with the same key (a restore)', async () => {
+    const { getKeysDir } = await import('@/lib/amp-keys')
+    const id = gid()
+    const key = keyPem()
+    fs.mkdirSync(getKeysDir(id), { recursive: true })
+    fs.writeFileSync(path.join(getKeysDir(id), 'public.pem'), key)
+    const r = await create('given-key', id)
+    expect(r.status).toBe(409)
+    expect(error(r)).toBe('key_conflict')
+    expect((await create('given-key', id, key)).status).toBe(201)
+  })
+
+  it('also compares the AMP folder key, and refuses a key file it cannot read', async () => {
+    const id = gid()
+    const key = keyPem()
+    const dir = path.join(home, '.agent-messaging', 'agents', id, 'keys')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'public.pem'), keyPem())
+    expect(error(await create('given-ampkey', id, key))).toBe('key_conflict')
+    fs.rmSync(path.join(dir, 'public.pem'))
+    fs.mkdirSync(path.join(dir, 'public.pem')) // there, but not a readable file
+    expect(error(await create('given-ampkey', id, key))).toBe('key_conflict')
+    fs.rmdirSync(path.join(dir, 'public.pem'))
+    fs.writeFileSync(path.join(dir, 'public.pem'), key)
+    expect((await create('given-ampkey', id, key)).status).toBe(201)
+  })
+
+  it('a purged agent comes back under its id and key; its old AMP key no longer works', async () => {
+    const { validateApiKey } = await import('@/lib/amp-auth')
+    const id = gid()
+    const key = keyPem()
+    const first = await create('given-restore', id, key)
+    expect(first.status).toBe(201)
+    const oldApiKey = (first.data as any).remoteTokens.AMP_API_KEY
+    reg.deleteAgent(id, true)
+    const again = await create('given-restore', id, key)
+    expect(again.status, JSON.stringify(again.data)).toBe(201)
+    expect((again.data as any).agent.id).toBe(id)
+    expect((again.data as any).amp.address).toBe((first.data as any).amp.address)
+    expect(validateApiKey(oldApiKey)).toBeNull()
+    expect(validateApiKey((again.data as any).remoteTokens.AMP_API_KEY)).not.toBeNull()
+  })
+
+  it('without an id, a new UUID as before', async () => {
+    const d = await makeRemote('given-none')
+    expect(d.agent.id).toMatch(/^[0-9a-f-]{36}$/)
   })
 })

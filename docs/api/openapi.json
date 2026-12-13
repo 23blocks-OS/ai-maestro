@@ -883,7 +883,7 @@
          },
          "id": {
           "type": "string",
-          "description": "Your own UUID; made when missing"
+          "description": "Your own UUID; made when missing. For a remote agent it keeps the id of a restored agent (F161): 409 when this host has the id (a deleted agent too, until purged), when the directory has it live on another computer, or when this host kept another public key for it"
          },
          "label": {
           "type": "string"
@@ -1394,6 +1394,9 @@
      },
      "403": {
       "description": "The host's policy does not allow it"
+     },
+     "409": {
+      "description": "The name is taken on another computer, or a remote agent's id cannot be used: already_exists (used here or live elsewhere) or key_conflict (another key)"
      },
      "500": {
       "description": "A remote agent could not be registered or its tokens could not be stored"

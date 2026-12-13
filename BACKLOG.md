@@ -173,6 +173,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F158** — [Remote agents follow the load balancer model: registered, healthy, draining](./backlog/F158-remote-agent-target-states.md) — `Done`
 - **F159** — [A remote wake starts the program with the agent's settings and identity](./backlog/F159-remote-wake-launch-settings.md) — `In Progress`
 - **F160** — [The chat of a remote agent reads its machine](./backlog/F160-remote-agent-chat.md) — `Todo`
+- **F161** — [A remote agent can be created with its own id (a restore keeps it)](./backlog/F161-remote-agent-given-id.md) — `In Progress`
 
 ## Bugs
 

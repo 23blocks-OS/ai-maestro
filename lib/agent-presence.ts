@@ -174,6 +174,8 @@ export interface SessionActivityInfo {
   notificationType?: string
   /** Why the agent needs you when no hook says so: "startup blocked: ..." or stopped after repeated crashes */
   blocked?: string
+  /** Stuck for too long (F013, lib/stall-alarm.ts): since is ISO */
+  stall?: { kind: 'needs-you' | 'working'; since: string }
 }
 
 export type SessionActivityMap = Record<string, SessionActivityInfo>
@@ -206,6 +208,12 @@ export function presenceFromActivity(activity: SessionActivityMap, agent: Presen
   const online = listed ? isRunning(agent) : true
   const info = lookupActivity(activity, agent.name || agent.alias || agent.session?.tmuxSessionName, agent.id, agent.hostId)
   return presenceFrom({ online, activity: info?.status, hookStatus: info?.hookStatus, notificationType: info?.notificationType })
+}
+
+/** The stall alarm on an agent (F013), from the same feed; its own host decided it */
+export function stallFromActivity(activity: SessionActivityMap, agent: PresenceSubject): SessionActivityInfo['stall'] {
+  if (agent.hostUnreachable) return undefined
+  return lookupActivity(activity, agent.name || agent.alias || agent.session?.tmuxSessionName, agent.id, agent.hostId)?.stall
 }
 
 /** Why an agent needs you when no hook says so (a blocked startup, a crash loop), from the same feed */

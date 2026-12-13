@@ -205,7 +205,7 @@ export default function AgentList({
   })
 
   // Session activity tracking (for waiting/active/idle status)
-  const { getSessionActivity, presenceOf, blockedOf, snapshotOf } = useSessionActivity()
+  const { getSessionActivity, presenceOf, blockedOf, stallOf, snapshotOf } = useSessionActivity()
 
   // State for accordion panels - load from localStorage
   const [expandedLevel1, setExpandedLevel1] = useState<Set<string>>(() => {
@@ -1434,6 +1434,18 @@ export default function AgentList({
                                                   {blockedOf(agent)}
                                                 </div>
                                               )}
+
+                                              {/* Stuck for too long (F013): its host told a person */}
+                                              {(() => {
+                                                const stall = stallOf(agent)
+                                                if (!stall) return null
+                                                const n = Math.max(1, Math.floor((Date.now() - Date.parse(stall.since)) / 60_000))
+                                                return (
+                                                  <div className="mt-0.5 text-[10px] text-red-400 truncate">
+                                                    {stall.kind === 'needs-you' ? t('Waiting for you for {n} min', { n }) : t('No progress for {n} min', { n })}
+                                                  </div>
+                                                )
+                                              })()}
 
                                               {/* Second row: Agent name (when label is shown) */}
                                               {((agent.label && agent.name) || agentRoleLine(agent.tags)) && (

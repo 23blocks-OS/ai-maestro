@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useSyncExternalStore } from 'react'
-import { lookupActivity as lookup, presenceFromActivity, blockedFromActivity, type SessionActivityInfo, type SessionActivityMap, type PresenceSubject } from '@/lib/agent-presence'
+import { lookupActivity as lookup, presenceFromActivity, blockedFromActivity, stallFromActivity, type SessionActivityInfo, type SessionActivityMap, type PresenceSubject } from '@/lib/agent-presence'
 import type { StatusSnapshot } from '@/lib/transcript-snapshot'
 
 export type { SessionActivityStatus, SessionActivityInfo, SessionActivityMap, PresenceSubject } from '@/lib/agent-presence'
@@ -218,6 +218,9 @@ export function useSessionActivity() {
   /** Why it needs you, when no hook says so */
   const blockedOf = useCallback((agent: PresenceSubject) => blockedFromActivity(activity, agent), [activity])
 
+  /** Stuck for too long (F013): its own host's stall alarm */
+  const stallOf = useCallback((agent: PresenceSubject) => stallFromActivity(activity, agent), [activity])
+
   /** An agent's status snapshot (model, context, /compact hint, cost, mode...), the same everywhere */
   const snapshotOf = useCallback(
     (agent: { id?: string; name?: string; alias?: string; session?: { tmuxSessionName?: string } | null }) => snapshotFromMap(snapshots, agent),
@@ -236,6 +239,7 @@ export function useSessionActivity() {
     isSessionActive,
     presenceOf,
     blockedOf,
+    stallOf,
     reconnect: connect,
   }
 }

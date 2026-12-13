@@ -151,6 +151,31 @@ export async function pushNeedsYou(agentId?: string, sessionName?: string): Prom
   }))
 }
 
+/**
+ * An agent is stuck (F013, lib/stall-alarm.ts): it waited for a person, or showed no progress, for `minutes`. The
+ * stall alarm decides when to send (once, then with a backoff); this only sends, on the needs_you channel.
+ */
+export async function pushStall(agentId: string, kind: 'needs-you' | 'working', minutes: number): Promise<void> {
+  const agent = getAgent(agentId)
+  if (!agent) return
+  const targets = loadDevices().filter(d => d.pushToken && d.pushTypes?.includes('needs_you'))
+  if (!targets.length) return
+  const name = agentHeading(agent) || agent.name
+  const hostId = getSelfHostId()
+  await deliver(targets, (to, t) => ({
+    to,
+    title: kind === 'needs-you'
+      ? t('{name} has waited for you for {n} min', { name: name || t('An agent'), n: minutes })
+      : t('{name} has shown no progress for {n} min', { name: name || t('An agent'), n: minutes }),
+    body: kind === 'needs-you' ? t('Open AI Maestro to respond.') : t('Open AI Maestro to check on it.'),
+    data: { type: 'needs_you', agentId: agent.id, hostId },
+    channelId: 'needs_you',
+    priority: 'high',
+    sound: 'default',
+    interruptionLevel: 'time-sensitive',
+  }))
+}
+
 // shortcut: in memory, so a server restart can repeat one alert per account and window; persist it if that annoys
 const usageAlerted = new Map<string, number>()
 

@@ -4,9 +4,9 @@ import type { Identity, Packet } from "./index.mjs";
 /** S012: why a streamed talk ended. completed and stopped are heard; revoked and hardware_unavailable are discarded */
 export type TalkEnd = "completed" | "stopped" | "revoked" | "hardware_unavailable";
 /**
- * S012: one talk as it streams from a device. Iterate it for 16 kHz mono s16le PCM frames (Buffers, 2 to 3,200
- * bytes) as they arrive; each iteration starts from the first frame, so a host can feed a streaming speech to text
- * and still read the clip. Iteration ends at the device's end ("completed" or "stopped"). A talk that is revoked or
+ * S012: one talk as it streams from a device. Iterate it for 16 kHz mono s16le PCM as it arrives (Buffer slices of
+ * one or more frames, views of one buffer for the whole talk); each iteration starts from the beginning, so a host
+ * can feed a streaming speech to text and still read the clip. Iteration ends at the device's end ("completed" or "stopped"). A talk that is revoked or
  * breaks (dropped connection, broken rule, failed microphone) aborts `signal`, makes iteration throw and rejects
  * `ended`; its error has `reason` ("revoked", "hardware_unavailable" or "disconnected"). Never deliver its text.
  */

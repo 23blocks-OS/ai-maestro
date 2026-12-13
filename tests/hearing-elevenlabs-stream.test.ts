@@ -70,6 +70,23 @@ describe('ElevenLabs realtime hearing (S012)', () => {
     expect(Object.fromEntries(q)).toEqual({ model_id: 'scribe_v2_realtime', audio_format: 'pcm_16000', commit_strategy: 'manual', language_code: 'es' })
   })
 
+  it('a read that holds several frames goes on whole and in order; a long one in pieces of at most 1 s', async () => {
+    const vendor = await fakeVendor((m, send) => { if (m.commit) send({ message_type: 'committed_transcript', text: 'ok' }) })
+    const t = fakeTalk()
+    // The SDK yields everything since the last read as one slice: here three 100 ms frames, then 2.5 s at once
+    const several = Buffer.concat([Buffer.alloc(3200, 1), Buffer.alloc(3200, 2), Buffer.alloc(3200, 3)])
+    const long = Buffer.alloc(80000)
+    for (let i = 0; i < long.length; i++) long[i] = i % 251
+    t.frame(several)
+    t.frame(long)
+    t.end()
+    expect(await transcribeStream(t.talk as any, { getKey, url: vendor.url })).toBe('ok')
+    const sent = vendor.got.map(m => Buffer.from(m.audio_base_64, 'base64'))
+    expect(sent.map(b => b.length)).toEqual([9600, 32000, 32000, 16000])
+    expect(vendor.got.map(m => m.commit)).toEqual([false, false, false, true])
+    expect(Buffer.concat(sent).equals(Buffer.concat([several, long]))).toBe(true)
+  })
+
   it('throws with no key, before connecting', async () => {
     const vendor = await fakeVendor()
     await expect(transcribeStream(fakeTalk().talk as any, { getKey: async () => null, url: vendor.url })).rejects.toThrow(/ELEVENLABS_API_KEY/)

@@ -90,6 +90,8 @@ export class Controller {
     args?: Record<string, unknown>,
     options?: { signal?: AbortSignal },
   ): Promise<unknown>;
+  /** S012: turns streamed talk on or off for the device's current connection. `invoke` refuses `audio.stream`. */
+  setTalkStream(address: string, key: string, enabled: boolean): Promise<unknown>;
   media(
     address: string,
     key: string,
@@ -117,10 +119,11 @@ export class Controller {
     ) => Promise<string | TranscribeResult> | string | TranscribeResult;
     /**
      * S012: hear a talk while the person speaks. With it, the controller turns `audio.stream` on for each device that
-     * offers it over /v1/secure. Feed `for await (const frame of talk)` to a streaming speech to text and return the
-     * final text at its end of turn; call `talk.stop()` to stop the device early. If it throws, the controller sends
-     * `(await talk.ended).wav` to `transcribe` and turns streaming off for that connection. A talk whose
-     * `signal` aborted gives no text.
+     * offers it over /v1/secure. Feed `for await (const pcm of talk)` to a streaming speech to text and return the
+     * final text at its end of turn. The text is delivered once the device ends the talk as completed or stopped
+     * (a revoked or broken talk gives none), so call `talk.stop()` at the end of turn to deliver it at once. If it
+     * throws, the controller sends `(await talk.ended).wav` to `transcribe` and turns streaming off for that
+     * connection.
      */
     transcribeStream?: (
       talk: Talk,

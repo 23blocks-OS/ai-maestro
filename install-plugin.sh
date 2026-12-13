@@ -619,6 +619,13 @@ if [ "$INSTALL_SCRIPTS" = true ]; then
         fi
     done
 
+    # amp-helper.sh looks for the end-to-end encryption core next to itself
+    if [ -f "$PLUGIN_DIR/scripts/amp-e2e.mjs" ]; then
+        tmp=~/.local/bin/.amp-e2e.mjs.$$
+        cp "$PLUGIN_DIR/scripts/amp-e2e.mjs" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" ~/.local/bin/amp-e2e.mjs
+        print_success "Installed: amp-e2e.mjs"
+    fi
+
     echo ""
     print_success "Installed $SCRIPT_COUNT AMP scripts (with symlinks)"
 

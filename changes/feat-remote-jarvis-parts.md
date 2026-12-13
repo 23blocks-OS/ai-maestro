@@ -1,0 +1,2 @@
+### Added
+- **A Jarvis agent can run in its own machine with only the agent server (F162)** — the agent server forwards the agent's own calls (devices, memory, tasks, board, canvas) to its AI Maestro host, so its skills work there; it loads the Jarvis module's cerebellum beside the agent's session through the same module contract, and the host hands device input and call turns to it. The host's access gate accepts an agent's own bearer on that agent's routes only. Spec: docs/design/remote-jarvis-agents.md.

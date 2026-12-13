@@ -78,6 +78,30 @@ describe('mesh directory (F089)', () => {
   })
 })
 
+describe('stale directory entries (B063 rules 2-6)', () => {
+  const lola = { type: 'agent' as const, id: 'l1', values: { name: 'lola' } }
+  const crm = { type: 'agent' as const, id: 'c1', values: { name: 'crm' } }
+
+  it('rule 2: a host whose id changed tombstones what it no longer holds under the old id, and rewrites what it holds', () => {
+    const host: Directory = {}, peer: Directory = {}
+    syncLocal(host, [lola, crm], 'a', T)                              // the host was called "a"
+    exchange(host, peer)
+    // now it is "b", with "a" kept as an alias, and it holds only lola
+    const isMine = (h: string) => h === 'a' || h === 'b'
+    syncLocal(host, [lola], 'b', T + 10, isMine)
+    expect(v(host, 'agent', 'l1')).toMatchObject({ home: 'b', deleted: false })
+    expect(v(host, 'agent', 'c1')).toMatchObject({ home: 'a', deleted: true })
+    exchange(host, peer, T + 20)
+    expect(v(peer, 'agent', 'c1').deleted).toBe(true)
+    expect(v(peer, 'agent', 'l1')).toMatchObject({ home: 'b', deleted: false })
+    // without the alias list (an older version), the old-id entry stays live
+    const old: Directory = {}
+    syncLocal(old, [lola, crm], 'a', T)
+    syncLocal(old, [lola], 'b', T + 10)
+    expect(v(old, 'agent', 'c1').deleted).toBe(false)
+  })
+})
+
 import http from 'http'
 import { afterEach } from 'vitest'
 import { createMesh } from '@/lib/mesh-sync.mjs'

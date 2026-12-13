@@ -23,7 +23,8 @@ export function ownEntities(): OwnEntity[] {
 /** The directory feed's list: this host's whole directory, after writing what it holds */
 export function publishDirectory(selfId: string): Record<string, DirEntry> {
   const dir = loadDirectory()
-  if (syncLocal(dir, ownEntities(), selfId)) saveDirectory(dir)
+  // isSelf: an entry under an old id of this host is this host's too (B063 rule 2)
+  if (syncLocal(dir, ownEntities(), selfId, Date.now(), isSelf)) saveDirectory(dir)
   // A copy: the mesh keeps the last list it published to diff the next one against
   return structuredClone(dir)
 }

@@ -127,7 +127,7 @@ heartbeat came back), it stops.
 | Result | Action | Log |
 |---|---|---|
 | `202` | Done. Start the agent cooldown. | `info` |
-| `429` | Retry after `Retry-After` if present (capped at 10 min), else the backoff below. | `warn` |
+| `429` | Retry after `Retry-After` if present (capped at 10 min), else after 60 s (the platform's limit is a sliding minute and its wake route sends no `Retry-After` yet). | `warn` |
 | `503` | Retry with the backoff below. | `warn` |
 | Network error, timeout, other `5xx` | Retry with the backoff below. | `warn` |
 | `403` | Stop. No retry for any agent until the token changes (server restart) or 1 hour passes, so a revoked token does not make a call per message. | `error` |
@@ -223,7 +223,7 @@ timers for the backoff. A temp `HOME` for the config file; the vault through the
 6. A burst of 10 different messages for one sleeping agent: one request. After the cooldown, a new message: one
    more request.
 7. The same message id twice: one request (`handOverDue`).
-8. 429 then 202: two requests, the second after `Retry-After` (or 30 s without it). 503 three times then 202.
+8. 429 then 202: two requests, the second after `Retry-After` (or 60 s without it). 503 three times then 202.
    Network error then 202. Retries stop when the heartbeat comes back between attempts.
 9. 403: no retry, no request for another agent within the hour, Doctor `fail`. 404: no retry for that agent,
    another agent still called.
@@ -247,19 +247,25 @@ Existing suites that must still pass: `tests/remote-agent-delivery.test.ts`, `te
    `[RemoteWake]` line and the Doctor check, see the heartbeat come back and the message pulled.
 5. Rollback: delete the config file (or the vault entry) and restart.
 
+## Answered by the platform (2026-12-13)
+
+- **Live agent, hibernated program: the rule.** The platform's wake starts the agent's VM only; when the VM already runs
+  it answers "already up" and does not touch the program. So: when the remote agent is live (fresh heartbeat), AI
+  Maestro uses its own `wakeAgent` through the agent server (F073 behaviour); the hook is called only when the agent is
+  not live (no fresh heartbeat).
+- **One runtime per host.** One AI Maestro belongs to exactly one runtime, so the runtime id and the token stay per
+  host, in the settings file and the vault, as specified.
+- **429.** The wake route sends no `Retry-After` today; treat a 429 as "wait 60 s" (sliding minute, 10 calls per
+  company). Read `Retry-After` when the platform adds it.
+- **Token.** The token is the runtime's reporter token the host already holds; the platform's provisioning fills
+  `AIM_REMOTE_WAKE_TOKEN` from it, so there is one secret.
+
 ## Open questions for Juan
 
-1. **Hibernated program, running VM.** A remote agent that AI Maestro hibernated keeps its VM up (fresh heartbeat,
-   `cloud.status: 'stopped'`). Should the hook still be called (if the platform's wake also starts the program), or
-   should AI Maestro use its own `wakeAgent` HTTP path in that case, since the VM answers? Proposed: hook only when
-   the heartbeat is stale; `wakeAgent` when the heartbeat is fresh and the status is `stopped`.
-2. **One runtime per host?** The config holds one runtime id and one token per host. If a host can hold remote
-   agents of more than one runtime, the runtime id has to be per agent (a field in `deployment.cloud`), with one
-   token per runtime in the vault.
-3. **Cooldown length.** 3 minutes per agent is proposed. Shorter means faster recovery when a VM fails to resume;
+1. **Cooldown length.** 3 minutes per agent is proposed. Shorter means faster recovery when a VM fails to resume;
    longer means fewer calls.
-4. **Token rotation without a restart.** Reload the vault value on a 403 before giving up, or accept a restart?
-5. **Host-wide limiter.** Rely on the platform's 429, or keep AI Maestro under 10 calls a minute itself?
-6. **Messages already queued.** A message queued before the hook was configured, or after its hand-off gave up,
+2. **Token rotation without a restart.** Reload the vault value on a 403 before giving up, or accept a restart?
+3. **Host-wide limiter.** Rely on the platform's 429, or keep AI Maestro under 10 calls a minute itself?
+4. **Messages already queued.** A message queued before the hook was configured, or after its hand-off gave up,
    gets no new call until another message arrives. Accept that (no schedule), or let the 5-minute inbox poll also
    ask for remote agents with a non-empty relay queue?

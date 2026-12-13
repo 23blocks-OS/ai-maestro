@@ -3,6 +3,27 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.124] - 2026-12-13
+
+### Added
+- **Move many agents at once** — `scripts/batch-move-agents.mjs` reads a plan (agent, target host per line), checks
+  all of it first (agents here, targets known and reachable, no duplicates, no name collisions), prints a dry run,
+  and with `--apply` moves the agents one at a time through the normal Transfer (move). Running agents are skipped
+  unless `--hibernate-first`; it stops at the first failure unless `--continue-on-error`; results go to a JSON-lines
+  file so a re-run skips agents already moved. See docs/FEATURE-EXPORT.md, "Moving many agents".
+- **"Restart now" on the agent profile** — when the agent's MCP servers changed and wait for a restart (automatic for
+  Claude Code, by hand for other programs), the profile shows the notice with a Restart now button and an inline
+  confirm. `POST /api/agents/[id]/restart` (also on headless, proxied to the agent's host) stops the program and
+  starts it again in the same conversation, and refuses with the reason, stopping nothing, while a question,
+  permission menu or approval is open, a turn is running or there is unsent text.
+
+### Fixed
+- **Codex agents start a new conversation after a restart** — a restart (MCP, crash, credential fallback), local or
+  remote, now starts Codex with `codex resume --last` (its folder's last conversation, a new one when there is none).
+  The wake dialog offers "Continue the last session" for Codex too.
+- **Stale mesh directory entries can be cleared (B063 rules 2–6)** — a computer whose id changed now tombstones the entries under its old ids that it no longer holds. A move writes the target as the agent's home at move time, so the moved agent is no longer marked deleted for one poll. For a computer that left the mesh, the Doctor's `address-rules` item has the fix **Forget its entries**: it marks every live entry of that computer deleted, and the tombstones reach every computer. If that computer comes back and still holds an agent, the agent returns within one poll. No computer clears another computer's entries on its own.
+- **Flaky register-takeover test** — `tests/services/amp-register-takeover.test.ts` made each proof timestamp as `now - counter`. When the clock moved to the next second between two proofs, both proofs got the same timestamp. Ed25519 signatures are deterministic, so the second proof was byte-identical to the first, and the replay check refused it (401). The test now counts down from one clock reading taken at load time. Production code is unchanged.
+
 ## [0.107.123] - 2026-12-13
 
 ### Added

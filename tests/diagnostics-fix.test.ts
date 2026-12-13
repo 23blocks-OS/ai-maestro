@@ -161,8 +161,8 @@ describe('forget-host-entries (B063 rule 4)', () => {
     expect(fs.existsSync(path.join(home, '.aimaestro'))).toBe(false)
   })
 
-  it('refuses a key that is not a stale home', async () => {
-    expect((await runDiagnosticFix(fix('old'))).status).toBe(400)
+  it('refuses a key that is not a stale home, an empty host id, and the no-home placeholder', async () => {
+    for (const k of ['old', 'stale-home:', 'stale-home:?']) expect((await runDiagnosticFix(fix(k))).status).toBe(400)
     expect(deleted('l1')).toBe(false)
   })
 })

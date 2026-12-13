@@ -4,7 +4,7 @@
  */
 import { loadAgents } from '@/lib/agent-registry'
 import { agentAddresses } from '@/lib/agent-addresses'
-import { getOrganization, isSelf } from '@/lib/hosts-config'
+import { getHostById, getOrganization, isSelf } from '@/lib/hosts-config'
 import { personAddress } from '@/lib/person-address'
 import { listPeople } from '@/services/people-service'
 import { loadDirectory, saveDirectory, syncLocal, mergeEntry, type DirEntry, type OwnEntity } from '@/lib/mesh-directory'
@@ -20,11 +20,17 @@ export function ownEntities(): OwnEntity[] {
   return [...agents, ...people]
 }
 
+/**
+ * Homes that are this host, for syncLocal (B063 rule 2): its id, and an old id of it (an alias after a hostname drift).
+ * An id hosts.json lists as another host is never this host, even when isSelf says yes (an IP or URL fallback that
+ * matches a peer's stale alias): tombstoning a live peer's entries would hide its agents on every computer.
+ */
+export const isMyHome = (selfId: string) => (h: string) => h.toLowerCase() === selfId.toLowerCase() || (isSelf(h) && !getHostById(h))
+
 /** The directory feed's list: this host's whole directory, after writing what it holds */
 export function publishDirectory(selfId: string): Record<string, DirEntry> {
   const dir = loadDirectory()
-  // isSelf: an entry under an old id of this host is this host's too (B063 rule 2)
-  if (syncLocal(dir, ownEntities(), selfId, Date.now(), isSelf)) saveDirectory(dir)
+  if (syncLocal(dir, ownEntities(), selfId, Date.now(), isMyHome(selfId))) saveDirectory(dir)
   // A copy: the mesh keeps the last list it published to diff the next one against
   return structuredClone(dir)
 }

@@ -617,7 +617,7 @@ async function deleteGhost(agentId: string): Promise<ServiceResult<{ ok: true; m
 /** B063 rule 4: tombstone every live directory entry of a computer that left; checked again first, as every fix is */
 function forgetHostEntries(key: string): ServiceResult<{ ok: true; message: string }> {
   const home = key.startsWith('stale-home:') ? key.slice('stale-home:'.length) : ''
-  if (!home) return invalidRequest('key must be stale-home:<host id>')
+  if (!home || home === '?') return invalidRequest('key must be stale-home:<host id>')
   if (knownHome(home)) return runtimeConflict(`${home} is this computer or one of its hosts. Nothing was forgotten.`)
   const dir = loadDirectory()
   const n = forgetHome(dir, home, getSelfHostId())

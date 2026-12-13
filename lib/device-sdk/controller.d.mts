@@ -1,6 +1,6 @@
 import type { Identity, DeviceEndpoint } from "./index.mjs";
-import type { ReverseHub, Talk } from "./reverse.mjs";
-export type { Talk } from "./reverse.mjs";
+import type { ReverseHub, Talk, TalkOpener } from "./reverse.mjs";
+export type { Talk, TalkOpener } from "./reverse.mjs";
 /** S012: "audio/pcm;format=s16le;rate=16000;channels=1", the one streamed talk format */
 export const TALK_FORMAT: string;
 export interface DeviceRecord {
@@ -34,7 +34,9 @@ export interface ControllerEvent {
   agent: string;
   deviceKey: string;
   text?: string;
-  source?: "device";
+  source?: "device" | "voice";
+  /** S013, on voice input: what started the talk, the device's claim; absent means "follow_up" */
+  openedBy?: TalkOpener;
 }
 export interface ControllerSnapshot {
   version: 1;
@@ -115,7 +117,7 @@ export class Controller {
      */
     transcribe?: (
       audio: Buffer,
-      context: { agent: string; device: string },
+      context: { agent: string; device: string; openedBy?: TalkOpener },
     ) => Promise<string | TranscribeResult> | string | TranscribeResult;
     /**
      * S012: hear a talk while the person speaks. With it, the controller turns `audio.stream` on for each device that
@@ -127,7 +129,7 @@ export class Controller {
      */
     transcribeStream?: (
       talk: Talk,
-      context: { agent: string; device: string },
+      context: { agent: string; device: string; openedBy?: TalkOpener },
     ) => Promise<string | TranscribeResult> | string | TranscribeResult;
   }): ReverseHub;
   poll(): Promise<void>;

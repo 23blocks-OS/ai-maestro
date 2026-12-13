@@ -3,6 +3,9 @@ import { Server } from "node:http";
 import type { Identity, Packet } from "./index.mjs";
 /** S012: why a streamed talk ended. completed and stopped are heard; revoked and hardware_unavailable are discarded */
 export type TalkEnd = "completed" | "stopped" | "revoked" | "hardware_unavailable";
+/** S013: what started a talk, the device's claim (not proof). Missing means "follow_up" */
+export type TalkOpener = "wake_phrase" | "talk_button" | "follow_up";
+export const TALK_OPENERS: readonly TalkOpener[];
 /**
  * S012: one talk as it streams from a device. Iterate it for 16 kHz mono s16le PCM as it arrives (Buffer slices of
  * one or more frames, views of one buffer for the whole talk); each iteration starts from the beginning, so a host
@@ -15,6 +18,8 @@ export class Talk implements AsyncIterable<Buffer> {
   readonly format: string;
   /** The device's public key */
   readonly device: string;
+  /** S013: what started the talk, when the device said; absent means "follow_up" */
+  readonly openedBy?: TalkOpener;
   readonly signal: AbortSignal;
   /** The whole talk at its end: the PCM and the same as a WAV, for batch speech to text or a voice match */
   readonly ended: Promise<{ reason: "completed" | "stopped"; pcm: Buffer; wav: Buffer }>;
@@ -50,7 +55,7 @@ export class ReverseHub extends EventEmitter {
       text: string,
       from: { via?: string },
     ) => void | Promise<void>;
-    onAudio?: (key: string, wav: Buffer) => void | Promise<void>;
+    onAudio?: (key: string, wav: Buffer, from: { openedBy?: TalkOpener }) => void | Promise<void>;
     /** S012: a streamed talk, called at its audio.start; the hub emits "talk" too, and "talkFailed" when this throws */
     onTalk?: (key: string, talk: Talk) => void | Promise<void>;
     onProposal?: (
@@ -88,13 +93,13 @@ export class DeviceConnection extends EventEmitter {
   /** `via`: the voice assistant that relayed the words, such as "siri" */
   input(text: string, options?: { via?: string }): Promise<void>;
   /** What a person said, as one WAV `audio` event */
-  audio(wav: Uint8Array): Promise<void>;
+  audio(wav: Uint8Array, options?: { openedBy?: TalkOpener }): Promise<void>;
   /** S012: the talk format the controller turned on for this connection, or null */
   readonly talkFormat: string | null;
   /** S012: the device app calls this when it answers audio.stream (null when turned off). /v1/secure only. */
   setTalkFormat(format: string | null): void;
   /** S012: opens a streamed talk (signed audio.start). Throws when streaming is off, a talk is open, or no event can go now. */
-  talk(): TalkSender;
+  talk(options?: { openedBy?: TalkOpener }): TalkSender;
   finishProposal(receipt: Record<string, unknown>): Promise<void>;
   stop(): Promise<void>;
 }

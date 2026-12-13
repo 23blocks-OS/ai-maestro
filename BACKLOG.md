@@ -174,6 +174,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F159** — [A remote wake starts the program with the agent's settings and identity](./backlog/F159-remote-wake-launch-settings.md) — `In Progress`
 - **F160** — [The chat of a remote agent reads its machine](./backlog/F160-remote-agent-chat.md) — `Todo`
 - **F161** — [A remote agent can be created with its own id (a restore keeps it)](./backlog/F161-remote-agent-given-id.md) — `In Progress`
+- **F167** — [The host checks signatures on a remote agent's inbox itself](./backlog/F167-host-verifies-remote-inbox-signatures.md) — `Pending`
 
 ## Bugs
 

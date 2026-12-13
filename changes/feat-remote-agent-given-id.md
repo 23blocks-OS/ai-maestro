@@ -1,2 +1,0 @@
-### Added
-- **A restored remote agent keeps its id** — creating a remote agent now takes an optional `id` (a UUID), so a platform that restores an agent from a backup with its old key pair gets the same agent back. It is refused (409) when this host has the id (a deleted agent too, until purged), when another computer has the agent live, or when this host kept another key for it. AMP API keys left for that id are revoked. Without `id`, nothing changes (F161, docs/design/remote-agent-given-id.md).

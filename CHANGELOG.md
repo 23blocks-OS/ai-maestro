@@ -3,6 +3,22 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.125] - 2026-12-13
+
+### Added
+- **A phone push when an agent is stuck (F013)** — an agent left in Needs you for 15 minutes, or Working with no hook report or terminal output for 10 minutes, now pushes to the phones that take "needs you" pushes, and its sidebar card says "Waiting for you for N min" or "No progress for N min". One push, again after 1 hour and 4 hours, then quiet until the agent moves on; moving on clears it. Only the host the agent runs on alarms it, and other hosts show its alarm from the status feed. Set `AIM_STALL_NEEDS_YOU_MINUTES` and `AIM_STALL_WORKING_MINUTES` on a host to change the times (0 turns one off). Nothing is sent to the agent.
+- **A restored remote agent keeps its id** — creating a remote agent now takes an optional `id` (a UUID), so a platform that restores an agent from a backup with its old key pair gets the same agent back. It is refused (409) when this host has the id (a deleted agent too, until purged), when another computer has the agent live, or when this host kept another key for it. AMP API keys left for that id are revoked. Without `id`, nothing changes (F161, docs/design/remote-agent-given-id.md).
+
+### Fixed
+- **The test suite can no longer reach your own tmux server** — tests that delete an agent called the app's
+  `kill-session` on the default tmux server (a no-op only because the test session did not exist). Under vitest every
+  tmux call, from the app code or from a child process, now goes to a private server in its own folder; a spawn that
+  names the real socket throws. A canary test proves it.
+
+### Security
+- **An import no longer takes an unsealed key by default** — a package from before v1.3.0 carries the agent's private key in clear (`keys/private.pem`), and `POST /api/agents/import` installed it from any package, bypassing the sealed host-to-host transfer; a device key (`devices/identity.json`) was taken in clear the same way. Both are now refused (`unsealed_key_refused`) unless the person allows it for that one import (`allowUnsealedKey: true`, a checkbox with a warning in the Import dialog after the refusal); every allowed use is logged with the agent id and key fingerprint. A move now carries the device key inside the sealed box.
+- **An import never replaces a key this host knows** — the registry, AMP folder, provider record and known-keys ledger must hold the package's key or none, else `key_conflict` (409, nothing written, the message names the source); a revoked key is refused (`key_revoked`).
+
 ## [0.107.124] - 2026-12-13
 
 ### Added

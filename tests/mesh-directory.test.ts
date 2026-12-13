@@ -131,6 +131,30 @@ describe('stale directory entries (B063 rules 2-6)', () => {
     expect(forgetHome(here, 'old', 'here', T + 5)).toBe(0)
   })
 
+  it('rule 5: no host tombstones another host\'s entries on its own, known or not', () => {
+    const old: Directory = {}, here: Directory = {}
+    syncLocal(old, [lola], 'old', T)
+    exchange(old, here)
+    // "old" is not in here's hosts.json and never writes again: here's syncs leave the entry live, months later too
+    syncLocal(here, [], 'here', T + 10, (h) => h === 'here')
+    syncLocal(here, [], 'here', T + TOMBSTONE_MS + 10, (h) => h === 'here')
+    expect(v(here, 'agent', 'l1')).toMatchObject({ home: 'old', deleted: false })
+  })
+
+  it('rule 6: a forgotten host that comes back holding the agent wins it back within one poll', () => {
+    const old: Directory = {}, here: Directory = {}
+    syncLocal(old, [lola, crm], 'old', T)
+    exchange(old, here)
+    forgetHome(here, 'old', 'here', T + 10)
+    exchange(here, old, T + 20)                                          // old comes back and merges the tombstones
+    expect(v(old, 'agent', 'l1').deleted).toBe(true)
+    syncLocal(old, [lola], 'old', T + 30)                               // it still holds lola, not crm
+    expect(old[entryKey('agent', 'l1')].fields.deleted.v).toBeGreaterThan(here[entryKey('agent', 'l1')].fields.deleted.v)
+    exchange(old, here, T + 40)
+    expect(v(here, 'agent', 'l1')).toMatchObject({ home: 'old', deleted: false })
+    expect(v(here, 'agent', 'c1').deleted).toBe(true)
+  })
+
   it('an older computer (merge only, the old syncLocal) passes the tombstones on to a third', () => {
     const old: Directory = {}, here: Directory = {}, older: Directory = {}, third: Directory = {}
     syncLocal(old, [lola], 'old', T)

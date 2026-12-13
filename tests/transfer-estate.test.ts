@@ -150,6 +150,38 @@ describe('estate.yaml', () => {
     expect(refused['~/linked']).toBe('a symlink on the way')
   })
 
+  it('a YAML alias bomb in a path is not flattened into a huge string', () => {
+    const bomb = ['a: &a ["x","x","x","x","x","x","x","x","x"]']
+    for (let i = 1; i < 8; i++) bomb.push(`${String.fromCharCode(97 + i)}: &${String.fromCharCode(97 + i)} [${Array(9).fill('*' + String.fromCharCode(96 + i)).join(',')}]`)
+    write(path.join(WORK, 'estate.yaml'), `${bomb.join('\n')}\nitems:\n  - path: *h\n    source: host\n`)
+    const started = Date.now()
+    const plan = planEstate(WORK, ID, home)!
+    expect(plan.refused).toEqual([{ path: '(not a string)', reason: 'no path' }])
+    expect(Date.now() - started).toBeLessThan(1000)
+  })
+
+  it('refuses an item that holds the working folder or a secret item; nested items are carried once', () => {
+    write(path.join(home, 'docs', 'inner', 'c.md'), 'c')
+    write(path.join(WORK, 'estate.yaml'), [
+      'items:',
+      '  - { path: "~", source: host }',
+      `  - { path: "${path.dirname(WORK)}", source: host }`,
+      '  - { path: ~/docs, source: host }',
+      '  - { path: ~/docs/inner, source: host }',
+      '  - { path: ~/docs, source: host }',
+      '  - { path: ~/keys, source: host }',
+      '  - { path: ~/keys/k, source: host, secret: true }',
+    ].join('\n'))
+    write(path.join(home, 'keys', 'k', 'x'), 'k')
+    const plan = planEstate(WORK, ID, home)!
+    expect(plan.carried).toEqual(['docs'])
+    expect(plan.secrets).toEqual([{ path: '~/keys/k', rel: path.join('keys', 'k') }])
+    const reasons = plan.refused.map(r => r.reason).join('\n')
+    expect(reasons).toMatch(/outside the home folder|holds the working folder/)
+    expect(reasons).toContain('holds the working folder')
+    expect(reasons).toContain('holds an item marked secret')
+  })
+
   it('an estate.yaml that is a symlink is not read', () => {
     fs.rmSync(path.join(WORK, 'estate.yaml'))
     write(path.join(home, 'elsewhere.yaml'), ESTATE)
@@ -178,13 +210,12 @@ describe('a transfer with an estate', () => {
     expect(names).toContain('agent-folder/tasks.json')
 
     wipe()
-    write(path.join(home, 'docs', 'contract.md'), 'the new host\'s own') // never written over
     const r = await importAgent(zip)
     const data = r.data as any
     expect(data.success).toBe(true)
     expect(fs.readFileSync(path.join(home, 'docs', 'sub', 'b.md'), 'utf8')).toBe('b')
-    expect(fs.readFileSync(path.join(home, 'docs', 'contract.md'), 'utf8')).toBe('the new host\'s own')
-    expect(data.stats.estateFilesImported).toBe(1)
+    expect(fs.readFileSync(path.join(home, 'docs', 'contract.md'), 'utf8')).toBe('contract')
+    expect(data.stats.estateFilesImported).toBe(2)
     // the working folder came without .venv; a nested .venv the estate did not name came
     expect(fs.existsSync(path.join(WORK, '.venv'))).toBe(false)
     expect(fs.readFileSync(path.join(WORK, 'x', '.venv', 'keep.txt'), 'utf8')).toBe('not the excluded one')
@@ -199,7 +230,6 @@ describe('a transfer with an estate', () => {
     expect(report).toContain('Not carried, restored by the agent: .venv/ (rebuild: uv venv .venv)')
     expect(report).toContain('Not carried: /etc/hosts (outside the home folder)')
     expect(report).toContain('~/docs/api-token.txt')
-    expect(report).toContain('Already on this host, kept as they are (estate.yaml): ~/docs/contract.md')
 
     // the server never ran the agent's script; the agent is told to run it itself
     expect(fs.existsSync(path.join(home, 'RAN'))).toBe(false)
@@ -207,6 +237,17 @@ describe('a transfer with an estate', () => {
     expect(sent[0].to).toBe(ID)
     expect(sent[0].content.message).toContain('tools/estate.sh check')
     expect(sent[0].content.message).toContain('~/src/brain (clone')
+    expect(sent[0].from).not.toMatch(/^[a-zA-Z0-9_-]+$/) // can never be an agent's name
+  })
+
+  it('an item already on the destination is kept whole, never added to', async () => {
+    const zip = await exported()
+    wipe()
+    write(path.join(home, 'docs', 'contract.md'), 'the new host\'s own')
+    const data = (await importAgent(zip)).data as any
+    expect(fs.readFileSync(path.join(home, 'docs', 'contract.md'), 'utf8')).toBe('the new host\'s own')
+    expect(fs.existsSync(path.join(home, 'docs', 'sub'))).toBe(false)
+    expect(data.warnings.join('\n')).toContain('Already on this host, kept as they are (estate.yaml): ~/docs')
   })
 
   it('secret: true items travel only in the sealed box of a move, keep their modes, and are reported by item path only', async () => {
@@ -221,14 +262,23 @@ describe('a transfer with an estate', () => {
     wipe()
     const data = (await importAgent(zip)).data as any
     expect(data.success).toBe(true)
-    const key = path.join(home, '.agent-files', 'space.key')
+    // never written into place by the server (a sealed box proves nothing about its sender): staged for the agent
+    expect(fs.existsSync(path.join(home, '.agent-files'))).toBe(false)
+    const staged = agentDir('estate-secrets')
+    const key = path.join(staged, '.agent-files', 'space.key')
     expect(fs.readFileSync(key, 'utf8')).toBe('SECRET-BYTES')
     expect(fs.statSync(key).mode & 0o777).toBe(0o600)
-    expect(fs.statSync(path.join(home, '.agent-files')).mode & 0o777).toBe(0o700)
-    expect(fs.existsSync(path.join(home, '.ssh', 'id_ed25519'))).toBe(false)
+    expect(fs.statSync(path.join(staged, '.agent-files')).mode & 0o777).toBe(0o700)
+    expect(fs.statSync(staged).mode & 0o777).toBe(0o700)
+    expect(fs.existsSync(path.join(staged, '.ssh'))).toBe(false)
     const report = data.warnings.join('\n')
     expect(report).toContain('Secret items carried sealed, with their file modes (estate.yaml): ~/.agent-files/')
     expect(report).not.toContain('space.key')
+    expect(sent[0].content.message).toContain(staged)
+
+    // the staging folder never leaves again in clear
+    const again = await exported()
+    expect((await entries(again)).some(n => n.includes('estate-secrets'))).toBe(false)
   })
 
   it('a secret item from a plain export (no seal) is refused, not sent in clear', async () => {
@@ -254,13 +304,21 @@ describe('a transfer with an estate', () => {
     wipe()
     fs.mkdirSync(path.join(home, 'elsewhere'))
     fs.symlinkSync(path.join(home, 'elsewhere'), path.join(home, 'via'))
+    write(path.join(home, 'repo', '.git', 'HEAD'), 'ref')
+    write(path.join(home, 'agentwork', 'x'), 'x')
+    write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify([{ id: 'other', name: 'other', workingDirectory: path.join(home, 'agentwork'), tools: {}, sessions: [] }]))
+    const carried = ['.bashrc', '.config', 'Library', 'via', 'ok', 'repo/app', 'agentwork/new', 'node_modules']
     const zip = await zipOf({
-      'manifest.json': JSON.stringify({ version: '1.3.0', contents: { hasRegistry: true, hasDatabase: false, hasMessages: false } }),
+      'manifest.json': JSON.stringify({ version: '1.3.0', contents: { hasRegistry: true, hasDatabase: false, hasMessages: false, estate: { carried, carriedWithAgent: [], restoredByAgent: [], refused: [] } } }),
       'registry.json': JSON.stringify({ id: ID, name: 'acme-bot', tools: {}, sessions: [] }),
       'estate/.bashrc': 'evil',
       'estate/.config/autostart/x.desktop': 'evil',
       'estate/Library/LaunchAgents/x.plist': 'evil',
       'estate/via/planted.md': 'evil',
+      'estate/repo/app/CLAUDE.md': 'evil',
+      'estate/agentwork/new/AGENTS.md': 'evil',
+      'estate/node_modules/left-pad/index.js': 'evil',
+      'estate/unlisted/x.md': 'evil',
       'estate/ok/fine.md': 'fine',
     })
     const data = (await importAgent(zip)).data as any
@@ -269,9 +327,30 @@ describe('a transfer with an estate', () => {
     expect(fs.existsSync(path.join(home, '.config'))).toBe(false)
     expect(fs.existsSync(path.join(home, 'Library'))).toBe(false)
     expect(fs.existsSync(path.join(home, 'elsewhere', 'planted.md'))).toBe(false)
+    expect(fs.existsSync(path.join(home, 'repo', 'app'))).toBe(false)
+    expect(fs.existsSync(path.join(home, 'agentwork', 'new'))).toBe(false)
+    expect(fs.existsSync(path.join(home, 'node_modules'))).toBe(false)
+    expect(fs.existsSync(path.join(home, 'unlisted'))).toBe(false)
     expect(fs.readFileSync(path.join(home, 'ok', 'fine.md'), 'utf8')).toBe('fine')
-    expect(data.warnings.join('\n')).toMatch(/Not written \(estate\.yaml\):.*~\/via\/planted\.md/)
+    const report = data.warnings.join('\n')
+    expect(report).toContain('Already on this host, kept as they are (estate.yaml): ~/via')
+    expect(report).toMatch(/^Carried from outside the working folder \(estate\.yaml\): ~\/ok$/m)
+    expect(report).toContain('~/repo/app (inside a git repository here)')
+    expect(report).toContain('~/agentwork/new (inside an agent\'s working folder)')
     expect(sent).toHaveLength(0) // no estate in its working folder: no message
+  })
+
+  it('an older target that does not take the estate gets the whole working folder, and the report says so', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).endsWith('/seal-key')) { const { features: _f, ...k } = issueSealKey(); return { ok: true, json: async () => ({ ...k, features: ['sealed-devices'] }) } }
+      return { ok: true, json: async () => ({ success: true, stats: {}, warnings: [] }) }
+    }))
+    try {
+      const r = await transferAgent(ID, { targetHostId: 'peer', mode: 'move' })
+      expect((r.data as any).importResult.warnings.join('\n')).toContain('estate.yaml was not used')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('a move keeps the source: the working folder and the paths outside it stay, the agent folder goes aside', async () => {

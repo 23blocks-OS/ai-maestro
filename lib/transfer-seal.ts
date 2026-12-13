@@ -37,8 +37,9 @@ export function issueSealKey(now = Date.now()): { keyId: string; publicKey: stri
   const { privateKey, publicKey } = generateKeyPairSync('x25519')
   const keyId = randomUUID()
   openKeys.set(keyId, { privateKey, expires: now + SEAL_KEY_TTL_MS })
-  // features: what this importer takes from the box. 'sealed-devices': the device key (older targets ignore it there)
-  return { keyId, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), expiresAt: new Date(now + SEAL_KEY_TTL_MS).toISOString(), features: ['sealed-devices'] }
+  // features: what this importer takes from the box. 'sealed-devices': the device key (older targets ignore it there).
+  // 'estate': estate.yaml items (F168) in estate/ and secret ones in the box
+  return { keyId, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), expiresAt: new Date(now + SEAL_KEY_TTL_MS).toISOString(), features: ['sealed-devices', 'estate'] }
 }
 
 /** The private half of a seal key, removed from memory: a second call, or a call after it expired, gets null. */

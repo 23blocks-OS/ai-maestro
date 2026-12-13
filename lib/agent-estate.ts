@@ -57,6 +57,7 @@ export function estatePathRefusal(rel: string, secret = false, folder = false): 
   if (!rel || path.isAbsolute(rel)) return 'not a path under the home folder'
   const segments = rel.split(/[\\/]/).filter(Boolean)
   if (segments.includes('..')) return '".." is not allowed'
+  if (segments.some(s => s.toLowerCase() === 'node_modules')) return 'a node_modules folder: Node would load it for any project above'
   if (segments[0]?.toLowerCase() === 'library') return 'inside ~/Library: Transfer does not carry it; place it on the new host'
   if (!segments.some(s => s.startsWith('.'))) return null
   if (!secret) return 'inside a dot-folder: Transfer does not carry it unless the item is marked secret: true'
@@ -94,7 +95,8 @@ export function planEstate(workingDir: string, agentId: string, home: string = o
     const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
     const shown = typeof item.path === 'string' ? item.path.trim() : ''
     const source = typeof item.source === 'string' ? item.source : 'unknown'
-    if (!shown) { plan.refused.push({ path: String(item.path ?? ''), reason: 'no path' }); continue }
+    // never String() a non-string: YAML aliases make a 500-byte file flatten to hundreds of MB
+    if (!shown) { plan.refused.push({ path: typeof item.path === 'string' ? item.path : '(not a string)', reason: 'no path' }); continue }
     if (shown.split(/[\\/]/).includes('..')) { plan.refused.push({ path: shown, reason: '".." is not allowed' }); continue }
     const how = typeof item.origin === 'string' ? item.origin : typeof item.rebuild === 'string' ? item.rebuild : undefined
     const later = () => plan.restoredByAgent.push({ path: shown, source, ...(how && { how }) })
@@ -107,6 +109,7 @@ export function planEstate(workingDir: string, agentId: string, home: string = o
       continue
     }
     if (own.some(o => abs === o || inside(o, abs))) { plan.carriedWithAgent.push(shown); continue }
+    if (inside(abs, root) || own.some(o => inside(abs, o))) { plan.refused.push({ path: shown, reason: 'holds the working folder or the agent\'s own data: name the paths inside it instead' }); continue }
     if (item.transfer === 'exclude' || !CARRIED_SOURCES.has(source)) { later(); continue }
 
     const rel = path.relative(home, abs)
@@ -118,9 +121,17 @@ export function planEstate(workingDir: string, agentId: string, home: string = o
     try { real = fs.realpathSync(abs) } catch { plan.refused.push({ path: shown, reason: 'not found on this host' }); continue }
     // No symlink on the way: it could take the copy outside the home folder or into a folder refused above
     if (real !== path.join(fs.realpathSync(home), rel)) { plan.refused.push({ path: shown, reason: 'a symlink on the way' }); continue }
-    if (secret) { if (!plan.secrets.some(x => x.rel === rel)) plan.secrets.push({ path: shown, rel }) }
-    else if (!plan.carried.includes(rel)) plan.carried.push(rel)
+    if (secret) plan.secrets.push({ path: shown, rel })
+    else plan.carried.push(rel)
   }
+  // Items inside one another would be packed and counted twice: the outer one carries them. A plain item that holds a
+  // secret one would send the secret in clear, so it is refused and the secret one goes sealed
+  const under = (outer: string, rel: string) => outer === rel || inside(path.join(home, outer), path.join(home, rel))
+  const holdsSecret = (rel: string) => plan.secrets.some(x => under(rel, x.rel))
+  for (const rel of plan.carried.filter(holdsSecret)) plan.refused.push({ path: `~/${rel}`, reason: 'holds an item marked secret: name the plain paths inside it instead' })
+  const carried = plan.carried.filter(rel => !holdsSecret(rel))
+  plan.carried = carried.filter((rel, i) => !carried.some((r, j) => (r === rel ? j < i : under(r, rel))))
+  plan.secrets = plan.secrets.filter((x, i) => !plan.carried.some(r => under(r, x.rel)) && !plan.secrets.some((y, j) => (y.rel === x.rel ? j < i : under(y.rel, x.rel))))
   return plan
 }
 

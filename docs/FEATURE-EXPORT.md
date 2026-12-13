@@ -279,3 +279,37 @@ messages, then the AMP folder (moved aside). A step that fails is named in the w
 
 `.transferred/` holds private keys (0700). Remove a folder in it once the agent works on its new host (it sends and
 peers accept it) and you will not move it back.
+
+### Moving many agents
+
+`scripts/batch-move-agents.mjs` moves a list of agents from this host, one at a time, through the same
+`POST /api/agents/{id}/transfer` (move mode) on the local server. It has no transfer code of its own, so every check
+above still applies to each agent. Run it on the host the agents are on.
+
+The plan is a text file, one agent per line: the agent's name or id, then the target host's id in `hosts.json`.
+
+```
+# agent        target host
+backend-api    host-b
+docs-writer    host-b
+researcher     host-c
+```
+
+```bash
+node scripts/batch-move-agents.mjs plan.txt                    # check the plan and print what would happen
+node scripts/batch-move-agents.mjs plan.txt --apply            # move; stop at the first failure
+node scripts/batch-move-agents.mjs plan.txt --apply --hibernate-first --continue-on-error
+```
+
+- Before anything moves, the whole plan is checked: every agent is on this host, no agent is listed twice, every
+  target is a peer in `hosts.json` (not this host) that answers, and no target has an agent with the same name. One
+  problem and nothing moves.
+- Without `--apply` it only prints the plan.
+- A running agent is skipped (a move of a running agent is refused). With `--hibernate-first` each of its running
+  sessions is hibernated through `POST /api/agents/{id}/hibernate` first.
+- Each result (`moved`, `skipped`, `failed` with the reason) is printed and appended as a JSON line to
+  `<plan>.results.jsonl` (or `--results FILE`). Run the same plan again to retry: agents it moved are skipped.
+- It stops at the first failure, and also at a move that returns a warning (the agent may be on both hosts), unless
+  `--continue-on-error` is given. The exit code is 1 when anything failed or it stopped.
+- `--api URL` (or `AIM_BASE`) picks another local server than `http://localhost:23000`. A transfer can take many
+  minutes for a large working folder; the script waits for it without a timeout.

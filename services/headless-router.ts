@@ -266,7 +266,7 @@ import {
   getAgentCard,
   updateAgentSelf,
   deleteAgentSelf,
-  resolveAgentAddress,
+  resolveAgentAddressInMesh,
   revokeKey,
   rotateKey,
   rotateKeypair,
@@ -1743,7 +1743,7 @@ const routes: Route[] = [
     sendServiceResult(res, await deleteAgentSelf(getHeader(req, 'Authorization')))
   }},
   { method: 'GET', pattern: /^\/api\/v1\/agents\/resolve\/([^/]+)$/, paramNames: ['address'], handler: async (req, res, params) => {
-    sendServiceResult(res, resolveAgentAddress(getHeader(req, 'Authorization'), params.address))
+    sendServiceResult(res, await resolveAgentAddressInMesh(getHeader(req, 'Authorization'), params.address, getHeader(req, 'X-Forwarded-From'), req.headers[MESH_OK_HEADER] === '1'))
   }},
   { method: 'GET', pattern: /^\/api\/v1\/agents$/, paramNames: [], handler: async (req, res, _params, query) => {
     const authHeader = getHeader(req, 'Authorization')

@@ -1,0 +1,6 @@
+# Built unchanged from agentmessaging/sdk-typescript (Apache-2.0, see LICENSE here; hpke is MIT, see LICENSE-hpke).
+# Do not edit: fix it there, then build again. Build, from a checkout of the commit below after `npm ci`:
+#   esbuild src/e2e/index.ts --bundle --format=esm --platform=node --target=node22 --legal-comments=inline --outfile=e2e.mjs
+# esbuild 0.27.2, hpke 1.1.10.
+commit ae056dfa473dea1e0e55b09522c15292fe028575
+fff476e492bde23e275173b51efbeaef1ef347bd8db2524e93ad73b54f5195d0  lib/amp-e2e/e2e.mjs

@@ -9,7 +9,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     // Native Windows only: HOME and bash as the tests expect them (F041)
-    setupFiles: ['tests/setup/windows.ts'],
+    setupFiles: ['tests/setup/windows.ts', 'tests/setup/tmux-guard.ts'],
     // Each bash script a test runs starts several processes; Git Bash starts them about ten times slower than Linux
     ...(process.platform === 'win32' && { testTimeout: 30_000 }),
     exclude: ['node_modules', '.next'],

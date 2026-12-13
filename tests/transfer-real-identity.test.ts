@@ -188,6 +188,71 @@ describe('a transfer package', () => {
     expect(fs.existsSync(amp())).toBe(false)
   })
 
+  /** A package from before v1.3.0: the private key in clear at keys/private.pem, no sealed box */
+  async function legacyPackage() {
+    const entries = await zipEntries(await exported({ sealTo: issueSealKey() }))
+    entries.delete('amp/sealed.json')
+    entries.set('keys/private.pem', Buffer.from(keys.privateKey))
+    return rezip(entries)
+  }
+  const otherKey = () => generateKeyPairSync('ed25519', { publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } })
+  const hexOf = (pem: string) => createPublicKey(pem).export({ type: 'spki', format: 'der' }).subarray(12).toString('hex')
+
+  it('refuses an unsealed private key unless allowUnsealedKey is set for the import, and logs the allowed use', async () => {
+    const zip = await legacyPackage()
+    wipeHost()
+    const r = await imported(zip)
+    expect(r.status).toBe(400)
+    expect(r.data.error).toBe('unsealed_key_refused')
+    expect(r.data.message).toContain('allowUnsealedKey')
+    expect(getAgent(ID)).toBeNull()
+    expect(fs.existsSync(amp())).toBe(false)
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const ok = await imported(zip, { allowUnsealedKey: true })
+      expect(ok.status).toBe(200)
+      expect(ok.data.stats.keysImported).toBe(true)
+      expect(fs.readFileSync(amp('keys', 'private.pem'), 'utf8')).toBe(keys.privateKey)
+      const logged = warn.mock.calls.map(c => c.join(' ')).filter(l => l.includes('allowUnsealedKey'))
+      expect(logged).toHaveLength(1)
+      expect(logged[0]).toContain(ID)
+      expect(logged[0]).toContain(getAgent(ID)!.ampIdentity!.fingerprint)
+      expect(warn.mock.calls.flat().join(' ')).not.toContain(PRIVATE_BODY)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('never replaces the key of an agent this host knows with another key, sealed or unsealed', async () => {
+    const other = otherKey()
+    const base = { hostId: getSelfHostId(), program: 'claude', tools: {}, sessions: [], status: 'offline', deployment: { type: 'local' }, createdAt: '2026-01-01T00:00:00.000Z', lastActive: '2026-01-01T00:00:00.000Z' }
+    const known = { fingerprint: 'x', publicKeyHex: hexOf(other.publicKey), keyAlgorithm: 'Ed25519', createdAt: '2026-01-01T00:00:00.000Z', ampAddress: 'acme-bot@acme.aimaestro.local', tenant: 'acme' }
+    const setups: Array<[string, () => void, object]> = [
+      // the same id here, holding another key
+      ['same id', () => write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify([{ ...base, id: ID, name: 'acme-old', alias: 'acme-old', ampIdentity: known }])), {}],
+      // the agent an overwrite replaces, holding another key
+      ['overwrite', () => write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify([{ ...base, id: 'xxxxxxxx-0000-4000-8000-000000000000', name: 'acme-bot', alias: 'acme-bot', ampIdentity: known }])), { overwrite: true }],
+      // another key already in the AMP folder the key would go into
+      ['AMP folder', () => write(amp('keys', 'public.pem'), other.publicKey), {}],
+      // the key ledger knows the address with another key
+      ['ledger', () => write(path.join(home, '.aimaestro', 'amp', 'known-keys.json'), JSON.stringify({ 'acme-bot@acme.aimaestro.local': { fingerprint: 'SHA256:another', firstSeen: 'x', lastSeen: 'x' } })), {}],
+    ]
+    for (const [name, setup, options] of setups) {
+      for (const sealed of [true, false]) {
+        sourceHost()
+        const zip = sealed ? await exported({ sealTo: issueSealKey() }) : await legacyPackage()
+        wipeHost()
+        setup()
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const r = await imported(zip, { ...options, ...(sealed ? {} : { allowUnsealedKey: true }) })
+        warn.mockRestore()
+        expect([name, sealed, r.status, r.data.error]).toEqual([name, sealed, 409, 'key_conflict'])
+        expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(false)
+      }
+    }
+  })
+
   it('a package sealed to another key, or opened twice, is refused', async () => {
     const zip = await exported({ sealTo: issueSealKey() })
     wipeHost()

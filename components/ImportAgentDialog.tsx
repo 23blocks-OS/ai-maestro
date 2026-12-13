@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { X, Upload, Package, FolderOpen, Check, AlertCircle, Sparkles, Home, Database, Mail, GitBranch, FileText, User, Zap } from 'lucide-react'
 import type { AgentImportResult } from '@/types/portable'
 import { msg, rich, useT } from '@/lib/i18n'
+import { serverText } from '@/lib/server-text'
 
 interface ImportAgentDialogProps {
   isOpen: boolean
@@ -59,6 +60,9 @@ export default function ImportAgentDialog({
   const [cloneRepos, setCloneRepos] = useState(true)
   // A plain export never carries the private key: importing it means a new messaging identity
   const [newIdentity, setNewIdentity] = useState(false)
+  // Offered only after the server refused a package whose private key is in clear (from before v1.3.0)
+  const [unsealedRefused, setUnsealedRefused] = useState(false)
+  const [allowUnsealedKey, setAllowUnsealedKey] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -98,7 +102,7 @@ export default function ImportAgentDialog({
         method: 'POST',
         headers: {
           'Content-Type': 'application/zip',
-          'X-Import-Options': JSON.stringify({ cloneRepositories: cloneRepos, skipKeys: newIdentity }),
+          'X-Import-Options': JSON.stringify({ cloneRepositories: cloneRepos, skipKeys: newIdentity, allowUnsealedKey: allowUnsealedKey && !newIdentity }),
         },
         body: selectedFile,
       })
@@ -114,7 +118,8 @@ export default function ImportAgentDialog({
 
       if (!response.ok) {
         const data = await response.json()
-        throw new Error(data.message || data.error || t('Import failed'))
+        if (data.error === 'unsealed_key_refused') setUnsealedRefused(true)
+        throw new Error(serverText(data.message) || data.error || t('Import failed'))
       }
 
       const data: AgentImportResult = await response.json()
@@ -144,6 +149,8 @@ export default function ImportAgentDialog({
       setError(null)
       setResult(null)
       setSelectedFile(null)
+      setUnsealedRefused(false)
+      setAllowUnsealedKey(false)
     }, 300)
   }
 
@@ -297,6 +304,25 @@ export default function ImportAgentDialog({
                 <div className="flex-1">
                   <span className="text-sm font-medium text-gray-200">{t('Give it a new messaging identity')}</span>
                   <p className="text-xs text-gray-500">{t('An export file has no private key. To keep the identity, move the agent with Transfer.')}</p>
+                </div>
+              </motion.label>
+            )}
+
+            {phase === 'idle' && selectedFile && unsealedRefused && !newIdentity && (
+              <motion.label
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="flex items-center gap-3 p-3 mb-4 bg-amber-950/40 border border-amber-700/60 rounded-lg cursor-pointer hover:border-amber-600 transition-all"
+              >
+                <input
+                  type="checkbox"
+                  checked={allowUnsealedKey}
+                  onChange={e => setAllowUnsealedKey(e.target.checked)}
+                  className="w-4 h-4 rounded bg-gray-700 border-gray-600 text-amber-500 focus:ring-amber-500 focus:ring-offset-gray-900"
+                />
+                <div className="flex-1">
+                  <span className="text-sm font-medium text-amber-200">{t('Accept the unsealed private key, for this import only')}</span>
+                  <p className="text-xs text-amber-300/80">{t('Anyone who had this file can sign as the agent. Accept it only if you know where the file has been.')}</p>
                 </div>
               </motion.label>
             )}

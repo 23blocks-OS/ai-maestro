@@ -242,6 +242,16 @@ unpacked copy). Options that are not a JSON object answer 400. The older multipa
   package older than 1.3.0. Missing or empty: `key_missing`. Its derived public key differs from the package's:
   `key_mismatch`. Unknown, used or expired seal key: `seal_key_unknown`. A box that does not open: `seal_open_failed`.
   `skipKeys` imports without the identity (the agent makes a new one when it wakes).
+- A private key in clear (`keys/private.pem` in a package older than 1.3.0, the only path that takes a raw key) is
+  refused by default: `unsealed_key_refused`. Anyone who had the file can sign as the agent. The person allows it for
+  one import only with `allowUnsealedKey: true` (the Import dialog offers a checkbox with a warning after this
+  refusal). Every allowed use is logged on the server (`[Import] Unsealed private key accepted`, with the agent id and
+  the key fingerprint, never key material) and noted in the import's warnings.
+- An import never replaces a key this host knows for the agent (`key_conflict`, 409, nothing written), sealed or
+  unsealed: the registry entry with the package's id, the agent an overwrite replaces, the public key in
+  `~/.agent-messaging/agents/<id>/keys/`, and the key ledger (`~/.aimaestro/amp/known-keys.json`) for the agent's
+  address must all hold the package's key, or none. An import without keys (`skipKeys`, `newId`) installs no key, so
+  it replaces none. The mesh directory carries no public keys yet, so it is not checked.
 - The organization in `amp/config.json` must be this host's (`organization_mismatch`, 409), unless
   `renameOrganization`, which moves the address to this host's organization.
 - The AMP folder is written to `~/.agent-messaging/agents/<id>/` with 0700 folders and 0600 files. With the private

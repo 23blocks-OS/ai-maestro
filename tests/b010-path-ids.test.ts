@@ -91,6 +91,7 @@ describe('every module that builds ~/.aimaestro/agents/<id> from an id has a gua
     'lib/agent-db-sync.mjs': 'ids come from the registry file',
     'lib/agent-db-sync.ts': 'ids come from the registry file',
     'lib/agent-registry.ts': 'ids are generated uuids or already-registered ids',
+    'lib/agent-estate.ts': 'planEstate gets a registry agent id from exportAgentZip and only compares paths with it',
     'lib/agent-startup.ts': 'ids come from readdir of the agents directory',
     'lib/agent.ts': 'AgentRegistry.getAgent refuses unknown ids (B009); isSafeAgentId lives here',
     'lib/amp-keys.ts': 'callers pass registry ids',

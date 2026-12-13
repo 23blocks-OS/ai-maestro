@@ -24,6 +24,7 @@ Today, for an agent on the host, setting a token takes two calls by hand: store 
 4. Only the company machine itself can make the call (4.2).
 5. One audit line on the host names the agent and the credential entry, never the value.
 6. The route takes a `kind`, so `api-key` can follow without a new route.
+7. The same caller can remove the company credential (`DELETE`), so the agent goes back to Agent sign-in (4.9).
 
 ## 3. Non-goals
 
@@ -60,7 +61,7 @@ The operator chose a **separate sign-in token** over the F058 access token. The 
 
 **Reserved name.** `aim-secret` refuses `get` and `exec --use` for names that start with `AIM_SIGNIN_` unless the caller passes `--sign-in-runner`, and the aim-secret skill does not mention it. This stops an honest or prompt-injected agent on a host with local agents from using the token by following the usual pattern. It does not stop a hostile one (below).
 
-**How it is made and rotated.** A command on the machine: `aimaestro-agent.sh sign-in-token rotate` (or a small script in `scripts/`). It writes a new random value straight into the vault and prints only "rotated at <time>". There is no grace period: the old value stops at once. `execWithSecrets` reads the value once, when it starts the runner. So the runner is started once per sign-in call (`aim-secret exec --sign-in-runner --use AIM_SIGNIN_TOKEN -- <runner> <agent id>`); a long-running runner must be restarted after a rotation. `sign-in-token off` deletes the entry, which turns company sign-in off. There is no route that makes or rotates it, so no other device can.
+**How it is made and rotated.** An `aim-secret` subcommand on the machine, shipped with AI Maestro: `aim-secret sign-in-token rotate`. It writes a new random value straight into the vault and prints nothing (exit code 0 on success). `aim-secret sign-in-token ensure` does the same only when `AIM_SIGNIN_TOKEN` is absent; a platform's start script runs `ensure` at first boot and never rotates on an ordinary start. There is no grace period: the old value stops at once. `execWithSecrets` reads the value once, when it starts the runner. So the runner is started once per sign-in call (`aim-secret exec --sign-in-runner --use AIM_SIGNIN_TOKEN -- <runner> <agent id>`); a long-running runner must be restarted after a rotation. `aim-secret sign-in-token off` deletes the entry, which turns company sign-in off. There is no route that makes or rotates it, so no other device can.
 
 **How the local runner reads it.** The process on the machine that calls the route (the company's sign-in runner) gets the value only in its own environment, through the vault's existing exec helper: `aim-secret exec --sign-in-runner --use AIM_SIGNIN_TOKEN -- <runner>` (`execWithSecrets`, which also scrubs the value from the runner's output). The runner sends it in its own header, not in `Authorization`:
 
@@ -73,7 +74,7 @@ A separate header, because `Authorization` may already carry the F058 token when
 **How the route verifies it.** server.mjs, before Next and before the headless router, so both get the same verdict:
 
 0. On every request, from any source and on any path, server.mjs removes `X-AIMaestro-Sign-In` from `headers` and `rawHeaders` after it has read it (`stripInternalHeaders`), and removes any client-sent `x-aimaestro-sign-in-ok`. The value never reaches Next, a route, a log or an error.
-1. The request is `PUT /api/agents/:id/credential`, the header is present, and the request comes from this machine: a loopback address and no `X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP` or `X-Client-IP` header. Only then is the vault read (on macOS each read is a keychain subprocess). The loopback rule is defence in depth, not the secret: a TCP forwarder (`ssh -L`, socat, a port forward) arrives as loopback with no header. **The token is the secret.**
+1. The request is `PUT` or `DELETE /api/agents/:id/credential`, the header is present, and the request comes from this machine: a loopback address and no `X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP` or `X-Client-IP` header. Only then is the vault read (on macOS each read is a keychain subprocess). The loopback rule is defence in depth, not the secret: a TCP forwarder (`ssh -L`, socat, a port forward) arrives as loopback with no header. **The token is the secret.**
 2. The vault has `AIM_SIGNIN_TOKEN`, and the header matches it (`sameToken`, constant time). The value is read once per request and not cached. A vault that cannot be read (for example a keychain not available to the server's process) gives 503, not 403.
 3. Then server.mjs sets the internal header `x-aimaestro-sign-in-ok` (added to the default list of `stripInternalHeaders`).
 4. Wrong values are counted like F058 wrong tokens (`FAILS_BEFORE_DELAY` in `FAIL_WINDOW_MS`) and then slowed down (429). Every local process shares 127.0.0.1, so a local process sending wrong values can slow the runner down too; the token's 32 random bytes, not the counter, are what stop guessing.
@@ -159,6 +160,20 @@ Without this spec, a device on the network can move an agent on the host to its 
 
 A product that stores Claude.ai subscription tokens and starts agents with them may conflict with Anthropic's terms for consumer subscriptions. Way A is the operator's explicit choice: the company signs in with its own account and gives the token to its own agents. AI Maestro already supports `oauth-token` credentials (#65); this route makes setting one safer. The risk is the operator's to judge. The route's documentation and the change note say so. It is a known risk, not a blocker for this spec.
 
+### 4.9 Removing the company credential: `DELETE`
+
+A company may switch an agent from Company sign-in back to Agent sign-in (the agent's own `/login` in Claude Code). `CLAUDE_CODE_OAUTH_TOKEN` takes precedence over a `/login`, so the company credential must be removed for that to work. `DELETE /api/agents/:id/credential` does it.
+
+- **Caller:** the same check as PUT (4.2): the sign-in verdict from server.mjs, no agent session. server.mjs computes the verdict for `DELETE` on this path as it does for `PUT`.
+- **Policy:** none. Removing a credential gives the agent no vault name, so it is not `secret.grant`.
+- **Agent on the host:** the service deletes the vault entry `SIGNIN_<id>_<KIND>` (`deleteSecret`), and when the agent's credential points at that entry it sets the credential to null: the host's own login (`host-login`), the default. It does not go back to an earlier entry: the host does not keep one, and restoring a shared entry by guess is worse than a known default. When the agent points at another entry (for example `ACME_TEAM_TOKEN`, set by someone else), that pointer is left as it is and only the `SIGNIN_` entry is removed.
+- **Remote agent:** the host forwards `DELETE <apiUrl>/api/credential?kind=oauth-token` with its bearer (same transport and lock rules as 4.4). The agent server removes `credentials/oauth-token` and its `.json`. The next start line has no launcher, so Claude Code uses its own `/login` on that machine. The host clears `deployment.cloud.credential`.
+- **Idempotent:** removing what is not there answers 200 with `removed: false`.
+- **No side effects:** no wake, no restart. The answer says `takesEffect: "next launch"`; a running session keeps the token it started with.
+- **Audit:** one decision log line, `company sign-in removed: oauth-token SIGNIN_..._OAUTH` (or `agent machine credentials/oauth-token`), `removed: true|false`.
+
+**Security model.** DELETE uses the same caller check as PUT, carries no value, and grants nothing, so the model does not change. One thing to know: for an agent on the host, removing the credential moves it to the host's own login, which may be the operator's personal account (the #65 incident). The answer and the audit line say `now: "host-login"` so the company sees it. A remote agent falls back to its own machine's `/login`, which is the intended Agent sign-in.
+
 ## 5. API
 
 ### 5.1 `PUT /api/agents/:id/credential` (host)
@@ -205,9 +220,23 @@ Errors:
 
 Request as in 4.4. Response 200 as in 4.4. Errors: 400 (body), 401 (no or wrong `AGENT_TOKEN`, also from loopback), 403 (no `AGENT_TOKEN` configured), 500 (the file could not be written; no value in the message).
 
-### 5.3 Headless router and docs
+### 5.3 `DELETE /api/agents/:id/credential?kind=oauth-token` (host)
 
-`services/headless-router.ts` gets `PUT /api/agents/:id/credential` calling the same `setSignInCredential`; `tests/route-parity.test.ts` covers it. `docs/api/ROUTES.md`, the OpenAPI files and `agent-container/README.md` get the routes, the sign-in token and the terms note.
+Header and caller as 5.1. `kind` is optional (default `oauth-token`). Response 200:
+
+```json
+{ "agentId": "8d0c1f5e-1111-4a2b-9c3d-000000000001", "where": "host", "kind": "oauth-token", "removed": true, "now": "host-login", "takesEffect": "next launch" }
+```
+
+For an agent on the host, `now` is `host-login` when its credential pointed at the `SIGNIN_` entry, else `unchanged`. For a remote agent, `where` is `agent-machine` and `now` is `agent-login`. Errors: as 5.1 without the policy and body rows (400 for an unsupported `kind`, 403, 404, 429, 502, 503).
+
+### 5.4 `DELETE /api/credential?kind=oauth-token` (agent server)
+
+Caller as 5.2. Response 200 `{ "kind": "oauth-token", "removed": true, "takesEffect": "next launch" }`; `removed: false` when there was no file. Errors: 401, 403, 500 (the file could not be removed).
+
+### 5.5 Headless router and docs
+
+`services/headless-router.ts` gets `PUT` and `DELETE /api/agents/:id/credential` calling the same `setSignInCredential` and `removeSignInCredential`; `tests/route-parity.test.ts` covers it. `docs/api/ROUTES.md`, the OpenAPI files and `agent-container/README.md` get the routes, the sign-in token and the terms note.
 
 ## 6. Security considerations
 
@@ -222,7 +251,7 @@ Request as in 4.4. Response 200 as in 4.4. Errors: 400 (body), 401 (no or wrong 
 
 | Failure | What happens |
 |---|---|
-| No `AIM_SIGNIN_TOKEN` in the vault | 403. The operator runs `sign-in-token rotate` on the machine. |
+| No `AIM_SIGNIN_TOKEN` in the vault | 403. The operator runs `aim-secret sign-in-token ensure` on the machine. |
 | Vault cannot be read by the server process | 503, "the vault is not available to the server". |
 | Remote agent at a plain-http LAN address | 400 `invalid_state`; the operator moves it to https or Tailscale. |
 | Docker agent | 400 `invalid_state` (step 2). |
@@ -249,19 +278,22 @@ Host, `tests/company-sign-in.test.ts` (fake vault and fake fetch):
 - PATCH on an F058 host (4.7): grant without the header 403; loopback with a valid Bearer: saved; loopback with none: 403; a remote browser with the cookie: saved; no grant, no header needed; a host with no token, unchanged.
 - `X-AIMaestro-Sign-In` is stripped on every path; the vault is read only for the PUT from loopback with the header; an unreadable vault gives 503.
 - Docker agent: 400. Remote agent at a plain-http RFC 1918 address: 400, no forward. The PUT and a rotation step never interleave (`withRotationLock`).
-- `aim-secret get` and `exec --use AIM_SIGNIN_TOKEN` without `--sign-in-runner`: refused.
+- `aim-secret get` and `exec --use AIM_SIGNIN_TOKEN` without `--sign-in-runner`: refused. `aim-secret sign-in-token rotate` and `ensure` print nothing; `ensure` leaves an existing value unchanged.
+- DELETE, agent on the host: without the verdict 403; with it, the `SIGNIN_` entry is deleted and a credential pointing at it becomes null (`now: host-login`); a credential pointing at another entry is unchanged (`now: unchanged`); a second DELETE answers `removed: false`; one audit line; no wake or restart.
+- DELETE, remote agent: one `DELETE /api/credential` forward with the bearer; `deployment.cloud.credential` cleared; agent server error: 502, record unchanged.
 
 Agent server, `agent-container/agent-server-api.test.js`:
 
 - `PUT /api/credential` from loopback without `AGENT_TOKEN`: 401. No `AGENT_TOKEN` configured: 403. Right bearer: file written mode 600, folder 700, value not in the answer or the log.
 - The next start line (and the `AI_TOOL` fallback) uses the launcher with the file path, never the value; no process's argv holds the value; the tmux environment has no `CLAUDE_CODE_OAUTH_TOKEN`; `pane_current_command` is the program. Without the file, the start lines are unchanged.
-- No tmux command runs during the PUT.
+- No tmux command runs during the PUT or the DELETE.
+- `DELETE /api/credential`: needs `AGENT_TOKEN` also from loopback; removes the file and its `.json`; the next start line has no launcher; a second DELETE answers `removed: false`.
 
 ## 9. Rollout
 
-1. Host: the sign-in token command, the server.mjs verdict, the route and headless twin, the PATCH check, tests, docs.
-2. Agent server: `PUT /api/credential`, the launcher in the image, tests. Platforms rebuild the agent image; until then the host answers 502 with the reason for that agent.
-3. The company runs `sign-in-token rotate` on its host and starts its runner with `aim-secret exec --use AIM_SIGNIN_TOKEN`.
+1. Host: the `aim-secret sign-in-token` subcommand, the server.mjs verdict (for PUT and DELETE), the routes and headless twins, the PATCH check, tests, docs.
+2. Agent server: `PUT` and `DELETE /api/credential`, the launcher in the image, tests. Platforms rebuild the agent image; until then the host answers 502 with the reason for that agent.
+3. The company runs `aim-secret sign-in-token ensure` on its host (a platform does it at first boot) and starts its runner with `aim-secret exec --sign-in-runner --use AIM_SIGNIN_TOKEN`.
 4. The Doctor shows, per agent, the kind and when it was last set (from the record and the decision log).
 
 ## 10. Operator decisions (2026-12-13)
@@ -271,10 +303,11 @@ Agent server, `agent-container/agent-server-api.test.js`:
 3. The PATCH check on F058 hosts: accepted (4.7).
 4. Other kinds later, `api-key` next: the route takes `kind` and the names carry a kind suffix.
 
-## 11. Open questions
+## 11. Open questions, with the platform's recommendations
 
-4. **The localhost dashboard on F058 hosts.** It must type the access token once to change which vault entry an agent uses (4.7). Acceptable?
+The operator still decides. A platform that runs every agent as a remote agent recommends:
 
-1. **Sign-in token command home.** `aimaestro-agent.sh` (the agents CLI, own `v1.x` version, released with the plugin) or a script in `scripts/` released with AI Maestro? The spec prefers `scripts/`, because it is host setup, not agent management.
-2. **Platforms that place credentials their own way.** If both exist on an agent machine (the platform's credential and `credentials/oauth-token`), the file wins at launch. Is that the right order?
-3. **`api-key` on the agent machine.** It sets `ANTHROPIC_API_KEY` the same way, from `credentials/api-key`. Confirm before it is built.
+1. **Sign-in token command home.** Recommendation: in AI Maestro, as an `aim-secret` subcommand that prints nothing (`aim-secret sign-in-token ensure|rotate|off`). The platform's start script runs `ensure` at first boot when `AIM_SIGNIN_TOKEN` is absent and never rotates on an ordinary start. The spec now uses this (4.2).
+2. **Platforms that place credentials their own way.** Recommendation: not an issue for them. Their platform never places a Claude credential; the only sources are F165's file (Company sign-in) and Claude Code's own `/login` (Agent sign-in). Because `CLAUDE_CODE_OAUTH_TOKEN` takes precedence over a `/login`, switching from Company to Agent sign-in needs the file removed: hence `DELETE` (4.9).
+3. **The localhost dashboard on F058 hosts** typing the access token once to change an agent's vault entry (4.7). Recommendation: acceptable.
+4. **`api-key` on the agent machine.** It sets `ANTHROPIC_API_KEY` the same way, from `credentials/api-key`. Still to confirm before it is built.

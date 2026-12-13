@@ -27,7 +27,8 @@ is the operator's explicit choice.
 
 ## Implementation Plan
 
-1. Sign-in token command; server.mjs verdict (loopback, vault match, header stripped).
+1. `aim-secret sign-in-token ensure|rotate|off` (prints nothing); server.mjs verdict (loopback, vault match, header stripped).
 2. `setSignInCredential`, route and headless twin; host vault path; forward to the agent server for remote agents.
-3. Agent server `PUT /api/credential` (AGENT_TOKEN even from loopback), file store, launcher in the image.
+3. Agent server `PUT` and `DELETE /api/credential` (AGENT_TOKEN even from loopback), file store, launcher in the image.
+   `DELETE` on the host route removes the company credential (back to Agent sign-in, or the host login for a local agent).
 4. PATCH check on F058 hosts; tests at both ends; docs with the terms note.

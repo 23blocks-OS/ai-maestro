@@ -116,7 +116,7 @@ Real check: the sentences from the test of 2026-11-07, said at the MacBook, with
 3. Real check at the MacBook (section 8).
 4. Kiosk line (if decided), in the protocol repo.
 
-Later, not in this spec: **streaming**, Scribe v2 Realtime, words as the person talks. A device sends one finished clip today, and the protocol does not carry live audio from a device to the host over its own connection. That is protocol work first (F080).
+Streaming came later, with ADP S012: a device that offers `audio.stream` sends its talk as PCM frames while the person speaks, and `lib/hearing-elevenlabs-stream.mjs` forwards them to Scribe v2 Realtime (`scribe_v2_realtime`, `pcm_16000`, a manual commit at the device's end of talk). Any failure falls back to this clip path for that connection. `AIMAESTRO_STREAMED_TALK=0` turns it off.
 
 ## 11. Not checked yet
 

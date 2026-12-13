@@ -505,6 +505,51 @@ describe('a person speaking at a device', () => {
     expect(voices[0]).toEqual({ engine: 'elevenlabs', voiceId: 'v' })
     await connection.stop()
   })
+
+  describe('streamed talk (S012)', () => {
+    /** The options the host gives the SDK's createHub, once it has a device */
+    async function hubOptions(speech: any) {
+      const spy = vi.spyOn(Controller.prototype, 'createHub')
+      try {
+        const host = createDeviceHost({ agentsDir: dir, hubAddress: '127.0.0.1', speech, voiceOf: (id: string) => agents.get(id)?.voice } as any)
+        agents.get('a').voice = { engine: 'elevenlabs', voiceId: 'v' }
+        hosts.push(host)
+        g._deviceHost = host
+        await pair('a')
+        await vi.waitFor(() => expect(spy).toHaveBeenCalled())
+        return { options: spy.mock.calls[0][0] as any, address: agents.get('a').metadata.amp.address }
+      } finally { spy.mockRestore() }
+    }
+    const talk = () => ({ signal: new AbortController().signal, ended: Promise.resolve({ reason: 'completed', pcm: Buffer.alloc(4), wav: Buffer.from('RIFFclip') }) })
+
+    it('hears the stream with the agent\'s voice settings and matches the voice on the whole talk', async () => {
+      const streamed: any[] = []
+      const identified: Buffer[] = []
+      const { options, address } = await hubOptions({
+        ready: () => false, transcribe: async () => 'batch',
+        transcribeStream: async (t: any, voice: any) => { streamed.push([t, voice]); return 'Hello there' },
+        identify: async (wav: Buffer) => { identified.push(wav); return { id: 'p-alice', name: 'Alice', confidence: 0.8 } },
+      })
+      const t = talk()
+      expect(await options.transcribeStream(t, { agent: address, device: 'k' })).toEqual({ text: 'Hello there', speaker: { id: 'p-alice', name: 'Alice', confidence: 0.8 } })
+      expect(streamed[0]).toEqual([t, { engine: 'elevenlabs', voiceId: 'v' }])
+      expect(identified[0].toString()).toBe('RIFFclip')
+    })
+
+    it('a failed stream throws, so the SDK hears the whole clip with transcribe', async () => {
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const { options, address } = await hubOptions({ ready: () => false, transcribe: async () => 'batch', transcribeStream: async () => { throw new Error('vendor down') }, identify: async () => null })
+      await expect(options.transcribeStream(talk(), { agent: address, device: 'k' })).rejects.toThrow('vendor down')
+      expect(err.mock.calls.flat().join('\n')).toMatch(/Streamed hearing failed, hearing the whole clip: vendor down/)
+      expect(await options.transcribe(Buffer.from('RIFF'), { agent: address, device: 'k' })).toBe('batch')
+      err.mockRestore()
+    })
+
+    it('no streaming speech to text: the host does not offer streamed talk', async () => {
+      const { options } = await hubOptions({ ready: () => false, transcribe: async () => 'batch' })
+      expect(options.transcribeStream).toBeUndefined()
+    })
+  })
 })
 
 describe('what a device shows about its agent (presence)', () => {

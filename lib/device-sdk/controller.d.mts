@@ -1,5 +1,8 @@
 import type { Identity, DeviceEndpoint } from "./index.mjs";
-import type { ReverseHub } from "./reverse.mjs";
+import type { ReverseHub, Talk } from "./reverse.mjs";
+export type { Talk } from "./reverse.mjs";
+/** S012: "audio/pcm;format=s16le;rate=16000;channels=1", the one streamed talk format */
+export const TALK_FORMAT: string;
 export interface DeviceRecord {
   key: string;
   name: string;
@@ -110,6 +113,17 @@ export class Controller {
      */
     transcribe?: (
       audio: Buffer,
+      context: { agent: string; device: string },
+    ) => Promise<string | TranscribeResult> | string | TranscribeResult;
+    /**
+     * S012: hear a talk while the person speaks. With it, the controller turns `audio.stream` on for each device that
+     * offers it over /v1/secure. Feed `for await (const frame of talk)` to a streaming speech to text and return the
+     * final text at its end of turn; call `talk.stop()` to stop the device early. If it throws, the controller sends
+     * `(await talk.ended).wav` to `transcribe` and turns streaming off for that connection. A talk whose
+     * `signal` aborted gives no text.
+     */
+    transcribeStream?: (
+      talk: Talk,
       context: { agent: string; device: string },
     ) => Promise<string | TranscribeResult> | string | TranscribeResult;
   }): ReverseHub;

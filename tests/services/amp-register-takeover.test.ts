@@ -81,9 +81,11 @@ const host: Caller = { kind: 'operator', via: 'host', mode: 'session', local: tr
 const body = (pem: string, extra: Record<string, unknown> = {}) => ({ tenant: 'acme', name: 'alice', public_key: pem, key_algorithm: 'Ed25519' as const, ...extra })
 
 const subject = { provider: 'acme.aimaestro.local', tenant: 'acme', name: 'alice', fingerprint: aliceKey.fingerprint }
-// Ed25519 is deterministic: each proof gets its own second, or a later test would send an already used one
+// Ed25519 is deterministic: each proof gets its own second, or a later test would send an already used one.
+// Counted down from one clock reading: `now - tick++` repeats the last second when the clock ticks between two proofs
+const T0 = Math.floor(Date.now() / 1000)
 let tick = 0
-const prove = (k: crypto.KeyObject, over: Record<string, string> = {}, ts = String(Math.floor(Date.now() / 1000) - tick++)) => makeRegisterProof(k, { ...subject, ...over }, ts)
+const prove = (k: crypto.KeyObject, over: Record<string, string> = {}, ts = String(T0 - tick++)) => makeRegisterProof(k, { ...subject, ...over }, ts)
 
 /** alice: registered over AMP with aliceKey, one API key */
 function aliceRegistered() {

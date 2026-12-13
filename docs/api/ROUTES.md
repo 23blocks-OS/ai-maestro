@@ -284,7 +284,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `DELETE /api/webhooks/{id}` | Delete a webhook |
 | `POST /api/webhooks/{id}/test` | Send a test event to a webhook |
 
-## Internal (93)
+## Internal (94)
 
 These can change in any release.
 
@@ -329,6 +329,7 @@ These can change in any release.
 | `PATCH /api/agents/{id}/memory/consolidate` | Promote or prune memories |
 | `DELETE /api/agents/{id}/metadata` | Clear the agent's free key-value data |
 | `PATCH /api/agents/{id}/metrics` | Report the agent's usage numbers |
+| `POST /api/agents/{id}/parts` | A remote agent's parts use this host as that agent |
 | `GET /api/agents/{id}/playback` | Get playback state (not working yet) |
 | `POST /api/agents/{id}/playback` | Control playback (not working yet) |
 | `POST /api/agents/{id}/recreate` | Rebuild a Docker agent's container |

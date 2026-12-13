@@ -3044,6 +3044,23 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
           await deliverDeviceEvent(event, (address) => globalThis._deviceHost.agentIdOf(address))
         },
       })
+      // F162: _speakingSides routes each agent's turn: a local agent's to the Jarvis module loaded here (when there is
+      // one), a remote agent's to its own machine, where its cerebellum runs (lib/remote-parts.mjs). _agentPartsHost is
+      // what a remote agent's parts call here (POST /api/agents/:id/parts)
+      try {
+        const [{ routeSpeakingSides }, { buildJarvisDeps }, { isRemoteAgent, remoteClientFor }] = await Promise.all([
+          import('./lib/remote-parts.mjs'), import('./lib/jarvis-deps.mjs'), import('./lib/remote-agent-client.ts')])
+        globalThis._agentPartsHost = buildJarvisDeps({ getAgent, resolveJsonlPath, terminalSessions })
+        globalThis._speakingSides = routeSpeakingSides({
+          local: () => globalThis._localSpeakingSides,
+          isRemote: isRemoteAgent,
+          cerebellumOf,
+          turn: async (agent, body) => (await remoteClientFor(agent).partsTurn(body))?.taken === true,
+          ensure: (agent) => remoteClientFor(agent).partsEnsure(),
+        })
+      } catch (err) {
+        console.error('[Speaking] Remote agents\' parts are not available:', err.message)
+      }
       // AI Maestro Modules (lib/modules.mjs, docs/SPEC-MODULES.md): meetings, the Jarvis cerebellum, org-brain and any
       // other module this host has, each created with the host API. Modules with agent-type parts come last: their
       // parts take the device operations the others add (a meeting room)
@@ -3059,8 +3076,9 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
         globalThis._modules = records
         globalThis._privateParts = combineParts(records)
         if (globalThis._privateParts.hasVerifier) console.log(`[access-token] on: the module ${globalThis._privateParts.verifierName} verifies credentials (loopback ${accessGate.loopback}, amp ${accessGate.amp})`)
-        globalThis._speakingSides = agentTypeParts(records, 'jarvis') || undefined
-        if (!globalThis._speakingSides) throw Object.assign(new Error('no module provides the Jarvis parts: Jarvis agents answer through their main session'), { quiet: true })
+        globalThis._localSpeakingSides = agentTypeParts(records, 'jarvis') || undefined
+        if (!globalThis._localSpeakingSides) throw Object.assign(new Error('no module provides the Jarvis parts: Jarvis agents on this host answer through their main session'), { quiet: true })
+        globalThis._speakingSides ??= globalThis._localSpeakingSides
         // 'always' agents (a host with memory to spare): their speaking side runs whenever their main session does
         const keepWarm = async () => {
           try {

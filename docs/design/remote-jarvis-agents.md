@@ -1,6 +1,6 @@
 # A Jarvis agent in its own machine, without a full AI Maestro there (F162)
 
-**Status: Draft for Juan's review. Phases 1 to 3 are built in this PR; phases 4 and 5 are specified only.**
+**Status: Draft for Juan's review. Phases 1 to 3 are built in this PR (PR #1179); phases 4 and 5 are specified only.**
 Backlog: [F162](../../backlog/F162-remote-jarvis-agents.md).
 
 ## The question

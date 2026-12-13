@@ -65,7 +65,8 @@ async function checkAgent(agentId: string): Promise<ServiceResult<never> | { rem
   if (!isSafeAgentId(agentId)) return agentNotFound(agentId)
   // An agent on a machine of its own: by id only, never by name
   const agent = getAgent(agentId)
-  if (agent && isRemoteAgent(agent)) return { machine: agent }
+  // (only one this host manages: a copy of another host's agent goes through the owner, as before)
+  if (agent && isRemoteAgent(agent) && (!agent.hostId || isSelf(agent.hostId))) return { machine: agent }
   const where = await remoteHostOf(agentId)
   if (!where.known) return agentNotFound(agentId)
   return { remoteUrl: where.remoteUrl }
@@ -194,10 +195,14 @@ export async function answerSecretRequest(agentId: string, requestId: string, ra
 async function answerOnMachine(agent: Agent, requestId: string, asked: string, body: Record<string, unknown>): Promise<ServiceResult<any>> {
   const label = agent.name || agent.id
   if (body.decline === true) {
-    removeRequest(requestId)
-    const notified = await (async () => remoteClientFor(agent).answerSecret({ name: asked, asked, decline: true }))()
-      .then((r) => r?.notified === true, () => false)
-    return { data: { declined: true, name: asked, notified }, status: 200 }
+    try {
+      const r = await remoteClientFor(agent).answerSecret({ name: asked, asked, decline: true })
+      // Removed only once its machine has it: otherwise the card would go and the agent would wait for nothing
+      removeRequest(requestId)
+      return { data: { declined: true, name: asked, notified: r?.notified === true }, status: 200 }
+    } catch (e) {
+      return serviceError('operation_failed', `Could not reach ${label}'s machine: ${e instanceof Error ? e.message : 'no answer'}`, 502)
+    }
   }
   const named = validName(body.name ?? asked)
   if ('status' in named) return named

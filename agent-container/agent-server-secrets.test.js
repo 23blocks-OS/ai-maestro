@@ -136,6 +136,11 @@ test('the answer stores the value in this machine vault, never replaces one, and
     const again = await post('/api/secret-answer', { name: 'STORED_KEY', asked: 'STORED_KEY', value: 'sk-other-value-123' }, auth)
     assert.equal(again.status, 409)
     assert.equal(await vault.getSecret('STORED_KEY'), VALUE)
+    // Two answers at once for a new name: one stores, the other is 409, and the stored value stays
+    const values = ['sk-first-value-1', 'sk-second-value-2']
+    const both = await Promise.all(values.map((v) => post('/api/secret-answer', { name: 'RACE_KEY', asked: 'RACE_KEY', value: v }, auth)))
+    assert.deepEqual(both.map((r) => r.status).sort(), [201, 409])
+    assert.equal(await vault.getSecret('RACE_KEY'), values[both.findIndex((r) => r.status === 201)])
     assert.equal((await post('/api/secret-answer', { name: 'DECLINED_KEY', asked: 'DECLINED_KEY', decline: true }, auth)).status, 200)
     assert.equal(await vault.getSecret('DECLINED_KEY'), null)
     noLeak()

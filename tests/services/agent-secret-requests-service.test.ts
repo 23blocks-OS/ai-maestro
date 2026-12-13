@@ -280,4 +280,22 @@ describe('an agent on a machine of its own (provider remote), asking through its
     expect(r.data).toEqual({ declined: true, name: 'OPENAI_API_KEY', notified: true })
     expect(mocks.answerSecret).toHaveBeenCalledWith({ name: 'OPENAI_API_KEY', asked: 'OPENAI_API_KEY', decline: true })
   })
+
+  it('a decline its machine did not get keeps the request', async () => {
+    const id = ((await createSecretRequest('agent-9', { name: 'OPENAI_API_KEY' }, 'Bearer t')).data as any).requestId
+    mocks.answerSecret.mockRejectedValueOnce(new RemoteAgentError('POST /api/secret-answer on vm-agent failed: ECONNREFUSED', 'network'))
+    expect((await answerSecretRequest('agent-9', id, { decline: true })).status).toBe(502)
+    expect(((await listSecretRequests('agent-9')).data as any).requests).toHaveLength(1)
+  })
+
+  it('a copy of another host remote agent goes to that host, as before', async () => {
+    mocks.getAgent.mockImplementation((id: string) => (id === 'agent-9' ? { ...MACHINE, hostId: 'other', hostUrl: 'http://10.0.0.5:23000' } : undefined))
+    mocks.isSelf.mockReturnValue(false)
+    const seen: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => { seen.push(u); return { status: 200, json: async () => ({ requests: [] }) } }))
+    await listSecretRequests('agent-9')
+    expect(seen[0]).toBe('http://10.0.0.5:23000/api/agents/agent-9/secret-requests')
+    expect(mocks.checkRemoteAgentBearer).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
 })

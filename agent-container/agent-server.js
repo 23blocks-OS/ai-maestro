@@ -1005,8 +1005,16 @@ async function createAgentServer(cfg) {
     return { status: res.status, body: data }
   }
 
+  // One answer at a time: two answers for one name (a double click) must not both pass the "not stored yet" check
+  let answering = Promise.resolve()
+  function answerSecret(body) {
+    const run = answering.then(() => answerSecretNow(body))
+    answering = run.catch(() => {})
+    return run
+  }
+
   /** The person's answer, from the host: the value into this machine's vault (never replacing one), the NAME to the program */
-  async function answerSecret(body) {
+  async function answerSecretNow(body) {
     const name = body.name
     const asked = body.asked === undefined ? name : body.asked
     if (typeof name !== 'string' || !SECRET_NAME_RE.test(name)) throw new HttpError(400, 'invalid name')

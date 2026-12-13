@@ -3,6 +3,20 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.129] - 2026-12-13
+
+### Added
+- Devices: the agent's voice streams to a device that offers ADP S014 streamed playback (`speaker.stream`). Each sentence group is fetched from ElevenLabs' streaming endpoint as 16 kHz PCM and sent while it is made, so the device starts speaking about 250 ms after the first audio arrives instead of after the whole sentence. The loudness step runs piece by piece and gives the same samples as the whole-clip path. Devices without `speaker.stream`, other voices, and any streaming failure keep the whole-clip `speaker.play` path. A log line gives the time to the first audio sent. `AIMAESTRO_STREAMED_PLAYBACK=0` turns it off.
+
+### Changed
+- Device SDK: copied from the ADP S014 merge commit.
+
+### Fixed
+- Tests: the S014 barge-in test no longer depends on timing (CI failed it once after #1188 merged).
+
+### Security
+- **Answering a secret request can no longer replace a stored secret** — the answer step let the person rename the secret, and stored it under the new name even when that name was already in the vault, so any caller on the network could overwrite a key such as `ANTHROPIC_API_KEY` through a fresh request. The answer now refuses a name that is already stored (409); replacing a secret stays a step at the machine (`aim-secret set`).
+
 ## [0.107.128] - 2026-12-13
 
 ### Added

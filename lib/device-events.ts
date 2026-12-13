@@ -21,6 +21,8 @@ interface DeviceEvent {
   via?: string
   /** The host's own voice match on a clip (ADP `speaker`, #78): a guess, never proof */
   speaker?: { id: string; name: string; confidence: number }
+  /** ADP S013, on voice input: what started the talk (wake_phrase, talk_button, follow_up). The device's claim; absent means follow_up */
+  openedBy?: string
 }
 
 /** The SDK retries a delivery that failed, and can repeat one on a restart. Enough to cover both */
@@ -76,7 +78,7 @@ export async function deliverDeviceEvent(event: DeviceEvent, agentIdOf: (address
   // said or handed on anything, they go the usual way: nothing a person says is lost
   const speaking = (globalThis as { _speakingSides?: { handleReady(a: unknown, e: unknown): Promise<boolean> } })._speakingSides
   const fallback = () => usual().catch((err: Error) => console.error(`[Devices] Input at ${device} not delivered after the speaking side failed: ${err.message}`))
-  if (input && cerebellumOf(agent) && await speaking?.handleReady(agent, { deviceKey: event.deviceKey, deviceName: device, text: event.text, source: event.source, via: event.via, person, fallback, ...(heard ? { note: heard } : {}) })) {
+  if (input && cerebellumOf(agent) && await speaking?.handleReady(agent, { deviceKey: event.deviceKey, deviceName: device, text: event.text, source: event.source, via: event.via, openedBy: event.openedBy, person, fallback, ...(heard ? { note: heard } : {}) })) {
     seen.add(event.id)
     return
   }

@@ -94,6 +94,13 @@ describe('the speaking side experiment (F100)', () => {
     expect(sendFromUI).toHaveBeenCalledOnce()
     delete g._speakingSides
   })
+  it('the speaking side is told what opened the talk (ADP S013)', async () => {
+    const handle = vi.fn(() => true)
+    g._speakingSides = { handle, handleReady: async (...a: unknown[]) => (handle as (...x: unknown[]) => unknown)(...a) }
+    await deliverDeviceEvent(event({ source: 'voice', openedBy: 'wake_phrase' }), expOf)
+    expect(handle).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ openedBy: 'wake_phrase' }))
+    delete g._speakingSides
+  })
   it('when the speaking side cannot take them, the words go the usual way', async () => {
     g._speakingSides = { handle: () => false, handleReady: async () => false }
     await deliverDeviceEvent(event(), expOf)

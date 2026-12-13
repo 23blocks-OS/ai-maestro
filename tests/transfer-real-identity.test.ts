@@ -572,6 +572,39 @@ describe('transfer follow-ups', () => {
     expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(false) // no key written into the victim's AMP folder
   })
 
+  it('a move writes the target as the agent\'s home in the directory; a failed save does not fail the move (B063 rule 3)', async () => {
+    const { syncLocal, valuesOf, entryKey, mergeEntry } = await import('@/lib/mesh-directory')
+    const g = globalThis as { __aimDirectory?: any }
+    for (const saveFails of [false, true]) {
+      sourceHost()
+      g.__aimDirectory = {}
+      syncLocal(g.__aimDirectory, [{ type: 'agent', id: ID, values: { name: 'acme-bot' } }], getSelfHostId())
+      const target = structuredClone(g.__aimDirectory)                 // the target's copy before the move
+      const realWrite = fs.writeFileSync
+      const write = vi.spyOn(fs, 'writeFileSync').mockImplementation((f: any, ...rest: any[]) => {
+        if (saveFails && String(f).includes(path.join('.aimaestro', 'directory'))) throw new Error('ENOSPC')
+        return (realWrite as any)(f, ...rest)
+      })
+      try {
+        stubTarget(true)
+        const r = await transferAgent(ID, { targetHostId: 'peer', mode: 'move' } as any)
+        expect(r.status).toBe(200)
+        expect((r.data as any).warning).toBeUndefined()
+        expect(getAgent(ID)).toBeNull()
+      } finally { write.mockRestore() }
+      const dir = g.__aimDirectory
+      const saved = fs.existsSync(path.join(home, '.aimaestro', 'directory', 'entries.json'))
+      expect(saved).toBe(!saveFails)
+      // the source's next poll: the agent is gone here, and its entry names the target, so it is not tombstoned
+      syncLocal(dir, [], getSelfHostId())
+      expect(valuesOf(dir[entryKey('agent', ID)])).toMatchObject({ home: 'peer', deleted: false })
+      // the target merges the source's copy before its own poll: never deleted on either side
+      for (const e of Object.values(dir)) mergeEntry(target, structuredClone(e) as any)
+      expect(valuesOf(target[entryKey('agent', ID)])).toMatchObject({ home: 'peer', deleted: false })
+    }
+    g.__aimDirectory = undefined
+  })
+
   it('a move removes the source in order, and one failed step does not skip the rest', async () => {
     createSchedule({ agentId: ID, name: 'nightly report', cronExpression: '0 3 * * *', prompt: 'write the report' }, 'acme-bot')
     const agentDir = path.join(home, '.aimaestro', 'agents', ID)

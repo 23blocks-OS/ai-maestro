@@ -1,6 +1,6 @@
 # B063 — Stale mesh directory entries refuse a unique name
 
-**Status:** In progress. Rule 1 approved and built (simplest first); rules 2–6 later, as guardrails are needed
+**Status:** Done. Rules 1–6 approved and built (rule 1 first, rules 2–6 on 2026-12-12)
 **Type:** Bug
 **Created:** 2026-12-12
 
@@ -18,4 +18,4 @@ A person who retires or renames a computer should not have to edit JSON on every
 
 ## Implementation Plan
 
-See [docs/design/mesh-directory-stale-entries.md](../docs/design/mesh-directory-stale-entries.md). In short: readers skip entries whose home is not in `hosts.json`; the home tombstones its old ids; a move writes the new home at move time; the Doctor offers "Forget its entries" for a retired computer, which writes tombstones that travel to every computer. Approved 2026-12-12: rule 1 first (readers skip stale homes; the Doctor lists them as information, no fix), the other rules later as guardrails are needed.
+See [docs/design/mesh-directory-stale-entries.md](../docs/design/mesh-directory-stale-entries.md). In short: readers skip entries whose home is not in `hosts.json`; the home tombstones its old ids; a move writes the new home at move time; the Doctor offers "Forget its entries" for a retired computer, which writes tombstones that travel to every computer. Approved 2026-12-12: rule 1 first (readers skip stale homes; the Doctor lists them as information, no fix). Rules 2–6 approved and built the same day, so the entries of a computer that leaves the mesh can be cleared.

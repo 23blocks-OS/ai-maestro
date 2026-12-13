@@ -39,7 +39,7 @@ import { deriveDidKey } from '@/lib/amp-did'
 import { type ServiceResult, invalidRequest, runtimeConflict, serviceError } from '@/services/service-errors'
 import { getPolicy, type PolicyReport } from '@/services/policy-service'
 import { quarantineHealth } from '@/lib/policy-approvals'
-import { sharedAgentNames, staleHomes } from '@/lib/mesh-directory'
+import { sharedAgentNames, staleHomes, loadDirectory, saveDirectory, forgetHome } from '@/lib/mesh-directory'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 import {
   type DiagnosticStatus, type DiagnosticCheck, type DiagnosticCategory,
@@ -581,6 +581,7 @@ export function logDiagnosticReport(report: DiagnosticReport): void {
 const FIXES: Record<string, string> = {
   'delete-ghost-agent': 'ghost-agents',
   'remove-deleted-agent-backups': 'deleted-agent-backups',
+  'forget-host-entries': 'address-rules',
 }
 
 export async function runDiagnosticFix(body: { check?: unknown; key?: unknown; fix?: unknown }): Promise<ServiceResult<{ ok: true; message: string }>> {
@@ -589,7 +590,9 @@ export async function runDiagnosticFix(body: { check?: unknown; key?: unknown; f
   if (check !== FIXES[fix]) return invalidRequest(`Fix ${fix} belongs to the check ${FIXES[fix]}`)
   if (typeof key !== 'string' || !key) return invalidRequest('key is required')
 
-  const result = fix === 'delete-ghost-agent' ? await deleteGhost(key) : await removeDeletedBackups(key)
+  const result = fix === 'delete-ghost-agent' ? await deleteGhost(key)
+    : fix === 'forget-host-entries' ? forgetHostEntries(key)
+    : await removeDeletedBackups(key)
   // The report must show the new state on the next read
   if (result.status === 200) { g._diagRun = undefined; g._diagAt = undefined }
   return result
@@ -609,6 +612,18 @@ async function deleteGhost(agentId: string): Promise<ServiceResult<{ ok: true; m
   const deleted = await deleteAgentById(agent.id, true, { kind: 'system' }) // the Doctor's own repair
   if (deleted.status !== 200) return deleted as ServiceResult<never>
   return { data: { ok: true, message: `Deleted ${agent.name}; a backup is in ~/.aimaestro/backups/agents/` }, status: 200 }
+}
+
+/** B063 rule 4: tombstone every live directory entry of a computer that left; checked again first, as every fix is */
+function forgetHostEntries(key: string): ServiceResult<{ ok: true; message: string }> {
+  const home = key.startsWith('stale-home:') ? key.slice('stale-home:'.length) : ''
+  if (!home || home === '?') return invalidRequest('key must be stale-home:<host id>')
+  if (knownHome(home)) return runtimeConflict(`${home} is this computer or one of its hosts. Nothing was forgotten.`)
+  const dir = loadDirectory()
+  const n = forgetHome(dir, home, getSelfHostId())
+  if (!n) return runtimeConflict(`No live entry names ${home} any more`)
+  saveDirectory(dir)
+  return { data: { ok: true, message: `Forgot ${n} entries of ${home}; the other computers get it with the next directory exchange` }, status: 200 }
 }
 
 async function removeDeletedBackups(key: string): Promise<ServiceResult<{ ok: true; message: string }>> {

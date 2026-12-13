@@ -70,9 +70,11 @@ export interface OwnEntity { type: EntityType; id: string; values: Record<string
 
 /**
  * Write what this host holds. An entity this host was home to that is gone from `own` becomes a tombstone. Tombstones
- * older than 180 days are forgotten. True when anything changed
+ * older than 180 days are forgotten. True when anything changed.
+ * `isMine` says which homes are this host: its id and the old ids it keeps as aliases (B063 rule 2), so an entry left
+ * under an old id is tombstoned too. Never another computer's home: that is a person's decision (rule 5, forgetHome).
  */
-export function syncLocal(dir: Directory, own: OwnEntity[], selfId: string, now = Date.now()): boolean {
+export function syncLocal(dir: Directory, own: OwnEntity[], selfId: string, now = Date.now(), isMine: (home: string) => boolean = (h) => h === selfId): boolean {
   let changed = false
   const held = new Set<string>()
   for (const e of own) {
@@ -85,9 +87,26 @@ export function syncLocal(dir: Directory, own: OwnEntity[], selfId: string, now 
       if (deleted.t < now - TOMBSTONE_MS) { delete dir[key]; changed = true }
       continue
     }
-    if (e.fields.home?.value === selfId && !held.has(key)) changed = writeLocal(dir, e.type, e.id, { deleted: true }, selfId, now) || changed
+    const home = e.fields.home?.value
+    if (typeof home === 'string' && isMine(home) && !held.has(key)) changed = writeLocal(dir, e.type, e.id, { deleted: true }, selfId, now) || changed
   }
   return changed
+}
+
+/**
+ * A person forgets a computer that left the mesh (B063 rule 4): every live agent entry whose home is `home` becomes a
+ * tombstone stamped by this host, and travels like any other. The caller checks that `home` is not this host and not in
+ * hosts.json. If that computer comes back holding an agent, its syncLocal writes deleted: false again with a higher
+ * version (rule 6). Returns the number of entries forgotten
+ */
+export function forgetHome(dir: Directory, home: string, selfId: string, now = Date.now()): number {
+  let n = 0
+  for (const e of Object.values(dir)) {
+    // The same entries staleHomes lists, so the fix acts on exactly what the Doctor showed
+    if (e?.type !== 'agent' || !e.fields || e.fields.deleted?.value === true || String(e.fields.home?.value ?? '?') !== home) continue
+    if (writeLocal(dir, e.type, e.id, { deleted: true }, selfId, now)) n++
+  }
+  return n
 }
 
 /** An entry's plain values */

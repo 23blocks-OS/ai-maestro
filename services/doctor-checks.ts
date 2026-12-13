@@ -30,7 +30,7 @@ const execFileAsync = promisify(execFile)
 
 export type DiagnosticStatus = 'pass' | 'fail' | 'warn'
 export type DiagnosticCategory = 'host' | 'install' | 'agents' | 'peers'
-export type DiagnosticFixId = 'delete-ghost-agent' | 'remove-deleted-agent-backups'
+export type DiagnosticFixId = 'delete-ghost-agent' | 'remove-deleted-agent-backups' | 'forget-host-entries'
 
 export interface DiagnosticFix {
   id: DiagnosticFixId
@@ -585,8 +585,15 @@ export function checkAddressRules(shared: Array<{ name: string; homes: string[] 
   }
   const items: DiagnosticItem[] = [
     ...shared.map(s => ({ key: `shared:${s.name}`, status: 'warn' as const, message: `"${s.name}" is the name of agents on ${s.homes.join(', ')}` })),
-    // B063 rule 1: name checks skip these entries; shown for information only, nothing here writes to the directory
-    ...stale.map(s => ({ key: `stale-home:${s.home}`, status: 'pass' as const, message: `${s.home} is not in this computer's hosts; ${s.names.length} agent entries still name it (${s.names.join(', ')})` })),
+    // B063 rule 1: name checks skip these entries already. Rule 4: a person may forget them on every computer
+    ...stale.map(s => ({
+      key: `stale-home:${s.home}`, status: 'pass' as const,
+      message: `${s.home} is not in this computer's hosts; ${s.names.length} agent entries still name it (${s.names.join(', ')})`,
+      fix: {
+        id: 'forget-host-entries' as const, label: 'Forget its entries', destructive: true,
+        confirm: `Forget the ${s.names.length} agent entries that name ${s.home}? They are marked deleted on every computer. If ${s.home} comes back and still has an agent, that agent returns.`,
+      },
+    })),
     ...[...groups.values()].sort((a, b) => b.n - a.n).slice(0, 10).map(g => ({
       key: `address:${g.kind}:${g.given}:${g.from ?? ''}`,
       status: 'warn' as const,

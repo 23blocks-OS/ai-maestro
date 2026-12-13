@@ -10524,6 +10524,27 @@
         "description": {
          "type": "string",
          "maxLength": 2000
+        },
+        "mcpRestart": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "description": "When an agent of this company restarts to load changed MCP servers: whole minutes it must be Ready (readyMinutes, default 2) and with nobody at its terminal (personMinutes, default 10), 1 to 1440, at least one of the two. null puts the defaults back.",
+         "properties": {
+          "readyMinutes": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 1440
+          },
+          "personMinutes": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 1440
+          }
+         },
+         "additionalProperties": false,
+         "minProperties": 1
         }
        }
       }
@@ -10662,6 +10683,27 @@
         "description": {
          "type": "string",
          "maxLength": 2000
+        },
+        "mcpRestart": {
+         "type": [
+          "object",
+          "null"
+         ],
+         "description": "When an agent of this company restarts to load changed MCP servers: whole minutes it must be Ready (readyMinutes, default 2) and with nobody at its terminal (personMinutes, default 10), 1 to 1440, at least one of the two. null puts the defaults back.",
+         "properties": {
+          "readyMinutes": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 1440
+          },
+          "personMinutes": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 1440
+          }
+         },
+         "additionalProperties": false,
+         "minProperties": 1
         }
        }
       }

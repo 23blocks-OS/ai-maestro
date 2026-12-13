@@ -75,7 +75,7 @@ describe('a local start', () => {
   it('leaves out a server whose vault entry is missing and writes the Claude Code file 0600, without a token', async () => {
     const r = await localMcpLaunch(agent, 'claude', { hasSecret, home })
     const file = mcpRenderFile('a1', home)
-    expect(r).toEqual({ args: ['--mcp-config', file], uses: ['AIM_MCP_APPS=APPS_GW'], omitted: ['docs'] })
+    expect(r).toEqual({ args: ['--mcp-config', file], uses: ['AIM_MCP_APPS=APPS_GW'], omitted: [{ name: 'docs', reason: 'invalid' }] }) // an api entry without the AIM_MCP_ prefix
     expect(fs.statSync(file).mode & 0o777).toBe(0o600)
     const json = JSON.parse(fs.readFileSync(file, 'utf8'))
     expect(Object.keys(json.mcpServers)).toEqual(['apps', 'open'])
@@ -109,7 +109,7 @@ describe('a local start', () => {
       { name: 'mod', url: 'https://m.example/', auth: { bearerSecret: 'APPS_GW' }, owner: 'module:integrations' },
     ] } }
     const r = await localMcpLaunch(mixed, 'codex', { hasSecret: async () => true, home })
-    expect(r.omitted).toEqual(['cred'])
+    expect(r.omitted).toEqual([{ name: 'cred', reason: 'invalid' }])
     expect(r.uses).toEqual(['AIM_MCP_MOD=APPS_GW'])
   })
 

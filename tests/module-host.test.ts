@@ -26,6 +26,11 @@ describe('host API v1', () => {
     const fake = fakeHost({ name: 'acme', agents: [{ id: 'a1', name: 'dev' }], secrets: { ACME_KEY: 'k' } })
     await expect(fake.agents.setMcpServers('a1', [{ name: 'apps', url: 'https://g.example/', auth: { bearerSecret: 'OTHER_KEY' } }])).rejects.toThrow(/did not declare/)
     expect(await fake.agents.setMcpServers('a1', [{ name: 'apps', url: 'https://g.example/', auth: { bearerSecret: 'ACME_KEY' } }])).toHaveLength(1)
+    // ...and stores a value only under a declared name, giving nothing back
+    await expect(host.secrets.set('OTHER_KEY', 'value-123456')).rejects.toThrow(/did not declare the secret OTHER_KEY/)
+    await expect(fake.secrets.set('OTHER_KEY', 'value-123456')).rejects.toThrow(/did not declare/)
+    expect(await fake.secrets.set('ACME_KEY', 'value-123456')).toBeUndefined()
+    expect(await fake.secrets.get('ACME_KEY')).toBe('value-123456')
     expect(host.modules.get('brain').search()).toBe(1)
     expect(host.modules.get('missing')).toBeNull()
   })

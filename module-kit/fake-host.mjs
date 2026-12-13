@@ -74,7 +74,15 @@ export function fakeHost(opts = {}) {
       get: async (agentId, file) => canvas[agentId]?.[file] !== undefined ? { data: { content: canvas[agentId][file] }, status: 200 } : { data: { error: 'not found' }, status: 404 },
     },
     memory: { recall: async () => ({ data: { memories: opts.memories || [] }, status: 200 }) },
-    secrets: { get: async (k) => secrets[k] ?? null },
+    // The names in opts.secrets are the declared ones (a declared name not stored yet: give it null)
+    secrets: {
+      get: async (k) => secrets[k] ?? null,
+      set: async (k, v) => {
+        if (!(k in secrets)) throw new Error(`${name} did not declare the secret ${k} in aimaestro-module.json`)
+        if (typeof v !== 'string' || v.length < 6) throw new Error('a secret must be at least 6 characters')
+        secrets[k] = v
+      },
+    },
     capabilities: { canRun: async (c) => capabilities[c] || { can: true, why: 'fake host' } },
     mesh: { feed: async (f) => ({ data: { self: feeds[f] ?? null, peers: [], unreachable: [], absent: [] }, status: 200 }) },
     modules: { get: (other) => modules[other] ?? null },

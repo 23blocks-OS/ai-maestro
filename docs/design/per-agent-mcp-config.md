@@ -1,7 +1,7 @@
 # Per-agent MCP configuration (the hook for an integrations module)
 
-**Status: approved by the customer's reviewer (answers in "Decisions" below).** Nothing in this PR changes behaviour.
-Rollout step 1 is built in its own PR.
+**Status: approved by the customer's reviewer (answers in "Decisions" below).** Rollout steps 1 and 2 are built
+(see "Rollout").
 
 A platform built on AI Maestro wants an integrations module: a company connects its apps (Linear, Notion, Sentry,
 GitHub, ...) once, and grants each app to specific agents and people. The module is a separate private repo. It runs
@@ -293,5 +293,64 @@ rule as the permission flags. Native Windows (PowerShell panes) is later.
    renderer for Claude Code and Codex, the local launch (vault), and the remote path (wake field, agent server
    renderer, token file, `mcp-config` feature). Without `mcp`, nothing changes.
 2. The restart watcher with the company settings, the agent card line, `host.secrets.set` for declared names.
+   **Built** (step 2 PR):
+   - Each start records `mcpApplied` on the record: a hash of the servers' names, URLs and token presence (never a
+     value or a vault name), plus what the start left out (`token`, `url` or `invalid`), `tooOld` (remote agent
+     server without `mcp-config`) or `unsupported` (a program that cannot take the list). Local starts record it in
+     `localMcpLaunch`; remote starts from the agent server's wake answer (`mcp.omitted`, also in `/api/status`).
+     `PATCH` cannot write it. An agent never recorded counts as started with no servers, so an agent that already had
+     servers before this step restarts once at its first idle moment.
+   - `services/mcp-restart-service.ts`, once a minute, for **Claude Code agents only** (the pane readers know only
+     Claude Code's input box and working footer, and a remote agent without the hook reports its state up to 60 s
+     late; another program's card says "MCP servers changed: restart the agent to apply" and nothing restarts by
+     itself). It restarts with `restartAgentResuming` when the record's hash differs from `mcpApplied`, the change
+     has stood 30 s (quick changes make one restart), the program runs in AI Maestro (terminal here, or a remote agent
+     whose machine beats; offline, hibernated, streaming or outside: no restart), presence is Ready (`getActivity`
+     through `presenceFrom`, read fresh for each agent) for `readyMinutes`, no approval of the agent is open (the
+     quarantine store), nobody typed at any of its terminals for `personMinutes` (local: the host's terminal
+     WebSockets, terminal reports filtered; remote: `held-person` or the agent server's new `restart.typedMsAgo`), and
+     the pane shows no permission menu, question, unsent text (`typingHold`, captured with escapes; remote through the
+     new `/api/capture?escapes=1`) or running turn ("esc to interrupt" in its last lines). At most 3 restarts a
+     pass; a failed restart waits 10 minutes; the same target hash is never restarted twice within 30 minutes (a start
+     that does not record the set cannot loop).
+   - **Check and stop in one step.** All of it is checked once, then again under `withPaneLock` (the lock the chat,
+     the notices and the remote chat take: the session name, or `remote:<id>`) through `restartAgentResuming`'s
+     `gate`, and the stop (hibernate) runs inside the same lock. A send queued during the check runs after the stop
+     and finds no program, so it is never reported delivered and then killed. The wake runs outside the lock, because
+     its on-wake hook takes it. Remaining window on a remote agent: a person typing straight into the machine's
+     `/term` does not take the host's lock; the `typedMsAgo` check covers it only up to the moment of the check.
+   - **A gated restart fails when the program does not start again** (the wake answers without `started: true`, or
+     says it was already running). When the stop succeeded and the start did not, the agent is offline: the watcher
+     logs an error, sends the needs-you push (as the crash restart does), and the card shows "MCP restart failed"
+     (`mcpApplied.restartFailed`, cleared by the next start) even while the agent is offline.
+   - `restartAgentResuming` now restarts a remote agent too: hibernate on its machine, then wake with `continue`.
+   - **Company settings**: the company is the agent's `org:` tag, and the organization record takes
+     `mcpRestart: { readyMinutes, personMinutes }` (`PATCH /api/orgs/<id>`, whole minutes 1 to 1440, at least one of
+     the two; `null` puts the defaults back, 2 and 10). No other per-company settings store exists, so this is the
+     smallest home.
+   - **Card**: `listAgents` adds `mcpState` (from `mcpApplied` and the pending check) to a running agent, and a failed
+     restart to an offline one; the card shows one icon next to the credential alarm (`components/McpAlarm.tsx`) with
+     "MCP token missing: apps", "MCP token is for another URL", "the agent server is too old", "this program cannot
+     take per-agent servers", "MCP servers changed: restarts when idle", "restart the agent to apply" or "MCP restart
+     failed".
+   - `host.secrets.set(name, value)`: only names the manifest declares, through `lib/secret-vault.mjs`, returns nothing,
+     logs only the name. No governance check: storing grants nothing; sending the entry to an agent is
+     `agents.setMcpServers`, which runs `secret.grant`.
+
+   **Known limits:**
+   - Typing in the chat composer is not seen: the chat sends no typing signal, so only terminal keystrokes count as
+     "a person is there". Text staged in the composer is lost only from the browser if the agent restarts.
+   - The hash covers names, URLs and whether a token is needed, not which vault entry backs it: moving a server to a
+     new vault entry with the same URL needs a manual restart.
+   - `host.secrets.set` can overwrite any name the module declared; there is no separate write declaration.
+   - The Ready clock starts at the last activity the feed knows; with Claude Code's hook that is in practice about
+     60 s after Stop (the idle_prompt notification), so the wait is about a minute longer than `readyMinutes`.
+   - A restart applies the agent's stored launch options again: a permission mode changed by hand inside the pane is
+     not kept. It resumes the same conversation only when the agent's `claudeSessionId` is known (remote: the
+     machine's `--continue`, its folder's last conversation).
+
+   **Deferred:** the profile's "Restart now" button; a remote person attached through their own tmux client before
+   the program exits (the agent server reports `held-person` only after an exit, so the host sees only `/term`
+   typing); streaming agents (step 3); automatic restarts for programs other than Claude Code.
 3. Streaming (Agent SDK) and Docker agents. Other harnesses when someone asks for one, each checked against its
    current docs first.

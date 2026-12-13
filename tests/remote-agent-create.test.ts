@@ -244,6 +244,72 @@ describe('wake and hibernate through the API', () => {
     }
   })
 
+  it('per-agent MCP: the wake records what the machine left out; a restart stops it and starts it again, continuing', async () => {
+    const d = await makeRemote('max-mcp')
+    const mcpService = await import('@/services/agent-mcp-service')
+    expect(mcpService.setAgentMcp(d.agent.id, { servers: [{ name: 'apps', url: 'https://gw.example/mcp', auth: { bearerSecret: 'AIM_MCP_APPS' } }] }).status).toBe(200)
+    let features = ['wake-env', 'wake-identity', 'mcp-config']
+    fetchMock.mockImplementation(async (url: string) => {
+      const p = new URL(url).pathname
+      if (p === '/api/status') return json({ session: null, running: false, features })
+      if (p === '/api/wake') return json({ started: true, program: 'claude', mcp: { omitted: [{ name: 'apps', reason: 'token' }] } })
+      if (p === '/api/hibernate') return json({ stopped: true })
+      return json({}, 404)
+    })
+    expect((await core.wakeAgent(d.agent.id, { startProgram: true })).status).toBe(200)
+    expect(mcpService.mcpState(reg.getAgent(d.agent.id)!)).toEqual({ omitted: [{ name: 'apps', reason: 'token' }] })
+    // An agent server without mcp-config: started without the servers, and the card says so
+    features = ['wake-env', 'wake-identity']
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    fetchMock.mockClear()
+    expect((await core.restartAgentResuming(d.agent.id)).status).toBe(200)
+    warn.mockRestore()
+    expect(fetchMock.mock.calls.map(routeOf).filter(r => r !== 'GET /api/status')).toEqual(['POST /api/hibernate', 'POST /api/wake'])
+    const body = JSON.parse(fetchMock.mock.calls.find(c => routeOf(c) === 'POST /api/wake')![1].body)
+    expect(body.continue).toBe(true)
+    expect(body.mcp).toBeUndefined()
+    expect(mcpService.mcpState(reg.getAgent(d.agent.id)!)).toMatchObject({ tooOld: true })
+  })
+
+  it('per-agent MCP: the gate and the stop are one locked step; a send queued during the gate runs after the stop', async () => {
+    const d = await makeRemote('max-mcp-lock')
+    const { withPaneLock } = await import('@/lib/chat-verify.mjs')
+    const order: string[] = []
+    let wakeAnswer: unknown = { started: true, program: 'claude' }
+    fetchMock.mockImplementation(async (url: string) => {
+      const p = new URL(url).pathname
+      if (p === '/api/status') return json({ session: null, running: false, features: ['wake-env', 'wake-identity', 'mcp-config'] })
+      if (p === '/api/hibernate') { order.push('stop'); return json({ stopped: true }) }
+      if (p === '/api/wake') { order.push('wake'); return json(wakeAnswer) }
+      return json({}, 404)
+    })
+    let send: Promise<unknown> | null = null
+    const gate = async () => {
+      order.push('gate')
+      // A chat send arrives while the gate looks at the pane: it waits for the lock
+      send = withPaneLock(`remote:${d.agent.id}`, async () => { order.push('send') })
+      await new Promise(r => setTimeout(r, 20))
+      return null
+    }
+    expect((await core.restartAgentResuming(d.agent.id, { gate })).status).toBe(200)
+    await send
+    expect(order.indexOf('send')).toBeGreaterThan(order.indexOf('stop'))
+    expect(order.indexOf('gate')).toBeLessThan(order.indexOf('stop'))
+
+    // A gate that says no stops nothing
+    order.length = 0
+    const held = await core.restartAgentResuming(d.agent.id, { gate: async () => 'a turn is running' })
+    expect(held.status).toBe(409)
+    expect(held.data).toMatchObject({ held: 'a turn is running' })
+    expect(order).toEqual([])
+
+    // The machine answers without starting the program: a failure after the stop, never a success to try again
+    wakeAnswer = { started: false, program: 'claude', reason: 'A program is already running' }
+    const failed = await core.restartAgentResuming(d.agent.id, { gate: async () => null })
+    expect(failed.status).not.toBe(200)
+    expect(failed.stopped).toBe(true)
+  })
+
   it('merges concurrent wakes of one agent into one call; a later wake calls again; a failed wake clears the entry', async () => {
     const d = await makeRemote('max-twice')
     let release!: () => void

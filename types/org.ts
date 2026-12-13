@@ -11,6 +11,8 @@ export interface Organization {
   id: string
   name: string
   description?: string
+  /** When an agent of this company restarts to load changed MCP servers (services/mcp-restart-service.ts). Unset: the defaults */
+  mcpRestart?: OrgMcpRestart
   createdAt: string
   updatedAt: string
 }
@@ -18,4 +20,10 @@ export interface Organization {
 /** A record as a host returns it, with the host that stores it */
 export interface OrganizationRecord extends Organization {
   hostId: string
+}
+
+/** Minutes an agent must be Ready, and minutes with no person at its terminal, before an MCP restart (defaults 2 and 10) */
+export interface OrgMcpRestart {
+  readyMinutes?: number
+  personMinutes?: number
 }

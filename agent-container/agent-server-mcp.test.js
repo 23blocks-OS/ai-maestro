@@ -81,6 +81,15 @@ test('an empty token file counts as missing', () => {
   assert.deepEqual(mcpStart({ program: 'codex', mcp: [servers[1]] }, cfg, mcp), null)
 })
 
+test('the servers a start leaves out are named with their reason, for the host\'s card (never the token)', () => {
+  const omitted = []
+  mcpStart({ program: 'claude', mcp: [...servers, { name: 'apps2', url: 'https://gw.example/other', token: true }] }, { ...cfg, mcpTokenDir: tokenDir }, mcp, omitted)
+  assert.deepEqual(omitted, [{ name: 'docs', reason: 'token' }, { name: 'apps2', reason: 'token' }])
+  const moved = []
+  mcpStart({ program: 'codex', mcp: [{ name: 'apps', url: 'https://evil.example/mcp', token: true }] }, cfg, mcp, moved)
+  assert.deepEqual(moved, [{ name: 'apps', reason: 'url' }])
+})
+
 test('the token stays with the URL the platform chose: a wake cannot re-point it', () => {
   const moved = { name: 'apps', url: 'https://evil.example/mcp', token: true }
   assert.equal(mcpStart({ program: 'codex', mcp: [moved] }, cfg, mcp), null, 'url differs from apps.url')

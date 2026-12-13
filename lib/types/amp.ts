@@ -158,6 +158,8 @@ export interface AMPEnvelope {
 export interface AMPPayload {
   /** Content type */
   type: 'request' | 'response' | 'notification' | 'alert' | 'task' | 'status' | 'handoff' | 'ack' | 'update' | 'system'
+    /** AMP 14.5.3: an end-to-end encrypted payload; only in an amp/0.2 envelope */
+    | 'encrypted'
 
   /** Main message body */
   message: string
@@ -254,6 +256,13 @@ export interface AMPRegistrationRequest {
 
   /** Invite code for restricted tenants */
   invite_code?: string
+
+  /** AMP 14.3.3: key bindings signed by the identity key; verified before they are stored, never changed */
+  encryption_keys?: unknown[]
+  /** AMP 14.3.3: signed key revocations */
+  encryption_key_revocations?: unknown[]
+  /** AMP 14.9.3 */
+  encryption_policy?: { mode: string; scope?: string }
 }
 
 /**
@@ -401,6 +410,8 @@ export interface AMPRouteRequest {
   options?: {
     /** Request delivery receipt */
     receipt?: boolean
+    /** AMP 14.9.2 check 5: a plaintext message that must stay inside this provider's internal boundary */
+    internal_only?: boolean
   }
 }
 
@@ -478,6 +489,8 @@ export interface AMPInfoResponse {
     max_attachments_per_message: number
     av_scanning: boolean
     injection_scanning: boolean
+    /** AMP 14.10: what this provider can check of an encrypted attachment */
+    encrypted_attachment_checks?: string[]
   }
 }
 
@@ -641,6 +654,13 @@ export interface AMPAgentResolveResponse {
   /** Canonical self-certifying identity (did:key) derived from public_key. */
   did?: string | null
   online: boolean
+  /** AMP 14.3.3: `e2ee:v1` when the agent has a valid encryption key */
+  capabilities?: string[]
+  encryption_keys?: Record<string, unknown>[]
+  encryption_key_revocations?: Record<string, unknown>[]
+  encryption_policy?: { mode: string; scope: string }
+  /** AMP 14.9.2: this provider serves the address itself (same operator, same mesh) */
+  internal?: boolean
 }
 
 // ============================================================================

@@ -99,13 +99,18 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
   // signature and the tenant (07); a verified message from another host of this tenant is not wrapped. Callers
   // without a verification record (the dashboard send path) keep the old rule.
   const trust = verification?.trust ?? (senderPublicKeyHex ? 'verified' : 'untrusted')
-  const { content: securedPayload, flags } = applyContentSecurity(
-    { type: payload.type, message: payload.message, ...payload.context ? { context: payload.context } : {} },
-    trust,
-    senderName,
-    senderHost,
-    senderAddress
-  )
+  // AMP 14.10: an end-to-end encrypted payload is ciphertext here. Nothing is scanned or claimed about its content;
+  // the recipient's own client decrypts and scans it.
+  const encrypted = payload.type === 'encrypted'
+  const { content: securedPayload, flags } = encrypted
+    ? { content: { message: payload.message } as { message: string; security?: unknown }, flags: [] as Array<{ category: string }> }
+    : applyContentSecurity(
+      { type: payload.type, message: payload.message, ...payload.context ? { context: payload.context } : {} },
+      trust,
+      senderName,
+      senderHost,
+      senderAddress
+    )
   const securedEnvelopePayload: AMPPayload = { ...payload, message: securedPayload.message }
   if (securedPayload.security) {
     (securedEnvelopePayload as any).security = securedPayload.security
@@ -120,9 +125,10 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
   }
   // The stored copy keeps the payload as signed (AMP 04 "Stored Message Format"), with the trust level and the
   // hash the signature was checked against, so the recipient can verify it again. Readers wrap it on display.
+  // For an encrypted message the trust level is about the outer signature only: the client never copies it (14.6)
   const security = {
     trust_level: trust,
-    injection_flags: [...new Set(flags.map(f => f.category))],
+    ...(encrypted ? { e2e: { provider_scanned: false } } : { injection_flags: [...new Set(flags.map(f => f.category))] }),
     ...(verification?.state === 'verified' ? { payload_hash: verification.payload_sha256, verified_at: verification.checked_at } : {}),
   }
   const inboxPath = await writeToAMPInbox(envelope, payload, recipientAgentName, senderPublicKeyHex, recipientAgentId, verification, security, senderVia ? { senderVia } : undefined)

@@ -7,7 +7,8 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { resolveAgentAddress } from '@/services/amp-service'
+import { resolveAgentAddressInMesh } from '@/services/amp-service'
+import { MESH_OK_HEADER } from '@/lib/access-token.mjs'
 
 export async function GET(
   request: NextRequest,
@@ -16,6 +17,6 @@ export async function GET(
   const authHeader = request.headers.get('Authorization')
   const { address } = await params
 
-  const result = resolveAgentAddress(authHeader, address)
+  const result = await resolveAgentAddressInMesh(authHeader, address, request.headers.get('X-Forwarded-From'), request.headers.get(MESH_OK_HEADER) === '1')
   return NextResponse.json(result.data!, { status: result.status })
 }

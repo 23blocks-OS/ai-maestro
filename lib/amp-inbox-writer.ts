@@ -329,7 +329,7 @@ export async function writeToAMPInbox(
   recipientAgentId?: string,
   verification?: VerificationRecord,
   /** AMP 04 "Stored Message Format" top-level `security`: trust level, injection flags, the verified payload_hash */
-  security?: { trust_level: string; injection_flags?: string[]; payload_hash?: string; verified_at?: string },
+  security?: { trust_level: string; injection_flags?: string[]; payload_hash?: string; verified_at?: string; e2e?: { provider_scanned: boolean } },
   /** senderVia: how the server established the sender (lib/caller-identity.ts) */
   local?: { senderVia?: string }
 ): Promise<string | null> {
@@ -366,7 +366,8 @@ export async function writeToAMPInbox(
         priority: envelope.priority || 'normal',
         timestamp: envelope.timestamp,
         thread_id: envelope.thread_id || envelope.in_reply_to || envelope.id,
-        in_reply_to: envelope.in_reply_to || null,
+        // AMP 14.4: an encrypted message has no visible in_reply_to, not even null
+        ...(envelope.version === 'amp/0.2' && !envelope.in_reply_to ? {} : { in_reply_to: envelope.in_reply_to || null }),
         reply_to: envelope.reply_to || envelope.from,
         expires_at: envelope.expires_at || null,
         signature: envelope.signature || null
@@ -446,7 +447,7 @@ export async function writeToAMPSent(
         priority: envelope.priority || 'normal',
         timestamp: envelope.timestamp,
         thread_id: envelope.thread_id || envelope.in_reply_to || envelope.id,
-        in_reply_to: envelope.in_reply_to || null,
+        ...(envelope.version === 'amp/0.2' && !envelope.in_reply_to ? {} : { in_reply_to: envelope.in_reply_to || null }),
         reply_to: envelope.reply_to || envelope.from,
         expires_at: envelope.expires_at || null,
         signature: envelope.signature || null

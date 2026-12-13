@@ -615,6 +615,16 @@ All messages are stored in AMP per-agent directories:
 Per-agent directories are auto-created when agents first use AMP commands.
 The old `~/.aimaestro/messages/` system is no longer used.
 
+### End-to-End Encryption (AMP 14, `e2ee:v1`)
+
+The server never decrypts. `lib/amp-e2ee.ts` verifies the key bindings an agent uploads (register, `PATCH
+/api/v1/agents/me`), keeps them as sent in `metadata.amp.e2e`, and serves the ones that still verify in resolution,
+`/agents/me` and the card. Resolution of an agent on another host asks that host (`resolveAgentAddressInMesh`). A
+payload of type `encrypted` gets an `amp/0.2` envelope and is stored, forwarded and relayed unchanged, with no
+content scan (`security.e2e.provider_scanned: false`). The recipient's host checks the `recipients` fingerprints and
+the recipient's policy. The agent's own client (`amp-read`, through `amp-e2e.mjs`) decrypts at intake and rewrites
+the inbox file in the stored form. The SDK core is a pinned build in `lib/amp-e2e/`: fix it upstream, then rebuild.
+
 ### Claude Code Skill
 
 The AMP skill (`plugin/plugins/ai-maestro/skills/agent-messaging/SKILL.md`) provides natural language:

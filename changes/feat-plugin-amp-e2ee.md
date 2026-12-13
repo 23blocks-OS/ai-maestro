@@ -1,2 +1,0 @@
-### Added
-- **Agents can send end-to-end encrypted messages (AMP 14, `e2ee:v1`)**: plugin 1.19.62 brings `amp-send --encrypt`, `amp-encryption.sh setup|status` and decryption when a message is read. Encryption is opt-in and needs Node.js 24 or later. Plaintext messaging is unchanged and needs no Node. `install-plugin.sh` also installs the crypto core `amp-e2e.mjs` next to the AMP scripts in `~/.local/bin`.

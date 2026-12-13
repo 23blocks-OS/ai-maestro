@@ -104,10 +104,10 @@ const inboxFile = (id, from = 'alice@acme.aimaestro.local') =>
 
 test('every /api route refuses off loopback without the token', async () => {
   const off = { 'X-Forwarded-For': '203.0.113.7' }
-  for (const p of ['/api/capture', '/api/status', '/api/transcripts', '/api/transcripts/file?path=x', '/api/transcripts/file?path=x&from=0', '/api/chat-state']) {
+  for (const p of ['/api/capture', '/api/status', '/api/transcripts', '/api/transcripts/file?path=x', '/api/transcripts/file?path=x&from=0', '/api/chat-state', '/api/inbox', '/api/inbox/message?id=x']) {
     assert.equal((await get(p, off)).status, 401, p)
   }
-  for (const p of ['/api/input', '/api/wake', '/api/hibernate']) {
+  for (const p of ['/api/input', '/api/wake', '/api/hibernate', '/api/inbox/update']) {
     assert.equal((await post(p, {}, off)).status, 401, p)
   }
 })
@@ -118,6 +118,45 @@ test('a POST from a page of another site is refused', async () => {
 
 test('/api/messages is not a route: delivery goes through AMP', async () => {
   assert.equal((await post('/api/messages', { envelope: { id: 'x' } })).status, 404)
+})
+
+test('/api/inbox: the agent\'s own messages, newest first, bounded, with every id\'s status', async () => {
+  const dir = path.join(ampDir, 'messages', 'inbox', 'ext_example_com')
+  fs.mkdirSync(dir, { recursive: true })
+  const msg = (id, ts, status) => ({ envelope: { id, from: 'x@example.com', to: 'bob@acme', subject: `S ${id}`, timestamp: ts }, payload: { type: 'notification', message: `B ${id}` }, metadata: { status }, local: { status } })
+  fs.writeFileSync(path.join(dir, 'msg_1_aa.json'), JSON.stringify(msg('msg_1_aa', '2026-12-01T00:00:00Z', 'unread')))
+  fs.writeFileSync(path.join(dir, 'msg_2_bb.json'), JSON.stringify(msg('msg_2_bb', '2026-12-02T00:00:00Z', 'read')))
+  fs.writeFileSync(path.join(dir, 'junk.json'), '{not json')
+  fs.writeFileSync(path.join(home, 'outside.json'), JSON.stringify(msg('msg_9_zz', '2026-12-09T00:00:00Z', 'unread')))
+  fs.symlinkSync(path.join(home, 'outside.json'), path.join(dir, 'msg_9_zz.json'))
+  try {
+    const all = await (await get('/api/inbox?limit=10')).json()
+    assert.deepEqual(all.messages.map((m) => m.envelope.id), ['msg_2_bb', 'msg_1_aa'])
+    assert.deepEqual(all.statuses, { 'msg-2-bb': 'read', 'msg-1-aa': 'unread' })
+    assert.equal(all.unread, 1)
+    const counts = await (await get('/api/inbox?limit=0')).json()
+    assert.deepEqual(counts.messages, [])
+    assert.equal(counts.total, 2)
+    assert.deepEqual((await (await get('/api/inbox?status=unread')).json()).messages.map((m) => m.envelope.id), ['msg_1_aa'])
+
+    // One message by id, in either id form; the link outside is never served
+    assert.equal((await (await get('/api/inbox/message?id=msg-1-aa')).json()).payload.message, 'B msg_1_aa')
+    assert.equal((await get('/api/inbox/message?id=msg_9_zz')).status, 404)
+    assert.equal((await get('/api/inbox/message?id=' + encodeURIComponent('../../x'))).status, 400)
+
+    // Read, archive, delete
+    assert.equal((await post('/api/inbox/update', { id: 'msg-1-aa', action: 'read' })).status, 200)
+    const stored = JSON.parse(fs.readFileSync(path.join(dir, 'msg_1_aa.json'), 'utf8'))
+    assert.equal(stored.metadata.status, 'read')
+    assert.equal(stored.local.status, 'read')
+    assert.equal((await post('/api/inbox/update', { id: 'msg_1_aa', action: 'chmod' })).status, 400)
+    assert.equal((await post('/api/inbox/update', { id: 'msg_9_zz', action: 'delete' })).status, 404)
+    assert.ok(fs.existsSync(path.join(home, 'outside.json')))
+    assert.equal((await post('/api/inbox/update', { id: 'msg_2_bb', action: 'delete' })).status, 200)
+    assert.ok(!fs.existsSync(path.join(dir, 'msg_2_bb.json')))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('/api/transcripts lists files relative to HOME, without symlinks', async () => {
@@ -1472,7 +1511,7 @@ test('/api/wake refuses env outside the list, multi-line values, too many or too
     await no({ args: ['x'.repeat(4097)] }, /at most 4096 bytes/)
     await no({ continue: 'yes' }, /continue must be true or false/)
     assert.equal(rig.runs(), 0, 'nothing started')
-    assert.deepEqual((await (await fetch(`${base}/api/status`, { headers: auth })).json()).features, ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config'])
+    assert.deepEqual((await (await fetch(`${base}/api/status`, { headers: auth })).json()).features, ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config', 'inbox'])
   } finally {
     await srv.close()
     try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}

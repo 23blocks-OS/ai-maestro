@@ -132,6 +132,9 @@ JSON in and out. `GET /health` is open; everything else needs the token off loop
 | `GET /api/chat-state` | The hook's state file that the Claude in the pane wrote (the one the heartbeat report reads), else `{}` (F160) |
 | `POST /api/agents/<its id>/secret-requests` | Loopback only: `aim-secret request` in the pane (`AIM_URL` on the start line points here). Forwarded to `AIMAESTRO_HOST_URL` with `AIMAESTRO_HOST_TOKEN`; a host 401/403/404 is 503 `host_auth_failed`, no host or no answer 503 `host_unavailable` (F033) |
 | `POST /api/secret-answer` | From the host: `{name, asked, value}` stores the value in this machine's vault (409 when the name is stored already, never replaced) or `{name, asked, decline: true}`; the program is told the name only. `{stored|declined, name, notified}` |
+| `GET /api/inbox?limit=<n>&status=<s>` | The agent's own inbox (`$AMP_DIR/messages/inbox`), newest first: `{messages, statuses, total, unread, truncated}`; at most 500 messages and 3 MB, files over 256 KB and links left out; `limit=0` gives the counts only |
+| `GET /api/inbox/message?id=<id>` | One stored message by id (either `_` or `-` form), else 404 |
+| `POST /api/inbox/update` | `{id, action: read\|archive\|delete}` on a message of that inbox; 404 when there is none |
 
 ## Messages
 

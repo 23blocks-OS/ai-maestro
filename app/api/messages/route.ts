@@ -18,6 +18,7 @@ export async function GET(request: NextRequest) {
     priority: searchParams.get('priority'),
     from: searchParams.get('from'),
     to: searchParams.get('to'),
+    local: searchParams.get('local'),
   }, callerFromHeaders(request.headers))
   return toResponse(result)
 }

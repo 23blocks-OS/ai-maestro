@@ -418,21 +418,50 @@ async function extractZip(zipPath: string, destDir: string): Promise<void> {
   })
 }
 
-/** The regular files of a canvas folder, as relative paths: no symlinks, and no interactions/ (old clicks). */
-function canvasFilePaths(canvasDir: string, sub = ''): string[] {
-  const dir = path.join(canvasDir, sub)
+/** The regular files under a folder, as relative paths: no symlinks, and nothing skip() refuses. */
+function regularFiles(root: string, skip: (rel: string) => boolean, sub = ''): string[] {
+  const dir = path.join(root, sub)
   if (!fs.existsSync(dir)) return []
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
     const rel = path.join(sub, entry.name)
-    if (entry.isDirectory()) return rel === 'interactions' ? [] : canvasFilePaths(canvasDir, rel)
+    if (skip(rel)) return []
+    if (entry.isDirectory()) return regularFiles(root, skip, rel)
     return entry.isFile() ? [rel] : []
   })
 }
 
-/** Copy a canvas folder's files into another one, replacing files that exist. Returns the paths it could not write. */
-function copyCanvas(src: string, dest: string): string[] {
+/** The regular files of a canvas folder, as relative paths: no symlinks, and no interactions/ (old clicks). */
+const canvasFilePaths = (canvasDir: string) => regularFiles(canvasDir, rel => rel === 'interactions')
+
+// Top-level entries of ~/.aimaestro/agents/<id>/ that do not go in agent-folder/: they travel on their own paths
+// (agent.db, schedule, avatar, canvas, devices only when asked, skills, hooks), or hold secrets that must not travel in
+// clear (the AMP keys and API keys go sealed from the AMP folder; a cloud agent's logins are set up again), or are
+// this host's state (status.json, SQLite side files).
+const AGENT_FOLDER_OWN_PATHS = new Set(['agent.db', 'schedule.json', 'avatar', 'canvas', 'devices', 'skills', 'hooks'])
+const AGENT_FOLDER_NEVER = new Set(['keys', 'registrations', 'gh-config', 'claude-home.json', 'status.json', 'agent-token', 'claude-credentials.json', 'codex-auth.json', 'gemini-oauth-creds.json'])
+const SECRET_NAME = /credential|secret|token|auth|private|api_?key|password|cookie|id_rsa|id_ed25519|\.env|\.netrc|\.pem$|\.key$|\.p12$|\.pfx$/i
+const TRANSIENT_NAME = /\.(lock|sock|pid|tmp)$|^agent\.db-|~$/i
+
+/**
+ * The agent's own data in its folder (task board, speaking/, memory-recalls, brain/ and whatever comes next), as
+ * relative paths. A deny-list, not an allow-list: a file type added later travels by default instead of being lost
+ * in a move; only what is named above (or looks like a secret) stays.
+ */
+export function agentFolderFiles(agentDir: string, secretsLeft: string[] = []): string[] {
+  return regularFiles(agentDir, rel => {
+    const name = path.basename(rel)
+    if (TRANSIENT_NAME.test(name)) return true
+    if (SECRET_NAME.test(name)) return !!secretsLeft.push(rel)
+    // lowercased: on a case-insensitive disk (macOS) Agent.db or Devices/ is the real agent.db or devices/
+    const lower = name.toLowerCase()
+    return rel === name && (AGENT_FOLDER_OWN_PATHS.has(lower) || AGENT_FOLDER_NEVER.has(lower))
+  })
+}
+
+/** Copy a folder's files (canvas pages by default) into another one, replacing files that exist. Returns the paths it could not write. */
+function copyCanvas(src: string, dest: string, files = canvasFilePaths(src)): string[] {
   const refused: string[] = []
-  for (const rel of canvasFilePaths(src)) {
+  for (const rel of files) {
     try {
       const target = path.join(dest, rel)
       // a symlink already in the canvas must not take the file outside it
@@ -696,6 +725,9 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
 
     const canvasDir = path.join(agentDbDir, 'canvas')
     for (const rel of canvasFilePaths(canvasDir)) archive.file(path.join(canvasDir, rel), { name: path.posix.join('canvas', ...rel.split(path.sep)) })
+    const secretsLeft: string[] = []
+    for (const rel of agentFolderFiles(agentDbDir, secretsLeft)) archive.file(path.join(agentDbDir, rel), { name: path.posix.join('agent-folder', ...rel.split(path.sep)) })
+    if (secretsLeft.length) console.warn(`[Export] ${agent.id}: left out files that look like secrets: ${secretsLeft.join(', ')}`)
 
     if (hasInbox) archive.directory(inboxDir, 'messages/inbox')
     if (hasSent) archive.directory(sentDir, 'messages/sent')
@@ -786,6 +818,18 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
     fs.rmSync(tempDir, { recursive: true, force: true })
     throw error
   }
+}
+
+/** After a move: the agent's folder goes to agents/.transferred/<id>-<time>/ (0700), not deleted, so a file the package did not carry is never lost. */
+export function moveAgentFolderAside(agentId: string): string | undefined {
+  const folder = path.join(AGENTS_DIR, agentId)
+  if (!fs.existsSync(folder)) return undefined
+  const aside = path.join(AGENTS_DIR, '.transferred')
+  fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
+  fs.chmodSync(aside, 0o700) // mkdir's mode is masked by umask and ignored when the folder exists
+  const dest = path.join(aside, `${agentId}-${Date.now()}`)
+  fs.renameSync(folder, dest)
+  return dest
 }
 
 /** Delete an export's temp folder once it has been sent. */
@@ -1185,6 +1229,25 @@ export async function importAgent(
     for (const src of canvasSources) {
       const refused = copyCanvas(src, canvasDest)
       if (refused.length) warnings.push(`Canvas pages not imported: ${refused.join(', ')}`)
+    }
+
+    // The rest of its folder: task board, speaking/, memory-recalls and the like. Filtered again: a crafted package
+    // must not put keys or an agent.db here. Its task board and commit index name its id, so a new id takes them along
+    const folderSrc = path.join(tempDir, 'agent-folder')
+    const folderDest = path.join(AGENTS_DIR, agentToImport.id)
+    const secretsLeft: string[] = []
+    const folderFiles = agentFolderFiles(folderSrc, secretsLeft)
+    if (secretsLeft.length) warnings.push(`Agent folder files that look like secrets were not imported: ${secretsLeft.join(', ')}`)
+    if (folderFiles.length) {
+      ensureDir(folderDest)
+      const refused = copyCanvas(folderSrc, folderDest, folderFiles)
+      if (refused.length) warnings.push(`Agent folder files not imported: ${refused.join(', ')}`)
+      if (agentToImport.id !== importedAgent.id) {
+        for (const f of fs.readdirSync(folderDest).filter(f => /^(tasks(-[^/]+)?|commits)\.json$/.test(f) && folderFiles.includes(f))) {
+          const file = path.join(folderDest, f)
+          fs.writeFileSync(file, fs.readFileSync(file, 'utf-8').split(importedAgent.id).join(agentToImport.id))
+        }
+      }
     }
 
     // Import messages
@@ -1729,7 +1792,7 @@ export async function transferAgent(
     await step('in-memory agent', () => unloadAgent(agent.id)) // its subconscious runs on the other host now
     await step('schedules', () => deleteSchedulesByAgent(agent.id)) // the other host runs them now
     await step('devices', () => dropAgentDevices(agent.id))
-    await step('agent folder', () => fs.rmSync(path.join(AGENTS_DIR, agent.id), { recursive: true, force: true }))
+    await step('agent folder', () => moveAgentFolderAside(agent.id))
     if (sessionName) {
       for (const box of ['inbox', 'sent', 'archived']) {
         await step(`${box} messages`, () => fs.rmSync(path.join(MESSAGES_DIR, box, sessionName), { recursive: true, force: true }))

@@ -197,6 +197,7 @@ the same agent, with the same key and address, on a new host.
 | `amp/sealed.json` | **Move only.** The private key, external provider registrations and the device key, sealed to the target |
 | `transcripts/` | `~/.claude/projects/<encoded working folder>/`, Claude Code's conversations |
 | `workdir.tar` | The working folder's files, including `.git`, without `node_modules` and `.next` (packed with `COPYFILE_DISABLE=1`: no macOS `._*` files). Transfer always, Export with `?workingFolder=true`. At most 2 GB, else the export is refused |
+| `agent-folder/` | Every other file of `~/.aimaestro/agents/<id>/`: its task board (`tasks.json`), `speaking/`, `memory-recalls.*`, `brain/` and any file added later. A deny-list (`agentFolderFiles`), so a new file type travels by default. Left out (names compared in any letter case): what has its own entry here, `keys/`, `registrations/`, `gh-config/`, `claude-home.json`, `agent-token`, the cloud agents' login files, names that look like a secret (`credential`, `secret`, `token`, `auth`, `private`, `api_key`, `password`, `cookie`, `id_rsa`, `id_ed25519`, `.env`, `.netrc`, `.pem`, `.key`, `.p12`, `.pfx`; the import lists these in a warning), `status.json`, `agent.db-*`, locks and symlinks. Under a new id, the agent's id in its task board files and `commits.json` becomes the new one |
 | `messages/`, `skills/`, `hooks/`, `canvas/`, `avatar/`, `devices/` | As before (`devices/` only when asked; in a move without `identity.json`, which is in the sealed box) |
 
 Left out on purpose: `amp/keys/private.pem` in clear (never), and registrations with a `.local` provider (they
@@ -304,8 +305,11 @@ agent stays on both hosts, with a warning. Even then the AMP folder is not delet
 transcripts on the source are never deleted. The source removes, in this order and each step on its own: the
 registry entry, the in-memory Agent (subconscious and database), its host-wide schedules, its devices, its folder and
 messages, then the AMP folder (moved aside). A step that fails is named in the warning; the others still run.
+The agent folder is not deleted either: it moves to `~/.aimaestro/agents/.transferred/<id>-<time>/` (0700), so a
+file the package did not carry is never lost (older versions deleted it, and the task board, `speaking/` and
+`memory-recalls` with it).
 
-`.transferred/` holds private keys (0700). Remove a folder in it once the agent works on its new host (it sends and
+Both `.transferred/` folders hold private keys (0700). Remove a folder in it once the agent works on its new host (it sends and
 peers accept it) and you will not move it back.
 
 ### Moving many agents

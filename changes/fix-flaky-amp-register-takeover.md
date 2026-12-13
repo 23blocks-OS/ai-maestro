@@ -1,2 +1,0 @@
-### Fixed
-- **Flaky register-takeover test** — `tests/services/amp-register-takeover.test.ts` made each proof timestamp as `now - counter`. When the clock moved to the next second between two proofs, both proofs got the same timestamp. Ed25519 signatures are deterministic, so the second proof was byte-identical to the first, and the replay check refused it (401). The test now counts down from one clock reading taken at load time. Production code is unchanged.

@@ -271,6 +271,45 @@ describe('wake and hibernate through the API', () => {
     expect(mcpService.mcpState(reg.getAgent(d.agent.id)!)).toMatchObject({ tooOld: true })
   })
 
+  it('per-agent MCP: the gate and the stop are one locked step; a send queued during the gate runs after the stop', async () => {
+    const d = await makeRemote('max-mcp-lock')
+    const { withPaneLock } = await import('@/lib/chat-verify.mjs')
+    const order: string[] = []
+    let wakeAnswer: unknown = { started: true, program: 'claude' }
+    fetchMock.mockImplementation(async (url: string) => {
+      const p = new URL(url).pathname
+      if (p === '/api/status') return json({ session: null, running: false, features: ['wake-env', 'wake-identity', 'mcp-config'] })
+      if (p === '/api/hibernate') { order.push('stop'); return json({ stopped: true }) }
+      if (p === '/api/wake') { order.push('wake'); return json(wakeAnswer) }
+      return json({}, 404)
+    })
+    let send: Promise<unknown> | null = null
+    const gate = async () => {
+      order.push('gate')
+      // A chat send arrives while the gate looks at the pane: it waits for the lock
+      send = withPaneLock(`remote:${d.agent.id}`, async () => { order.push('send') })
+      await new Promise(r => setTimeout(r, 20))
+      return null
+    }
+    expect((await core.restartAgentResuming(d.agent.id, { gate })).status).toBe(200)
+    await send
+    expect(order.indexOf('send')).toBeGreaterThan(order.indexOf('stop'))
+    expect(order.indexOf('gate')).toBeLessThan(order.indexOf('stop'))
+
+    // A gate that says no stops nothing
+    order.length = 0
+    const held = await core.restartAgentResuming(d.agent.id, { gate: async () => 'a turn is running' })
+    expect(held.status).toBe(409)
+    expect(held.data).toMatchObject({ held: 'a turn is running' })
+    expect(order).toEqual([])
+
+    // The machine answers without starting the program: a failure after the stop, never a success to try again
+    wakeAnswer = { started: false, program: 'claude', reason: 'A program is already running' }
+    const failed = await core.restartAgentResuming(d.agent.id, { gate: async () => null })
+    expect(failed.status).not.toBe(200)
+    expect(failed.stopped).toBe(true)
+  })
+
   it('merges concurrent wakes of one agent into one call; a later wake calls again; a failed wake clears the entry', async () => {
     const d = await makeRemote('max-twice')
     let release!: () => void

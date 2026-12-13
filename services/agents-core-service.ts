@@ -1084,8 +1084,8 @@ export async function listAgents(): Promise<ServiceResult<{
       // #65 part 2: what the running session signs in with, against its profile (only while it runs)
       const credCheck = isOnline || runtime === 'streaming' ? credentialCheck(agent.credential, agent.id) : null
       if (credCheck) updatedAgent.credentialCheck = credCheck
-      // Its own MCP servers: what the running program lacks, and a restart waiting for idle (only while it runs)
-      const mcpLine = isOnline ? mcpState(agent) : undefined
+      // Its own MCP servers: what the running program lacks, a restart waiting for idle, or a restart that failed
+      const mcpLine = mcpState(agent, isOnline)
       if (mcpLine) updatedAgent.mcpState = mcpLine
       // A second Claude in the agent's folder acts as the agent too (same mailbox), and only one remembers what it read
       const inFolder = (!agent.hostId || isSelf(agent.hostId)) ? claudesInFolder(agent, claudeSessions) : []
@@ -2489,7 +2489,7 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
           data: {
             success: true, agentId, name: agentName, sessionName, sessionIndex, workingDirectory,
             woken: true,
-            programStarted: program !== 'none' && started.started !== false,
+            programStarted: program !== 'none' && started.started === true,
             hooksExecuted: !!agent.hooks?.['on-wake'] && program !== 'none',
             message: `Agent "${agentName}" has been woken in its machine${program !== 'none' ? ` (${started.program || program})` : ''}`,
           },
@@ -3063,25 +3063,57 @@ export async function hibernateAgent(agentId: string, params: HibernateAgentPara
  * credential fallback (F128) and the crash restart: the launcher reads the agent's credential only at start.
  * A streaming agent is stopped and marked switched; its stream starts again, resuming, when its tab reconnects.
  */
-export async function restartAgentResuming(agentId: string): Promise<ServiceResult<{ resumed: boolean; restartsOnConnect?: boolean }>> {
+export interface RestartOptions {
+  /**
+   * Asked under the agent's pane lock, right before the stop, with nothing typed in between: a reason not to restart
+   * now, or null. Only an automatic restart passes it (the MCP watcher); with it, a stream or a missing session is
+   * not restarted, and a wake that does not start the program counts as a failure.
+   */
+  gate?: () => Promise<string | null>
+}
+
+/** A restart's answer. `held`: the gate said no and nothing was stopped. `stopped`: the program was stopped, so a failure left it offline */
+export type RestartResult = ServiceResult<{ resumed: boolean; restartsOnConnect?: boolean; held?: string }> & { stopped?: boolean }
+
+export async function restartAgentResuming(agentId: string, opts: RestartOptions = {}): Promise<RestartResult> {
   const agent = getAgent(agentId)
   if (!agent) return notFound('Agent', agentId)
   const name = agent.name || agent.alias
   if (!name) return invalidField('name', 'Agent has no name configured')
   const runtime = getRuntime()
   const sessionName = computeSessionName(name, 0)
+  const remote = isRemoteAgent(agent)
   if (!claimStart(agentId)) return runtimeConflict('This agent is being started right now; try again in a moment')
   try {
+    // The check and the stop as one step under the pane lock (the lock the chat, the notices and the remote chat
+    // take), so a send queued meanwhile runs after the stop and finds no program, never one typed then killed.
+    // The wake runs outside the lock: its on-wake hook takes the lock.
+    const gatedStop = async (stop: () => Promise<ServiceResult<unknown>>): Promise<RestartResult | null> => {
+      if (!opts.gate) { const r = await stop(); return r.status === 200 ? null : r as RestartResult }
+      return withPaneLock(remote ? `remote:${agentId}` : sessionName, async () => {
+        const held = await opts.gate!()
+        if (held) return { data: { resumed: false, held }, status: 409 } as RestartResult
+        const r = await stop()
+        return r.status === 200 ? null : r as RestartResult
+      })
+    }
+    const notStarted = (woke: ServiceResult<unknown>): RestartResult | null => {
+      const d = woke.data as { programStarted?: boolean; alreadyRunning?: boolean } | undefined
+      if (woke.status !== 200) return { ...(woke as RestartResult), stopped: true }
+      // An automatic restart that did not start the program would only be tried again: a failure
+      if (opts.gate && (d?.programStarted !== true || d?.alreadyRunning)) return { ...runtimeConflict('the program did not start again'), stopped: true }
+      return null
+    }
     // A remote agent (F159): its machine stops the program, then starts it again continuing its folder's last conversation
-    if (isRemoteAgent(agent)) {
-      const stopped = await hibernateAgent(agentId, {})
-      if (stopped.status !== 200) return stopped as ServiceResult<never>
+    if (remote) {
+      const failed = await gatedStop(() => hibernateAgent(agentId, {}))
+      if (failed) return failed
       const woke = await wakeAgentUnlocked(agentId, { startProgram: true, launchOptions: { ...(agent.launchOptions || {}), continue: true } })
-      if (woke.status !== 200) return woke as ServiceResult<never>
-      return { data: { resumed: true }, status: 200 }
+      return notStarted(woke) ?? { data: { resumed: true }, status: 200 }
     }
     // Also a stream that ended on its own (a crash): it no longer counts as running, but it is still a streaming agent
     if (runtimeOf(agent) === 'streaming' || (agent.runtimeMode === 'streaming' && !(await runtime.sessionExists(sessionName)))) {
+      if (opts.gate) return { data: { resumed: false, held: 'a streaming agent restarts on reconnect' }, status: 409 }
       const views = streamClients(agent)
       if (!(await stopStreamSessions(agent))) return operationFailed('stop the streaming session', 'it did not end in time')
       for (let i = 0; i < 50 && runningOutsideTmux(agent); i++) await new Promise(r => setTimeout(r, 100))
@@ -3093,16 +3125,15 @@ export async function restartAgentResuming(agentId: string): Promise<ServiceResu
       return { data: { resumed: false, restartsOnConnect: true }, status: 200 }
     }
     if (await runtime.sessionExists(sessionName)) {
-      const stopped = await hibernateAgent(agentId, {})
-      if (stopped.status !== 200) return stopped as ServiceResult<never>
+      const failed = await gatedStop(() => hibernateAgent(agentId, {}))
+      if (failed) return failed
       if (await runtime.sessionExists(sessionName)) return operationFailed('stop the terminal', `tmux session ${sessionName} is still running`)
-    }
+    } else if (opts.gate) return { data: { resumed: false, held: 'no terminal is running' }, status: 409 }
     // Taken after the stop: the conversation file is not written after this, so it is safe to resume
     const switchedAt = new Date().toISOString()
     const resumeSessionId = resumableSessionId(getAgent(agentId) || agent, { switchedAt }) || undefined
     const woke = await wakeAgentUnlocked(agentId, { startProgram: true, resumeSessionId })
-    if (woke.status !== 200) return woke as ServiceResult<never>
-    return { data: { resumed: !!resumeSessionId }, status: 200 }
+    return notStarted(woke) ?? { data: { resumed: !!resumeSessionId }, status: 200 }
   } finally {
     releaseStart(agentId)
   }

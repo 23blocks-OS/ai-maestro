@@ -21,7 +21,7 @@ export interface OrgParams {
   id?: unknown
   name?: unknown
   description?: unknown
-  /** { readyMinutes?, personMinutes? } (whole minutes, 0 to 1440), or null for the defaults */
+  /** { readyMinutes?, personMinutes? } (whole minutes, 1 to 1440, at least one), or null for the defaults */
   mcpRestart?: unknown
 }
 
@@ -39,9 +39,10 @@ function checkFields(params: OrgParams, creating: boolean): ServiceResult<never>
   }
   const r = params.mcpRestart
   if (r !== undefined && r !== null) {
-    const ok = typeof r === 'object' && !Array.isArray(r) && Object.entries(r).every(([k, v]) =>
-      ['readyMinutes', 'personMinutes'].includes(k) && Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_RESTART_MINUTES)
-    if (!ok) return invalidField('mcpRestart', `mcpRestart has readyMinutes and personMinutes, whole minutes from 0 to ${MAX_RESTART_MINUTES}`)
+    // At least a minute each: 0 would restart an agent the moment it stops or a person looks away
+    const ok = typeof r === 'object' && !Array.isArray(r) && Object.keys(r).length > 0 && Object.entries(r).every(([k, v]) =>
+      ['readyMinutes', 'personMinutes'].includes(k) && Number.isInteger(v) && (v as number) >= 1 && (v as number) <= MAX_RESTART_MINUTES)
+    if (!ok) return invalidField('mcpRestart', `mcpRestart has readyMinutes and/or personMinutes, whole minutes from 1 to ${MAX_RESTART_MINUTES} (null for the defaults)`)
   }
   return null
 }

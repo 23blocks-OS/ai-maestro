@@ -702,7 +702,10 @@ function broadcastJsonlUpdates(sessionName, sessionState) {
 
 /** The session's terminal is gone: no activity, and no idle notice, from it any more */
 /** A person typed in this session's terminal: the per-agent MCP restart waits for a quiet pane (services/mcp-restart-service.ts) */
-function personTyped(sessionName) {
+// What a terminal answers on its own (focus, cursor and device reports, OSC replies): not a person. Same as agent-server.js
+const TERMINAL_REPORTS_RE = /^(\x1b\[[IO]|\x1b\[[\d;?>]*[cRnMm]|\x1b\[<[\d;]*[Mm]|\x1b\][^\x07\x1b]*(\x07|\x1b\\))+$/
+function personTyped(sessionName, data) {
+  if (TERMINAL_REPORTS_RE.test(String(data))) return
   (globalThis.__aimPersonTypedAt ??= new Map()).set(sessionName, Date.now())
 }
 
@@ -1800,7 +1803,7 @@ async function attachOwnTerminal(ws, sessionName, socketPath) {
       if (frame.type === 'ping' && ws.readyState === 1) ws.send(JSON.stringify({ type: 'pong' }))
       return // resize and everything else: dropped, never typed
     }
-    personTyped(sessionName)
+    personTyped(sessionName, text)
     try { ptyProcess.write(text) } catch { /* exited */ }
   })
 }
@@ -2939,7 +2942,7 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
 
         // Send input to PTY
         if (sessionState.ptyProcess) {
-          personTyped(sessionName)
+          personTyped(sessionName, message)
           sessionState.ptyProcess.write(message)
         }
       } catch (error) {

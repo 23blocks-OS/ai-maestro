@@ -1063,12 +1063,16 @@ export interface AgentMcpApplied {
   tooOld?: true
   /** The program cannot take per-agent servers (lib/mcp-render.mjs MCP_KINDS) */
   unsupported?: true
+  /** When the MCP restart stopped the program and could not start it again (cleared by the next start) */
+  restartFailed?: string
 }
 
 /** The MCP line on an agent card, from the server only (listAgents): what the last start left out, and a pending restart */
 export interface AgentMcpState extends Omit<AgentMcpApplied, 'hash'> {
   /** The record changed since the program started: it restarts when idle (services/mcp-restart-service.ts) */
   pending?: true
+  /** The record changed, and this program does not restart by itself: restart the agent to apply */
+  manual?: true
 }
 
 export interface AgentCredential {

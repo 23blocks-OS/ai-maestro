@@ -11,6 +11,7 @@ import path from 'path'
 import { getAgent, setAgentMcpServers, updateAgent } from '@/lib/agent-registry'
 import { checkMcpServer, renderMcp, mcpEnvName, MCP_KINDS, MCP_MAX_SERVERS } from '@/lib/mcp-render.mjs'
 import { writeFileAtomicSync } from '@/lib/atomic-write.mjs'
+import { matchProgramName } from '@/lib/program-names'
 import { isSafeAgentId } from '@/lib/safe-ids'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
@@ -208,14 +209,20 @@ export function mcpRestartPending(agent: Pick<Agent, 'mcp' | 'mcpApplied'>): boo
   return mcpHash(agent.mcp?.servers) !== (agent.mcpApplied?.hash ?? mcpHash([]))
 }
 
-/** The card line of a running agent (undefined when there is nothing to say): what its start left out, and a pending restart */
-export function mcpState(agent: Pick<Agent, 'mcp' | 'mcpApplied'>): AgentMcpState | undefined {
+/**
+ * The card line (undefined when there is nothing to say). While it runs: what its start left out, and a restart
+ * pending (automatic for Claude Code, `manual` for other programs). Offline: only a restart that stopped it and failed.
+ */
+export function mcpState(agent: Pick<Agent, 'mcp' | 'mcpApplied' | 'program'>, running = true): AgentMcpState | undefined {
   const a = agent.mcpApplied
+  if (!running) return a?.restartFailed ? { restartFailed: a.restartFailed } : undefined
+  const changed = mcpRestartPending(agent)
+  const auto = matchProgramName(agent.program)?.kind === 'claude' // services/mcp-restart-service.ts autoRestarts
   const state: AgentMcpState = {
     ...(a?.omitted?.length && { omitted: a.omitted }),
     ...(a?.tooOld && { tooOld: true as const }),
     ...(a?.unsupported && { unsupported: true as const }),
-    ...(mcpRestartPending(agent) && { pending: true as const }),
+    ...(changed && (auto ? { pending: true as const } : { manual: true as const })),
   }
   return Object.keys(state).length ? state : undefined
 }

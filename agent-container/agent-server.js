@@ -1118,6 +1118,65 @@ async function createAgentServer(cfg) {
     if (wakePullTimer.unref) wakePullTimer.unref()
   }
 
+  // ── The agent's own inbox, for its host's dashboard: GET /api/inbox, GET /api/inbox/message, POST /api/inbox/update ──
+  // Mail this machine fetched itself (amp-fetch) lives only here. Files are read a sender folder deep, never through a
+  // link, and an answer is bounded in count and bytes.
+  const INBOX_LIST_MAX = 500
+  const INBOX_FILE_MAX = 256 * 1024
+  const INBOX_BYTES_MAX = 3 * 1024 * 1024
+  const INBOX_INDEX_MAX = 2000
+  const INBOX_ACTIONS = { read: 'read', archive: 'archived', delete: null }
+  const inboxFacts = new Map() // file -> { mtimeMs, size, id, status, at }, kept until the file changes
+  const inboxId = (id) => String(id).replace(/_/g, '-') // the host's form of an id (lib/messageQueue.ts normalizeMessageId)
+
+  /** Every message of the inbox, newest first, one per id: { file, id, status, at } */
+  async function inboxIndex() {
+    const root = path.join(cfg.ampDir, 'messages', 'inbox')
+    const files = []
+    const top = await fsp.readdir(root, { withFileTypes: true }).catch(() => [])
+    for (const d of top) {
+      if (d.isFile() && d.name.endsWith('.json') && !d.name.startsWith('.')) files.push(path.join(root, d.name))
+      else if (d.isDirectory() && !d.name.startsWith('.')) {
+        for (const f of await fsp.readdir(path.join(root, d.name), { withFileTypes: true }).catch(() => [])) {
+          if (f.isFile() && f.name.endsWith('.json') && !f.name.startsWith('.')) files.push(path.join(root, d.name, f.name))
+        }
+      }
+    }
+    const live = new Set(files)
+    for (const k of inboxFacts.keys()) if (!live.has(k)) inboxFacts.delete(k)
+    const out = []
+    const seen = new Set()
+    for (const file of files) {
+      const st = await fsp.lstat(file).catch(() => null)
+      if (!st || !st.isFile() || st.size > INBOX_FILE_MAX) continue
+      let f = inboxFacts.get(file)
+      if (!f || f.mtimeMs !== st.mtimeMs || f.size !== st.size) {
+        f = { mtimeMs: st.mtimeMs, size: st.size, id: null, status: null, at: 0 }
+        try {
+          const m = JSON.parse(await fsp.readFile(file, 'utf8'))
+          const e = m && m.envelope
+          if (isObject(e) && typeof e.id === 'string' && SAFE_MESSAGE_ID.test(e.id) && isObject(m.payload)) {
+            const s = (isObject(m.metadata) && m.metadata.status) || (isObject(m.local) && m.local.status) || 'unread'
+            f.id = inboxId(e.id)
+            f.status = typeof s === 'string' ? s : 'unread'
+            f.at = Date.parse(e.timestamp) || st.mtimeMs
+          }
+        } catch { /* not a message: left out */ }
+        inboxFacts.set(file, f)
+      }
+      if (!f.id || seen.has(f.id)) continue
+      seen.add(f.id)
+      out.push({ file, id: f.id, status: f.status, at: f.at })
+    }
+    return out.sort((a, b) => b.at - a.at)
+  }
+
+  async function inboxEntry(id) {
+    if (typeof id !== 'string' || !SAFE_MESSAGE_ID.test(id)) throw new HttpError(400, 'id must be a message id')
+    const want = inboxId(id)
+    return (await inboxIndex()).find((f) => f.id === want) || null
+  }
+
   // ── What the agent does now, for the heartbeat of a remote agent (F151) ──
   let idle = null      // the idle spell that goes on: { since, stamp, promptId }
   let acceptedPid = 0  // the Claude process whose state file was accepted at the last look
@@ -1222,7 +1281,7 @@ async function createAgentServer(cfg) {
       case 'GET /api/status': {
         const exists = await sessionExists()
         const info = exists ? await paneInfo() : { program: null, running: false, lastActivity: null }
-        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config'], ...(mcpOmitted.length && { mcp: { omitted: mcpOmitted } }) })
+        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config', 'inbox'], ...(mcpOmitted.length && { mcp: { omitted: mcpOmitted } }) })
       }
 
       case 'POST /api/wake': {
@@ -1289,6 +1348,55 @@ async function createAgentServer(cfg) {
         // F160: the hook's state file readState accepted (the Claude in the pane wrote it), for the chat's card; {} otherwise
         const { file } = await readState().catch(() => ({}))
         return sendJson(res, 200, file || {})
+      }
+
+      case 'GET /api/inbox': {
+        // limit=0: the counts only (the sidebar). `statuses`: every id's read state, newest first, for the host's merge
+        const n = Number(url.searchParams.get('limit') ?? 50)
+        const limit = Number.isFinite(n) ? Math.min(Math.max(Math.trunc(n), 0), INBOX_LIST_MAX) : 50
+        const status = url.searchParams.get('status')
+        const index = await inboxIndex()
+        const messages = []
+        let bytes = 0
+        let truncated = false
+        for (const f of index) {
+          if (messages.length >= limit) break
+          if (status && f.status !== status) continue
+          const text = await fsp.readFile(f.file, 'utf8').catch(() => null)
+          if (text === null) continue
+          if (bytes + Buffer.byteLength(text) > INBOX_BYTES_MAX) { truncated = true; break }
+          try { messages.push(JSON.parse(text)); bytes += Buffer.byteLength(text) } catch { /* changed under us */ }
+        }
+        const statuses = {}
+        for (const f of index.slice(0, INBOX_INDEX_MAX)) statuses[f.id] = f.status
+        return sendJson(res, 200, { messages, statuses, total: index.length, unread: index.filter((f) => f.status === 'unread').length, truncated })
+      }
+
+      case 'GET /api/inbox/message': {
+        const f = await inboxEntry(url.searchParams.get('id'))
+        const text = f && await fsp.readFile(f.file, 'utf8').catch(() => null)
+        if (!text) return sendJson(res, 404, { error: 'Not found' })
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        return res.end(text)
+      }
+
+      case 'POST /api/inbox/update': {
+        const body = plainObject(await readJsonBody(req))
+        if (!Object.prototype.hasOwnProperty.call(INBOX_ACTIONS, body.action)) throw new HttpError(400, 'action must be read, archive or delete')
+        const f = await inboxEntry(body.id)
+        if (!f) return sendJson(res, 404, { error: 'Not found' })
+        if (body.action === 'delete') {
+          await fsp.unlink(f.file)
+          return sendJson(res, 200, { ok: true })
+        }
+        const m = JSON.parse(await fsp.readFile(f.file, 'utf8'))
+        if (!isObject(m.metadata)) m.metadata = {}
+        if (!isObject(m.local)) m.local = {}
+        m.metadata.status = m.local.status = INBOX_ACTIONS[body.action]
+        const tmp = path.join(path.dirname(f.file), `.${path.basename(f.file)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`)
+        await fsp.writeFile(tmp, JSON.stringify(m, null, 2), { mode: 0o600 })
+        await fsp.rename(tmp, f.file)
+        return sendJson(res, 200, { ok: true })
       }
 
       case 'GET /api/transcripts':

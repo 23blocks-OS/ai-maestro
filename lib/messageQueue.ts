@@ -266,6 +266,49 @@ function convertAMPToMessage(ampMsg: any, source?: { filePath: string; inboxRoot
   }
 }
 
+const STATUSES = new Set(['unread', 'read', 'archived'])
+const PRIORITIES = new Set(['low', 'normal', 'high', 'urgent'])
+const TYPES = new Set(['request', 'response', 'notification', 'update'])
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined)
+
+/**
+ * A message file from a remote agent's own machine (GET /api/inbox on its agent server), another trust domain. Only
+ * the envelope, the payload text and the read state are taken; the machine's own labels (verification, sender name,
+ * contact) are not believed, and its trust level counts down to external, never up, so the text is wrapped as the
+ * local path wraps external mail. Null when it is not a readable message.
+ */
+export function messageFromRemoteStore(raw: any): Message | null {
+  const e = raw?.envelope
+  const p = raw?.payload
+  if (!e || typeof e !== 'object' || !p || typeof p !== 'object') return null
+  const id = str(e.id, 128)
+  if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) return null
+  const from = str(e.from, 256), to = str(e.to, 256), subject = str(e.subject, 1000)
+  if (!from || !to || !subject) return null
+  const status = raw.metadata?.status ?? raw.local?.status
+  const level = raw.security?.trust_level ?? raw.local?.security?.trust
+  return convertAMPToMessage({
+    envelope: {
+      id, from, to, subject,
+      timestamp: str(e.timestamp, 64),
+      priority: PRIORITIES.has(e.priority) ? e.priority : 'normal',
+      in_reply_to: str(e.in_reply_to, 128),
+    },
+    payload: { type: TYPES.has(p.type) ? p.type : 'notification', message: typeof p.message === 'string' ? p.message : '' },
+    metadata: { status: STATUSES.has(status) ? status : 'unread' },
+    security: { trust_level: level === 'untrusted' ? 'untrusted' : 'external' },
+  })
+}
+
+/** The list form of a message, as collectMessagesFromAMPDir builds it */
+export function summaryOf(msg: Message, previewLength = 100): MessageSummary {
+  return {
+    id: msg.id, from: msg.from, fromAlias: msg.fromAlias, fromLabel: msg.fromLabel, fromHost: msg.fromHost,
+    to: msg.to, toAlias: msg.toAlias, toHost: msg.toHost, timestamp: msg.timestamp, subject: msg.subject,
+    priority: msg.priority, status: msg.status, type: msg.content.type, preview: msg.content.message.substring(0, previewLength),
+  }
+}
+
 /**
  * Collect messages from an AMP per-agent directory (inbox or sent).
  * AMP directories have sender/recipient subdirectories containing JSON files.

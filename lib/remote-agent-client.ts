@@ -36,7 +36,7 @@ export const DEFAULT_TIMEOUT_MS = 10_000
  * The most this host reads of one answer: the agent's machine is another trust domain. A whole transcript as the agent
  * server's own cap, one from= read as its cap, the chat state small, anything else 4 MB.
  */
-export const RESPONSE_CAPS = { transcript: 50 * 1024 * 1024, tail: 8 * 1024 * 1024, chatState: 256 * 1024, other: 4 * 1024 * 1024 }
+export const RESPONSE_CAPS = { transcript: 50 * 1024 * 1024, tail: 8 * 1024 * 1024, chatState: 256 * 1024, inboxMessage: 512 * 1024, other: 4 * 1024 * 1024 }
 
 /** The body, or null when it is (or grows) over `max` bytes: Content-Length first, then counted while it streams */
 async function readCapped(res: Response, max: number): Promise<Buffer | null> {
@@ -305,6 +305,8 @@ export function remoteSessionExists(s: RemoteStatus | null | undefined): boolean
   return typeof v === 'string' && v.length > 0
 }
 export interface RemoteTranscript { path: string; size: number; mtime: string | number }
+/** GET /api/inbox ('inbox' in status features): stored AMP messages newest first, and every id's read state */
+export interface RemoteInbox { messages?: unknown[]; statuses?: Record<string, string>; total?: number; unread?: number; truncated?: boolean }
 
 export interface RemoteClientDeps {
   fetch?: typeof fetch
@@ -445,6 +447,12 @@ export function createRemoteAgentClient(
      */
     answerSecret: (body: { name: string; asked: string; value: string } | { name: string; asked: string; decline: true }) =>
       call<{ stored?: boolean; declined?: boolean; notified?: boolean }>('POST', '/api/secret-answer', { body, maxBytes: 64 * 1024 }),
+    /** The agent's own inbox, newest first: at most `limit` stored messages (0: counts only); the agent server caps it */
+    inbox: (opts: { limit?: number; status?: string } = {}) =>
+      call<RemoteInbox>('GET', `/api/inbox?limit=${Math.max(0, Math.floor(opts.limit ?? 50))}${opts.status ? `&status=${encodeURIComponent(opts.status)}` : ''}`),
+    /** One stored message by id; HTTP 404 when the agent server has none */
+    inboxMessage: (id: string) => call<unknown>('GET', `/api/inbox/message?id=${encodeURIComponent(id)}`, { maxBytes: RESPONSE_CAPS.inboxMessage }),
+    updateInbox: (id: string, action: 'read' | 'archive' | 'delete') => call<{ ok?: boolean }>('POST', '/api/inbox/update', { body: { id, action } }),
   }
 }
 

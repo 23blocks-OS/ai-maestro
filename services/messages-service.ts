@@ -48,12 +48,21 @@ import {
   deleteMeeting,
 } from '@/lib/meeting-registry'
 import type { SidebarMode } from '@/types/team'
-import { type ServiceResult, missingField, notFound, invalidRequest, operationFailed } from '@/services/service-errors'
+import { type ServiceResult, serviceError, missingField, notFound, invalidRequest, operationFailed } from '@/services/service-errors'
 import { queueFullRefusal } from '@/lib/amp-relay'
+import { remoteAgentOf, remoteAgents, mergedInbox, mergedUnreadCount, remoteInboxMessage, updateRemoteInbox } from '@/lib/remote-agent-inbox'
+import type { Agent } from '@/types/agent'
 import { type Caller, checkMailbox, checkNotAgent, checkSender, refusal, sameAgent, senderViaOf } from '@/lib/caller-identity'
 
 /** A mailbox or sender name -> the local agent's id, for the caller checks */
 const agentIdOf = (identifier: string) => resolveAgentIdentifier(identifier)?.agentId ?? null
+
+/** The remote agent (provider 'remote') behind a mailbox name, whose own machine also holds mail; else null */
+const remoteMailbox = (identifier: string | null | undefined): Agent | null =>
+  identifier ? remoteAgentOf(agentIdOf(identifier)) : null
+
+/** The host's unread messages of an agent, by id (the merge needs the ids, not only the count) */
+const hostUnread = (agentId: string) => listInboxMessages(agentId, { status: 'unread', limit: 0 })
 
 // ---------------------------------------------------------------------------
 // Messages: GET /api/messages
@@ -69,6 +78,8 @@ export interface GetMessagesParams {
   priority?: string | null
   from?: string | null
   to?: string | null
+  /** This host's files only: a remote agent's own machine is not asked (the agent's own inbox poll, lib/agent.ts) */
+  local?: string | null
 }
 
 export async function getMessages(params: GetMessagesParams, caller?: Caller): Promise<ServiceResult<any>> {
@@ -124,8 +135,14 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
     if (refused) return refused
   }
 
+  const remote = params.local ? null : remoteMailbox(agentIdentifier)
+
   // Get specific message
   if (agentIdentifier && messageId) {
+    if (remote && box !== 'sent') {
+      const fromMachine = await remoteInboxMessage(remote, messageId)
+      if (fromMachine && fromMachine !== 'unreachable') return { data: fromMachine, status: 200 }
+    }
     const message = await getMessage(agentIdentifier, messageId, box as 'inbox' | 'sent')
     if (!message) {
       return notFound('Message', messageId)
@@ -135,6 +152,10 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
 
   // Get unread count (inbox only)
   if (action === 'unread-count' && agentIdentifier) {
+    if (remote) {
+      const { count, unreachable } = await mergedUnreadCount(remote, await hostUnread(remote.id))
+      return { data: { count, ...(unreachable ? { unreachable: [remote.id] } : {}) }, status: 200 }
+    }
     const count = await getUnreadCount(agentIdentifier)
     return { data: { count }, status: 200 }
   }
@@ -153,7 +174,14 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
 
   // Unread counts of every agent on this host, one request per host (the sidebar)
   if (action === 'unread-counts') {
-    return { data: { counts: await getUnreadCountsOnHost() }, status: 200 }
+    const counts = await getUnreadCountsOnHost()
+    // Remote agents: their machines too, in parallel; one that just failed is skipped for a minute (the poll is 10 s)
+    await Promise.all(remoteAgents().map(async (agent) => {
+      const { count } = await mergedUnreadCount(agent, await hostUnread(agent.id), { backoff: true })
+      if (count > 0) counts[agent.id] = count
+      else delete counts[agent.id]
+    }))
+    return { data: { counts }, status: 200 }
   }
 
   // List all agents with messages
@@ -187,6 +215,10 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
   const from = params.from || undefined
 
   const messages = await listInboxMessages(agentIdentifier, { status, priority, from, limit })
+  if (remote) {
+    const merged = await mergedInbox(remote, messages, { status, priority, from, limit })
+    return { data: { messages: merged.messages, limit, ...(merged.unreachable ? { unreachable: [remote.id] } : {}) }, status: 200 }
+  }
   return { data: { messages, limit }, status: 200 }
 }
 
@@ -277,6 +309,10 @@ export async function sendMessage(params: SendMessageParams, caller?: Caller): P
   }
 }
 
+/** The message is not on this host and the agent's own machine did not answer */
+const machineUnreachable = () =>
+  serviceError('operation_failed', 'The agent\'s machine did not answer; the message may be there. Try again later.', 503)
+
 // ---------------------------------------------------------------------------
 // Messages: PATCH /api/messages
 // ---------------------------------------------------------------------------
@@ -294,22 +330,18 @@ export async function updateMessage(
     return invalidRequest('Agent identifier and message ID required')
   }
 
+  if (action !== 'read' && action !== 'archive') return invalidRequest('Invalid action')
+
   try {
-    let success = false
+    // A remote agent's message may live on its own machine: the change goes there, and to the host's copy if any
+    const remote = remoteMailbox(agentIdentifier)
+    const onMachine = remote ? await updateRemoteInbox(remote, messageId, action) : false
+    const success = action === 'read'
+      ? await markMessageAsRead(agentIdentifier, messageId)
+      : await archiveMessage(agentIdentifier, messageId)
 
-    switch (action) {
-      case 'read':
-        success = await markMessageAsRead(agentIdentifier, messageId)
-        break
-      case 'archive':
-        success = await archiveMessage(agentIdentifier, messageId)
-        break
-      default:
-        return invalidRequest('Invalid action')
-    }
-
-    if (!success) {
-      return notFound('Message', messageId)
+    if (!success && onMachine !== true) {
+      return onMachine === 'unreachable' ? machineUnreachable() : notFound('Message', messageId)
     }
 
     return { data: { success: true }, status: 200 }
@@ -336,10 +368,12 @@ export async function removeMessage(
   }
 
   try {
+    const remote = remoteMailbox(agentIdentifier)
+    const onMachine = remote ? await updateRemoteInbox(remote, messageId, 'delete') : false
     const success = await deleteMessage(agentIdentifier, messageId)
 
-    if (!success) {
-      return notFound('Message', messageId)
+    if (!success && onMachine !== true) {
+      return onMachine === 'unreachable' ? machineUnreachable() : notFound('Message', messageId)
     }
 
     return { data: { success: true }, status: 200 }

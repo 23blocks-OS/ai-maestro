@@ -477,9 +477,10 @@ export class AgentSubconscious {
     this.lastMessageRun = Date.now()
 
     try {
-      // Query messages directly by agent ID (agent-first architecture)
+      // Query messages directly by agent ID (agent-first architecture). local=1: a remote agent's own machine is not
+      // asked; it notifies its own session of the mail it fetched
       const messagesResponse = await fetch(
-        `${getSelfApiBase()}/api/messages?agent=${encodeURIComponent(this.agentId)}&box=inbox&status=unread`,
+        `${getSelfApiBase()}/api/messages?agent=${encodeURIComponent(this.agentId)}&box=inbox&status=unread&local=1`,
         { signal: AbortSignal.timeout(SELF_FETCH_TIMEOUT_MS) }
       )
 

@@ -58,7 +58,7 @@ describe('serverText', () => {
       checkLegacyBootEntry('darwin', ROOT),
       checkAddressRules([], 0, '/no/such/address-warnings.jsonl', [{ home: 'host-a', names: ['lola'] }]),
     ]
-    const texts = checks.flatMap(c => [c.message, ...(c.hint ? [c.hint] : []), ...(c.items || []).map(i => i.message)])
+    const texts = checks.flatMap(c => [c.message, ...(c.hint ? [c.hint] : []), ...(c.items || []).flatMap(i => [i.message, ...(i.fix ? [i.fix.label, i.fix.confirm] : [])])])
     expect(texts.length).toBeGreaterThan(15)
     expect(texts.filter(x => serverText(x) === x)).toEqual([])
   })

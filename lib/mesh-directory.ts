@@ -93,6 +93,22 @@ export function syncLocal(dir: Directory, own: OwnEntity[], selfId: string, now 
   return changed
 }
 
+/**
+ * A person forgets a computer that left the mesh (B063 rule 4): every live agent entry whose home is `home` becomes a
+ * tombstone stamped by this host, and travels like any other. The caller checks that `home` is not this host and not in
+ * hosts.json. If that computer comes back holding an agent, its syncLocal writes deleted: false again with a higher
+ * version (rule 6). Returns the number of entries forgotten
+ */
+export function forgetHome(dir: Directory, home: string, selfId: string, now = Date.now()): number {
+  let n = 0
+  for (const e of Object.values(dir)) {
+    // The same entries staleHomes lists, so the fix acts on exactly what the Doctor showed
+    if (e?.type !== 'agent' || !e.fields || e.fields.deleted?.value === true || String(e.fields.home?.value ?? '?') !== home) continue
+    if (writeLocal(dir, e.type, e.id, { deleted: true }, selfId, now)) n++
+  }
+  return n
+}
+
 /** An entry's plain values */
 export function valuesOf(e: DirEntry): Record<string, unknown> {
   return Object.fromEntries(Object.entries(e.fields).map(([k, f]) => [k, f.value]))

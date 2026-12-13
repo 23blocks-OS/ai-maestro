@@ -170,6 +170,11 @@ export const SERVER_TEXTS = [
   msg('No backups of deleted agents are left'),
   msg('Removed {n} backup(s), {size} freed'),
   msg('Removed {n} backup(s); could not remove {names}'),
+  msg('Forget its entries'),
+  msg('Forget the {n} agent entries that name {host}? They are marked deleted on every computer. If {host} comes back and still has an agent, that agent returns.'),
+  msg('{host} is this computer or one of its hosts. Nothing was forgotten.'),
+  msg('No live entry names {host} any more'),
+  msg('Forgot {n} entries of {host}; the other computers get it with the next directory exchange'),
   // Agents: create, wake, hibernate, delete, switch mode, move
   msg("Agent '{name}' not found"),
   msg("Session '{name}' not found"),

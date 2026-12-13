@@ -16,7 +16,7 @@ const m = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/tmux-safe.mjs', () => ({ tmux: m.tmux }))
-vi.mock('@/lib/hosts-config', () => ({ isSelf: (id: string) => id === 'self', getHosts: () => [], getSelfHostId: () => 'self' }))
+vi.mock('@/lib/hosts-config', () => ({ isSelf: (id: string) => id === 'self', getHosts: () => [], getSelfHostId: () => 'self', getHostById: (id: string) => (id === 'peer' ? { id } : undefined) }))
 vi.mock('@/lib/agent-registry', () => ({ loadAgents: () => m.agents, folderOwner: () => null }))
 vi.mock('@/lib/team-registry', () => ({ loadTeams: () => [] }))
 vi.mock('@/lib/schedule-registry', () => ({ listSchedulesByAgent: () => [] }))
@@ -29,6 +29,7 @@ vi.mock('@/lib/agent-backup-retention', async (orig) => ({ ...(await orig<object
 vi.mock('@/services/agents-core-service', () => ({ deleteAgentById: m.deleteAgentById }))
 
 const { runDiagnosticFix } = await import('@/services/diagnostics-service')
+const { syncLocal, mergeEntry, valuesOf, entryKey } = await import('@/lib/mesh-directory')
 
 const OLD = '2026-10-01T00:00:00.000Z'
 const ghost = (extra = {}) => makeAgent({
@@ -117,5 +118,51 @@ describe('remove-deleted-agent-backups', () => {
 
   it('answers 409 when there is nothing left to remove', async () => {
     expect((await runDiagnosticFix(fix)).status).toBe(409)
+  })
+})
+
+describe('forget-host-entries (B063 rule 4)', () => {
+  const fix = (key: string) => ({ fix: 'forget-host-entries', check: 'address-rules', key })
+  const g = globalThis as { __aimDirectory?: any }
+  let homedir: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    homedir = vi.spyOn(os, 'homedir').mockReturnValue(home) // saveDirectory writes under the temp home only
+    const old: any = {}
+    syncLocal(old, [{ type: 'agent', id: 'l1', values: { name: 'lola' } }, { type: 'agent', id: 'c1', values: { name: 'crm' } }], 'old')
+    g.__aimDirectory = structuredClone(old)
+    syncLocal(g.__aimDirectory, [{ type: 'agent', id: 'p1', values: { name: 'backend' } }], 'peer')
+  })
+  afterEach(() => { homedir.mockRestore(); g.__aimDirectory = undefined })
+  const deleted = (id: string) => valuesOf(g.__aimDirectory[entryKey('agent', id)]).deleted
+
+  it('tombstones every live entry of the retired host, stamped by this computer, saves, and the tombstones reach a peer', async () => {
+    const peer = structuredClone(g.__aimDirectory)
+    const r = await runDiagnosticFix(fix('stale-home:old'))
+    expect(r.status).toBe(200)
+    expect((r.data as any).message).toMatch(/^Forgot 2 entries of old;/)
+    expect([deleted('l1'), deleted('c1'), deleted('p1')]).toEqual([true, true, false])
+    expect(g.__aimDirectory[entryKey('agent', 'l1')].fields.deleted.h).toBe('self')
+    const saved = JSON.parse(fs.readFileSync(path.join(home, '.aimaestro', 'directory', 'entries.json'), 'utf8'))
+    expect(valuesOf(saved[entryKey('agent', 'l1')]).deleted).toBe(true)
+    // the peer's live copy does not bring them back here, and the peer takes the tombstones
+    for (const e of Object.values(peer)) mergeEntry(g.__aimDirectory, structuredClone(e) as any)
+    for (const e of Object.values(g.__aimDirectory)) mergeEntry(peer, structuredClone(e) as any)
+    expect(deleted('l1')).toBe(true)
+    expect(valuesOf(peer[entryKey('agent', 'l1')]).deleted).toBe(true)
+    // nothing left: a second click finds nothing
+    expect((await runDiagnosticFix(fix('stale-home:old'))).status).toBe(409)
+  })
+
+  it.each([['self'], ['peer']])('refuses a home that is this computer or in hosts.json (%s)', async (h) => {
+    const r = await runDiagnosticFix(fix(`stale-home:${h}`))
+    expect(r.status).toBe(409)
+    expect((r.data as any).message).toMatch(/Nothing was forgotten/)
+    expect(deleted('p1')).toBe(false)
+    expect(fs.existsSync(path.join(home, '.aimaestro'))).toBe(false)
+  })
+
+  it('refuses a key that is not a stale home', async () => {
+    expect((await runDiagnosticFix(fix('old'))).status).toBe(400)
+    expect(deleted('l1')).toBe(false)
   })
 })

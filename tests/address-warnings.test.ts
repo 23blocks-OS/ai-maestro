@@ -80,9 +80,12 @@ describe('Doctor address-rules', () => {
     ])
   })
 
-  it('lists a stale home as information only: no fix, and it does not fail the check (B063 rule 1)', () => {
+  it('lists a stale home without failing the check, with the destructive fix to forget it (B063 rules 1 and 4)', () => {
     const r = checkAddressRules([], Date.now(), file, [{ home: 'host-a', names: ['backend', 'lola'] }])
     expect(r.status).toBe('pass')
-    expect(r.items).toEqual([{ key: 'stale-home:host-a', status: 'pass', message: "host-a is not in this computer's hosts; 2 agent entries still name it (backend, lola)" }])
+    expect(r.items).toEqual([{
+      key: 'stale-home:host-a', status: 'pass', message: "host-a is not in this computer's hosts; 2 agent entries still name it (backend, lola)",
+      fix: { id: 'forget-host-entries', label: 'Forget its entries', destructive: true, confirm: expect.stringContaining('Forget the 2 agent entries that name host-a?') },
+    }])
   })
 })

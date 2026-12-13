@@ -1,6 +1,6 @@
 /** F089 step 1: the directory merges per field, converges through any peer, and remembers deletes */
 import { describe, it, expect } from 'vitest'
-import { mergeEntry, writeLocal, syncLocal, newer, valuesOf, entryKey, TOMBSTONE_MS, FUTURE_MS, type Directory } from '@/lib/mesh-directory'
+import { mergeEntry, writeLocal, syncLocal, forgetHome, newer, valuesOf, entryKey, TOMBSTONE_MS, FUTURE_MS, type Directory } from '@/lib/mesh-directory'
 
 const T = 1_800_000_000_000
 const exchange = (from: Directory, to: Directory, now = T) => { for (const e of Object.values(from)) mergeEntry(to, JSON.parse(JSON.stringify(e)), now) }
@@ -113,6 +113,33 @@ describe('stale directory entries (B063 rules 2-6)', () => {
       else { exchange(src, dst, T + 8); expect(v(dst, 'agent', 'l1')).toMatchObject({ home: 'dst', deleted: false }); syncLocal(dst, [lola], 'dst', T + 9); exchange(dst, src, T + 10) }
       for (const d of [src, dst]) expect(v(d, 'agent', 'l1')).toMatchObject({ home: 'dst', deleted: false })
     }
+  })
+
+  it('rule 4: forgetting a retired host tombstones its live entries everywhere, and a peer\'s old copy does not bring them back', () => {
+    const old: Directory = {}, here: Directory = {}, peer: Directory = {}
+    syncLocal(old, [lola, crm], 'old', T)
+    writeLocal(old, 'agent', 'c1', { deleted: true }, 'old', T + 1)      // one already gone
+    exchange(old, here); exchange(old, peer)
+    syncLocal(here, [{ type: 'agent', id: 'x', values: { name: 'mine' } }], 'here', T + 2)
+    expect(forgetHome(here, 'old', 'here', T + 3)).toBe(1)              // lola only; crm was a tombstone already
+    expect(here[entryKey('agent', 'l1')].fields.deleted).toMatchObject({ value: true, h: 'here' })
+    expect(v(here, 'agent', 'x').deleted).toBe(false)                   // another home is not touched
+    exchange(peer, here, T + 4)                                         // the peer's live copy merges in
+    expect(v(here, 'agent', 'l1').deleted).toBe(true)
+    exchange(here, peer, T + 4)
+    expect(v(peer, 'agent', 'l1').deleted).toBe(true)
+    expect(forgetHome(here, 'old', 'here', T + 5)).toBe(0)
+  })
+
+  it('an older computer (merge only, the old syncLocal) passes the tombstones on to a third', () => {
+    const old: Directory = {}, here: Directory = {}, older: Directory = {}, third: Directory = {}
+    syncLocal(old, [lola], 'old', T)
+    exchange(old, here); exchange(old, older); exchange(old, third)
+    forgetHome(here, 'old', 'here', T + 10)
+    exchange(here, older, T + 20)
+    syncLocal(older, [], 'older', T + 21)                                // today's rule: only its own home
+    exchange(older, third, T + 22)
+    expect(v(third, 'agent', 'l1').deleted).toBe(true)
   })
 })
 

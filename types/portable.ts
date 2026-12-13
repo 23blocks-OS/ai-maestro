@@ -97,6 +97,7 @@ export interface AgentImportOptions {
   skipKeys?: boolean           // Don't import keys (will generate new ones)
   skipRegistrations?: boolean  // Don't import external provider registrations
   renameOrganization?: boolean // Accept a package from another organization: its address moves to this one (v1.3.0)
+  allowUnsealedKey?: boolean   // Accept a private key in clear (a package from before v1.3.0) for this one import
 }
 
 /**

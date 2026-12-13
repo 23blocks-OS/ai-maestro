@@ -2090,7 +2090,7 @@
      "Agents"
     ],
     "summary": "Import an agent from an export ZIP",
-    "description": "Writes the agent's data on this host. Can clone its git repositories. Send the ZIP as the body (application/zip, options in X-Import-Options); the multipart form takes at most 400 MB. A package that carries an AMP identity is refused unless its private key opens from amp/sealed.json with this host's one-time key and matches the agent's public key (or skipKeys is set), and a package from another organization unless renameOrganization is set.",
+    "description": "Writes the agent's data on this host. Can clone its git repositories. Send the ZIP as the body (application/zip, options in X-Import-Options); the multipart form takes at most 400 MB. A package that carries an AMP identity is refused unless its private key opens from amp/sealed.json with this host's one-time key and matches the agent's public key (or skipKeys is set); a private key in clear (a package older than 1.3.0) only with allowUnsealedKey, for that import; a key that differs from the one this host knows for the agent never (key_conflict, 409); and a package from another organization unless renameOrganization is set.",
     "requestBody": {
      "required": true,
      "content": {
@@ -2112,7 +2112,7 @@
          },
          "options": {
           "type": "string",
-          "description": "JSON text with any of: newName, newId, overwrite, skipMessages, skipSkills, skipHooks, skipKeys, skipRegistrations, renameOrganization, cloneRepositories (booleans except newName), and repositoryMappings (list)"
+          "description": "JSON text with any of: newName, newId, overwrite, skipMessages, skipSkills, skipHooks, skipKeys, skipRegistrations, renameOrganization, allowUnsealedKey, cloneRepositories (booleans except newName), and repositoryMappings (list)"
          }
         },
         "required": [

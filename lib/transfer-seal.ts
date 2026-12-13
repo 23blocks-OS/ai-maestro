@@ -30,14 +30,15 @@ function dropExpired(now: number) {
 }
 
 /** A one-time key for one incoming transfer: kept in memory for SEAL_KEY_TTL_MS, used once. */
-export function issueSealKey(now = Date.now()): { keyId: string; publicKey: string; expiresAt: string } {
+export function issueSealKey(now = Date.now()): { keyId: string; publicKey: string; expiresAt: string; features: string[] } {
   dropExpired(now)
   // an unauthenticated route fills this map: the oldest key goes first
   while (openKeys.size >= MAX_OPEN_KEYS) openKeys.delete(openKeys.keys().next().value as string)
   const { privateKey, publicKey } = generateKeyPairSync('x25519')
   const keyId = randomUUID()
   openKeys.set(keyId, { privateKey, expires: now + SEAL_KEY_TTL_MS })
-  return { keyId, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), expiresAt: new Date(now + SEAL_KEY_TTL_MS).toISOString() }
+  // features: what this importer takes from the box. 'sealed-devices': the device key (older targets ignore it there)
+  return { keyId, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), expiresAt: new Date(now + SEAL_KEY_TTL_MS).toISOString(), features: ['sealed-devices'] }
 }
 
 /** The private half of a seal key, removed from memory: a second call, or a call after it expired, gets null. */

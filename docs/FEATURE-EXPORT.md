@@ -194,10 +194,10 @@ the same agent, with the same key and address, on a new host.
 | `host-schedules.json` | Its entries in the host-wide `~/.aimaestro/schedules.json` (`/api/agents/{id}/schedules`). Added on import for the same agent id only; a copy under a new id does not get them |
 | `amp/config.json`, `amp/IDENTITY.md`, `amp/keys/public.pem` | The AMP identity in clear (address, tenant, public key) |
 | `amp/messages/inbox/`, `amp/messages/sent/`, `amp/attachments/` | The AMP mailbox |
-| `amp/sealed.json` | **Move only.** The private key and external provider registrations, sealed to the target |
+| `amp/sealed.json` | **Move only.** The private key, external provider registrations and the device key, sealed to the target |
 | `transcripts/` | `~/.claude/projects/<encoded working folder>/`, Claude Code's conversations |
 | `workdir.tar` | The working folder's files, including `.git`, without `node_modules` and `.next` (packed with `COPYFILE_DISABLE=1`: no macOS `._*` files). Transfer always, Export with `?workingFolder=true`. At most 2 GB, else the export is refused |
-| `messages/`, `skills/`, `hooks/`, `canvas/`, `avatar/`, `devices/` | As before (`devices/` only when asked) |
+| `messages/`, `skills/`, `hooks/`, `canvas/`, `avatar/`, `devices/` | As before (`devices/` only when asked; in a move without `identity.json`, which is in the sealed box) |
 
 Left out on purpose: `amp/keys/private.pem` in clear (never), and registrations with a `.local` provider (they
 name the old host's URL and an API key only that host accepts; `amp-send` registers again on the first send).
@@ -242,6 +242,34 @@ unpacked copy). Options that are not a JSON object answer 400. The older multipa
   package older than 1.3.0. Missing or empty: `key_missing`. Its derived public key differs from the package's:
   `key_mismatch`. Unknown, used or expired seal key: `seal_key_unknown`. A box that does not open: `seal_open_failed`.
   `skipKeys` imports without the identity (the agent makes a new one when it wakes).
+- A private key in clear (`keys/private.pem` in a package older than 1.3.0) is refused by default:
+  `unsealed_key_refused`. Anyone who had the file can sign as the agent. The person allows it for one import only
+  with `allowUnsealedKey: true` (exactly `true`; the Import dialog offers a checkbox with a warning after this
+  refusal). Every allowed use is logged on the server (`[Import] Unsealed private key accepted`, with the agent id
+  and the key fingerprint, never key material) and noted in the import's warnings.
+- The device key (`devices/identity.json`) is the other raw key a package can carry. In a move it travels inside
+  `amp/sealed.json`. In clear (a plain export with `?devices=true`, or a move from an older host) it is taken only
+  from a package whose sealed box opened with this host's one-time key, or with `allowUnsealedKey: true`; otherwise
+  `unsealed_key_refused`. `skipKeys` and `newId` leave the devices behind.
+- An import never replaces a key this host knows for the agent: `key_conflict`, 409, nothing written, sealed or
+  unsealed. Checked when the key would be installed (the package keeps its id: no other agent here has it, or it is
+  the agent an overwrite replaces), comparing hex keys without regard to case: the registry entry of that agent and
+  of the one an overwrite replaces, their AMP folders (`~/.agent-messaging/agents/<id>/keys/public.pem`), their
+  provider records (`~/.aimaestro/agents/<id>/keys/public.pem`), and the key ledger
+  (`~/.aimaestro/amp/known-keys.json`) for the agent's new and old address. The message names the source and the
+  ways out (`skipKeys`, `newId`, or rotate the key first).
+  A package whose id another agent here has imports, as before, as a copy with a new id and no key. A key on the
+  revocation list (`~/.aimaestro/amp/revoked-keys.json`) is refused: `key_revoked`, 409. The mesh directory carries
+  no public keys yet, so it is not checked.
+- `POST /api/agents/import/seal-key` is unauthenticated, like the rest of the API (the network is the trust
+  boundary), so anyone on the network can get a one-time key and send a sealed package. The unsealed-key gate
+  prevents accidents; `key_conflict` and the revocation check are what stop a package from replacing a key.
+- The seal-key answer lists `features`. A move of an agent with devices needs `sealed-devices` there: an older
+  target ignores the device key in the box, so the source fails before the export ("Update it first") instead of
+  leaving the agent on both hosts.
+- If another key appears in the AMP folder while the import runs (it is read again just before it is written), the
+  rest of the agent is already imported: its key and devices are left out with a warning, no proof goes back, and a
+  move keeps the agent on its source host.
 - The organization in `amp/config.json` must be this host's (`organization_mismatch`, 409), unless
   `renameOrganization`, which moves the address to this host's organization.
 - The AMP folder is written to `~/.agent-messaging/agents/<id>/` with 0700 folders and 0600 files. With the private

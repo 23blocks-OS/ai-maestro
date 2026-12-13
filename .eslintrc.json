@@ -1,4 +1,4 @@
 {
   "extends": "next/core-web-vitals",
-  "ignorePatterns": ["lib/device-sdk/*.d.mts"]
+  "ignorePatterns": ["lib/device-sdk/*.d.mts", "lib/amp-e2e/*.mjs"]
 }

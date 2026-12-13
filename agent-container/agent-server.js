@@ -8,6 +8,11 @@
  *   - /api/*       the remote-agent API, so a host can drive an agent that shares no folder with it: input, capture,
  *                  status, wake, hibernate, transcripts.
  *
+ * Secret requests (F033): `aim-secret request NAME` in the pane posts to this server on loopback (AIM_URL, set on the
+ * program's start line), which forwards it to the host with AIMAESTRO_HOST_TOKEN; the pane never holds that token.
+ * The person's answer comes back as POST /api/secret-answer, and the value goes into this machine's vault
+ * (lib/secret-vault.mjs), never into the pane, a message or a log.
+ *
  * Messages arrive through AMP, not through a route here: on the heartbeat's 60 s cycle the server pulls
  * GET /api/v1/messages/pending from the host with the agent's own AMP key, writes each message into the agent's
  * inbox as lib/amp-inbox-writer.ts lays it out, notifies the session with the line lib/notification-service.ts types
@@ -177,6 +182,8 @@ function mcpStart(d, cfg, mcp, omitted = []) {
 /** Who the program is (F159), from this server's own config, never from a request: the hook and the AMP scripts read it */
 function identityEnv(cfg) {
   const vars = { AMP_DIR: cfg.ampDir, AIM_AGENT_NAME: cfg.agentName, AIM_AGENT_ID: cfg.ampAgentId || cfg.agentId }
+  // aim-secret request asks this server, on loopback, never the host: the host token stays here
+  if (Number.isInteger(cfg.port) && cfg.port > 0) vars.AIM_URL = `http://127.0.0.1:${cfg.port}`
   return Object.fromEntries(Object.entries(vars).filter(([, v]) => typeof v === 'string' && v && !CONTROL_RE.test(v)))
 }
 
@@ -273,14 +280,15 @@ function readJsonBody(req) {
 let libs = null
 async function loadLibs() {
   if (!libs) {
-    const [access, origin, observed, approval, mcp] = await Promise.all([
+    const [access, origin, observed, approval, mcp, vault] = await Promise.all([
       import(path.join(__dirname, 'lib', 'access-token.mjs')),
       import(path.join(__dirname, 'lib', 'origin-guard.mjs')),
       import(path.join(__dirname, 'lib', 'observed-permission.mjs')),
       import(path.join(__dirname, 'lib', 'pane-approval.mjs')),
       import(path.join(__dirname, 'lib', 'mcp-render.mjs')),
+      import(path.join(__dirname, 'lib', 'secret-vault.mjs')),
     ])
-    libs = { access, origin, observed, approval, mcp }
+    libs = { access, origin, observed, approval, mcp, vault }
   }
   return libs
 }
@@ -398,7 +406,7 @@ function paneEnv(env = process.env) {
 }
 
 async function createAgentServer(cfg) {
-  const { access, origin, observed, approval, mcp } = await loadLibs()
+  const { access, origin, observed, approval, mcp, vault } = await loadLibs()
   const SESSION_NAME = cfg.sessionName
   if (!SESSION_NAME_RE.test(SESSION_NAME || '')) throw new Error('TMUX_SESSION_NAME must match ^[a-zA-Z0-9_-]+$ and not start with -')
   const SOCKET = tmuxSocketArgs(cfg.tmuxSocket)
@@ -923,7 +931,7 @@ async function createAgentServer(cfg) {
     if (type && skip.includes(type)) return false
     return withPaneLock(async () => {
       if (!(await sessionExists())) return false
-      const text = formatNotification(stored)
+      const text = stored.notice || formatNotification(stored)
       const { running, program } = await paneInfo()
       if (running && (await paneBusy(program))) return 'deferred'
       // A program in the pane takes the text as a prompt; a bare shell would run it, so wrap it in echo.
@@ -942,6 +950,98 @@ async function createAgentServer(cfg) {
     }
     if (r === 'deferred') { deferredNotices.set(id, stored); result.deferred++ }
     else { deferredNotices.delete(id); if (r === true) result.notified++ }
+  }
+
+  // ── Secret requests (F033) ──
+  const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/
+  const SECRET_VALUE_MAX = 64 * 1024
+  const HOST_ANSWER_MAX = 64 * 1024
+  const fromLoopback = (req) => access.isLoopback(req.socket.remoteAddress) && !FORWARDED.some((h) => req.headers[h])
+  let lastSecretForwardError = null
+  const forwardProblem = (status, error, why) => {
+    // One line per kind of failure, never a name, a note or a token
+    if (why !== lastSecretForwardError) { console.error(`✗ Secret request not forwarded: ${why}`); lastSecretForwardError = why }
+    return { status, body: { error, message: `AI Maestro could not take the request (${why}). Tell the user; do not ask for the value in the chat.` } }
+  }
+
+  /**
+   * The program in the pane asks its person for a secret: forwarded to the host with this agent's host token. The
+   * agent is this server's own (the path must name it); the host knows it by the token. Returns { status, body }.
+   */
+  async function forwardSecretRequest(pathId, body) {
+    if (pathId !== cfg.agentId && pathId !== cfg.ampAgentId) throw new HttpError(400, 'An agent asks only for itself')
+    if (typeof body.name !== 'string' || !SECRET_NAME_RE.test(body.name)) throw new HttpError(400, 'name must be upper case letters, digits and underscores, starting with a letter')
+    if (body.note !== undefined && body.note !== null && typeof body.note !== 'string') throw new HttpError(400, 'note must be a string')
+    if (!cfg.hostUrl || !cfg.hostToken) return forwardProblem(503, 'host_unavailable', 'no AIMAESTRO_HOST_URL or AIMAESTRO_HOST_TOKEN')
+    let res
+    try {
+      res = await fetch(`${cfg.hostUrl.replace(/\/+$/, '')}/api/agents/${encodeURIComponent(cfg.agentId)}/secret-requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.hostToken}` },
+        body: JSON.stringify({ name: body.name, ...(typeof body.note === 'string' && { note: body.note }) }),
+        redirect: 'error', // the bearer goes to the host's own address, never where a 3xx points
+        signal: AbortSignal.timeout(10_000),
+      })
+    } catch {
+      return forwardProblem(503, 'host_unavailable', 'the host did not answer')
+    }
+    // The host refused this server's own credential (a stale token after a rotation, an older host): not the agent's fault
+    if (res.status === 401 || res.status === 403 || res.status === 404) {
+      await res.body?.cancel().catch(() => {})
+      return forwardProblem(503, 'host_auth_failed', `the host refused this agent server's token (HTTP ${res.status})`)
+    }
+    if (Number(res.headers.get('content-length')) > HOST_ANSWER_MAX) {
+      await res.body?.cancel().catch(() => {})
+      return forwardProblem(502, 'host_answer_too_large', 'the host answer was too large')
+    }
+    let data = null
+    try {
+      const text = await res.text()
+      data = text.length <= HOST_ANSWER_MAX ? JSON.parse(text) : null
+    } catch { data = null }
+    if (!data || typeof data !== 'object') return forwardProblem(502, 'host_answer_unreadable', `the host sent an unreadable answer (HTTP ${res.status})`)
+    lastSecretForwardError = null
+    if (res.status >= 500) return { status: 503, body: { error: 'host_unavailable', message: typeof data.message === 'string' ? data.message.slice(0, 300) : 'The host could not take the request' } }
+    return { status: res.status, body: data }
+  }
+
+  // One answer at a time: two answers for one name (a double click) must not both pass the "not stored yet" check
+  let answering = Promise.resolve()
+  function answerSecret(body) {
+    const run = answering.then(() => answerSecretNow(body))
+    answering = run.catch(() => {})
+    return run
+  }
+
+  /** The person's answer, from the host: the value into this machine's vault (never replacing one), the NAME to the program */
+  async function answerSecretNow(body) {
+    const name = body.name
+    const asked = body.asked === undefined ? name : body.asked
+    if (typeof name !== 'string' || !SECRET_NAME_RE.test(name)) throw new HttpError(400, 'invalid name')
+    if (typeof asked !== 'string' || !SECRET_NAME_RE.test(asked)) throw new HttpError(400, 'invalid asked')
+    const tell = async (notice) => {
+      const result = { notified: 0, deferred: 0 }
+      await notifyOrDefer(`secret-${crypto.randomBytes(6).toString('hex')}`, { notice }, result)
+      return result.notified + result.deferred > 0
+    }
+    if (body.decline === true) {
+      const notified = await tell(`[SECRET] The user declined to store ${asked}. Continue without it, and do not ask again unless you cannot go on.`)
+      return { status: 200, body: { declined: true, name: asked, notified } }
+    }
+    const value = body.value
+    if (typeof value !== 'string' || !value) throw new HttpError(400, 'value is missing')
+    if (value.length > SECRET_VALUE_MAX) throw new HttpError(400, 'value is too long')
+    // Nobody may replace a stored secret this way: the host cannot see this vault, and the answer route has no caller identity
+    if (await vault.hasSecret(name)) throw new HttpError(409, `${name} is already stored`)
+    try {
+      await vault.setSecret(name, value)
+    } catch {
+      // A vault error is not echoed: only the name, never anything about the value
+      throw new HttpError(400, `The vault on this machine could not store ${name}. Run aim-secret doctor here.`)
+    }
+    const renamed = name !== asked ? ` (the agent asked for ${asked}; the user chose ${name}, so use ${name})` : ''
+    const notified = await tell(`[SECRET] The user stored ${name} in the vault${renamed}. Continue your task. Use it with: aim-secret exec --use ${name} -- <command>. Never print or ask for its value.`)
+    return { status: 201, body: { stored: true, name, notified } }
   }
 
   let pulling = null
@@ -1081,7 +1181,19 @@ async function createAgentServer(cfg) {
 
   // ── Routes behind the token ──
   async function api(req, res, url) {
+    const asking = req.method === 'POST' ? /^\/api\/agents\/([A-Za-z0-9_-]{1,128})\/secret-requests$/.exec(url.pathname) : null
+    if (asking) {
+      // Only the program on this machine: the host's own bearer must not make this server ask the host
+      if (!fromLoopback(req)) throw new HttpError(403, 'Only the agent on this machine asks for a secret')
+      const r = await forwardSecretRequest(asking[1], plainObject(await readJsonBody(req)))
+      return sendJson(res, r.status, r.body)
+    }
     switch (`${req.method} ${url.pathname}`) {
+      case 'POST /api/secret-answer': {
+        const r = await answerSecret(plainObject(await readJsonBody(req)))
+        return sendJson(res, r.status, r.body)
+      }
+
       case 'GET /': {
         res.writeHead(200, { 'Content-Type': 'text/plain' })
         return res.end(`AI Maestro Agent: ${cfg.agentId}\n`)
@@ -1721,4 +1833,4 @@ function createWrongTokenLimit({ max = 5, windowMs = 60_000, now = Date.now, log
   }
 }
 
-module.exports = { createAgentServer, configFromEnv, mcpStart, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName, createWrongTokenLimit, startLine, hasConversation, initializeTmuxSession, TERMINAL_REPORTS_RE }
+module.exports = { createAgentServer, configFromEnv, identityEnv, mcpStart, installAmpIdentity, startHeartbeat, matchProgramName, isNoProgramName, createWrongTokenLimit, startLine, hasConversation, initializeTmuxSession, TERMINAL_REPORTS_RE }

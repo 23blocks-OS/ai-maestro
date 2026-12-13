@@ -9,12 +9,18 @@ const mocks = vi.hoisted(() => ({
   setSecret: vi.fn(async (_n: string, _v: string) => {}),
   hasSecret: vi.fn(async (_n: string) => false),
   runWakeChain: vi.fn(async (_ctx: any) => ({ confirmed: true, notified: true, deferred: false })),
+  checkRemoteAgentBearer: vi.fn(async (_a: any, _auth: any): Promise<{ status: number; error: string } | null> => null),
+  answerSecret: vi.fn(async (_b: any): Promise<any> => ({ stored: true, notified: true })),
 }))
 
 vi.mock('@/lib/agent-registry', () => ({ getAgent: mocks.getAgent }))
 vi.mock('@/lib/hosts-config', () => ({ isSelf: mocks.isSelf }))
 vi.mock('@/lib/owning-host', () => ({ findPeerHostUrl: mocks.findPeerHostUrl }))
 vi.mock('@/lib/wake-chain', () => ({ runWakeChain: mocks.runWakeChain }))
+vi.mock('@/lib/remote-agent-client', async () => {
+  const real = await vi.importActual<any>('@/lib/remote-agent-client')
+  return { ...real, checkRemoteAgentBearer: mocks.checkRemoteAgentBearer, remoteClientFor: () => ({ answerSecret: mocks.answerSecret }) }
+})
 vi.mock('@/lib/secret-vault.mjs', async () => {
   const real = await vi.importActual<any>('@/lib/secret-vault.mjs')
   return { ...real, setSecret: mocks.setSecret, hasSecret: mocks.hasSecret }
@@ -22,6 +28,7 @@ vi.mock('@/lib/secret-vault.mjs', async () => {
 
 import { createSecretRequest, listSecretRequests, answerSecretRequest } from '@/services/agent-secret-requests-service'
 import { resetSecretRequests } from '@/lib/secret-requests'
+import { RemoteAgentError } from '@/lib/remote-agent-client'
 
 const LOCAL = { id: 'agent-1', name: 'lbf-hr', hostId: 'this-host' }
 
@@ -212,5 +219,83 @@ describe('an agent this host does not know, that lives on a peer (the dashboard 
   it('is still "agent not found" when no peer knows it', async () => {
     mocks.findPeerHostUrl.mockResolvedValue(undefined)
     expect((await listSecretRequests('nobody-anywhere')).status).toBe(404)
+  })
+})
+
+describe('an agent on a machine of its own (provider remote), asking through its agent server', () => {
+  const MACHINE = { id: 'agent-9', name: 'vm-agent', hostId: 'this-host', deployment: { type: 'cloud', cloud: { provider: 'remote' } } }
+  beforeEach(() => {
+    mocks.getAgent.mockImplementation((id: string) => (id === 'agent-9' ? MACHINE : id === 'agent-1' ? LOCAL : undefined))
+    mocks.checkRemoteAgentBearer.mockResolvedValue(null)
+    mocks.answerSecret.mockResolvedValue({ stored: true, notified: true })
+  })
+
+  it('takes the request with its host token; this host vault is not asked', async () => {
+    mocks.hasSecret.mockResolvedValue(true) // a host-wide secret of the same name says nothing about the machine
+    const r = await createSecretRequest('agent-9', { name: 'OPENAI_API_KEY' }, 'Bearer host-token')
+    expect(r.status).toBe(201)
+    expect(mocks.checkRemoteAgentBearer).toHaveBeenCalledWith(MACHINE, 'Bearer host-token')
+    expect(((await listSecretRequests('agent-9')).data as any).requests.map((x: any) => x.name)).toEqual(['OPENAI_API_KEY'])
+  })
+
+  it('refuses a missing or wrong bearer, and creates nothing', async () => {
+    for (const refused of [{ status: 401, error: 'A remote agent must send Authorization: Bearer' }, { status: 401, error: 'Invalid bearer token' }, { status: 403, error: 'bad record' }]) {
+      mocks.checkRemoteAgentBearer.mockResolvedValueOnce(refused)
+      const r = await createSecretRequest('agent-9', { name: 'OPENAI_API_KEY' }, undefined)
+      expect(r.status).toBe(refused.status)
+    }
+    expect(((await listSecretRequests('agent-9')).data as any).requests).toEqual([])
+  })
+
+  it('a local agent is unchanged: no bearer asked', async () => {
+    const r = await createSecretRequest('agent-1', { name: 'OPENAI_API_KEY' })
+    expect(r.status).toBe(201)
+    expect(mocks.checkRemoteAgentBearer).not.toHaveBeenCalled()
+  })
+
+  it('sends the answer to its agent server, never into this host vault, and logs no value', async () => {
+    const id = ((await createSecretRequest('agent-9', { name: 'OPENAI_API_KEY' }, 'Bearer t')).data as any).requestId
+    const r = await answerSecretRequest('agent-9', id, { value: VALUE })
+    expect(r.status).toBe(200)
+    expect(r.data).toEqual({ stored: true, name: 'OPENAI_API_KEY', notified: true })
+    expect(mocks.answerSecret).toHaveBeenCalledWith({ name: 'OPENAI_API_KEY', asked: 'OPENAI_API_KEY', value: VALUE })
+    expect(mocks.setSecret).not.toHaveBeenCalled()
+    expect(mocks.runWakeChain).not.toHaveBeenCalled()
+    expect(JSON.stringify(r.data) + logged.join('\n')).not.toContain(VALUE)
+  })
+
+  it('a name already stored on the machine is 409 and the request stays', async () => {
+    const id = ((await createSecretRequest('agent-9', { name: 'OPENAI_API_KEY' }, 'Bearer t')).data as any).requestId
+    mocks.answerSecret.mockRejectedValueOnce(new RemoteAgentError('POST /api/secret-answer on vm-agent answered HTTP 409', 'http', 409))
+    const r = await answerSecretRequest('agent-9', id, { value: VALUE })
+    expect(r.status).toBe(409)
+    expect(JSON.stringify(r.data)).not.toContain(VALUE)
+    expect(((await listSecretRequests('agent-9')).data as any).requests).toHaveLength(1)
+  })
+
+  it('a decline goes to the agent server too', async () => {
+    const id = ((await createSecretRequest('agent-9', { name: 'OPENAI_API_KEY' }, 'Bearer t')).data as any).requestId
+    mocks.answerSecret.mockResolvedValueOnce({ declined: true, notified: true })
+    const r = await answerSecretRequest('agent-9', id, { decline: true })
+    expect(r.data).toEqual({ declined: true, name: 'OPENAI_API_KEY', notified: true })
+    expect(mocks.answerSecret).toHaveBeenCalledWith({ name: 'OPENAI_API_KEY', asked: 'OPENAI_API_KEY', decline: true })
+  })
+
+  it('a decline its machine did not get keeps the request', async () => {
+    const id = ((await createSecretRequest('agent-9', { name: 'OPENAI_API_KEY' }, 'Bearer t')).data as any).requestId
+    mocks.answerSecret.mockRejectedValueOnce(new RemoteAgentError('POST /api/secret-answer on vm-agent failed: ECONNREFUSED', 'network'))
+    expect((await answerSecretRequest('agent-9', id, { decline: true })).status).toBe(502)
+    expect(((await listSecretRequests('agent-9')).data as any).requests).toHaveLength(1)
+  })
+
+  it('a copy of another host remote agent goes to that host, as before', async () => {
+    mocks.getAgent.mockImplementation((id: string) => (id === 'agent-9' ? { ...MACHINE, hostId: 'other', hostUrl: 'http://10.0.0.5:23000' } : undefined))
+    mocks.isSelf.mockReturnValue(false)
+    const seen: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => { seen.push(u); return { status: 200, json: async () => ({ requests: [] }) } }))
+    await listSecretRequests('agent-9')
+    expect(seen[0]).toBe('http://10.0.0.5:23000/api/agents/agent-9/secret-requests')
+    expect(mocks.checkRemoteAgentBearer).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })

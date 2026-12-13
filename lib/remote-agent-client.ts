@@ -439,6 +439,12 @@ export function createRemoteAgentClient(
       call<{ bytes: Buffer; size: number }>('GET', `/api/transcripts/file?path=${encodeURIComponent(relPath)}&from=${Math.max(0, Math.floor(from))}`, { bytes: true, maxBytes: RESPONSE_CAPS.tail }),
     /** F160 ('chat-state' in status features): the hook state file of the Claude in the pane, or {} */
     chatState: () => call<Record<string, unknown>>('GET', '/api/chat-state', { maxBytes: RESPONSE_CAPS.chatState }),
+    /**
+     * The person's answer to the agent's secret request (F033): the agent server stores the value in its machine's
+     * vault (never replacing a stored one: HTTP 409) and tells the program the NAME. `asked` is the name it asked for.
+     */
+    answerSecret: (body: { name: string; asked: string; value: string } | { name: string; asked: string; decline: true }) =>
+      call<{ stored?: boolean; declined?: boolean; notified?: boolean }>('POST', '/api/secret-answer', { body, maxBytes: 64 * 1024 }),
   }
 }
 

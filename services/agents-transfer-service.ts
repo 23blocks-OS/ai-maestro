@@ -988,6 +988,7 @@ export async function importAgent(
       keyId = box.keyId
     }
     const allowUnsealed = options.allowUnsealedKey === true
+    let keyRaced = false
     let identity: { privatePem: string; publicPem: string; publicHex: string; config: any; org: string | undefined; orgChanged: boolean; address: string; ampHex: string | undefined; secrets: Record<string, Buffer>; keyId?: string } | null = null
     if (packagePublicPem && !options.skipKeys && !options.newId) {
       let privatePem = ''
@@ -999,7 +1000,7 @@ export async function importAgent(
         // Taken only when the person asks, for this one import
         privatePem = readTextFile(path.join(tempDir, 'keys', 'private.pem')) ?? ''
         if (privatePem.trim() && !allowUnsealed) {
-          return refuse('unsealed_key_refused', `This package carries the private key of "${importedAgentName}" unsealed, so anyone who had the file can sign as the agent. Move the agent with Transfer to send its key sealed, import it with skipKeys to give it a new identity, or import it with allowUnsealedKey to accept this key for this one import.`)
+          return refuse('unsealed_key_refused', `This package carries the private key of "${importedAgentName}" unsealed, so anyone who had the file can sign as the agent. Move the agent with Transfer to send its key sealed (or update the source host), import it with skipKeys to give it a new identity, or import it with allowUnsealedKey to accept this key for this one import.`)
         }
       }
       let publicHex = ''
@@ -1061,7 +1062,7 @@ export async function importAgent(
     // The device key controls the agent's devices: in clear only from a host that sealed this move, or when asked
     if (fs.existsSync(path.join(tempDir, 'devices', 'identity.json')) && !sealed['devices/identity.json'] && !options.skipKeys && !options.newId) {
       if (!keyId && !allowUnsealed) {
-        return refuse('unsealed_key_refused', `This package carries the device key of "${importedAgentName}" unsealed, so anyone who had the file can control its devices. Move the agent with Transfer to send it sealed, import it with skipKeys to leave the devices behind, or import it with allowUnsealedKey to accept it for this one import.`)
+        return refuse('unsealed_key_refused', `This package carries the device key of "${importedAgentName}" unsealed, so anyone who had the file can control its devices. Move the agent with Transfer to send it sealed (or update the source host), import it with skipKeys to leave the devices behind, or import it with allowUnsealedKey to accept it for this one import.`)
       }
       if (!keyId) console.warn(`[Import] Unsealed device key accepted (allowUnsealedKey) for agent ${importedAgent.id}`)
     }
@@ -1358,6 +1359,16 @@ export async function importAgent(
       }
     }
 
+    // The AMP folder may have changed since the check above: a key that appeared in between is never written over.
+    // The rest is imported already, so the key is left out: no proof goes back, and a move keeps the agent at its source
+    const nowHex = identity && agentToImport.id === importedAgent.id ? publicHexIn(path.join(AMP_AGENTS_DIR, agentToImport.id, 'keys', 'public.pem'))?.toLowerCase() : undefined
+    if (identity && nowHex && nowHex !== identity.ampHex?.toLowerCase() && nowHex !== identity.publicHex.toLowerCase()) {
+      console.warn(`[Import] key_conflict for agent ${agentToImport.id}: another key appeared in its AMP folder during the import; the package's key was not installed`)
+      warnings.push('Another key appeared in the agent\'s AMP folder during the import, so the package\'s key and devices were not installed. The agent was imported without its messaging identity; a move keeps it on the source host too.')
+      identity = null
+      keyRaced = true
+    }
+
     // The AMP identity: the same keys, the same address, written where the agent's AMP tools read them (0700/0600).
     // Its private key is there before it wakes, so the wake does not run amp-init
     if (identity && agentToImport.id === importedAgent.id) {
@@ -1382,11 +1393,6 @@ export async function importAgent(
           fs.writeFileSync(path.join(staging, name), bytes, { mode: 0o600 })
           stats.registrationsImported = (stats.registrationsImported || 0) + 1
         }
-      }
-      // The AMP folder may have changed since the check above: never write over a key that appeared in between
-      const nowHex = publicHexIn(path.join(AMP_AGENTS_DIR, agentToImport.id, 'keys', 'public.pem'))?.toLowerCase()
-      if (nowHex && nowHex !== identity.ampHex?.toLowerCase() && nowHex !== identity.publicHex.toLowerCase()) {
-        return refuse('key_conflict', `This host already knows "${newAgentName}" with another key (AMP folder), and an import never replaces an agent's key. Nothing was imported. Import it with skipKeys or newId to give it a new identity, or rotate the agent's key first.`, 409)
       }
       copyPrivate(staging, path.join(AMP_AGENTS_DIR, agentToImport.id))
       updateIndex(newAgentName, agentToImport.id)
@@ -1423,7 +1429,7 @@ export async function importAgent(
       if (address !== oldAddress) warnings.push(`The agent's address is now ${address}${oldAddress ? ` (was ${oldAddress})` : ''}`)
     } else if (identity) {
       warnings.push('The agent got a new id here, so its messaging identity stayed behind: it makes a new one when it wakes')
-    } else if (packagePublicPem) {
+    } else if (packagePublicPem && !keyRaced) {
       warnings.push('Imported without the agent\'s messaging identity: it makes a new one when it wakes, and peers that know the old key will refuse it until they trust the new one')
     }
 
@@ -1458,7 +1464,7 @@ export async function importAgent(
     }
 
     // Its devices (ADP) and the key they trust. A copy under a new id, or an import without keys, must not sign as it
-    if (!options.skipKeys && agentToImport.id === importedAgent.id) {
+    if (!options.skipKeys && !keyRaced && agentToImport.id === importedAgent.id) {
       const devicesSrc = path.join(tempDir, 'devices')
       const devicesDest = path.join(AGENTS_DIR, agentToImport.id, 'devices')
       if (sealed['devices/identity.json']) {
@@ -1628,14 +1634,21 @@ export async function transferAgent(
   // Step 1, a move only: a one-time key from the target; the agent's private key is sealed to it and to nothing else.
   // A clone is another agent: it gets a new id and makes its own identity when it wakes
   let sealTo: { keyId: string; publicKey: string } | undefined
+  let targetFeatures: unknown[] = []
   if (mode === 'move') {
     try {
       const r = await fetch(`${normalizedUrl}/api/agents/import/seal-key`, { method: 'POST' })
       const j = r.ok ? await r.json() : null
       if (typeof j?.keyId === 'string' && typeof j?.publicKey === 'string') sealTo = { keyId: j.keyId, publicKey: j.publicKey }
+      if (Array.isArray(j?.features)) targetFeatures = j.features
     } catch { /* below */ }
     if (!sealTo) {
       return operationFailed('get a one-time key from the target host', 'The target host did not give a one-time key for the agent\'s identity (POST /api/agents/import/seal-key). Update AI Maestro there and try again.')
+    }
+    // The device key travels only in the box. An older target ignores it there: it would take the AMP key without the
+    // devices, and the agent would stay on both hosts with its private key
+    if (fs.existsSync(path.join(AGENTS_DIR, agent.id, 'devices', 'identity.json')) && !targetFeatures.includes('sealed-devices')) {
+      return operationFailed('move the agent', 'The target runs an older AI Maestro that cannot take the device key sealed. Update it first.')
     }
   }
 

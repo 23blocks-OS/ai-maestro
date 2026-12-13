@@ -304,7 +304,7 @@ describe('a transfer package', () => {
     }
   })
 
-  it('does not write over a key that appears in the AMP folder after the check', async () => {
+  it('leaves the key out, with a warning and no proof, when another key appears in the AMP folder after the check', async () => {
     const other = otherKey()
     const zip = await exported({ sealTo: issueSealKey() })
     wipeHost()
@@ -317,11 +317,17 @@ describe('a transfer package', () => {
       }
       return (real as (...a: unknown[]) => void)(file, ...rest)
     }) as typeof fs.writeFileSync)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       const r = await imported(zip)
-      expect([r.status, r.data.error]).toEqual([409, 'key_conflict'])
+      expect(r.status).toBe(200)
+      expect(r.data.identityProof).toBeUndefined()
+      expect(r.data.stats.keysImported).toBe(false)
+      expect(r.data.warnings.join()).toContain('Another key appeared')
+      expect(getAgent(ID)!.ampIdentity).toBeUndefined()
     } finally {
       spy.mockRestore()
+      warn.mockRestore()
     }
     expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(false)
     expect(fs.readFileSync(amp('keys', 'public.pem'), 'utf8')).toBe(other.publicKey)
@@ -801,6 +807,22 @@ describe('transfer follow-ups', () => {
     const [s] = listSchedulesByAgent(ID)
     expect(s).not.toHaveProperty('evil')
     expect(s).toMatchObject({ agentId: ID, lastRunAt: null, consecutiveFailures: 0 })
+  })
+
+  it('a move of an agent with devices to a target without sealed-devices fails before anything is sent', async () => {
+    write(path.join(home, '.aimaestro', 'agents', ID, 'devices', 'identity.json'), JSON.stringify({ key: 'pub', secret: 's' }))
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(String(url))
+      const { features: _f, ...old } = issueSealKey() // an older target: no features
+      return { ok: true, json: async () => old }
+    }))
+    const r = await transferAgent(ID, { targetHostId: 'peer', mode: 'move' } as any)
+    expect(r.status).toBe(500)
+    expect(JSON.stringify(r.data)).toContain('cannot take the device key sealed')
+    expect(urls).toEqual(['http://peer:23000/api/agents/import/seal-key'])
+    expect(fs.readFileSync(amp('keys', 'private.pem'), 'utf8')).toBe(keys.privateKey)
+    expect(getAgent(ID)).not.toBeNull()
   })
 
   it('refuses to move an agent with a running session: hibernate first', async () => {

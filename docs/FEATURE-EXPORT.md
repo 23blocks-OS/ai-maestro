@@ -257,10 +257,19 @@ unpacked copy). Options that are not a JSON object answer 400. The older multipa
   of the one an overwrite replaces, their AMP folders (`~/.agent-messaging/agents/<id>/keys/public.pem`), their
   provider records (`~/.aimaestro/agents/<id>/keys/public.pem`), and the key ledger
   (`~/.aimaestro/amp/known-keys.json`) for the agent's new and old address. The message names the source and the
-  ways out (`skipKeys`, `newId`, or rotate the key first). The AMP folder is read again just before it is written.
+  ways out (`skipKeys`, `newId`, or rotate the key first).
   A package whose id another agent here has imports, as before, as a copy with a new id and no key. A key on the
   revocation list (`~/.aimaestro/amp/revoked-keys.json`) is refused: `key_revoked`, 409. The mesh directory carries
   no public keys yet, so it is not checked.
+- `POST /api/agents/import/seal-key` is unauthenticated, like the rest of the API (the network is the trust
+  boundary), so anyone on the network can get a one-time key and send a sealed package. The unsealed-key gate
+  prevents accidents; `key_conflict` and the revocation check are what stop a package from replacing a key.
+- The seal-key answer lists `features`. A move of an agent with devices needs `sealed-devices` there: an older
+  target ignores the device key in the box, so the source fails before the export ("Update it first") instead of
+  leaving the agent on both hosts.
+- If another key appears in the AMP folder while the import runs (it is read again just before it is written), the
+  rest of the agent is already imported: its key and devices are left out with a warning, no proof goes back, and a
+  move keeps the agent on its source host.
 - The organization in `amp/config.json` must be this host's (`organization_mismatch`, 409), unless
   `renameOrganization`, which moves the address to this host's organization.
 - The AMP folder is written to `~/.agent-messaging/agents/<id>/` with 0700 folders and 0600 files. With the private

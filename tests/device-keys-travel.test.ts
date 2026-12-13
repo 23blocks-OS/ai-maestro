@@ -137,6 +137,20 @@ describe('a device key', () => {
     expect(all.some(f => f.endsWith('a.jpg'))).toBe(true)
   })
 
+  it('a move to an older target, which cannot take the device key sealed, fails before the export', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(String(url))
+      const { features: _f, ...old } = issueSealKey()
+      return { ok: true, json: async () => old }
+    }))
+    const r = await transferAgent(ID, { targetHostId: 'other', mode: 'move' } as any)
+    expect(r.status).toBe(500)
+    expect(JSON.stringify(r.data)).toContain('Update it first')
+    expect(urls).toEqual(['http://other:23000/api/agents/import/seal-key'])
+    expect(fs.readFileSync(devices('identity.json'), 'utf8')).toBe(KEY)
+  })
+
   it.each([[true, false], [false, true]])('a move asks for it; when the other host took it (%s) the key leaves this one', async (took, stays) => {
     const urls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {

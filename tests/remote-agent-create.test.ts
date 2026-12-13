@@ -271,6 +271,23 @@ describe('wake and hibernate through the API', () => {
     expect(mcpService.mcpState(reg.getAgent(d.agent.id)!)).toMatchObject({ tooOld: true })
   })
 
+  it('a remote Codex agent restarts in its last conversation: `codex resume --last`, as a local one does', async () => {
+    const d = await makeRemote('max-codex')
+    reg.updateAgent(d.agent.id, { program: 'codex' })
+    fetchMock.mockImplementation(async (url: string) => {
+      const p = new URL(url).pathname
+      if (p === '/api/status') return json({ session: null, running: false, features: ['wake-env', 'wake-identity', 'mcp-config'] })
+      if (p === '/api/wake') return json({ started: true, program: 'codex' })
+      if (p === '/api/hibernate') return json({ stopped: true })
+      return json({}, 404)
+    })
+    fetchMock.mockClear()
+    expect((await core.restartAgentResuming(d.agent.id)).status).toBe(200)
+    const body = JSON.parse(fetchMock.mock.calls.find(c => routeOf(c) === 'POST /api/wake')![1].body)
+    expect(body.program).toBe('codex')
+    expect(body.args.slice(0, 2)).toEqual(['resume', '--last'])
+  })
+
   it('per-agent MCP: the gate and the stop are one locked step; a send queued during the gate runs after the stop', async () => {
     const d = await makeRemote('max-mcp-lock')
     const { withPaneLock } = await import('@/lib/chat-verify.mjs')

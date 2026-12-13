@@ -3132,7 +3132,10 @@ export async function restartAgentResuming(agentId: string, opts: RestartOptions
     // Taken after the stop: the conversation file is not written after this, so it is safe to resume
     const switchedAt = new Date().toISOString()
     const resumeSessionId = resumableSessionId(getAgent(agentId) || agent, { switchedAt }) || undefined
-    const woke = await wakeAgentUnlocked(agentId, { startProgram: true, resumeSessionId })
+    // Another program takes its own continue choice (Codex: `resume --last`, its folder's last conversation), as a remote restart does
+    const kind = matchProgramName(agent.program)?.kind
+    const launchOptions = kind && kind !== 'claude' ? { ...(agent.launchOptions || {}), continue: true } : undefined
+    const woke = await wakeAgentUnlocked(agentId, { startProgram: true, resumeSessionId, ...(launchOptions && { launchOptions }) })
     return notStarted(woke) ?? { data: { resumed: !!resumeSessionId }, status: 200 }
   } finally {
     releaseStart(agentId)

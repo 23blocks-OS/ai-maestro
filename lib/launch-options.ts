@@ -68,12 +68,14 @@ const DECLARATIONS: Partial<Record<ProgramKind, LaunchOptionDecl[]>> = {
     { id: 'addDir', label: msg('Extra folder'), help: msg('One more folder it may read and write (no spaces in the path).'), type: 'text', flag: '--add-dir',
       placeholder: '~/projects/shared', pattern: 'path' },
   ],
-  // Codex CLI 0.153.4 (`codex --help`). Its "continue" is the `resume --last` subcommand, not a flag, so it is not offered.
+  // Codex CLI 0.153.4 (`codex --help`). Its "continue" is the `resume --last` subcommand (checked on 0.174.0: the newest
+  // conversation in this folder, a new one when there is none); lib/launch-command puts it first, before any flag
   codex: [
     MODEL,
     { id: 'search', label: msg('Live web search'), help: msg('Lets it search the web without asking each time.'), type: 'toggle', flag: '--search' },
     { id: 'addDir', label: msg('Extra folder'), help: msg('One more folder it may write to (no spaces in the path).'), type: 'text', flag: '--add-dir',
       placeholder: '~/projects/shared', pattern: 'path' },
+    { ...CONTINUE, flag: 'resume --last' },
   ],
   pi: [
     MODEL,
@@ -144,7 +146,8 @@ export function launchOptionArgs(kind: ProgramKind | null | undefined, raw: unkn
   const args: string[] = []
   for (const decl of launchOptionsFor(kind)) {
     if (decl.id === 'model') continue
-    if (kind === 'claude' && decl.id === 'continue') continue // needs the conversation id: lib/launch-command adds it
+    // Claude Code needs the conversation id, Codex's is a subcommand that comes first: lib/launch-command adds both
+    if ((kind === 'claude' || kind === 'codex') && decl.id === 'continue') continue
     const v = options[decl.id]
     if (v === undefined) continue
     if (decl.argsByChoice) args.push(...(decl.argsByChoice[String(v)] || []))
@@ -213,6 +216,7 @@ export function previewCommand(input: {
   options?: unknown
 }): string {
   const parts = [input.command]
+  if (input.kind === 'codex' && sanitizeLaunchOptions('codex', input.options).continue === true) parts.push('resume --last')
   const model = modelFromOptions(input.kind, input.options)
   if (model) parts.push('--model', model)
   const perm = permissionFlagsFor(input.kind, input.mode)

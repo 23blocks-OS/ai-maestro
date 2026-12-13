@@ -92,6 +92,9 @@ export function launchParts(input: LaunchCommandInput & { remote?: boolean }): L
   const options = sanitizeLaunchOptions(kind, input.launchOptions)
   const model = launchModel(kind, input.launchOptions, input.model)
 
+  // Codex's "continue" is the `resume --last` subcommand: it must come before every flag (remote too, as arguments)
+  if (kind === 'codex' && options.continue === true) argv.push('resume', '--last')
+
   if (input.programArgs) {
     let args = sanitizeProgramArgs(input.programArgs)
     // One --model only (B039): when the model is chosen, a --model in the extra arguments would be a second, silent winner

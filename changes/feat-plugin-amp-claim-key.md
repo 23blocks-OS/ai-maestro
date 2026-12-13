@@ -1,1 +1,0 @@
-- **Claim an API key without a secret being handed over (AMP spec 15).** `amp-register --key-delivery claim` and the new `amp-claim-key` get an agent its API key by proving its identity key, on providers that offer `claim-key:v1`. Plugin 1.19.67.

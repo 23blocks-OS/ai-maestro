@@ -3,6 +3,23 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.131] - 2026-12-13
+
+### Changed
+- **New skill: agentic-local-llm.** Agents can use a small local model through an OpenAI-style gateway for cheap, private jobs (`local-llm status | ask | vision | classify | extract | summarize`). Set `LOCAL_AI_GATEWAY_URL` once where the agent runs and store each agent's key with `aim-secret set LOCAL_AI_GATEWAY_KEY`. Plugin 1.19.65.
+- **Claim an API key without a secret being handed over (AMP spec 15).** `amp-register --key-delivery claim` and the new `amp-claim-key` get an agent its API key by proving its identity key, on providers that offer `claim-key:v1`. Plugin 1.19.67.
+- **Messages from agents on other machines are verified.** The amp scripts check a sender's signature with the key its own provider serves and pin it; a changed key shows as KEY CHANGED and is never trusted. `amp-fetch` polls every registration even when one provider is down, and shows the provider's own check on its own line. Plugin 1.19.66.
+
+### Fixed
+- **A remote agent's inbox shows the mail it fetched itself** — an agent that runs in its own machine and fetches mail
+  from an external AMP provider kept those messages only in its machine, so the dashboard inbox and the sidebar's
+  unread count never showed them. The host now also asks the agent server (`GET /api/inbox`, with the agent's bearer,
+  timeouts and response caps) and merges the two copies by message id, the machine's read state winning. Mark read,
+  archive and delete go to the machine. If it does not answer, the host's copy is shown with an `unreachable` marker.
+  The machine's messages are always shown as external content; its own trust and sender labels are not believed.
+  Agent servers need this release for the new `/api/inbox` routes (feature `inbox`); an older one shows the host's
+  copy only, as before.
+
 ## [0.107.130] - 2026-12-13
 
 ### Added

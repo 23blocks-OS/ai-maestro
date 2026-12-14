@@ -9186,6 +9186,145 @@
       }
     }
   },
+  "/api/agents/{id}/amp/fetch": {
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Agent id",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "post": {
+      "tags": [
+        "Messages"
+      ],
+      "summary": "Pull the agent's outside AMP mail now",
+      "description": "Schedules one pull of the agent's mail from its outside AMP providers and answers at once. Joins a pull in flight; at most one new pull per agent every 15 s. For an agent on another host the request goes to that host. F169.",
+      "requestBody": {
+        "required": false,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "description": "Pull only this registration's provider"
+                }
+              }
+            }
+          }
+        }
+      },
+      "responses": {
+        "202": {
+          "description": "Scheduled, or not (switched off, paused for a transfer, or no outside registration)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "scheduled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "scheduled"
+                ]
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "The agent runs remotely; its own server pulls"
+        },
+        "404": {
+          "description": "No such agent, or no usable registration with that provider"
+        }
+      }
+    },
+    "get": {
+      "tags": [
+        "Messages"
+      ],
+      "summary": "The state of the agent's outside AMP pull",
+      "description": "One line per outside registration: provider, address, last pull and its result. Never the key.",
+      "responses": {
+        "200": {
+          "description": "The pull state",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "on",
+                      "shadow",
+                      "off"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "paused": {
+                    "type": "boolean"
+                  },
+                  "providers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "provider": {
+                          "type": "string"
+                        },
+                        "address": {
+                          "type": "string"
+                        },
+                        "result": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "backoff",
+                            "key_refused",
+                            "error",
+                            "shadow",
+                            "skipped"
+                          ]
+                        },
+                        "lastPullAt": {
+                          "type": "string"
+                        },
+                        "until": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "provider",
+                        "address"
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "No such agent"
+        }
+      }
+    }
+  },
   "/api/agents/{id}/email/addresses/{address}": {
     "parameters": [
       {

@@ -2773,7 +2773,6 @@ async function deliverFederatedUnrecorded(
       }
     }
     recordKnownKey(envelope.from, fwdFp, new Date().toISOString())
-    const signatureVerified = true
     const verification: VerificationRecord = buildVerification({
       check: fwdCheck,
       sameTenant: tenantOf(envelope.from) === tenantOf(envelope.to),
@@ -2781,12 +2780,6 @@ async function deliverFederatedUnrecorded(
       fields: fwdFields,
       publicHex: fwdKeyHex,
     })
-
-    // Who it is from, for clients: a saved contact, or an outsider they can offer to add or block.
-    // One of our own agents at its Crabmail address is neither.
-    const contact = findContactByAddress(envelope.from)
-    if (contact) Object.assign(verification, { sender_kind: 'contact', contact_id: contact.id })
-    else if (!findAgentByAddress(loadAgents() as any[], envelope.from, getOrganization() || undefined)) verification.sender_kind = 'unknown_outside'
 
     // ── Recipient Resolution ────────────────────────────────────────────
     const recipientName = envelope.to.split('@')[0]
@@ -2822,68 +2815,10 @@ async function deliverFederatedUnrecorded(
       }
     }
 
-    // F042: an outside sender, named by its address and its provider
-    const refused = policyRefusal(resolveParty(envelope.from, providerName || undefined), agentParty(localAgent), envelope.from)
-    if (refused) return refused
-
-    // AMP 14.9.2: this provider lists no internal_providers, so nothing from another provider is internal
-    if (body.options?.internal_only) {
-      return { data: { error: 'recipient_not_internal', message: 'This provider has no internal partners: mail from another provider is external' }, status: 422 }
-    }
-    if (isEncryptedPayload(payload)) {
-      const bad = encryptedShapeRefusal({ from: envelope.from, to: envelope.to, subject: envelope.subject, in_reply_to: envelope.in_reply_to, payload })
-      if (bad) return bad
-    }
-    const e2eRefused = recipientE2ERefusal(payload, localAgent, 'external', notice)
-    if (e2eRefused) return e2eRefused
-
-    // A remote agent pulls its messages from the relay queue (as in the route's local branch)
-    if (isRemoteAgent(localAgent)) {
-      return queueForRemoteAgent(localAgent.id, envelope, payload, fwdKeyHex, { verification, operator: false })
-    }
-
-    // ── Local Delivery ──────────────────────────────────────────────────
-    const localResult = await deliver({
-      envelope,
-      payload,
-      recipientAgentName: localAgent.name || recipientName,
-      senderPublicKeyHex: signatureVerified ? fwdKeyHex : undefined,
-      verification,
-      senderName: envelope.from.split('@')[0],
-      senderHost: providerName,
-      recipientAgentId: localAgent.id,
-      subject: envelope.subject,
-      priority: envelope.priority,
-      messageType: payload.type,
+    return await intakeExternalMessage({
+      envelope, payload, agent: localAgent, providerName, verification, senderPublicKeyHex: fwdKeyHex, notice,
+      internalOnly: body.options?.internal_only,
     })
-
-    // A failed inbox write is not a delivery. Reporting 200 'delivered' here is
-    // how a message to a recipient with no identity directory produced a
-    // success line and an id while going nowhere.
-    if (!localResult.delivered) {
-      console.error(
-        `[AMP] Local delivery FAILED for ${localAgent.name || recipientName}: ${localResult.error || 'unknown'}`
-      )
-      return {
-        data: {
-          error: 'delivery_failed',
-          message: `Could not deliver to '${recipientName}': ${localResult.error || 'inbox write failed'}`,
-        },
-        status: 502,
-      }
-    }
-
-    return {
-      data: {
-        id: envelope.id,
-        status: 'delivered',
-        method: 'local',
-        delivered_at: new Date().toISOString(),
-        verified: localResult.verified ?? false,
-      },
-      status: 200
-    }
-
   } catch (error) {
     const full = queueFullRefusal(error)
     if (full) return full
@@ -2892,5 +2827,98 @@ async function deliverFederatedUnrecorded(
       data: { error: 'internal_error', message: error instanceof Error ? error.message : 'Internal server error' },
       status: 500
     }
+  }
+}
+
+/**
+ * The intake every outside path shares once the sender's key is settled and the recipient is found (F169,
+ * docs/design/full-host-external-pull.md 4.2): who the sender is for clients, this host's policy (F042), the E2E
+ * checks (AMP 14), then deliver() with its wake paths. Federation calls it after the provider's signature and the
+ * sender's; the host's pull of an agent's outside registrations calls it with the key it resolved itself.
+ */
+async function intakeExternalMessage(input: {
+  envelope: AMPEnvelope
+  payload: AMPPayload
+  /** The recipient: a registry agent of this host */
+  agent: Agent
+  /** The provider the message came through: for the policy's sender party and the notification's host */
+  providerName: string
+  verification: VerificationRecord
+  /** The sender's key, only when this host checked the signature against it */
+  senderPublicKeyHex?: string
+  /** A provider notice (AMP 07), checked with the provider's own key */
+  notice: boolean
+  internalOnly?: boolean
+}): Promise<ServiceResult<any>> {
+  const { envelope, payload, agent: localAgent, providerName, verification, senderPublicKeyHex, notice, internalOnly } = input
+  const recipientName = envelope.to.split('@')[0]
+  // Who it is from, for clients: a saved contact, or an outsider they can offer to add or block.
+  // One of our own agents at its Crabmail address is neither.
+  const contact = findContactByAddress(envelope.from)
+  if (contact) Object.assign(verification, { sender_kind: 'contact', contact_id: contact.id })
+  else if (!findAgentByAddress(loadAgents() as any[], envelope.from, getOrganization() || undefined)) verification.sender_kind = 'unknown_outside'
+
+  // F042: an outside sender, named by its address and its provider
+  const refused = policyRefusal(resolveParty(envelope.from, providerName || undefined), agentParty(localAgent), envelope.from)
+  if (refused) return refused
+
+  // AMP 14.9.2: this provider lists no internal_providers, so nothing from another provider is internal
+  if (internalOnly) {
+    return { data: { error: 'recipient_not_internal', message: 'This provider has no internal partners: mail from another provider is external' }, status: 422 }
+  }
+  if (isEncryptedPayload(payload)) {
+    const bad = encryptedShapeRefusal({ from: envelope.from, to: envelope.to, subject: envelope.subject, in_reply_to: envelope.in_reply_to, payload })
+    if (bad) return bad
+  }
+  const e2eRefused = recipientE2ERefusal(payload, localAgent, 'external', notice)
+  if (e2eRefused) return e2eRefused
+
+  // A remote agent pulls its messages from the relay queue (as in the route's local branch)
+  if (isRemoteAgent(localAgent)) {
+    return queueForRemoteAgent(localAgent.id, envelope, payload, senderPublicKeyHex || '', { verification, operator: false })
+  }
+
+  // ── Local Delivery ──────────────────────────────────────────────────
+  const localResult = await deliver({
+    envelope,
+    payload,
+    recipientAgentName: localAgent.name || recipientName,
+    senderPublicKeyHex,
+    verification,
+    senderName: envelope.from.split('@')[0],
+    senderHost: providerName,
+    recipientAgentId: localAgent.id,
+    subject: envelope.subject,
+    priority: envelope.priority,
+    messageType: payload.type,
+  })
+
+  // A failed inbox write is not a delivery. Reporting 200 'delivered' here is
+  // how a message to a recipient with no identity directory produced a
+  // success line and an id while going nowhere.
+  if (!localResult.delivered) {
+    console.error(
+      `[AMP] Local delivery FAILED for ${localAgent.name || recipientName}: ${localResult.error || 'unknown'}`
+    )
+    return {
+      data: {
+        error: 'delivery_failed',
+        message: `Could not deliver to '${recipientName}': ${localResult.error || 'inbox write failed'}`,
+      },
+      status: 502,
+    }
+  }
+
+  return {
+    data: {
+      id: envelope.id,
+      status: 'delivered',
+      method: 'local',
+      delivered_at: new Date().toISOString(),
+      verified: localResult.verified ?? false,
+      // Already in the inbox: kept as it was, not announced again (F169)
+      ...(localResult.existed ? { existed: true } : {}),
+    },
+    status: 200
   }
 }

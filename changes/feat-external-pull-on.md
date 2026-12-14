@@ -1,1 +1,0 @@
-- F169 host pull is on by default: each host fetches its agents' mail from outside AMP providers every minute. `AIM_EXTERNAL_PULL=shadow` or `off` still turns it down per host.

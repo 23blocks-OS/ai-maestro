@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.137] - 2026-12-14
+
+### Changed
+- F169 host pull is on by default: each host fetches its agents' mail from outside AMP providers every minute. `AIM_EXTERNAL_PULL=shadow` or `off` still turns it down per host.
+
 ## [0.107.136] - 2026-12-14
 
 ### Changed

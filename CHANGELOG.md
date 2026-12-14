@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.136] - 2026-12-14
+
+### Changed
+- The avatar service loads the image library only when a picture is uploaded. On a CPU that cannot load it, the build failed and the host silently kept running its old version; now only avatar uploads fail there (503).
+
 ## [0.107.135] - 2026-12-14
 
 ### Added

@@ -1,6 +1,6 @@
 # F168 — Transfer carries the agent's estate (estate.yaml)
 
-**Status:** In Progress
+**Status:** Done
 **Type:** Feature
 **Created:** 2026-12-13
 

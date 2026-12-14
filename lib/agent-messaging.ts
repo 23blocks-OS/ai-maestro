@@ -12,7 +12,7 @@ import * as sessionMessaging from './messageQueue'
  */
 
 /**
- * List inbox messages for an agent
+ * List inbox messages for an agent, one page (see pageAMPDir)
  */
 export async function listAgentInboxMessages(
   agent: string,  // Agent ID or alias
@@ -20,8 +20,10 @@ export async function listAgentInboxMessages(
     status?: sessionMessaging.Message['status']
     priority?: sessionMessaging.Message['priority']
     from?: string  // Can be session name or agent alias
+    limit?: number  // Page size; 0 or unset = every message
+    cursor?: string | null  // nextCursor of the previous page
   }
-): Promise<sessionMessaging.MessageSummary[]> {
+): Promise<sessionMessaging.MessagePage> {
   const agentId = resolveAlias(agent) || agent
   const agentObj = getAgent(agentId)
 
@@ -40,19 +42,21 @@ export async function listAgentInboxMessages(
   }
 
   // Use agent ID for message storage lookup
-  return sessionMessaging.listInboxMessages(agentId, resolvedFilter)
+  return sessionMessaging.pageInboxMessages(agentId, resolvedFilter)
 }
 
 /**
- * List sent messages for an agent
+ * List sent messages for an agent, one page
  */
 export async function listAgentSentMessages(
   agent: string,  // Agent ID or alias
   filter?: {
     priority?: sessionMessaging.Message['priority']
     to?: string  // Can be session name or agent alias
+    limit?: number  // Page size; 0 or unset = every message
+    cursor?: string | null  // nextCursor of the previous page
   }
-): Promise<sessionMessaging.MessageSummary[]> {
+): Promise<sessionMessaging.MessagePage> {
   const agentId = resolveAlias(agent) || agent
   const agentObj = getAgent(agentId)
 
@@ -70,7 +74,7 @@ export async function listAgentSentMessages(
     }
   }
 
-  return sessionMessaging.listSentMessages(agentId, resolvedFilter)
+  return sessionMessaging.pageSentMessages(agentId, resolvedFilter)
 }
 
 /**

@@ -25,8 +25,8 @@ const m = vi.hoisted(() => {
     deleteMessage: vi.fn(async () => true),
     listAgentsWithMessages: vi.fn(async () => []),
     agentLib: {
-      listAgentInboxMessages: vi.fn(async () => []),
-      listAgentSentMessages: vi.fn(async () => []),
+      listAgentInboxMessages: vi.fn(async () => ({ messages: [], total: 0, nextCursor: null, hasMore: false })),
+      listAgentSentMessages: vi.fn(async () => ({ messages: [], total: 0, nextCursor: null, hasMore: false })),
       getAgentMessageStats: vi.fn(async () => ({})),
       getAgentMessage: vi.fn(async () => ({ id: 'x' })),
       markAgentMessageAsRead: vi.fn(async () => true),

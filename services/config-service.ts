@@ -34,7 +34,9 @@ import type {
   MemoryRunResult,
   MessageCheckResult,
 } from '@/types/subconscious'
-import { type ServiceResult, missingField, notFound, operationFailed } from '@/services/service-errors'
+import { type ServiceResult, missingField, notFound, operationFailed, invalidRequest } from '@/services/service-errors'
+import { linesBackward } from '@/lib/jsonl-backward.mjs'
+import { escapeForCozo } from '@/lib/cozo-utils'
 import { unknownAgentResult } from '@/services/agent-guard'
 
 const execFileAsync = promisify(execFile)
@@ -138,6 +140,9 @@ export interface DockerInfo {
 export interface ParsedConversation {
   success: boolean
   messages: any[]
+  /** More, older messages before this page; ask with cursor = nextCursor */
+  hasMore?: boolean
+  nextCursor?: string | null
   metadata: {
     sessionId?: string
     cwd?: string
@@ -154,6 +159,8 @@ export interface ParsedConversation {
 export interface ConversationMessages {
   success: boolean
   messages: any[]
+  hasMore?: boolean
+  nextCursor?: string | null
   metadata: {
     totalMessages: number
     source: string
@@ -595,10 +602,81 @@ async function probeDockerInfo(): Promise<ServiceResult<DockerInfo>> {
 // POST /api/conversations/parse
 // ---------------------------------------------------------------------------
 
+/** Entries in one page of a parsed conversation when the caller names no limit */
+export const CONVERSATION_PAGE_SIZE = 100
+
+/** One transcript line as the conversation viewer shows it: thinking blocks first, then the line itself. */
+function conversationLineMessages(message: any): any[] {
+  const out: any[] = []
+  // Extract thinking blocks from assistant messages
+  if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
+    for (const block of message.message.content) {
+      if (block.type === 'thinking' && block.thinking) {
+        out.push({
+          type: 'thinking',
+          thinking: block.thinking,
+          signature: block.signature,
+          timestamp: message.timestamp,
+          uuid: message.uuid,
+          sessionId: message.sessionId,
+        })
+      }
+    }
+  }
+
+  // Detect skill expansion messages
+  if (message.type === 'user' && message.message?.content) {
+    const content = typeof message.message.content === 'string'
+      ? message.message.content
+      : Array.isArray(message.message.content)
+        ? message.message.content.find((b: any) => b.type === 'text')?.text || ''
+        : ''
+
+    if (
+      content.includes('Base directory for this skill:') ||
+      content.includes('<skill>') ||
+      content.match(/^#\s+\w+/m)
+    ) {
+      message.isSkill = true
+      message.originalType = message.type
+      message.type = 'skill'
+    }
+  }
+  out.push(message)
+  return out
+}
+
+/** Metadata of the lines read, oldest first (the first value found wins, as in a whole-file read). */
+function conversationMetadata(lines: any[], totalMessages: number): ParsedConversation['metadata'] {
+  const metadata: ParsedConversation['metadata'] = { totalMessages, toolsUsed: [] }
+  const tools = new Set<string>()
+  for (const message of lines) {
+    if (!metadata.sessionId && message.sessionId) metadata.sessionId = message.sessionId
+    if (!metadata.cwd && message.cwd) metadata.cwd = message.cwd
+    if (!metadata.gitBranch && message.gitBranch) metadata.gitBranch = message.gitBranch
+    if (!metadata.claudeVersion && message.version) metadata.claudeVersion = message.version
+    if (!metadata.model && message.message?.model) metadata.model = message.message.model
+    if (message.timestamp) {
+      const ts = new Date(message.timestamp)
+      if (!metadata.firstMessageAt || ts < metadata.firstMessageAt) metadata.firstMessageAt = ts
+      if (!metadata.lastMessageAt || ts > metadata.lastMessageAt) metadata.lastMessageAt = ts
+    }
+    if (message.type === 'tool_use' && message.toolName) tools.add(message.toolName)
+  }
+  metadata.toolsUsed = Array.from(tools)
+  return metadata
+}
+
 /**
- * Parse a JSONL conversation file and return messages with metadata.
+ * Parse a JSONL conversation file: the newest page of messages, read from the end of the file, so a
+ * transcript of hundreds of MB is never loaded for one page. `limit` counts messages (default
+ * CONVERSATION_PAGE_SIZE, 0 = the whole conversation); `cursor` is the previous page's nextCursor,
+ * the byte offset where that page began. Metadata describes the lines of this page.
  */
-export function parseConversationFile(conversationFile: string): ServiceResult<ParsedConversation> {
+export async function parseConversationFile(
+  conversationFile: string,
+  options: { limit?: unknown; cursor?: unknown } = {}
+): Promise<ServiceResult<ParsedConversation>> {
   if (!conversationFile) {
     console.error('[Parse Conversation] Missing conversationFile parameter')
     return missingField('conversationFile')
@@ -609,122 +687,48 @@ export function parseConversationFile(conversationFile: string): ServiceResult<P
     return notFound('Conversation file', conversationFile)
   }
 
+  const limit = options.limit === undefined || options.limit === null
+    ? CONVERSATION_PAGE_SIZE
+    : Math.max(0, Math.floor(Number(options.limit))) || 0
+  let end: number | undefined
+  if (options.cursor !== undefined && options.cursor !== null && options.cursor !== '') {
+    if (!/^\d+$/.test(String(options.cursor))) return invalidRequest('cursor must be a nextCursor from a previous page')
+    end = Number(options.cursor)
+  }
+
   try {
-    const fileContent = fs.readFileSync(conversationFile, 'utf-8')
-    const lines = fileContent.split('\n').filter(line => line.trim())
-
-    const messages: any[] = []
-    const metadata: {
-      sessionId?: string
-      cwd?: string
-      gitBranch?: string
-      claudeVersion?: string
-      model?: string
-      firstMessageAt?: Date
-      lastMessageAt?: Date
-      totalMessages: number
-      toolsUsed: Set<string>
-    } = {
-      totalMessages: 0,
-      toolsUsed: new Set(),
-    }
-
-    for (const line of lines) {
+    const pageLines: any[][] = [] // newest line first
+    const raws: any[] = []
+    let count = 0
+    let pageStart = 0
+    let reachedLimit = false
+    for await (const { line, start } of linesBackward(conversationFile, { end })) {
+      if (!line.trim()) continue
+      let message: any
       try {
-        const message = JSON.parse(line)
-
-        // Extract thinking blocks from assistant messages
-        if (message.type === 'assistant' && message.message?.content) {
-          const content = message.message.content
-          if (Array.isArray(content)) {
-            for (const block of content) {
-              if (block.type === 'thinking' && block.thinking) {
-                messages.push({
-                  type: 'thinking',
-                  thinking: block.thinking,
-                  signature: block.signature,
-                  timestamp: message.timestamp,
-                  uuid: message.uuid,
-                  sessionId: message.sessionId,
-                })
-                metadata.totalMessages++
-                console.log('[Parse] Extracted thinking message from assistant content')
-              }
-            }
-          }
-        }
-
-        // Detect skill expansion messages
-        if (message.type === 'user' && message.message?.content) {
-          const content = typeof message.message.content === 'string'
-            ? message.message.content
-            : Array.isArray(message.message.content)
-              ? message.message.content.find((b: any) => b.type === 'text')?.text || ''
-              : ''
-
-          if (
-            content.includes('Base directory for this skill:') ||
-            content.includes('<skill>') ||
-            content.match(/^#\s+\w+/m)
-          ) {
-            message.isSkill = true
-            message.originalType = message.type
-            message.type = 'skill'
-          }
-        }
-
-        // Extract metadata from early messages
-        if (!metadata.sessionId && message.sessionId) {
-          metadata.sessionId = message.sessionId
-        }
-        if (!metadata.cwd && message.cwd) {
-          metadata.cwd = message.cwd
-        }
-        if (!metadata.gitBranch && message.gitBranch) {
-          metadata.gitBranch = message.gitBranch
-        }
-        if (!metadata.claudeVersion && message.version) {
-          metadata.claudeVersion = message.version
-        }
-        if (!metadata.model && message.message?.model) {
-          metadata.model = message.message.model
-        }
-
-        // Track timestamps
-        if (message.timestamp) {
-          const ts = new Date(message.timestamp)
-          if (!metadata.firstMessageAt || ts < metadata.firstMessageAt) {
-            metadata.firstMessageAt = ts
-          }
-          if (!metadata.lastMessageAt || ts > metadata.lastMessageAt) {
-            metadata.lastMessageAt = ts
-          }
-        }
-
-        // Track tool usage
-        if (message.type === 'tool_use' && message.toolName) {
-          metadata.toolsUsed.add(message.toolName)
-        }
-
-        messages.push(message)
-        metadata.totalMessages++
+        message = JSON.parse(line)
       } catch (parseErr) {
         console.error('[Parse Conversation] Failed to parse line:', parseErr)
         console.error('[Parse Conversation] Problematic line:', line.substring(0, 200))
+        continue
       }
+      raws.push(message)
+      const msgs = conversationLineMessages(message)
+      pageLines.push(msgs)
+      count += msgs.length
+      pageStart = start
+      if (limit > 0 && count >= limit) { reachedLimit = true; break }
     }
 
-    const thinkingMessages = messages.filter(m => m.type === 'thinking')
-    console.log('[Parse] Returning', messages.length, 'messages,', thinkingMessages.length, 'thinking messages')
-
+    const messages = pageLines.reverse().flat()
+    const hasMore = reachedLimit && pageStart > 0
     return {
       data: {
         success: true,
         messages,
-        metadata: {
-          ...metadata,
-          toolsUsed: Array.from(metadata.toolsUsed),
-        },
+        metadata: conversationMetadata(raws.reverse(), messages.length),
+        hasMore,
+        nextCursor: hasMore ? String(pageStart) : null,
       },
       status: 200,
     }
@@ -743,7 +747,8 @@ export function parseConversationFile(conversationFile: string): ServiceResult<P
  */
 export async function getConversationMessages(
   encodedFile: string,
-  agentId: string
+  agentId: string,
+  options: { limit?: string | null; cursor?: string | null } = {}
 ): Promise<ServiceResult<ConversationMessages | { error: string; fallback_to_parse: boolean; conversation_file: string }>> {
   if (!agentId) {
     return missingField('agentId')
@@ -758,15 +763,31 @@ export async function getConversationMessages(
     const agent = await agentRegistry.getAgent(agentId)
     const agentDb = await agent.getDatabase()
 
+    // Newest page first, like /api/conversations/parse: limit (default CONVERSATION_PAGE_SIZE, 0 = all),
+    // cursor = the previous page's nextCursor ("<ts>:<msg_id>" of its oldest message)
+    const limit = options.limit === undefined || options.limit === null
+      ? CONVERSATION_PAGE_SIZE
+      : parseInt(options.limit, 10) || 0
+    let older = ''
+    if (options.cursor) {
+      const at = options.cursor.indexOf(':')
+      const cts = Number(options.cursor.slice(0, at))
+      if (at < 1 || at === options.cursor.length - 1 || !Number.isInteger(cts)) return invalidRequest('cursor must be a nextCursor from a previous page')
+      older = `, ts < ${cts} || (ts == ${cts} && msg_id < ${escapeForCozo(options.cursor.slice(at + 1))})`
+    }
     const result = await agentDb.run(`
       ?[msg_id, conversation_file, role, ts, text] :=
         *messages{msg_id, conversation_file, role, ts, text},
-        conversation_file = '${conversationFile.replace(/'/g, "''")}'
+        conversation_file = ${escapeForCozo(conversationFile)}${older}
 
-      :order ts
+      :order -ts, -msg_id
+      ${limit > 0 ? `:limit ${limit + 1}` : ''}
     `)
 
-    if (!result.rows || result.rows.length === 0) {
+    const hasMore = limit > 0 && (result.rows?.length || 0) > limit
+    const rows: any[][] = (hasMore ? result.rows.slice(0, limit) : result.rows || []).reverse()
+
+    if (rows.length === 0 && !options.cursor) {
       return {
         data: {
           error: 'No messages found in RAG database. Conversation may not be indexed yet.',
@@ -777,7 +798,7 @@ export async function getConversationMessages(
       }
     }
 
-    const messages = result.rows.map((row: any[]) => ({
+    const messages = rows.map((row: any[]) => ({
       msg_id: row[0],
       conversation_file: row[1],
       type: row[2],
@@ -791,6 +812,8 @@ export async function getConversationMessages(
       data: {
         success: true,
         messages,
+        hasMore,
+        nextCursor: hasMore ? `${rows[0][3]}:${rows[0][0]}` : null,
         metadata: {
           totalMessages: messages.length,
           source: 'rag_database',

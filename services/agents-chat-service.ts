@@ -19,7 +19,6 @@ import {
   sanitizeForRawInject,
   wrapAsBracketedPaste,
 } from '@/lib/meeting-inject-queue'
-import * as fs from 'fs'
 import { type ServiceResult, notFound, invalidRequest, missingField, operationFailed } from '@/services/service-errors'
 // Shared transcript logic — single source of truth with server.mjs (do not fork;
 // the underscore path-encoding bug had to be fixed in 3 copies once already)
@@ -28,6 +27,30 @@ import { isRemoteAgent, remoteClientFor, type RemoteAgentClient } from '@/lib/re
 import { sendRemoteChat } from '@/lib/remote-agent-chat'
 import type { Agent } from '@/types/agent'
 import { withSpeaking, speakingEntries } from '@/lib/speaking-log.mjs'
+import { linesBackward } from '@/lib/jsonl-backward.mjs'
+
+/**
+ * The newest transcript messages: lines are read from the end of the file until they parse into more
+ * than `limit` messages (the oldest may be half of a message cut at the edge, and slice(-limit) drops
+ * it), or reach back past `since`. limit <= 0 reads everything. Same parser as the chat (parseJsonlLines).
+ */
+export async function readTailMessages(filePath: string, limit: number, since?: string | null): Promise<any[]> {
+  const sinceTime = since ? new Date(since).getTime() : NaN
+  const lines: string[] = [] // newest first
+  const parse = () => parseJsonlLines(lines.slice().reverse(), Number.MAX_SAFE_INTEGER)
+  const enough = (msgs: any[]) => msgs.length > limit ||
+    (Number.isFinite(sinceTime) && !!msgs[0]?.timestamp && new Date(msgs[0].timestamp).getTime() <= sinceTime)
+  let target = 256
+  for await (const { line } of linesBackward(filePath)) {
+    lines.push(line)
+    if (limit > 0 && lines.length >= target) {
+      const msgs = parse()
+      if (enough(msgs)) return msgs
+      target *= 2
+    }
+  }
+  return parse()
+}
 
 // ── Public Functions ────────────────────────────────────────────────────────
 
@@ -69,12 +92,11 @@ export async function getConversationMessages(
     }
   }
 
-  // Read and parse the JSONL file
-  const fileContent = fs.readFileSync(currentConversation.path, 'utf-8')
-  const lines = fileContent.split('\n')
+  // Only the end of the file: a transcript can be hundreds of MB and this answers with `limit` messages
+  const tail = await readTailMessages(currentConversation.path, limit, since)
 
   // The speaking side's turns (F100) join the conversation by time
-  let messages: any[] = withSpeaking(parseJsonlLines(lines, Number.MAX_SAFE_INTEGER), speakingEntries(agent.id))
+  let messages: any[] = withSpeaking(tail, speakingEntries(agent.id))
   if (since) {
     const sinceTime = new Date(since).getTime()
     messages = messages.filter(m =>

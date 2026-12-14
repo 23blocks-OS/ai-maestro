@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import {
   X,
   Clock,
@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { useT, getT } from '@/lib/i18n'
 import { serverText } from '@/lib/server-text'
+import { useConversationPages } from '@/hooks/useConversationPages'
 
 interface MobileConversationDetailProps {
   conversationFile: string
@@ -74,20 +75,22 @@ export default function MobileConversationDetail({
   onClose
 }: MobileConversationDetailProps) {
   const t = useT()
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [messages, setMessages] = useState<Message[]>([])
-  const [metadata, setMetadata] = useState<ConversationMetadata | null>(null)
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set())
   const [searchQuery, setSearchQuery] = useState('')
   const [showSearch, setShowSearch] = useState(false)
   const [currentMatchIndex, setCurrentMatchIndex] = useState(0)
   const [matchedIndices, setMatchedIndices] = useState<number[]>([])
   const scrollContainerRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    loadConversation()
-  }, [conversationFile])
+  // Older pages go above: an open tool ("<index>-<tool>") moves down with its message
+  const shiftTools = useCallback((count: number) => {
+    setExpandedTools(prev => new Set(Array.from(prev, id => {
+      const [i, tool] = id.split('-')
+      return `${Number(i) + count}-${tool}`
+    })))
+  }, [])
+  // Newest page first, older pages on scroll-up
+  const { messages, metadata, loading, error, hasMore, loadingOlder, loadOlder, reload: loadConversation } =
+    useConversationPages<Message, ConversationMetadata>('/api/conversations/parse', conversationFile, scrollContainerRef, shiftTools)
 
   useEffect(() => {
     if (searchQuery) {
@@ -105,32 +108,6 @@ export default function MobileConversationDetail({
       setCurrentMatchIndex(0)
     }
   }, [searchQuery, messages])
-
-  const loadConversation = async () => {
-    setLoading(true)
-    setError(null)
-
-    try {
-      const response = await fetch('/api/conversations/parse', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conversationFile })
-      })
-
-      if (!response.ok) {
-        throw new Error(t('Failed to load conversation'))
-      }
-
-      const data = await response.json()
-      setMessages(data.messages || [])
-      setMetadata(data.metadata || null)
-    } catch (err) {
-      console.error('[MobileConversationDetail] Error:', err)
-      setError(err instanceof Error ? err.message : t('Unknown error'))
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const toggleTool = (toolId: string) => {
     const newExpanded = new Set(expandedTools)
@@ -272,7 +249,7 @@ export default function MobileConversationDetail({
                 </div>
               )}
               <span>•</span>
-              <span>{t('{totalMessages} messages', { totalMessages: metadata.totalMessages })}</span>
+              <span>{t('{totalMessages} messages', { totalMessages: `${messages.length}${hasMore ? '+' : ''}` })}</span>
             </div>
           )}
         </div>
@@ -316,6 +293,17 @@ export default function MobileConversationDetail({
         ref={scrollContainerRef}
         className="flex-1 overflow-y-auto px-4 py-4 space-y-4"
       >
+        {hasMore && (
+          <div className="flex justify-center">
+            <button
+              onClick={loadOlder}
+              disabled={loadingOlder}
+              className="px-3 py-1.5 text-xs text-gray-300 bg-gray-800 hover:bg-gray-700 disabled:opacity-60 rounded-lg transition-colors"
+            >
+              {loadingOlder ? t('Loading older messages...') : t('Load older messages')}
+            </button>
+          </div>
+        )}
         {messages.map((message, index) => {
           const content = getFullMessageContent(message)
           const tools = getToolsFromMessage(message)

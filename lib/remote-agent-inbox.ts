@@ -9,7 +9,7 @@
  */
 import { getAgent, loadAgents } from '@/lib/agent-registry'
 import { isRemoteAgent, remoteClientFor, RemoteAgentError, type RemoteAgentClient } from '@/lib/remote-agent-client'
-import { messageFromRemoteStore, summaryOf, type Message, type MessageSummary } from '@/lib/messageQueue'
+import { afterCursor, cursorOf, messageFromRemoteStore, newestFirst, summaryOf, type Message, type MessageSummary } from '@/lib/messageQueue'
 import type { Agent } from '@/types/agent'
 
 /** The agent server's own cap on one listing */
@@ -19,7 +19,7 @@ export const COUNT_RETRY_MS = 60_000
 /** A count is polled (sidebar, header, inbox): a machine that does not answer must not hold the poll for long */
 export const COUNT_TIMEOUT_MS = 3_000
 
-type Filter = { status?: Message['status']; priority?: Message['priority']; from?: string; limit?: number; previewLength?: number }
+type Filter = { status?: Message['status']; priority?: Message['priority']; from?: string; limit?: number; previewLength?: number; cursor?: string | null }
 const norm = (id: string) => id.replace(/_/g, '-')
 
 /** The registry agent behind an id when it is a remote agent, else null */
@@ -37,20 +37,26 @@ function logFailure(agent: Agent, what: string, err: unknown) {
   console.warn(`[Remote inbox] ${what} for ${agent.name || agent.id}: ${(err as Error).message}`)
 }
 
-/** The host's list merged with the agent server's, newest first, `limit` at most; `unreachable` when it did not answer */
+/**
+ * The host's list (one page, after filter.cursor) merged with the agent server's, newest first, `limit` at most;
+ * `unreachable` when it did not answer. The agent server has no cursor: past the first page it is asked for its
+ * newest REMOTE_INBOX_MAX and the merge is paged here. `hostHasMore`: the host has messages past its page.
+ */
 export async function mergedInbox(
   agent: Agent,
   host: MessageSummary[],
   filter: Filter = {},
   client?: RemoteAgentClient,
-): Promise<{ messages: MessageSummary[]; unreachable: boolean }> {
-  const limit = filter.limit && filter.limit > 0 ? Math.min(filter.limit, REMOTE_INBOX_MAX) : REMOTE_INBOX_MAX
+  hostHasMore = false,
+): Promise<{ messages: MessageSummary[]; unreachable: boolean; nextCursor: string | null; hasMore: boolean }> {
+  // one more than the page, so the merge knows whether more follow
+  const limit = filter.limit && filter.limit > 0 && !filter.cursor ? Math.min(filter.limit + 1, REMOTE_INBOX_MAX) : REMOTE_INBOX_MAX
   let answer
   try {
     answer = await (client ?? remoteClientFor(agent)).inbox({ limit, status: filter.status })
   } catch (err) {
     logFailure(agent, 'inbox not read', err)
-    return { messages: host, unreachable: true }
+    return { messages: host, unreachable: true, nextCursor: hostHasMore && host.length ? cursorOf(host[host.length - 1]) : null, hasMore: hostHasMore }
   }
   const statuses = answer?.statuses && typeof answer.statuses === 'object' ? answer.statuses : {}
   const out: MessageSummary[] = []
@@ -75,9 +81,12 @@ export async function mergedInbox(
   const kept = out.filter(m =>
     (!filter.status || m.status === filter.status) &&
     (!filter.priority || m.priority === filter.priority) &&
-    (!filter.from || m.from === filter.from || m.fromAlias === filter.from))
-  kept.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-  return { messages: filter.limit && filter.limit > 0 ? kept.slice(0, filter.limit) : kept, unreachable: false }
+    (!filter.from || m.from === filter.from || m.fromAlias === filter.from) &&
+    afterCursor(m, filter.cursor))
+  kept.sort(newestFirst)
+  const messages = filter.limit && filter.limit > 0 ? kept.slice(0, filter.limit) : kept
+  const hasMore = hostHasMore || kept.length > messages.length
+  return { messages, unreachable: false, nextCursor: hasMore && messages.length ? cursorOf(messages[messages.length - 1]) : null, hasMore }
 }
 
 const countFailedAt = new Map<string, number>()

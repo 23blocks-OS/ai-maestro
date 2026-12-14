@@ -214,6 +214,16 @@ function quarantineMalformed(filePath: string, inboxRoot: string, id: string): v
   }
 }
 
+// displayNameFor scans the whole directory: once per sender address a few seconds, not once per message (it was
+// 75% of listing a 6,000-message inbox)
+const displayNames = new Map<string, string | null>()
+let displayNamesAt = 0
+function displayNameCached(address: string): string | null {
+  if (Date.now() - displayNamesAt > 5000) { displayNames.clear(); displayNamesAt = Date.now() }
+  if (!displayNames.has(address)) displayNames.set(address, displayNameFor(address))
+  return displayNames.get(address)!
+}
+
 function convertAMPToMessage(ampMsg: any, source?: { filePath: string; inboxRoot: string }): Message | null {
   const envelope = ampMsg.envelope
   const payload = ampMsg.payload
@@ -239,7 +249,7 @@ function convertAMPToMessage(ampMsg: any, source?: { filePath: string; inboxRoot
   const verification = ampMsg.local?.verification
 
   // B033: the name this host knows the sender by, never one the sender wrote; older messages ask the directory now
-  const fromLabel = ampMsg.local?.from_name || displayNameFor(envelope.from)
+  const fromLabel = ampMsg.local?.from_name || displayNameCached(envelope.from)
 
   return {
     id,
@@ -315,134 +325,135 @@ export function summaryOf(msg: Message, previewLength = 100): MessageSummary {
   }
 }
 
-/**
- * Collect messages from an AMP per-agent directory (inbox or sent).
- * AMP directories have sender/recipient subdirectories containing JSON files.
- */
-export async function collectMessagesFromAMPDir(
-  ampDir: string,
-  filter: {
-    status?: Message['status']
-    priority?: Message['priority']
-    from?: string
-    to?: string
-    previewLength?: number  // Max chars for preview (default: 100)
-  } | undefined,
-  results: MessageSummary[],
-  seenIds: Set<string>,
-): Promise<void> {
-  const maxPreview = filter?.previewLength ?? 100
-  let entries: string[]
-  try {
-    entries = await fs.readdir(ampDir)
-  } catch {
-    return // Directory doesn't exist
-  }
+type ListFilter = {
+  status?: Message['status']
+  priority?: Message['priority']
+  from?: string
+  to?: string
+  previewLength?: number  // Max chars for preview (default: 100)
+  limit?: number          // Page size; 0 or unset = every message
+  cursor?: string | null  // nextCursor of the previous page: the page starts after that message
+}
 
+/** One page of a listing, newest first; nextCursor is null on the last page */
+export interface MessagePage { messages: MessageSummary[]; total: number; nextCursor: string | null; hasMore: boolean }
+
+// Newest first; equal times by id, so a cursor (time + id) names one place in the order
+const timeKey = (ts: unknown) => { const t = new Date(ts as string).getTime(); return Number.isNaN(t) ? 0 : t }
+export function newestFirst(a: { timestamp: string; id: string }, b: { timestamp: string; id: string }): number {
+  return timeKey(b.timestamp) - timeKey(a.timestamp) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+}
+export const cursorOf = (m: { timestamp: string; id: string }) => `${timeKey(m.timestamp)}_${m.id}`
+/** True when m comes after the cursor in newestFirst order (no cursor: every message) */
+export function afterCursor(m: { timestamp: string; id: string }, cursor?: string | null): boolean {
+  if (!cursor) return true
+  const cut = cursor.indexOf('_', 1)
+  const at = new Date(Number(cursor.slice(0, cut)))
+  if (cut < 0 || Number.isNaN(at.getTime())) return true // a damaged cursor starts at the top, never a 500
+  return newestFirst({ timestamp: at.toISOString(), id: cursor.slice(cut + 1) }, m) < 0
+}
+
+/** The list form of one message file, null when it is not a listable message (a malformed AMP one is quarantined) */
+function summaryFromFile(ampMsg: any, filePath: string, ampDir: string, maxPreview: number): MessageSummary | null {
+  if (ampMsg.envelope && ampMsg.payload) {
+    const msg = convertAMPToMessage(ampMsg, { filePath, inboxRoot: ampDir })
+    if (!msg) return null
+    return {
+      id: msg.id, from: msg.from, fromAlias: msg.fromAlias, fromLabel: msg.fromLabel, fromHost: msg.fromHost,
+      senderKind: msg.senderKind, contactId: msg.contactId, to: msg.to, toAlias: msg.toAlias, toLabel: msg.toLabel,
+      toHost: msg.toHost, timestamp: msg.timestamp, subject: msg.subject, priority: msg.priority, status: msg.status,
+      type: msg.content.type, preview: msg.content.message.substring(0, maxPreview),
+    }
+  }
+  // Old flat format — ignore files without explicit status (migration duplicates often lack status, causing phantom unread counts)
+  if (ampMsg.id && ampMsg.subject && ampMsg.envelope === undefined && ampMsg.status) {
+    return {
+      id: ampMsg.id, from: ampMsg.from, fromAlias: ampMsg.fromAlias, fromLabel: ampMsg.fromLabel, fromHost: ampMsg.fromHost,
+      fromVerified: ampMsg.fromVerified, to: ampMsg.to, toAlias: ampMsg.toAlias, toLabel: ampMsg.toLabel, toHost: ampMsg.toHost,
+      timestamp: ampMsg.timestamp, subject: ampMsg.subject, priority: ampMsg.priority || 'normal', status: ampMsg.status,
+      type: ampMsg.content?.type || 'notification', preview: (ampMsg.content?.message || '').substring(0, maxPreview),
+    }
+  }
+  return null
+}
+
+/** The message files of an AMP per-agent directory (sender/recipient subfolders, or flat), in directory order */
+async function messageFilesOf(ampDir: string): Promise<string[]> {
+  let entries: string[]
+  try { entries = await fs.readdir(ampDir) } catch { return [] }
+  const files: string[] = []
   for (const entry of entries) {
     if (entry === QUARANTINE_DIR) continue
     const entryPath = path.join(ampDir, entry)
     let stat
-    try {
-      stat = await fs.stat(entryPath)
-    } catch {
-      continue
-    }
-
-    const filesToRead: string[] = []
-
+    try { stat = await fs.stat(entryPath) } catch { continue }
     if (stat.isDirectory()) {
-      try {
-        const files = await fs.readdir(entryPath)
-        for (const file of files) {
-          if (file.endsWith('.json')) {
-            filesToRead.push(path.join(entryPath, file))
-          }
-        }
-      } catch { continue }
-    } else if (entry.endsWith('.json')) {
-      filesToRead.push(entryPath)
-    }
+      try { for (const f of await fs.readdir(entryPath)) if (f.endsWith('.json')) files.push(path.join(entryPath, f)) } catch { continue }
+    } else if (entry.endsWith('.json')) files.push(entryPath)
+  }
+  return files
+}
 
-    for (const filePath of filesToRead) {
-      try {
-        const content = await fs.readFile(filePath, 'utf-8')
-        const ampMsg = JSON.parse(content)
+/** Every item through fn, at most `width` at a time, results in input order */
+async function mapLimited<T, R>(items: T[], width: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length)
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i]) }
+  }))
+  return out
+}
 
-        let summary: MessageSummary | null = null
+/**
+ * One page of an AMP per-agent directory (inbox or sent), newest first. Order and filters come from the per-file
+ * facts cache (a stat per file once warm), and only the files of the page are read in full: listing a 6,000-message
+ * inbox read and parsed every file, 1-5 s a request.
+ */
+export async function pageAMPDir(ampDir: string, filter: ListFilter = {}): Promise<MessagePage> {
+  const files = await messageFilesOf(ampDir)
+  const facts = await mapLimited(files, 64, f => factsOf(f, ampDir))
+  const seenIds = new Set<string>()
+  const index: Array<{ filePath: string; id: string; timestamp: string }> = []
+  facts.forEach((f, i) => {
+    if (!f?.id) return
+    // Deduplicate across ID formats (dashes vs underscores)
+    const normalizedId = normalizeMessageId(f.id)
+    const altId = f.id.replace(/-/g, '_')
+    if (seenIds.has(normalizedId) || seenIds.has(altId)) return
+    if (filter.status && f.status !== filter.status) return
+    if (filter.priority && f.priority !== filter.priority) return
+    if (filter.from && f.from !== filter.from && f.fromAlias !== filter.from) return
+    if (filter.to && f.to !== filter.to && f.toAlias !== filter.to) return
+    seenIds.add(normalizedId)
+    seenIds.add(altId)
+    index.push({ filePath: files[i], id: normalizedId, timestamp: f.timestamp as string })
+  })
+  index.sort(newestFirst)
+  const rest = filter.cursor ? index.filter(m => afterCursor(m, filter.cursor)) : index
+  const page = filter.limit && filter.limit > 0 ? rest.slice(0, filter.limit) : rest
+  const maxPreview = filter.previewLength ?? 100
+  const read = await mapLimited(page, 32, async ({ filePath, id, timestamp }) => {
+    try {
+      const summary = summaryFromFile(JSON.parse(await fs.readFile(filePath, 'utf-8')), filePath, ampDir, maxPreview)
+      // the indexed time: a message without one (read as "now") keeps its place, so a cursor taken from it holds
+      return summary ? { ...summary, id, timestamp } : null
+    } catch { return null } // removed or damaged since it was indexed
+  })
+  const hasMore = rest.length > page.length
+  return {
+    messages: read.filter((m): m is MessageSummary => m !== null),
+    total: index.length,
+    nextCursor: hasMore ? cursorOf(page[page.length - 1]) : null,
+    hasMore,
+  }
+}
 
-        if (ampMsg.envelope && ampMsg.payload) {
-          // AMP envelope format
-          const msg = convertAMPToMessage(ampMsg, { filePath, inboxRoot: ampDir })
-          if (!msg) continue
-          summary = {
-            id: msg.id,
-            from: msg.from,
-            fromAlias: msg.fromAlias,
-            fromLabel: msg.fromLabel,
-            fromHost: msg.fromHost,
-            senderKind: msg.senderKind,
-            contactId: msg.contactId,
-            to: msg.to,
-            toAlias: msg.toAlias,
-            toLabel: msg.toLabel,
-            toHost: msg.toHost,
-            timestamp: msg.timestamp,
-            subject: msg.subject,
-            priority: msg.priority,
-            status: msg.status,
-            type: msg.content.type,
-            preview: msg.content.message.substring(0, maxPreview),
-          }
-        } else if (ampMsg.id && ampMsg.subject && ampMsg.envelope === undefined) {
-          // Old flat format — ignore files without explicit status
-          // (migration duplicates often lack status, causing phantom unread counts)
-          if (!ampMsg.status) continue
-          summary = {
-            id: ampMsg.id,
-            from: ampMsg.from,
-            fromAlias: ampMsg.fromAlias,
-            fromLabel: ampMsg.fromLabel,
-            fromHost: ampMsg.fromHost,
-            fromVerified: ampMsg.fromVerified,
-            to: ampMsg.to,
-            toAlias: ampMsg.toAlias,
-            toLabel: ampMsg.toLabel,
-            toHost: ampMsg.toHost,
-            timestamp: ampMsg.timestamp,
-            subject: ampMsg.subject,
-            priority: ampMsg.priority || 'normal',
-            status: ampMsg.status,
-            type: ampMsg.content?.type || 'notification',
-            preview: (ampMsg.content?.message || '').substring(0, maxPreview),
-          }
-        }
-
-        if (!summary) continue
-
-        // Deduplicate across ID formats (dashes vs underscores)
-        const normalizedId = normalizeMessageId(summary.id)
-        const altId = summary.id.replace(/-/g, '_')
-        if (seenIds.has(normalizedId) || seenIds.has(altId)) continue
-
-        // Apply filters
-        if (filter?.status && summary.status !== filter.status) continue
-        if (filter?.priority && summary.priority !== filter.priority) continue
-        if (filter?.from) {
-          if (summary.from !== filter.from && summary.fromAlias !== filter.from) continue
-        }
-        if (filter?.to) {
-          if (summary.to !== filter.to && summary.toAlias !== filter.to) continue
-        }
-
-        seenIds.add(normalizedId)
-        seenIds.add(altId)
-        summary.id = normalizedId
-        results.push(summary)
-      } catch {
-        // Skip malformed files
-      }
-    }
+/** Every message of an AMP per-agent directory that passes the filter, pushed onto results (no order) */
+export async function collectMessagesFromAMPDir(ampDir: string, filter: ListFilter | undefined, results: MessageSummary[], seenIds: Set<string>): Promise<void> {
+  for (const m of (await pageAMPDir(ampDir, { ...filter, limit: 0, cursor: null })).messages) {
+    if (seenIds.has(m.id)) continue
+    seenIds.add(m.id)
+    results.push(m)
   }
 }
 
@@ -642,88 +653,34 @@ export function getAgentIdFromSession(sessionName: string): string | null {
 
 
 /**
- * List messages in an agent's inbox.
- * Accepts agent alias, ID, or session name.
- * Resolves to UUID and reads from UUID-keyed directory only.
+ * List messages in an agent's inbox, newest first (limit 0 or unset: every message; cursor: the nextCursor of the
+ * previous page, see pageAMPDir). Accepts agent alias, ID, or session name; reads from the UUID-keyed directory only.
  */
 export async function listInboxMessages(
   agentIdentifier: string,
-  filter?: {
-    status?: Message['status']
-    priority?: Message['priority']
-    from?: string
-    limit?: number  // Maximum number of messages to return (default: unlimited)
-    previewLength?: number  // Max chars for preview (default: 100)
-  }
+  filter?: Pick<ListFilter, 'status' | 'priority' | 'from' | 'limit' | 'previewLength' | 'cursor'>
 ): Promise<MessageSummary[]> {
   // One-time cleanup of old-format duplicate messages (runs once, non-blocking)
   triggerOldDuplicateCleanup()
-
-  // Resolve agent - MUST resolve to get UUID
   const agent = resolveAgent(agentIdentifier)
-  if (!agent?.agentId) {
-    return []
-  }
-
-  // UUID-only directory lookup
-  const allMessages: MessageSummary[] = []
-  const seenIds = new Set<string>()
-  const ampInboxDir = getAMPInboxDir(agent.agentId)
-  await collectMessagesFromAMPDir(ampInboxDir, filter, allMessages, seenIds)
-
-  // Sort by timestamp (newest first)
-  allMessages.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-
-  // Apply limit if specified
-  if (filter?.limit && filter.limit > 0) {
-    return allMessages.slice(0, filter.limit)
-  }
-
-  return allMessages
+  return agent?.agentId ? (await pageAMPDir(getAMPInboxDir(agent.agentId), filter)).messages : []
 }
 
-
-/**
- * List messages in an agent's sent folder.
- * Resolves to UUID and reads from UUID-keyed directory only.
- */
+/** List messages in an agent's sent folder, as listInboxMessages */
 export async function listSentMessages(
   agentIdentifier: string,
-  filter?: {
-    priority?: Message['priority']
-    to?: string
-    limit?: number  // Maximum number of messages to return (default: unlimited)
-    previewLength?: number  // Max chars for preview (default: 100)
-  }
+  filter?: Pick<ListFilter, 'priority' | 'to' | 'limit' | 'previewLength' | 'cursor'>
 ): Promise<MessageSummary[]> {
   const agent = resolveAgent(agentIdentifier)
-  if (!agent?.agentId) {
-    return []
-  }
-
-  // UUID-only directory lookup
-  const allMessages: MessageSummary[] = []
-  const seenIds = new Set<string>()
-  const ampSentDir = getAMPSentDir(agent.agentId)
-  await collectMessagesFromAMPDir(ampSentDir, filter, allMessages, seenIds)
-
-  allMessages.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-
-  // Apply limit if specified
-  if (filter?.limit && filter.limit > 0) {
-    return allMessages.slice(0, filter.limit)
-  }
-
-  return allMessages
+  return agent?.agentId ? (await pageAMPDir(getAMPSentDir(agent.agentId), filter)).messages : []
 }
 
-
 /**
- * Get sent message count for an agent
+ * Get sent message count for an agent (from the facts cache: no message is read in full)
  */
 export async function getSentCount(agentIdentifier: string): Promise<number> {
-  const messages = await listSentMessages(agentIdentifier)
-  return messages.length
+  const agent = resolveAgent(agentIdentifier)
+  return agent?.agentId ? (await pageAMPDir(getAMPSentDir(agent.agentId), { limit: 1 })).total : 0
 }
 
 /**
@@ -874,7 +831,11 @@ export async function getUnreadCount(agentIdentifier: string): Promise<number> {
 // What a message file says about itself (id and status), kept until the file changes (mtime or size). A message's
 // read state lives only in its own file, so a cached count is exact; a cold file is read once, as listInboxMessages
 // reads it. Counting 600 messages read each time took 2-4 s on a busy host; from the cache it is a directory scan.
-type FileFacts = { mtimeMs: number; size: number; id: string | null; status: string | null }
+// Also what a listing orders and filters by (time, priority, sender, recipient), so a page reads only its own files.
+type FileFacts = {
+  mtimeMs: number; size: number; id: string | null; status: string | null
+  timestamp?: string; priority?: string; from?: string; fromAlias?: string; to?: string; toAlias?: string
+}
 const fileFacts = new Map<string, FileFacts>()
 
 async function factsOf(filePath: string, inboxRoot: string): Promise<FileFacts | null> {
@@ -882,17 +843,12 @@ async function factsOf(filePath: string, inboxRoot: string): Promise<FileFacts |
   try { st = await fs.stat(filePath) } catch { fileFacts.delete(filePath); return null }
   const hit = fileFacts.get(filePath)
   if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit
-  let id: string | null = null, status: string | null = null
+  let facts: FileFacts = { mtimeMs: st.mtimeMs, size: st.size, id: null, status: null }
   try {
-    const ampMsg = JSON.parse(await fs.readFile(filePath, 'utf-8'))
-    if (ampMsg.envelope && ampMsg.payload) {
-      const msg = convertAMPToMessage(ampMsg, { filePath, inboxRoot }) // same checks (and quarantine) as a listing
-      if (msg) { id = msg.id; status = msg.status }
-    } else if (ampMsg.id && ampMsg.subject && ampMsg.envelope === undefined && ampMsg.status) {
-      id = ampMsg.id; status = ampMsg.status // old flat format: only with an explicit status, as listInboxMessages
-    }
+    // same checks (and quarantine) as a listing; old flat format only with an explicit status
+    const m = summaryFromFile(JSON.parse(await fs.readFile(filePath, 'utf-8')), filePath, inboxRoot, 0)
+    if (m) facts = { ...facts, id: m.id, status: m.status, timestamp: m.timestamp, priority: m.priority, from: m.from, fromAlias: m.fromAlias, to: m.to, toAlias: m.toAlias }
   } catch { /* malformed: counts as nothing, as in a listing */ }
-  const facts = { mtimeMs: st.mtimeMs, size: st.size, id, status }
   fileFacts.set(filePath, facts)
   return facts
 }

@@ -38,8 +38,8 @@ vi.mock('@/lib/messageQueue', async (orig) => {
   return {
     ...real,
     resolveAgentIdentifier: (s: string) => (agents[s] ? { agentId: s, alias: agents[s].name } : null),
-    listInboxMessages: async (id: string, f: { status?: string; limit?: number } = {}) =>
-      (hostInbox[id] || []).filter(m => !f.status || m.status === f.status).slice(0, f.limit || undefined),
+    listInboxMessages: async (id: string, f: { status?: string; limit?: number; cursor?: string } = {}) =>
+      (hostInbox[id] || []).filter(m => (!f.status || m.status === f.status) && real.afterCursor(m, f.cursor)).slice(0, f.limit || undefined),
     getUnreadCount: async (id: string) => (hostInbox[id] || []).filter(m => m.status === 'unread').length,
     getUnreadCountsOnHost: async () => {
       const out: Record<string, number> = {}
@@ -93,7 +93,26 @@ describe('remote agent inbox', () => {
     expect(msgs.find(m => m.id === 'msg-1-aa')).toMatchObject({ status: 'read', subject: 'host msg-1-aa' })
     expect(msgs.find(m => m.id === 'msg-2-bb')!.preview).toContain('<external-content')
     expect((r.data as any).unreachable).toBeUndefined()
-    expect(fake.client.inbox).toHaveBeenCalledWith({ limit: 10, status: undefined })
+    expect(fake.client.inbox).toHaveBeenCalledWith({ limit: 11, status: undefined })
+  })
+
+  it('pages the merged list by cursor: host and machine messages each once, newest first', async () => {
+    hostInbox[REMOTE_ID] = ['05', '03', '01'].map(d => summary(`h${d}`, 'read', `2026-12-${d}T00:00:00Z`))
+    fake.client.inbox.mockResolvedValue({ messages: ['06', '04', '02'].map(d => stored(`m${d}`, 'read', `2026-12-${d}T00:00:00Z`)), statuses: {} })
+    const ids: string[] = []
+    let cursor: string | null = null
+    do {
+      const data: any = (await getMessages({ agent: REMOTE_ID, limit: '2', cursor })).data
+      ids.push(...data.messages.map((m: MessageSummary) => m.id))
+      cursor = data.nextCursor
+    } while (cursor)
+    expect(ids).toEqual(['m06', 'h05', 'm04', 'h03', 'm02', 'h01'])
+    // all on the machine: the first page still knows more follow
+    hostInbox[REMOTE_ID] = []
+    fake.client.inbox.mockImplementation(async ({ limit }: { limit: number }) => ({ messages: ['06', '05', '04'].map(d => stored(`m${d}`, 'read', `2026-12-${d}T00:00:00Z`)).slice(0, limit), statuses: {} }))
+    const first: any = (await getMessages({ agent: REMOTE_ID, limit: '2' })).data
+    expect(first).toMatchObject({ hasMore: true })
+    expect(first.messages.map((m: MessageSummary) => m.id)).toEqual(['m06', 'm05'])
   })
 
   it('machine content is wrapped as external and its own labels are not believed', () => {
@@ -196,7 +215,7 @@ describe('remote agent inbox', () => {
     expect((await getMessages({ agent: LOCAL_ID, action: 'unread-count' })).data).toEqual({ count: 1 })
     q.markRead.mockResolvedValue(true)
     expect((await updateMessage(LOCAL_ID, 'l1', 'read')).status).toBe(200)
-    expect((await getMessages({ agent: 'mesh-agent-elsewhere' })).data).toEqual({ messages: [], limit: 25 })
+    expect((await getMessages({ agent: 'mesh-agent-elsewhere' })).data).toEqual({ messages: [], limit: 25, hasMore: false, nextCursor: null })
     expect(fake.remoteClientFor).not.toHaveBeenCalled()
   })
 })

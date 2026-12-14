@@ -323,20 +323,15 @@ the safety net, because a stream can drop events or be down. Once a stream is he
 for that provider could grow (open question 3). AI Maestro uses the stream's wire format only after it is in the
 protocol spec.
 
-## 12. Open questions for the operator
+## 12. Decisions (approved by the operator, 2026-12-13)
 
-1. **On by default?** The spec recommends on (the agent registered, so it wants that mail), with one host in
-   `shadow` first. The other choice is opt-in per agent.
-2. **Unverifiable senders.** Deliver as `untrusted` and wrapped (today's `amp-fetch.sh` behaviour, recommended), or
-   refuse as federation does (stricter, but loses mail agents get today)?
-3. **Interval with a notify stream.** Keep 60 s always, or grow it (for example to 10 min) while the provider's
-   stream is healthy?
-4. **An agent registered on two hosts.** Doctor warning only (recommended), or should the host refuse to pull when
-   the mesh directory shows the agent on another host?
-5. **amp-fetch.sh afterwards.** Leave the skill telling agents to fetch, or change the skill to say the host
-   fetches for them (an upstream change in the agent-messaging skill)?
-6. **Remote agents.** Their outside registrations live on their machine and nothing pulls them either. Extend the
-   agent server's `ampRegistration` to pull outside providers too (same shared module), as a follow-up?
-7. **Order with F164.** Ship this first (the host pulls, so most mail goes through the server's policy check), or
-   F164 first (the script's path is covered too)? They do not conflict; the refused folder and the `fetch`/`pull`
-   refusal endpoints should be named together.
+1. **On by default**, after a first run in `shadow` on one host.
+2. **Unverifiable senders** are delivered as `untrusted` and wrapped, as `amp-fetch.sh` does today.
+3. **Interval:** 60 s always. With a provider notify stream, the stream triggers a pull now and the 60 s pull stays
+   as the safety net.
+4. **An agent registered on two hosts:** a Doctor warning only.
+5. **amp-fetch.sh:** once this ships, the agent-messaging skill says the host fetches for the agent (upstream change
+   in the skill's repo).
+6. **Remote agents:** extending the agent server to pull their outside registrations is a follow-up.
+7. **F164:** this spec is F164's "host fetches" path; F164's non-goal "no server-side fetch" is dropped when F164
+   is next revised.

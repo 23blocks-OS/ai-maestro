@@ -1,6 +1,6 @@
 # F169 — The host pulls external AMP mail for its agents
 
-**Status:** Proposed
+**Status:** Approved
 **Type:** Feature
 **Created:** 2026-12-13
 

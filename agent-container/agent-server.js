@@ -24,7 +24,7 @@
  * (sameToken). The server listens beyond loopback only when a token is configured; without one it binds
  * 127.0.0.1. Browsers are held to the dashboard's Origin on the WebSocket upgrade (lib/origin-guard.mjs).
  *
- * lib/access-token.mjs and lib/origin-guard.mjs are copies of the repository's lib/ files, because the image is
+ * lib/access-token.mjs, lib/origin-guard.mjs and lib/amp-pending-pull.mjs (the pull cycle) are copies of the repository's lib/ files, because the image is
  * built from this folder; tests/agent-container-libs.test.ts fails when they drift.
  *
  * The file is also a module: require('./agent-server').createAgentServer(config) builds a server without starting
@@ -280,15 +280,16 @@ function readJsonBody(req) {
 let libs = null
 async function loadLibs() {
   if (!libs) {
-    const [access, origin, observed, approval, mcp, vault] = await Promise.all([
+    const [access, origin, observed, approval, mcp, vault, pendingPull] = await Promise.all([
       import(path.join(__dirname, 'lib', 'access-token.mjs')),
       import(path.join(__dirname, 'lib', 'origin-guard.mjs')),
       import(path.join(__dirname, 'lib', 'observed-permission.mjs')),
       import(path.join(__dirname, 'lib', 'pane-approval.mjs')),
       import(path.join(__dirname, 'lib', 'mcp-render.mjs')),
       import(path.join(__dirname, 'lib', 'secret-vault.mjs')),
+      import(path.join(__dirname, 'lib', 'amp-pending-pull.mjs')),
     ])
-    libs = { access, origin, observed, approval, mcp, vault }
+    libs = { access, origin, observed, approval, mcp, vault, pendingPull }
   }
   return libs
 }
@@ -406,7 +407,7 @@ function paneEnv(env = process.env) {
 }
 
 async function createAgentServer(cfg) {
-  const { access, origin, observed, approval, mcp, vault } = await loadLibs()
+  const { access, origin, observed, approval, mcp, vault, pendingPull } = await loadLibs()
   const SESSION_NAME = cfg.sessionName
   if (!SESSION_NAME_RE.test(SESSION_NAME || '')) throw new Error('TMUX_SESSION_NAME must match ^[a-zA-Z0-9_-]+$ and not start with -')
   const SOCKET = tmuxSocketArgs(cfg.tmuxSocket)
@@ -1044,14 +1045,16 @@ async function createAgentServer(cfg) {
     return { status: 201, body: { stored: true, name, notified } }
   }
 
-  let pulling = null
+  const pulls = new Map()
+  let lastRetryCount = 0
+  let firstWriteError = null
   /**
-   * One pull cycle. Resolves { written, notified, acknowledged, skipped } or rejects on a network or HTTP error;
-   * whatever was written before the error stays written and unacknowledged, and the next pull finishes it.
+   * One pull cycle, on the shared cycle (lib/amp-pending-pull.mjs). Resolves { written, notified, acknowledged,
+   * skipped } or rejects on a network or HTTP error; whatever was written before the error stays written and
+   * unacknowledged, and the next pull finishes it. A pull in flight is joined, never doubled.
    */
   function pullMessages() {
-    if (pulling) return pulling
-    pulling = (async () => {
+    return pendingPull.joinInFlight(pulls, 'pull', async () => {
       const result = { written: 0, notified: 0, deferred: 0, acknowledged: 0, skipped: 0 }
       for (const [id, stored] of [...deferredNotices]) {
         deferredNotices.delete(id)
@@ -1060,47 +1063,43 @@ async function createAgentServer(cfg) {
       const reg = ampRegistration()
       if (!reg) return { ...result, reason: 'no AMP registration' }
       const inbox = path.join(cfg.ampDir, 'messages', 'inbox')
-      const headers = { Authorization: `Bearer ${reg.apiKey}`, Accept: 'application/json' }
-      for (let round = 0; round < PULL_ROUNDS; round++) {
-        const res = await fetch(`${reg.base}/messages/pending?limit=${PULL_LIMIT}`, { headers, signal: AbortSignal.timeout(10_000) })
-        if (!res.ok) throw new Error(`pending: HTTP ${res.status}`)
-        const { messages = [], remaining = 0 } = await res.json()
-        const ack = []
-        for (const m of messages) {
-          const id = m && m.envelope && m.envelope.id
-          const senderDir = senderDirOf(m && m.envelope && m.envelope.from)
-          // Not written (an unsafe id or sender): acknowledged anyway, so a page of them cannot stall the queue
-          if (typeof id !== 'string' || !SAFE_MESSAGE_ID.test(id) || !senderDir) {
-            result.skipped++
-            if (typeof id === 'string' && id && id.length <= 256) ack.push(id)
-            continue
-          }
-          if (!inboxHas(inbox, id)) {
-            const stored = storedMessage(m, reg.provider)
-            const dir = path.join(inbox, senderDir)
-            await fsp.mkdir(dir, { recursive: true })
-            const tmp = path.join(dir, `.${id}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`)
-            await fsp.writeFile(tmp, JSON.stringify(stored, null, 2), { mode: 0o600 })
-            await fsp.rename(tmp, path.join(dir, `${id}.json`))
-            result.written++
-            await notifyOrDefer(id, stored, result)
-          }
-          ack.push(id)
+      const intake = async (m) => {
+        const id = m && m.envelope && m.envelope.id
+        const senderDir = senderDirOf(m && m.envelope && m.envelope.from)
+        // Not written (an unsafe id or sender): acknowledged anyway, so a page of them cannot stall the queue
+        if (typeof id !== 'string' || !SAFE_MESSAGE_ID.test(id) || !senderDir) { result.skipped++; return 'refused' }
+        if (inboxHas(inbox, id)) return 'present'
+        const stored = storedMessage(m, reg.provider)
+        const dir = path.join(inbox, senderDir)
+        try { await fsp.mkdir(dir, { recursive: true }) } catch (err) { if (!firstWriteError) firstWriteError = err.code || 'mkdir failed'; return 'retry' }
+        // Create-only: a file amp-fetch wrote first is never replaced, and is not announced again
+        let fresh
+        try { fresh = await pendingPull.writeNewFile(path.join(dir, `${id}.json`), JSON.stringify(stored, null, 2)) } catch (err) {
+          if (!firstWriteError) firstWriteError = err.code || 'write failed'
+          return 'retry'
         }
-        if (ack.length) {
-          const r = await fetch(`${reg.base}/messages/pending/ack`, {
-            method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ids: ack }), signal: AbortSignal.timeout(10_000),
-          })
-          if (!r.ok) throw new Error(`ack: HTTP ${r.status}`)
-          result.acknowledged += ack.length
-        }
-        if (!remaining || !ack.length) break
+        if (!fresh) return 'present'
+        result.written++
+        await notifyOrDefer(id, stored, result)
+        return 'written'
       }
+      const ack = async (ids) => {
+        const r = await fetch(`${reg.base}/messages/pending/ack`, {
+          method: 'POST', headers: { Authorization: `Bearer ${reg.apiKey}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids }), redirect: 'error', signal: AbortSignal.timeout(10_000),
+        })
+        if (!r.ok) throw Object.assign(new Error(`ack: HTTP ${r.status}`), { status: r.status })
+      }
+      const r = await pendingPull.pullPending({ base: reg.base, apiKey: reg.apiKey, intake, ack, limit: PULL_LIMIT, rounds: PULL_ROUNDS })
+      result.acknowledged = r.acknowledged
+      result.retry = r.retry
+      // A message that could not be written stays at the host; said once per count, not on every heartbeat
+      if (r.retry && r.retry !== lastRetryCount) console.error(`✗ AMP: ${r.retry} pending message(s) could not be written to the inbox${firstWriteError ? ` (${firstWriteError})` : ''}; they stay at the host for the next pull`)
+      lastRetryCount = r.retry
+      firstWriteError = null
       if (result.skipped) console.warn(`⚠ AMP: ${result.skipped} pending message(s) with an unsafe id or sender were acknowledged without being written`)
       return result
-    })().finally(() => { pulling = null })
-    return pulling
+    })
   }
 
   // After a wake: the queue now, not at the next heartbeat. Fire and forget; a pull in flight is joined, never doubled.

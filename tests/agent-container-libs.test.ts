@@ -4,7 +4,7 @@ import fs from 'fs'
 import path from 'path'
 
 describe('agent-container/lib copies', () => {
-  for (const name of ['access-token.mjs', 'origin-guard.mjs', 'pane-permission.mjs', 'observed-permission.mjs', 'pane-approval.mjs', 'transcript-copilot.mjs', 'mcp-render.mjs', 'secret-vault.mjs']) {
+  for (const name of ['access-token.mjs', 'origin-guard.mjs', 'pane-permission.mjs', 'observed-permission.mjs', 'pane-approval.mjs', 'transcript-copilot.mjs', 'mcp-render.mjs', 'secret-vault.mjs', 'amp-pending-pull.mjs']) {
     it(`${name} is identical to lib/${name}`, () => {
       const root = path.resolve(__dirname, '..')
       expect(fs.readFileSync(path.join(root, 'agent-container', 'lib', name), 'utf8'))

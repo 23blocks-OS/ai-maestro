@@ -26,6 +26,8 @@ export function useConversationPages<M, Meta>(
   const [loadingOlder, setLoadingOlder] = useState(false)
   const generation = useRef(0) // a page that answers an earlier conversation is dropped
   const busy = useRef(false)
+  const cursorGen = useRef(-1) // the load the cursor belongs to; an older one never pages a newer file
+  const [olderFailed, setOlderFailed] = useState(false)
   const toBottom = useRef(false)
   const keepScroll = useKeepScrollOnPrepend(scrollRef, messages)
 
@@ -45,10 +47,13 @@ export function useConversationPages<M, Meta>(
     const gen = ++generation.current
     setLoading(true)
     setError(null)
+    setCursor(null)
+    setOlderFailed(false)
     try {
       const data = await fetchPage(null)
       if (gen !== generation.current) return
       toBottom.current = true
+      cursorGen.current = gen
       setMessages(data.messages || [])
       setMetadata(data.metadata || null)
       setCursor(data.hasMore && data.nextCursor ? data.nextCursor : null)
@@ -62,10 +67,11 @@ export function useConversationPages<M, Meta>(
   useEffect(() => { load() }, [load])
 
   const loadOlder = useCallback(async () => {
-    if (!cursor || busy.current) return
+    const gen = generation.current
+    if (!cursor || busy.current || cursorGen.current !== gen) return
     busy.current = true
     setLoadingOlder(true)
-    const gen = generation.current
+    setOlderFailed(false)
     try {
       const data = await fetchPage(cursor)
       if (gen !== generation.current) return
@@ -75,7 +81,8 @@ export function useConversationPages<M, Meta>(
       onPrepend?.(older.length)
       setCursor(data.hasMore && data.nextCursor ? data.nextCursor : null)
     } catch (err) {
-      console.error('[Conversation] Older page failed:', err) // the cursor stays: the person can try again
+      console.error('[Conversation] Older page failed:', err)
+      if (gen === generation.current) setOlderFailed(true) // the cursor stays for the button; scrolling stops retrying
     } finally {
       busy.current = false
       setLoadingOlder(false)
@@ -93,11 +100,11 @@ export function useConversationPages<M, Meta>(
   // Near the top: fetch the page before
   useEffect(() => {
     const el = scrollRef.current
-    if (!el || !cursor) return
+    if (!el || !cursor || olderFailed) return
     const onScroll = () => { if (el.scrollTop < 200) loadOlder() }
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => el.removeEventListener('scroll', onScroll)
-  }, [cursor, loadOlder, scrollRef])
+  }, [cursor, loadOlder, scrollRef, olderFailed])
 
   return { messages, metadata, loading, error, hasMore: !!cursor, loadingOlder, loadOlder, reload: load }
 }

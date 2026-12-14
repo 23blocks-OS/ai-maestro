@@ -177,5 +177,6 @@ describe('getConversationMessages (CozoDB) paging', () => {
     const dflt: any = await getConversationMessages(file, 'a1')
     expect(dflt.data.messages).toHaveLength(25)
     expect((await getConversationMessages(file, 'a1', { cursor: 'nope' })).status).toBe(400)
+    expect((await getConversationMessages(file, 'a1', { cursor: '12:' })).status).toBe(400)
   })
 })

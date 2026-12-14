@@ -772,7 +772,7 @@ export async function getConversationMessages(
     if (options.cursor) {
       const at = options.cursor.indexOf(':')
       const cts = Number(options.cursor.slice(0, at))
-      if (at < 1 || !Number.isInteger(cts)) return invalidRequest('cursor must be a nextCursor from a previous page')
+      if (at < 1 || at === options.cursor.length - 1 || !Number.isInteger(cts)) return invalidRequest('cursor must be a nextCursor from a previous page')
       older = `, ts < ${cts} || (ts == ${cts} && msg_id < ${escapeForCozo(options.cursor.slice(at + 1))})`
     }
     const result = await agentDb.run(`

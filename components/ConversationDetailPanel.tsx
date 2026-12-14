@@ -74,6 +74,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
   // Older pages go above: what was expanded moves down with its message
   const shiftExpanded = useCallback((count: number) => {
     setExpandedMessages(prev => new Set(Array.from(prev, i => i + count)))
+    setExpandedToolInChat(prev => prev && prev.replace(/^\d+/, i => String(Number(i) + count)))
   }, [])
   // Newest page first; hostUrl reads it on the agent's own host
   const {

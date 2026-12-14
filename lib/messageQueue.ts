@@ -660,10 +660,20 @@ export async function listInboxMessages(
   agentIdentifier: string,
   filter?: Pick<ListFilter, 'status' | 'priority' | 'from' | 'limit' | 'previewLength' | 'cursor'>
 ): Promise<MessageSummary[]> {
+  return (await pageInboxMessages(agentIdentifier, filter)).messages
+}
+
+const NO_PAGE: MessagePage = { messages: [], total: 0, nextCursor: null, hasMore: false }
+
+/** listInboxMessages with its page facts (hasMore and nextCursor come from the index, not from what was read) */
+export async function pageInboxMessages(
+  agentIdentifier: string,
+  filter?: Pick<ListFilter, 'status' | 'priority' | 'from' | 'limit' | 'previewLength' | 'cursor'>
+): Promise<MessagePage> {
   // One-time cleanup of old-format duplicate messages (runs once, non-blocking)
   triggerOldDuplicateCleanup()
   const agent = resolveAgent(agentIdentifier)
-  return agent?.agentId ? (await pageAMPDir(getAMPInboxDir(agent.agentId), filter)).messages : []
+  return agent?.agentId ? pageAMPDir(getAMPInboxDir(agent.agentId), filter) : NO_PAGE
 }
 
 /** List messages in an agent's sent folder, as listInboxMessages */
@@ -671,8 +681,16 @@ export async function listSentMessages(
   agentIdentifier: string,
   filter?: Pick<ListFilter, 'priority' | 'to' | 'limit' | 'previewLength' | 'cursor'>
 ): Promise<MessageSummary[]> {
+  return (await pageSentMessages(agentIdentifier, filter)).messages
+}
+
+/** listSentMessages with its page facts, as pageInboxMessages */
+export async function pageSentMessages(
+  agentIdentifier: string,
+  filter?: Pick<ListFilter, 'priority' | 'to' | 'limit' | 'previewLength' | 'cursor'>
+): Promise<MessagePage> {
   const agent = resolveAgent(agentIdentifier)
-  return agent?.agentId ? (await pageAMPDir(getAMPSentDir(agent.agentId), filter)).messages : []
+  return agent?.agentId ? pageAMPDir(getAMPSentDir(agent.agentId), filter) : NO_PAGE
 }
 
 /**

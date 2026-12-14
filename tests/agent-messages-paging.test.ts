@@ -80,4 +80,20 @@ describe('GET /api/agents/:id/messages paging', () => {
     expect((await listMessages(A, { limit: 'abc' })).data.messages.length).toBe(50)
     expect((await listMessages(A, { box: 'stats' })).data.stats).toBeDefined()
   })
+
+  it('a file gone between indexing and reading does not end the paging', async () => {
+    const { listMessages } = await import('@/services/agents-messaging-service')
+    await listMessages(A, { limit: '0' }) // warm index
+    const real = fs.promises.readFile
+    let failed = 0
+    vi.spyOn(fs.promises, 'readFile').mockImplementation((async (...a: any[]) => {
+      if (String(a[0]).endsWith('.json') && failed++ === 0) throw new Error('ENOENT')
+      return (real as any)(...a)
+    }) as any)
+    const page = (await listMessages(A, { limit: '5' })).data
+    expect(page.messages.length).toBe(4)
+    expect(page.hasMore).toBe(true)
+    expect(typeof page.nextCursor).toBe('string')
+    vi.restoreAllMocks()
+  })
 })

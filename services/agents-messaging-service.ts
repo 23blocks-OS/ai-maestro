@@ -39,7 +39,7 @@ import {
 } from '@/lib/agent-messaging'
 import { sendFromUI, forwardFromUI } from '@/lib/message-send'
 import { PolicyDeniedError, policyDeniedResult } from '@/lib/policy'
-import type { Message } from '@/lib/messageQueue'
+import { cursorOf, type Message, type MessageSummary } from '@/lib/messageQueue'
 import {
   getAgent,
   getAgentAMPAddresses,
@@ -213,6 +213,8 @@ export async function listMessages(
     priority?: any
     from?: string
     to?: string
+    limit?: string | null  // page size, default 50, at most 200; 0 = every message (export)
+    cursor?: string | null  // nextCursor of the previous page
   },
   caller?: Caller
 ): Promise<ServiceResult<any>> {
@@ -220,16 +222,24 @@ export async function listMessages(
   if (refused) return refused
   try {
     const { box = 'inbox', status, priority, from, to } = params
+    const asked = params.limit == null || params.limit === '' ? 50 : parseInt(params.limit, 10)
+    const limit = asked === 0 ? 0 : Math.min(Math.max(asked || 50, 1), 200)
+    const cursor = params.cursor || null
+    // One more than the page shows, so the page knows whether more follow (as GET /api/messages)
+    const paged = async (list: (limit: number) => Promise<MessageSummary[]>) => {
+      const got = await list(limit > 0 ? limit + 1 : 0)
+      const hasMore = limit > 0 && got.length > limit
+      const messages = hasMore ? got.slice(0, limit) : got
+      return { messages, nextCursor: hasMore ? cursorOf(messages[messages.length - 1]) : null, hasMore }
+    }
 
     if (box === 'sent') {
-      const messages = await listAgentSentMessages(agentId, { priority, to })
-      return { data: { messages }, status: 200 }
+      return { data: await paged(n => listAgentSentMessages(agentId, { priority, to, limit: n, cursor })), status: 200 }
     } else if (box === 'stats') {
       const stats = await getAgentMessageStats(agentId)
       return { data: { stats }, status: 200 }
     } else {
-      const messages = await listAgentInboxMessages(agentId, { status, priority, from })
-      return { data: { messages }, status: 200 }
+      return { data: await paged(n => listAgentInboxMessages(agentId, { status, priority, from, limit: n, cursor })), status: 200 }
     }
   } catch (error) {
     if (isAgentNotFound(error)) return notFound('Agent', agentId)

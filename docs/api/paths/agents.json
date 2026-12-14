@@ -5798,6 +5798,24 @@
       "type": "string"
      },
      "description": "Sent only: receiver"
+    },
+    {
+     "name": "limit",
+     "in": "query",
+     "schema": {
+      "type": "integer",
+      "default": 50,
+      "maximum": 200
+     },
+     "description": "Page size (inbox and sent); 0 returns every message"
+    },
+    {
+     "name": "cursor",
+     "in": "query",
+     "schema": {
+      "type": "string"
+     },
+     "description": "nextCursor of the previous page: the list goes on after that message"
     }
    ],
    "responses": {
@@ -5889,6 +5907,16 @@
            },
            "additionalProperties": true
           }
+         },
+         "nextCursor": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "description": "Pass as cursor for the next page; null on the last page"
+         },
+         "hasMore": {
+          "type": "boolean"
          },
          "stats": {
           "type": "object",

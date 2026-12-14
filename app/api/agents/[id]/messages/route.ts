@@ -5,7 +5,7 @@ import { callerFromHeaders } from '@/lib/caller-identity'
 
 /**
  * GET /api/agents/[id]/messages
- * List messages for an agent (inbox, sent, or stats)
+ * List messages for an agent (inbox, sent, or stats), newest first; limit (default 50, max 200, 0 = all) + cursor
  */
 export async function GET(
   request: NextRequest,
@@ -20,6 +20,8 @@ export async function GET(
     priority: searchParams.get('priority') as any,
     from: searchParams.get('from') || undefined,
     to: searchParams.get('to') || undefined,
+    limit: searchParams.get('limit'),
+    cursor: searchParams.get('cursor'),
   }, callerFromHeaders(request.headers))
 
   return toResponse(result)

@@ -20,6 +20,8 @@ export async function listAgentInboxMessages(
     status?: sessionMessaging.Message['status']
     priority?: sessionMessaging.Message['priority']
     from?: string  // Can be session name or agent alias
+    limit?: number  // Page size; 0 or unset = every message
+    cursor?: string | null  // nextCursor of the previous page
   }
 ): Promise<sessionMessaging.MessageSummary[]> {
   const agentId = resolveAlias(agent) || agent
@@ -51,6 +53,8 @@ export async function listAgentSentMessages(
   filter?: {
     priority?: sessionMessaging.Message['priority']
     to?: string  // Can be session name or agent alias
+    limit?: number  // Page size; 0 or unset = every message
+    cursor?: string | null  // nextCursor of the previous page
   }
 ): Promise<sessionMessaging.MessageSummary[]> {
   const agentId = resolveAlias(agent) || agent

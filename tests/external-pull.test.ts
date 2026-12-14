@@ -223,6 +223,15 @@ describe('delivery', () => {
     expect(wakeState.handOverDue('support', mm.envelope.id)).toBe(false)
   })
 
+  it('an apiUrl that already ends in /v1 (no routeUrl) is not given a second /v1', async () => {
+    addAgent('v1reg', {}, [{ p: alpha, address: 'v1reg@acme.alpha.example', extra: { apiUrl: 'https://api.alpha.example/v1/' } }])
+    const mm: any = msg('v1reg@acme.alpha.example', { from: 'carol@team.alpha.example', sign: null })
+    queue(alpha, 'v1reg', mm)
+    await pull.pullAgent('v1reg')
+    expect(alpha.acks).toEqual([mm.envelope.id])
+    expect(fs.existsSync(inboxFile('v1reg', 'carol@team.alpha.example', mm.envelope.id))).toBe(true)
+  })
+
   it('a message for another address than the registration\'s (another agent\'s, or another of its own) is refused, kept and acked', async () => {
     addAgent('a', {}, [{ p: alpha, address: 'a@acme.alpha.example' }, { p: beta, address: 'a@acme.beta.example' }])
     addAgent('b', {}, [{ p: alpha, address: 'b@acme.alpha.example' }])

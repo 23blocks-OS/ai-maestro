@@ -1,0 +1,1 @@
+- F169 host pull: a registration whose apiUrl already ends in /v1 (and has no routeUrl) was pulled at /v1/v1/messages/pending and got 404. /v1 is now added only when it is missing.

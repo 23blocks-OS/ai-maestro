@@ -41,7 +41,7 @@ import { getPolicy, type PolicyReport } from '@/services/policy-service'
 import { quarantineHealth } from '@/lib/policy-approvals'
 import { sharedAgentNames, staleHomes, loadDirectory, saveDirectory, forgetHome } from '@/lib/mesh-directory'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
-import { readRegistrations } from '@/lib/external-pull'
+import { isPullPaused, readRegistrations } from '@/lib/external-pull'
 import {
   type DiagnosticStatus, type DiagnosticCheck, type DiagnosticCategory,
   checkAgentFolders, checkNameHints, checkExternalPull, checkAmpMailboxes, checkGhostAgents, checkOutsideAgents,
@@ -497,7 +497,7 @@ async function buildReport(): Promise<ServiceResult<DiagnosticReport>> {
     ['cross-origin', () => checkCrossOrigin()],
     ['policy', () => checkPolicyRules(getPolicy().data as PolicyReport)],
     ['policy-approvals', () => checkPolicyApprovals(quarantineHealth())],
-    ['external-pull', () => checkExternalPull(agents, id => readRegistrations(id).usable.length > 0)],
+    ['external-pull', () => checkExternalPull(agents, id => !isPullPaused(id) && readRegistrations(id).usable.length > 0)],
     ['modules', () => { const r = (globalThis as { _modules?: unknown[] })._modules; return checkModules(r ? describeModules(r) : null) }],
   ] as [string, () => DiagnosticCheck | Promise<DiagnosticCheck>][]).map(async ([name, run]): Promise<DiagnosticCheck> => {
     // One broken check must not take the report down

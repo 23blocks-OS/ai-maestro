@@ -686,7 +686,7 @@ export function checkPolicyApprovals(h: { file: string; pending: number; overdue
 
 /**
  * F169 section 7: the agents with an outside AMP registration on this host, so the host pulls their mail. The list
- * is in details; the fleet view (lib/doctor-fleet.ts) warns when two hosts list one agent, as each acks what it pulls.
+ * is in details (an agent paused for a move is left out: both hosts have it for that moment); the fleet view (lib/doctor-fleet.ts) warns when two hosts list one agent, as each acks what it pulls.
  */
 export function checkExternalPull(agents: Agent[], hasOutsideRegistration: (agentId: string) => boolean): DiagnosticCheck {
   const mine = agents.filter(a => !a.deletedAt && isLocalAgent(a) && !isRemoteAgent(a) && hasOutsideRegistration(a.id))

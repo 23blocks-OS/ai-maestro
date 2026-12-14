@@ -66,7 +66,7 @@ export function fleetChecks(hosts: HostReport[]): Record<string, DiagnosticCheck
     if (items.length) out[h.hostId].push({
       name: 'fleet:external-pull', status: 'warn', category: 'agents', items,
       message: `${items.length} agent(s) pull outside mail on another host too`,
-      hint: 'Each host acks the outside mail it pulls, so the agent gets part of its mail on each. Keep the agent on one host and delete it on the other.',
+      hint: 'Each host acks the outside mail it pulls, so the agent gets part of its mail on each. Keep the agent on one host: on the other, switch off its outside mail in its profile, or delete it.',
     })
   }
   return out

@@ -16,7 +16,7 @@
 import { recordWake } from '@/lib/wake-state'
 import { createHmac } from 'crypto'
 import { canonicalStringify } from '@/lib/amp-canonical-json'
-import { writeToAMPInbox } from '@/lib/amp-inbox-writer'
+import { writeInboxMessage } from '@/lib/amp-inbox-writer'
 import { messageRef } from '@/lib/notification-service'
 import { applyContentSecurity } from '@/lib/content-security'
 import { deliverViaWebSocket, isAgentConnectedViaWS } from '@/lib/amp-websocket'
@@ -65,6 +65,8 @@ export interface DeliveryResult {
   deferred?: boolean
   /** Every wake route tried, in order, with its outcome. */
   wakeAttempts?: WakeOutcome[]
+  /** The message was already in the inbox: kept as it was, and not announced again (F169) */
+  existed?: boolean
   error?: string
 }
 
@@ -131,10 +133,14 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
     ...(encrypted ? { e2e: { provider_scanned: false } } : { injection_flags: [...new Set(flags.map(f => f.category))] }),
     ...(verification?.state === 'verified' ? { payload_hash: verification.payload_sha256, verified_at: verification.checked_at } : {}),
   }
-  const inboxPath = await writeToAMPInbox(envelope, payload, recipientAgentName, senderPublicKeyHex, recipientAgentId, verification, security, senderVia ? { senderVia } : undefined)
-  if (!inboxPath) {
+  const written = await writeInboxMessage(envelope, payload, recipientAgentName, senderPublicKeyHex, recipientAgentId, verification, security, senderVia ? { senderVia } : undefined)
+  if (!written.path) {
     return { delivered: false, notified: false, error: 'Failed to write to AMP inbox' }
   }
+  // Already there (the same message by another path, or a pull and a federation push of one message): the copy on
+  // disk keeps its read state, and nothing announces it a second time (not even an assistant's webhook: the first
+  // delivery of this file made that call; the sweeper and the poll cover a file that was never announced)
+  if (written.existed) return { delivered: true, notified: false, existed: true }
 
   // 1c. WebSocket fan-out. NOT a wake route and deliberately outside the chain:
   // ws.send() carries no application-level ack, and these clients are dashboards

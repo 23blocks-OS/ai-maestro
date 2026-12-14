@@ -21,6 +21,7 @@ import * as fsSync from 'fs'
 import path from 'path'
 import os from 'os'
 import type { AMPEnvelope, AMPPayload } from '@/lib/types/amp'
+import { writeNewFile } from '@/lib/amp-pending-pull.mjs'
 
 const AMP_DIR = path.join(os.homedir(), '.agent-messaging')
 const AMP_AGENTS_DIR = path.join(AMP_DIR, 'agents')
@@ -320,8 +321,19 @@ function storedAsSigned(payload: AMPPayload): AMPPayload {
 /**
  * Write a message to a specific agent's AMP inbox in envelope format.
  * Prefers UUID-based directory when recipientAgentId is provided.
+ * The path, or null when it could not be written. A message already there is never replaced (see writeInboxMessage)
+ * and its path is returned.
  */
-export async function writeToAMPInbox(
+export async function writeToAMPInbox(...args: Parameters<typeof writeInboxMessage>): Promise<string | null> {
+  return (await writeInboxMessage(...args)).path
+}
+
+/**
+ * Create-only (F169, docs/design/full-host-external-pull.md 4.3): temp file, fsync, link() to the final name, so a
+ * file that is already there (the same message by another path, or one amp-fetch wrote) keeps its read state and
+ * verification record. `existed` tells the caller not to announce it again; `path: null` is a failed write.
+ */
+export async function writeInboxMessage(
   envelope: AMPEnvelope,
   payload: AMPPayload,
   recipientAgent?: string,
@@ -332,16 +344,17 @@ export async function writeToAMPInbox(
   security?: { trust_level: string; injection_flags?: string[]; payload_hash?: string; verified_at?: string; e2e?: { provider_scanned: boolean } },
   /** senderVia: how the server established the sender (lib/caller-identity.ts) */
   local?: { senderVia?: string }
-): Promise<string | null> {
+): Promise<{ path: string | null; existed: boolean }> {
+  const failed = { path: null, existed: false }
   try {
     if (!isSafeMessageId(envelope.id)) {
       console.error('[AMP Inbox Writer] Refusing unsafe message id')
-      return null
+      return failed
     }
     const agentName = recipientAgent || extractAgentName(envelope.to)
     if (!agentName) {
       console.error('[AMP Inbox Writer] Cannot determine recipient agent name')
-      return null
+      return failed
     }
 
     const agentHome = resolveAgentAMPHome(agentName, recipientAgentId)
@@ -349,7 +362,7 @@ export async function writeToAMPInbox(
     const senderDir = sanitizeAddressForPath(envelope.from)
     if (!senderDir) {
       console.error('[AMP Inbox Writer] Refusing empty sender directory')
-      return null
+      return failed
     }
     const inboxSenderDir = path.join(agentInboxDir, senderDir)
 
@@ -396,13 +409,16 @@ export async function writeToAMPInbox(
     }
 
     const filePath = path.join(inboxSenderDir, `${envelope.id}.json`)
-    await fs.writeFile(filePath, JSON.stringify(ampMessage, null, 2))
+    if (!(await writeNewFile(filePath, JSON.stringify(ampMessage, null, 2)))) {
+      console.log(`[AMP Inbox Writer] ${envelope.id} is already in ${agentName}'s inbox: kept as it is`)
+      return { path: filePath, existed: true }
+    }
 
     console.log(`[AMP Inbox Writer] Wrote ${envelope.id} to ${agentName}'s inbox`)
-    return filePath
+    return { path: filePath, existed: false }
   } catch (error) {
     console.error(`[AMP Inbox Writer] Failed to write to AMP inbox:`, error)
-    return null
+    return failed
   }
 }
 

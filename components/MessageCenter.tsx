@@ -88,8 +88,8 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
       const data = await response.json()
       const msgs = data.messages || []
       setMessages(msgs)
-      // If we got exactly the limit, there may be more
-      setHasMoreInbox(msgs.length === fetchLimit)
+      // The server says whether more follow; an older peer host does not: then exactly the limit means maybe
+      setHasMoreInbox(data.hasMore ?? msgs.length === fetchLimit)
     } catch (error) {
       console.error('Error fetching messages:', error)
     }
@@ -104,8 +104,8 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
       const data = await response.json()
       const msgs = data.messages || []
       setSentMessages(msgs)
-      // If we got exactly the limit, there may be more
-      setHasMoreSent(msgs.length === fetchLimit)
+      // The server says whether more follow; an older peer host does not: then exactly the limit means maybe
+      setHasMoreSent(data.hasMore ?? msgs.length === fetchLimit)
     } catch (error) {
       console.error('Error fetching sent messages:', error)
     }
@@ -391,7 +391,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
     fetchSentCount()
   }, [messageIdentifier, isActive])
 
-  // Polling - only when active
+  // Polling - only when active; with the current fetchers, so a poll keeps the pages loaded by "Load more"
   useEffect(() => {
     if (!isActive) return
     const interval = setInterval(() => {
@@ -401,7 +401,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
       fetchSentCount()
     }, 10000)
     return () => clearInterval(interval)
-  }, [messageIdentifier, isActive])
+  }, [messageIdentifier, isActive, fetchMessages, fetchSentMessages, fetchUnreadCount, fetchSentCount])
 
   // Close dropdown when clicking outside
   useEffect(() => {

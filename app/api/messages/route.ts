@@ -4,7 +4,7 @@ import { toResponse } from '@/app/api/_helpers'
 import { callerFromHeaders } from '@/lib/caller-identity'
 
 /**
- * GET /api/messages?agent=<agentId|alias|sessionName>&status=<status>&from=<from>&box=<inbox|sent>
+ * GET /api/messages?agent=<agentId|alias|sessionName>&status=<status>&from=<from>&box=<inbox|sent>&limit=<n, default 25, 0 = all>&cursor=<nextCursor>
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
@@ -14,6 +14,7 @@ export async function GET(request: NextRequest) {
     action: searchParams.get('action'),
     box: searchParams.get('box') || 'inbox',
     limit: searchParams.get('limit'),
+    cursor: searchParams.get('cursor'),
     status: searchParams.get('status'),
     priority: searchParams.get('priority'),
     from: searchParams.get('from'),

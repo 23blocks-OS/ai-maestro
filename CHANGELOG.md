@@ -3,6 +3,13 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.138] - 2026-12-14
+
+### Changed
+- The agent's own amp-fetch no longer asks a provider for /v1/v1 when the registration's apiUrl already ends in /v1 (plugin 1.19.70).
+- Settings > Registrations: the owner sees the agents and gateways waiting for approval (name, address, kind, short key fingerprint), approves or rejects each one (reject asks inline first), and turns "require my approval" on or off. Uses the existing /api/registrations routes.
+- F169 host pull: a registration whose apiUrl already ends in /v1 (and has no routeUrl) was pulled at /v1/v1/messages/pending and got 404. /v1 is now added only when it is missing.
+
 ## [0.107.137] - 2026-12-14
 
 ### Changed

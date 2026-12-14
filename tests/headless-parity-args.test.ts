@@ -158,9 +158,11 @@ describe('B012 item 6: DELETE /api/agents/:id/graph/code', () => {
 })
 
 describe('B012 item 7: POST /api/conversations/parse', () => {
-  it('reads body.conversationFile', async () => {
+  it('reads body.conversationFile, limit and cursor', async () => {
     await call('POST', '/api/conversations/parse', { conversationFile: '/tmp/x.jsonl' })
-    expect(m.parseConversationFile).toHaveBeenCalledWith('/tmp/x.jsonl')
+    expect(m.parseConversationFile).toHaveBeenCalledWith('/tmp/x.jsonl', { limit: undefined, cursor: undefined })
+    await call('POST', '/api/conversations/parse', { conversationFile: '/tmp/x.jsonl', limit: 50, cursor: '1234' })
+    expect(m.parseConversationFile).toHaveBeenLastCalledWith('/tmp/x.jsonl', { limit: 50, cursor: '1234' })
   })
 })
 

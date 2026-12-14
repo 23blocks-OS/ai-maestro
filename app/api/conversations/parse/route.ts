@@ -5,15 +5,14 @@ import { toResponse } from '@/app/api/_helpers'
 /**
  * POST /api/conversations/parse
  * Parse a JSONL conversation file and return messages with metadata.
+ * Body: { conversationFile, limit?: number (default 100, 0 = all), cursor?: nextCursor } — newest page first.
  */
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { conversationFile } = body
+    const { conversationFile, limit, cursor } = body
 
-    console.log('[Parse Conversation] Request for file:', conversationFile)
-
-    const result = parseConversationFile(conversationFile)
+    const result = await parseConversationFile(conversationFile, { limit, cursor })
     return toResponse(result)
   } catch (error) {
     console.error('[Parse Conversation] Error:', error)

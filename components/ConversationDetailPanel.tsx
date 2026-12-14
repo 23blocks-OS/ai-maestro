@@ -1,9 +1,10 @@
 'use client'
 
 import { serverText } from '@/lib/server-text'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { X, Clock, FileCode, GitBranch, MessageSquare, Wrench, ChevronRight, User, Bot, Terminal, Sparkles, List, MessageCircle, Search, ChevronUp, ChevronDown, Copy, Check } from 'lucide-react'
 import { useT } from '@/lib/i18n'
+import { useConversationPages } from '@/hooks/useConversationPages'
 
 interface ConversationDetailPanelProps {
   conversationFile: string
@@ -58,10 +59,6 @@ interface ConversationMetadata {
 
 export default function ConversationDetailPanel({ conversationFile, projectPath, agentId, hostUrl = '', onClose }: ConversationDetailPanelProps) {
   const t = useT()
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [messages, setMessages] = useState<Message[]>([])
-  const [metadata, setMetadata] = useState<ConversationMetadata | null>(null)
   const [expandedMessages, setExpandedMessages] = useState<Set<number>>(new Set())
   const [viewMode, setViewMode] = useState<'list' | 'chat'>('list')
   const [expandedToolInChat, setExpandedToolInChat] = useState<string | null>(null)
@@ -74,49 +71,14 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
   const messageRefs = useRef<{ [key: number]: HTMLDivElement | null }>({})
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    loadConversation()
-  }, [conversationFile, hostUrl])
-
-  const loadConversation = async () => {
-    setLoading(true)
-    setError(null)
-
-    try {
-      // Use hostUrl for remote agents, empty for local
-      const apiUrl = `${hostUrl}/api/conversations/parse`
-      console.log('[ConversationDetail] Fetching from:', apiUrl, 'for file:', conversationFile)
-
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conversationFile })
-      })
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        console.error('[ConversationDetail] API error:', response.status, data)
-        throw new Error(data.message || data.error || t('Failed to load conversation ({status})', { status: response.status }))
-      }
-
-      if (!data.success) {
-        console.error('[ConversationDetail] API returned success=false:', data)
-        throw new Error(data.message || data.error || t('Failed to parse conversation'))
-      }
-
-      console.log('[ConversationDetail] API returned', data.messages?.length, 'messages')
-      const thinkingInResponse = data.messages?.filter((m: Message) => m.type === 'thinking') || []
-      console.log('[ConversationDetail] Thinking messages in API response:', thinkingInResponse.length, thinkingInResponse)
-      setMessages(data.messages || [])
-      setMetadata(data.metadata || null)
-    } catch (err) {
-      console.error('[ConversationDetail] Error:', err)
-      setError(err instanceof Error ? err.message : t('Unknown error'))
-    } finally {
-      setLoading(false)
-    }
-  }
+  // Older pages go above: what was expanded moves down with its message
+  const shiftExpanded = useCallback((count: number) => {
+    setExpandedMessages(prev => new Set(Array.from(prev, i => i + count)))
+  }, [])
+  // Newest page first; hostUrl reads it on the agent's own host
+  const {
+    messages, metadata, loading, error, hasMore, loadingOlder, loadOlder, reload: loadConversation,
+  } = useConversationPages<Message, ConversationMetadata>(`${hostUrl}/api/conversations/parse`, conversationFile, scrollContainerRef, shiftExpanded)
 
   const toggleMessage = (index: number) => {
     const newExpanded = new Set(expandedMessages)
@@ -702,7 +664,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
               <div className="flex items-center gap-2">
                 <MessageSquare className="w-4 h-4 text-blue-400" />
                 <span className="text-gray-400">{t('Messages:')}</span>
-                <span className="text-white font-medium">{metadata.totalMessages}</span>
+                <span className="text-white font-medium">{messages.length}{hasMore ? '+' : ''}</span>
               </div>
               {metadata.model && (
                 <div className="flex items-center gap-2">
@@ -791,6 +753,18 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
         {!loading && !error && messages.length === 0 && (
           <div className="flex items-center justify-center h-full">
             <p className="text-gray-500">{t('No messages found in this conversation')}</p>
+          </div>
+        )}
+
+        {!loading && !error && hasMore && (
+          <div className="flex justify-center pt-4">
+            <button
+              onClick={loadOlder}
+              disabled={loadingOlder}
+              className="px-3 py-1.5 text-sm text-gray-300 bg-gray-800 hover:bg-gray-700 disabled:opacity-60 rounded-lg transition-colors"
+            >
+              {loadingOlder ? t('Loading older messages...') : t('Load older messages')}
+            </button>
           </div>
         )}
 

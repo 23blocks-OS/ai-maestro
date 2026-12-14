@@ -154,7 +154,7 @@ beforeEach(() => {
   // Not deleted: the policy cache would keep the last rules; an empty list allows everything
   if (fs.existsSync(path.join(HOME, '.aimaestro', 'policy.json'))) fs.writeFileSync(path.join(HOME, '.aimaestro', 'policy.json'), JSON.stringify({ version: 1, rules: [] }))
   fs.rmSync(process.env.AIMAESTRO_KNOWN_KEYS_DIR!, { recursive: true, force: true })
-  delete process.env.AIM_EXTERNAL_PULL
+  process.env.AIM_EXTERNAL_PULL = 'on'
 })
 
 describe('which agents and registrations', () => {
@@ -501,6 +501,13 @@ describe('failure and load', () => {
     expect(logs.filter(l => l.includes('shadow: would pull')).length).toBe(1)
     process.env.AIM_EXTERNAL_PULL = 'off'
     expect(pull.schedulePullSoon('sh')).toBe(false)
+  })
+
+  it('unset means shadow (decision 12.1: on only after a shadow run)', async () => {
+    delete process.env.AIM_EXTERNAL_PULL
+    addAgent('df', {}, [{ p: alpha }])
+    await pull.pullAgent('df')
+    expect(alpha.gets).toBe(0)
   })
 
   it('no API key in any log line, error, refusal or status answer', async () => {

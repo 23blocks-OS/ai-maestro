@@ -3167,6 +3167,7 @@
   "Transfer to Another Host": "Transferir a otra computadora",
   "Transferring to target host...": "Transfiriendo a la computadora de destino...",
   "Transferring...": "Transfiriendo...",
+  "Trial mode on this host: nothing is fetched yet (AIM_EXTERNAL_PULL=shadow).": "Modo de prueba en este host: todavía no se trae nada (AIM_EXTERNAL_PULL=shadow).",
   "Trigger a consolidation to extract memories from conversations": "Inicie una consolidación para extraer recuerdos de las conversaciones",
   "Troubleshooting": "Solución de problemas",
   "Trust Edits": "Ediciones libres",

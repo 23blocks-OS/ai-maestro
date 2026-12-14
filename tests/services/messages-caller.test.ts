@@ -41,6 +41,8 @@ vi.mock('@/lib/messageQueue', () => ({
   resolveAgentIdentifier: (i: string) => m.agents[i] || null,
   listInboxMessages: m.listInboxMessages,
   listSentMessages: m.listSentMessages,
+  pageInboxMessages: async (...a: unknown[]) => ({ messages: await m.listInboxMessages(...a), total: 0, nextCursor: null, hasMore: false }),
+  pageSentMessages: async (...a: unknown[]) => ({ messages: await m.listSentMessages(...a), total: 0, nextCursor: null, hasMore: false }),
   getMessage: m.getMessage,
   markMessageAsRead: m.markMessageAsRead,
   archiveMessage: m.archiveMessage,

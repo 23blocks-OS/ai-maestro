@@ -88,4 +88,36 @@ describe('inbox paging', () => {
     const unbounded = await getMessages({ agent: A, box: 'inbox' })
     expect(unbounded.data.messages.length).toBe(25) // no paging asked: still a bounded page
   })
+
+  it('a file gone between indexing and reading does not end the paging', async () => {
+    const { getMessages } = await import('@/services/messages-service')
+    const all = expected().map(m => m.id)
+    await getMessages({ agent: A, box: 'inbox', limit: '0' }) // warm the index, so only page reads go to readFile
+    const real = fs.promises.readFile
+    let failed = 0
+    // the first page's read loses one file (moved or deleted by another process after the index saw it)
+    const spy = vi.spyOn(fs.promises, 'readFile').mockImplementation((async (...a: any[]) => {
+      if (String(a[0]).endsWith('.json') && String(a[0]).includes('/inbox/') && failed++ === 0) throw new Error('ENOENT')
+      return (real as any)(...a)
+    }) as any)
+    const ids: string[] = []
+    let cursor: string | null = null
+    let pages = 0
+    do {
+      const page: any = (await getMessages({ agent: A, box: 'inbox', limit: '40', cursor })).data
+      if (pages === 0) {
+        expect(page.messages.length).toBe(39)
+        expect(page.hasMore).toBe(true)
+      }
+      ids.push(...page.messages.map((m: any) => m.id))
+      cursor = page.nextCursor
+      pages++
+    } while (cursor)
+    spy.mockRestore()
+    expect(failed).toBeGreaterThan(0)
+    expect(ids.length).toBe(N - 1)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(all.filter(id => !ids.includes(id)).length).toBe(1)
+    expect(ids).toEqual(all.filter(id => ids.includes(id)))
+  })
 })

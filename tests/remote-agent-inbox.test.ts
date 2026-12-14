@@ -40,6 +40,12 @@ vi.mock('@/lib/messageQueue', async (orig) => {
     resolveAgentIdentifier: (s: string) => (agents[s] ? { agentId: s, alias: agents[s].name } : null),
     listInboxMessages: async (id: string, f: { status?: string; limit?: number; cursor?: string } = {}) =>
       (hostInbox[id] || []).filter(m => (!f.status || m.status === f.status) && real.afterCursor(m, f.cursor)).slice(0, f.limit || undefined),
+    pageInboxMessages: async (id: string, f: { status?: string; limit?: number; cursor?: string } = {}) => {
+      const rest = (hostInbox[id] || []).filter(m => (!f.status || m.status === f.status) && real.afterCursor(m, f.cursor))
+      const messages = rest.slice(0, f.limit || undefined)
+      const hasMore = rest.length > messages.length
+      return { messages, total: rest.length, nextCursor: hasMore ? real.cursorOf(messages[messages.length - 1]) : null, hasMore }
+    },
     getUnreadCount: async (id: string) => (hostInbox[id] || []).filter(m => m.status === 'unread').length,
     getUnreadCountsOnHost: async () => {
       const out: Record<string, number> = {}

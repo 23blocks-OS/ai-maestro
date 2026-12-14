@@ -17,6 +17,7 @@ vi.mock('@/lib/messageQueue', async (o) => ({
   ...(await o<any>()),
   resolveAgentIdentifier: (i: string) => ({ alice: { agentId: 'id-alice', alias: 'alice' }, bob: { agentId: 'id-bob', alias: 'bob' } } as any)[i] || null,
   listInboxMessages: m.listInboxMessages,
+  pageInboxMessages: async () => ({ messages: await m.listInboxMessages(), total: 0, nextCursor: null, hasMore: false }),
 }))
 vi.mock('@/lib/amp-refusals', async (o) => ({ ...(await o<any>()), recordAmpRefusal: m.recordAmpRefusal }))
 

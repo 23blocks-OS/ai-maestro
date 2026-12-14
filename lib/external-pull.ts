@@ -161,7 +161,8 @@ export function readRegistrations(agentId: string): RegistrationList {
     if (api.protocol !== 'https:' && !(api.protocol === 'http:' && plainHttpOk(api.hostname))) { skip('apiUrl must be https'); continue }
     if (!address) { skip('no address'); continue }
     const trim = (u: string) => u.replace(/\/+$/, '')
-    let base = provider.endsWith('.local') ? trim(r.apiUrl) : `${trim(r.apiUrl)}/v1`
+    // A local provider's apiUrl, and many others', already ends in /v1 (registration answers differ)
+    let base = provider.endsWith('.local') || /\/v1$/.test(trim(r.apiUrl)) ? trim(r.apiUrl) : `${trim(r.apiUrl)}/v1`
     // GET and DELETE always go to the same origin as apiUrl, with the key
     const sameOrigin = (u: unknown) => { try { return new URL(String(u)).origin === api.origin } catch { return false } }
     if (typeof r.routeUrl === 'string' && r.routeUrl) {

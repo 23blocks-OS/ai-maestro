@@ -3,6 +3,34 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.135] - 2026-12-14
+
+### Added
+- **Doctor: an agent whose outside mail two hosts pull** — each host's report lists the agents with an outside AMP
+  registration on it, and the Doctor page warns when one agent is on two hosts (a restored backup, a cloned disk):
+  each host would take part of its mail. (F169)
+- **Mail from outside providers arrives on its own** — the host now pulls each agent's external AMP registrations
+  (for example a provider.example address) every minute and right after a wake, and delivers the mail through the
+  same checks and notifications as any other message. Duplicates and lost messages are guarded against when the
+  agent also runs amp-fetch. Per-agent switch in the profile; host switch AIM_EXTERNAL_PULL. (F169)
+- **Spec: the host pulls outside AMP mail for its agents** — a proposal, nothing built yet: the host pulls each agent's external provider registrations every minute, after a wake and when a gateway asks, and delivers the mail through the same checks and notifications as federated mail (F169, `docs/design/full-host-external-pull.md`).
+
+### Changed
+- **An inbox message is never replaced** — every server path that writes to an agent's AMP inbox (route,
+  federation) now writes create-only (fsync, then `link()`). A message that is already there keeps its read state
+  and verification record, and is not announced again: no wake, WebSocket push or webhook for a copy the agent
+  already has. The federation intake after the provider's checks is now one function, `intakeExternalMessage`,
+  which the host's pull of outside mail will share (F169).
+- **The agent server's pull cycle is shared** — the loop that pulls an agent's AMP relay queue and acknowledges only
+  after the write moved into `lib/amp-pending-pull.mjs` (with a byte-identical copy in the agent image), so the
+  full host can use the same loop for outside providers (F169). The agent server now writes each pulled message
+  create-only (fsync, then `link()`), so a file the agent's own `amp-fetch` wrote first is never replaced and not
+  announced again; a message whose write fails stays at the host for the next pull instead of ending the cycle.
+- F169 host pull starts in shadow mode: with `AIM_EXTERNAL_PULL` unset a host only logs which agents it would pull, as decided in the spec (12.1). Set `AIM_EXTERNAL_PULL=on` to fetch; a later release makes `on` the default after the shadow run.
+
+### Fixed
+- **Plugin 1.19.69: a delivered message is never overwritten** — `amp-fetch` skips and acknowledges a message that is already in the inbox (or archived or refused) instead of writing it again (agentmessaging/claude-plugin #74), and `save_to_inbox` keeps the existing copy, creating new inbox files without replacing one another writer made first (#75).
+
 ## [0.107.134] - 2026-12-14
 
 ### Changed

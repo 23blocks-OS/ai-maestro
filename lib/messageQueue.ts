@@ -346,6 +346,16 @@ export function newestFirst(a: { timestamp: string; id: string }, b: { timestamp
   return timeKey(b.timestamp) - timeKey(a.timestamp) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
 }
 export const cursorOf = (m: { timestamp: string; id: string }) => `${timeKey(m.timestamp)}_${m.id}`
+/**
+ * A page size from a query or body, the same on every paged route: unset, blank, not a number or negative is the
+ * route's default page; only 0 means all (on a large transcript "all" is the slow path); never more than max.
+ */
+export function pageLimit(raw: unknown, def: number, max = Infinity): number {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return def
+  const n = Number(raw)
+  if (n === 0) return 0
+  return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), max) : def
+}
 /** True when m comes after the cursor in newestFirst order (no cursor: every message) */
 export function afterCursor(m: { timestamp: string; id: string }, cursor?: string | null): boolean {
   if (!cursor) return true

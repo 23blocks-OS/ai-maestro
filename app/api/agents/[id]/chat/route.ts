@@ -1,7 +1,7 @@
 /**
  * Agent Chat API
  *
- * GET  /api/agents/:id/chat — Get conversation messages
+ * GET  /api/agents/:id/chat?limit=<n, default 100, max 1000, 0 = all>&since=<iso> — Get conversation messages
  * POST /api/agents/:id/chat — Send message to agent's tmux session
  *
  * Thin wrapper — business logic in services/agents-chat-service.ts
@@ -19,7 +19,7 @@ export async function GET(
     const { id: agentId } = await params
     const searchParams = request.nextUrl.searchParams
     const since = searchParams.get('since')
-    const limit = parseInt(searchParams.get('limit') || '100', 10)
+    const limit = searchParams.get('limit')
 
     const result = await getConversationMessages(agentId, { since, limit })
     return toResponse(result)

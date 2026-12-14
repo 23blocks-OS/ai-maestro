@@ -28,6 +28,11 @@ import { sendRemoteChat } from '@/lib/remote-agent-chat'
 import type { Agent } from '@/types/agent'
 import { withSpeaking, speakingEntries } from '@/lib/speaking-log.mjs'
 import { linesBackward } from '@/lib/jsonl-backward.mjs'
+import { pageLimit } from '@/lib/messageQueue'
+
+/** Chat messages when the caller names no limit, and the most one call returns (limit 0: the whole transcript) */
+const CHAT_PAGE_SIZE = 100
+const CHAT_PAGE_MAX = 1000
 
 /**
  * The newest transcript messages: lines are read from the end of the file until they parse into more
@@ -59,14 +64,15 @@ export async function readTailMessages(filePath: string, limit: number, since?: 
  */
 export async function getConversationMessages(
   agentId: string,
-  options: { since?: string | null; limit?: number }
+  options: { since?: string | null; limit?: unknown }
 ): Promise<ServiceResult<Record<string, unknown>>> {
   const agent = getAgent(agentId)
   if (!agent) {
     return notFound('Agent', agentId)
   }
 
-  const { since, limit = 100 } = options
+  const { since } = options
+  const limit = pageLimit(options.limit, CHAT_PAGE_SIZE, CHAT_PAGE_MAX)
 
   if (isRemoteAgent(agent)) return getRemoteConversationMessages(agent, { since, limit })
 

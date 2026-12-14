@@ -5,7 +5,7 @@ import { toResponse } from '@/app/api/_helpers'
 /**
  * POST /api/conversations/parse
  * Parse a JSONL conversation file and return messages with metadata.
- * Body: { conversationFile, limit?: number (default 100, 0 = all), cursor?: nextCursor } — newest page first.
+ * Body: { conversationFile, limit?: number (default 100, max 1000, 0 = all), cursor?: nextCursor } — newest page first.
  */
 export async function POST(request: NextRequest) {
   try {

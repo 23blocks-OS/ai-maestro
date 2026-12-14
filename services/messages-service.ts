@@ -24,6 +24,7 @@ import {
   listSentMessages,
   pageInboxMessages,
   pageSentMessages,
+  pageLimit,
   getSentCount,
   getMessage,
   markMessageAsRead,
@@ -200,10 +201,8 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
     return missingField('agent')
   }
 
-  // Parse limit parameter (default: 25 for performance, 0 = unlimited)
-  const limit = params.limit === null || params.limit === undefined
-    ? 25
-    : parseInt(params.limit, 10) || 0
+  // default 25, 0 = all; no max: the Message Center's "Load more" asks for a growing limit, not a cursor
+  const limit = pageLimit(params.limit, 25)
   const cursor = params.cursor || null
   // hasMore and nextCursor come from the index, so a file gone between indexing and reading does not end the paging
   const paged = async (page: Promise<MessagePage>) => {

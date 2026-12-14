@@ -342,8 +342,8 @@ export async function writeInboxMessage(
   verification?: VerificationRecord,
   /** AMP 04 "Stored Message Format" top-level `security`: trust level, injection flags, the verified payload_hash */
   security?: { trust_level: string; injection_flags?: string[]; payload_hash?: string; verified_at?: string; e2e?: { provider_scanned: boolean } },
-  /** senderVia: how the server established the sender (lib/caller-identity.ts) */
-  local?: { senderVia?: string }
+  /** senderVia: how the server established the sender (lib/caller-identity.ts); fetch: pulled from a provider (F169) */
+  local?: { senderVia?: string; deliveryMethod?: 'fetch'; fetchedFrom?: string; providerSecurity?: Record<string, unknown> }
 ): Promise<{ path: string | null; existed: boolean }> {
   const failed = { path: null, existed: false }
   try {
@@ -394,7 +394,11 @@ export async function writeInboxMessage(
       },
       local: {
         received_at: new Date().toISOString(),
-        delivery_method: 'local',
+        delivery_method: local?.deliveryMethod || 'local',
+        // Pulled from a provider (F169), as amp-fetch stores it: the provider's name, and what it says it checked
+        // (shown only, never taken as this host's check)
+        ...(local?.fetchedFrom ? { fetched_from: local.fetchedFrom } : {}),
+        ...(local?.providerSecurity ? { provider_security: { ...local.providerSecurity, provider: local.fetchedFrom } } : {}),
         status: 'unread',
         // What the receiving server found when it checked the signature
         // (protocol 07-security). Readers show it; see lib/amp-trust.ts.

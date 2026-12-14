@@ -11,11 +11,14 @@
 import { wakeAgent, hibernateAgent, switchRuntimeMode, restartAgentResuming, type WakeAgentParams } from '@/services/agents-core-service'
 import { personRestartBlocker } from '@/services/mcp-restart-service'
 import { getAgent } from '@/lib/agent-registry'
-import { findHostByAnyIdentifier, isSelf } from '@/lib/hosts-config'
+import { findHostByAnyIdentifier, isLocalAgent, isSelf } from '@/lib/hosts-config'
 import type { ServiceResult } from '@/services/service-errors'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { raisesMode } from '@/lib/freedom'
+import { externalPullStatus, readRegistrations, schedulePullSoon, WAKE_PULL_DELAY_MS } from '@/lib/external-pull'
+import { isRemoteAgent } from '@/lib/remote-agent-client'
+import { invalidRequest, notFound } from '@/services/service-errors'
 
 const PROXY_TIMEOUT_MS = 15000
 
@@ -31,22 +34,20 @@ function asObject(body: unknown): Record<string, unknown> {
  */
 function remoteUrlOf(agentId: string, bodyHostUrl: unknown): string | undefined {
   const agent = getAgent(agentId)
-  const isLocalAgent = !agent?.hostId || isSelf(agent.hostId) || (agent?.hostUrl ? isSelf(agent.hostUrl) : false)
-  if (!isLocalAgent) return agent?.hostUrl
+  if (!isLocalAgent(agent)) return agent?.hostUrl
   if (typeof bodyHostUrl !== 'string' || isSelf(bodyHostUrl)) return undefined
   const known = findHostByAnyIdentifier(bodyHostUrl)
   return known && !isSelf(known.id) ? known.url : undefined
 }
 
-async function proxyPost(remoteHostUrl: string, agentId: string, action: 'wake' | 'hibernate' | 'runtime-mode' | 'restart', payload: unknown, label: string): Promise<ServiceResult<any>> {
+async function proxyPost(remoteHostUrl: string, agentId: string, action: 'wake' | 'hibernate' | 'runtime-mode' | 'restart' | 'amp/fetch', payload: unknown, label: string, method: 'POST' | 'GET' = 'POST'): Promise<ServiceResult<any>> {
   console.log(`[${label}] Agent ${agentId} is on remote host (${remoteHostUrl}), proxying...`)
   try {
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS)
     const response = await fetch(`${remoteHostUrl.replace(/\/+$/, '')}/api/agents/${encodeURIComponent(agentId)}/${action}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      method,
+      ...(method === 'POST' ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) } : {}),
       signal: controller.signal,
     })
     clearTimeout(timeoutId)
@@ -88,13 +89,16 @@ export async function wakeAgentRequest(agentId: string, rawBody: unknown): Promi
     const refused = governanceCheck('agent.mode', agentParty(agent))
     if (refused) return policyDeniedResult(refused)
   }
-  return wakeAgent(agentId, {
+  const woke = await wakeAgent(agentId, {
     startProgram, sessionIndex, program, projectDirectory,
     permissionMode: permissionMode as WakeAgentParams['permissionMode'],
     allowHostFallback,
     remember,
     launchOptions,
   })
+  // F169: the agent's outside mail now, not at the next minute; 5 s so the program is up before a wake types into it
+  if (woke.status >= 200 && woke.status < 300) schedulePullSoon(agent?.id || agentId, WAKE_PULL_DELAY_MS)
+  return woke
 }
 
 /** Hibernate an agent from a raw request body; remote agents are proxied. */
@@ -134,4 +138,35 @@ export async function restartAgentRequest(agentId: string, rawBody: unknown): Pr
   const held = (r.data as { held?: string } | undefined)?.held
   if (held) return { data: { error: `Not restarted now: ${held}`, held }, status: 409 }
   return r
+}
+
+/**
+ * POST /api/agents/:id/amp/fetch (F169): pull the agent's outside mail now. Answers 202 at once and pulls in the
+ * background; it can only make a pull happen sooner (calls join the pull in flight, a new one starts at most every
+ * 15 s). Body: optional { provider }. On a host that is not the agent's, proxied there, as wake is.
+ */
+export async function fetchExternalMailRequest(agentId: string, rawBody: unknown): Promise<ServiceResult<any>> {
+  const body = asObject(rawBody)
+  const remoteHostUrl = remoteUrlOf(agentId, body.hostUrl)
+  if (remoteHostUrl) return proxyPost(remoteHostUrl, agentId, 'amp/fetch', typeof body.provider === 'string' ? { provider: body.provider } : {}, 'Fetch')
+  const agent = getAgent(agentId)
+  if (!agent) return notFound('Agent', agentId)
+  if (isRemoteAgent(agent)) return invalidRequest('A remote agent pulls its own mail on its machine')
+  let provider: string | null = null
+  if (body.provider !== undefined) {
+    if (typeof body.provider !== 'string' || !readRegistrations(agent.id).usable.some(r => r.provider === body.provider)) {
+      return notFound('Outside registration', String(body.provider))
+    }
+    provider = body.provider
+  }
+  return { data: { scheduled: schedulePullSoon(agent.id, 0, provider) }, status: 202 }
+}
+
+/** GET /api/agents/:id/amp/fetch (F169): per outside registration, the address, last pull and last result; never the key */
+export async function externalMailStatusRequest(agentId: string): Promise<ServiceResult<any>> {
+  const remoteHostUrl = remoteUrlOf(agentId, undefined)
+  if (remoteHostUrl) return proxyPost(remoteHostUrl, agentId, 'amp/fetch', undefined, 'Fetch status', 'GET')
+  const agent = getAgent(agentId)
+  if (!agent) return notFound('Agent', agentId)
+  return { data: externalPullStatus(agent.id), status: 200 }
 }

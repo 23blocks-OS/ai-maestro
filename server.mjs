@@ -3311,6 +3311,16 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
         console.error('[Sweep] Failed to start inbox sweeper:', error.message)
       }
     }, 15000)
+
+    // F169: pull each local agent's outside AMP registrations every minute (AIM_EXTERNAL_PULL=on|shadow|off)
+    setTimeout(async () => {
+      try {
+        const { startExternalPull } = await import('./lib/external-pull.ts')
+        startExternalPull()
+      } catch (error) {
+        console.error('[ExternalPull] Failed to start:', error.message)
+      }
+    }, 20000)
   })
 
   // Graceful shutdown - kill PTYs FIRST before closing server

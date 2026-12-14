@@ -48,6 +48,13 @@ export interface DeliveryInput {
   subject: string
   priority?: string
   messageType?: string
+  /**
+   * false (F169, a pull cycle): write and fan out to the WebSocket only; no wake chain, no F073 start, no webhook.
+   * The caller wakes once for the whole cycle.
+   */
+  wake?: boolean
+  /** How the message came in, stored in `local` (F169: `fetch` from a provider, with its own security block) */
+  stored?: { deliveryMethod: 'fetch'; fetchedFrom: string; providerSecurity?: Record<string, unknown> }
 }
 
 export interface DeliveryResult {
@@ -67,6 +74,8 @@ export interface DeliveryResult {
   wakeAttempts?: WakeOutcome[]
   /** The message was already in the inbox: kept as it was, and not announced again (F169) */
   existed?: boolean
+  /** With `wake: false`: the message text after content security (wrapped unless verified), for the caller's one wake */
+  injectBody?: string
   error?: string
 }
 
@@ -77,7 +86,7 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
   const {
     envelope, payload, recipientAgentName, senderPublicKeyHex,
     senderName, senderHost, recipientAgentId,
-    subject, priority, messageType, verification, senderVia,
+    subject, priority, messageType, verification, senderVia, stored,
   } = input
 
   // A pending registration receives nothing, whichever route the message came in by
@@ -133,7 +142,7 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
     ...(encrypted ? { e2e: { provider_scanned: false } } : { injection_flags: [...new Set(flags.map(f => f.category))] }),
     ...(verification?.state === 'verified' ? { payload_hash: verification.payload_sha256, verified_at: verification.checked_at } : {}),
   }
-  const written = await writeInboxMessage(envelope, payload, recipientAgentName, senderPublicKeyHex, recipientAgentId, verification, security, senderVia ? { senderVia } : undefined)
+  const written = await writeInboxMessage(envelope, payload, recipientAgentName, senderPublicKeyHex, recipientAgentId, verification, security, senderVia || stored ? { senderVia, ...stored } : undefined)
   if (!written.path) {
     return { delivered: false, notified: false, error: 'Failed to write to AMP inbox' }
   }
@@ -151,6 +160,10 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
     if (wsOk) {
       console.log(`[Delivery] Also pushed ${envelope.id} via WebSocket to ${recipientAddress}`)
     }
+  }
+
+  if (input.wake === false) {
+    return { delivered: true, notified: false, injectBody: (securedEnvelopePayload.message || '').toString() }
   }
 
   // An assistant has no pane or session: there is nothing to wake, and an unproven wake would retry for ever
@@ -285,7 +298,7 @@ export async function wakeIfAsleep(agent: NonNullable<ReturnType<typeof getAgent
 // Webhook Delivery
 // ============================================================================
 
-function pushToWebhook(recipient: ReturnType<typeof getAgent>, envelope: AMPEnvelope, payload: AMPPayload, senderPublicKeyHex?: string): void {
+export function pushToWebhook(recipient: ReturnType<typeof getAgent>, envelope: AMPEnvelope, payload: AMPPayload, senderPublicKeyHex?: string): void {
   const webhookUrl = (recipient?.metadata?.amp?.delivery as Record<string, unknown>)?.webhook_url as string | undefined
   if (!webhookUrl) return
   deliverViaWebhook(webhookUrl, envelope, payload, senderPublicKeyHex).catch((err: unknown) => {

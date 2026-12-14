@@ -19,7 +19,8 @@ import { verifySignature, calculateFingerprint } from '@/lib/amp-keys'
 export type VerifyState = 'verified' | 'unverified' | 'bad'
 export type TrustLevel = 'verified' | 'external' | 'untrusted'
 /** Which path delivered the message. */
-export type VerifyMethod = 'route' | 'mesh-forwarded' | 'federation'
+/** pull: this host fetched it from a provider with the agent's own key (F169) */
+export type VerifyMethod = 'route' | 'mesh-forwarded' | 'federation' | 'pull'
 
 export interface VerificationRecord {
   state: VerifyState

@@ -165,7 +165,7 @@ export async function handOver(
   due: MessageSummary[],
   deps: SweepDeps,
   now: number,
-  tag: 'Sweep' | 'Doorbell'
+  tag: 'Sweep' | 'Doorbell' | 'Pull'
 ): Promise<boolean> {
   // Newest first: it is the one the agent most needs to see; the rest ride along.
   const sorted = [...due].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))

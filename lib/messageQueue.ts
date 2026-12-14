@@ -333,6 +333,8 @@ type ListFilter = {
   previewLength?: number  // Max chars for preview (default: 100)
   limit?: number          // Page size; 0 or unset = every message
   cursor?: string | null  // nextCursor of the previous page: the page starts after that message
+  subjectPrefix?: string  // only messages whose subject starts with this (a meeting's [MEETING:id])
+  since?: string | null   // only messages newer than this ISO time (an invalid time filters nothing)
 }
 
 /** One page of a listing, newest first; nextCursor is null on the last page */
@@ -413,6 +415,7 @@ export async function pageAMPDir(ampDir: string, filter: ListFilter = {}): Promi
   const files = await messageFilesOf(ampDir)
   const facts = await mapLimited(files, 64, f => factsOf(f, ampDir))
   const seenIds = new Set<string>()
+  const sinceMs = filter.since && !Number.isNaN(Date.parse(filter.since)) ? Date.parse(filter.since) : null
   const index: Array<{ filePath: string; id: string; timestamp: string }> = []
   facts.forEach((f, i) => {
     if (!f?.id) return
@@ -423,6 +426,8 @@ export async function pageAMPDir(ampDir: string, filter: ListFilter = {}): Promi
     if (filter.status && f.status !== filter.status) return
     if (filter.priority && f.priority !== filter.priority) return
     if (filter.from && f.from !== filter.from && f.fromAlias !== filter.from) return
+    if (filter.subjectPrefix && !f.subject?.startsWith(filter.subjectPrefix)) return
+    if (sinceMs !== null && new Date(f.timestamp as string).getTime() <= sinceMs) return
     if (filter.to && f.to !== filter.to && f.toAlias !== filter.to) return
     seenIds.add(normalizedId)
     seenIds.add(altId)
@@ -658,7 +663,7 @@ export function getAgentIdFromSession(sessionName: string): string | null {
  */
 export async function listInboxMessages(
   agentIdentifier: string,
-  filter?: Pick<ListFilter, 'status' | 'priority' | 'from' | 'limit' | 'previewLength' | 'cursor'>
+  filter?: Pick<ListFilter, 'status' | 'priority' | 'from' | 'limit' | 'previewLength' | 'cursor' | 'subjectPrefix' | 'since'>
 ): Promise<MessageSummary[]> {
   return (await pageInboxMessages(agentIdentifier, filter)).messages
 }
@@ -668,7 +673,7 @@ const NO_PAGE: MessagePage = { messages: [], total: 0, nextCursor: null, hasMore
 /** listInboxMessages with its page facts (hasMore and nextCursor come from the index, not from what was read) */
 export async function pageInboxMessages(
   agentIdentifier: string,
-  filter?: Pick<ListFilter, 'status' | 'priority' | 'from' | 'limit' | 'previewLength' | 'cursor'>
+  filter?: Pick<ListFilter, 'status' | 'priority' | 'from' | 'limit' | 'previewLength' | 'cursor' | 'subjectPrefix' | 'since'>
 ): Promise<MessagePage> {
   // One-time cleanup of old-format duplicate messages (runs once, non-blocking)
   triggerOldDuplicateCleanup()
@@ -679,7 +684,7 @@ export async function pageInboxMessages(
 /** List messages in an agent's sent folder, as listInboxMessages */
 export async function listSentMessages(
   agentIdentifier: string,
-  filter?: Pick<ListFilter, 'priority' | 'to' | 'limit' | 'previewLength' | 'cursor'>
+  filter?: Pick<ListFilter, 'priority' | 'to' | 'limit' | 'previewLength' | 'cursor' | 'subjectPrefix' | 'since'>
 ): Promise<MessageSummary[]> {
   return (await pageSentMessages(agentIdentifier, filter)).messages
 }
@@ -687,7 +692,7 @@ export async function listSentMessages(
 /** listSentMessages with its page facts, as pageInboxMessages */
 export async function pageSentMessages(
   agentIdentifier: string,
-  filter?: Pick<ListFilter, 'priority' | 'to' | 'limit' | 'previewLength' | 'cursor'>
+  filter?: Pick<ListFilter, 'priority' | 'to' | 'limit' | 'previewLength' | 'cursor' | 'subjectPrefix' | 'since'>
 ): Promise<MessagePage> {
   const agent = resolveAgent(agentIdentifier)
   return agent?.agentId ? pageAMPDir(getAMPSentDir(agent.agentId), filter) : NO_PAGE
@@ -849,10 +854,10 @@ export async function getUnreadCount(agentIdentifier: string): Promise<number> {
 // What a message file says about itself (id and status), kept until the file changes (mtime or size). A message's
 // read state lives only in its own file, so a cached count is exact; a cold file is read once, as listInboxMessages
 // reads it. Counting 600 messages read each time took 2-4 s on a busy host; from the cache it is a directory scan.
-// Also what a listing orders and filters by (time, priority, sender, recipient), so a page reads only its own files.
+// Also what a listing orders and filters by (time, priority, sender, recipient, subject), so a page reads only its own files.
 type FileFacts = {
   mtimeMs: number; size: number; id: string | null; status: string | null
-  timestamp?: string; priority?: string; from?: string; fromAlias?: string; to?: string; toAlias?: string
+  timestamp?: string; priority?: string; from?: string; fromAlias?: string; to?: string; toAlias?: string; subject?: string
 }
 const fileFacts = new Map<string, FileFacts>()
 
@@ -865,7 +870,7 @@ async function factsOf(filePath: string, inboxRoot: string): Promise<FileFacts |
   try {
     // same checks (and quarantine) as a listing; old flat format only with an explicit status
     const m = summaryFromFile(JSON.parse(await fs.readFile(filePath, 'utf-8')), filePath, inboxRoot, 0)
-    if (m) facts = { ...facts, id: m.id, status: m.status, timestamp: m.timestamp, priority: m.priority, from: m.from, fromAlias: m.fromAlias, to: m.to, toAlias: m.toAlias }
+    if (m) facts = { ...facts, id: m.id, status: m.status, timestamp: m.timestamp, priority: m.priority, from: m.from, fromAlias: m.fromAlias, to: m.to, toAlias: m.toAlias, subject: m.subject }
   } catch { /* malformed: counts as nothing, as in a listing */ }
   fileFacts.set(filePath, facts)
   return facts

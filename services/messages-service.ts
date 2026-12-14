@@ -508,24 +508,20 @@ export async function getMeetingMessages(
   const seenIds = new Set<string>()
   const meetingMessages: MessageSummary[] = []
 
-  // Fetch inbox and sent for each participant
+  // Fetch inbox and sent for each participant: subject and time are filtered from the facts cache, so only this
+  // meeting's files newer than `since` are read (the 7 s poll read every message of every participant)
+  const meetingFilter = { limit: 0, previewLength: 2000, subjectPrefix: `[MEETING:${meetingId}]`, since }
   for (const participantId of allParticipants) {
     try {
       const [inbox, sent] = await Promise.all([
-        listInboxMessages(participantId, { limit: 0, previewLength: 2000 }),
-        listSentMessages(participantId, { limit: 0, previewLength: 2000 }),
+        listInboxMessages(participantId, meetingFilter),
+        listSentMessages(participantId, meetingFilter),
       ])
 
-      const allMessages = [...inbox, ...sent]
-
-      for (const msg of allMessages) {
+      for (const msg of [...inbox, ...sent]) {
         if (seenIds.has(msg.id)) continue
-        // Check if message belongs to this meeting (subject prefix or context tag)
-        if (msg.subject.startsWith(`[MEETING:${meetingId}]`)) {
-          if (since && new Date(msg.timestamp) <= new Date(since)) continue
-          seenIds.add(msg.id)
-          meetingMessages.push(msg)
-        }
+        seenIds.add(msg.id)
+        meetingMessages.push(msg)
       }
     } catch {
       // Skip participants that can't be resolved

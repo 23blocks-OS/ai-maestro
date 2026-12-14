@@ -1,0 +1,1 @@
+- The agent's own amp-fetch no longer asks a provider for /v1/v1 when the registration's apiUrl already ends in /v1 (plugin 1.19.70).

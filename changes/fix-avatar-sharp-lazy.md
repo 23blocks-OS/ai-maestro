@@ -1,0 +1,1 @@
+- The avatar service loads the image library only when a picture is uploaded. On a CPU that cannot load it, the build failed and the host silently kept running its old version; now only avatar uploads fail there (503).

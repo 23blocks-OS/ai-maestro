@@ -3,6 +3,30 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.134] - 2026-12-14
+
+### Changed
+- **`GET /api/agents/:id/messages` returns one page, not every message** — it read and returned the whole inbox or sent
+  folder on each call. It now pages like `GET /api/messages`: `limit` (default 50, at most 200, `0` returns everything)
+  and `cursor`; the reply keeps `messages` and adds `nextCursor` and `hasMore`. Only the files of the page are read.
+- **Opening a long conversation is instant** — the conversation viewer (desktop and mobile) read and sent the whole Claude Code transcript, which reaches hundreds of MB; a 300 MB transcript took 0.7 s and 1.3 GB of server memory to open. It now reads the newest 100 messages from the end of the file (2 ms, about 1 MB) and loads older pages on scroll-up or with "Load older messages", keeping the scroll position. `POST /api/conversations/parse` takes `limit` (default 100, `0` = all) and `cursor`, and answers with `hasMore` and `nextCursor`; `GET /api/conversations/:file/messages` pages the same way. `GET /api/agents/:id/chat` reads only the end of the transcript. An older host without paging still shows its whole answer. Search in the viewer and the header details cover the pages loaded so far.
+
+### Fixed
+- **The inbox "Load more" no longer stops early** — `GET /api/messages` worked out `hasMore` by asking for one extra
+  message and counting what came back, so a message file deleted, archived or moved between indexing and reading made
+  the reply say `hasMore: false` while more messages followed. `hasMore` and `nextCursor` now come from the index, as
+  `GET /api/agents/:id/messages` does.
+- **A nonsense page size no longer returns everything** — `limit=abc` or `limit=0abc` meant "all" on
+  `POST /api/conversations/parse`, `GET /api/conversations/:file/messages` and `GET /api/agents/:id/chat`, which on a
+  large transcript is the old slow path. Every paged route (also `GET /api/messages` and `GET /api/agents/:id/messages`)
+  now reads `limit` the same way: unset, not a number or negative is the route's default page; only `0` means all.
+  The conversation and chat routes return at most 1000 entries a page. A limit with trailing text (`10abc`) is now the
+  default page too, not 10, and a negative limit on `GET /api/agents/:id/messages` is its default page (50), not 1.
+- **The meeting chat poll reads only new meeting messages** — every 7 seconds `GET /api/messages/meeting` read every
+  inbox and sent message of every participant and only then kept the meeting's messages newer than `since`. The subject
+  and time now come from the per-file cache, so a poll reads only the meeting's files newer than `since` (4 participants,
+  16,000 messages: about 85 ms and no file read a poll, instead of about 250 ms and 16,000 reads). The reply is the same.
+
 ## [0.107.133] - 2026-12-14
 
 ### Added

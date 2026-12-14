@@ -207,7 +207,8 @@ function inboxHas(inbox: string, id: string): boolean {
 const senderDirOf = (address: unknown) => String(address || '').replace(/[@.]/g, '_').replace(/[^a-zA-Z0-9_-]/g, '') || 'unknown'
 
 /** The whole message, kept (never in the inbox) before its ack: true when it is on disk */
-async function keepRefused(ampDir: string, m: unknown, provider: string, reason: string, message?: string): Promise<boolean> {
+/** 'new' when written now, 'kept' when the copy was already there (an entry the provider serves again), null on failure */
+async function keepRefused(ampDir: string, m: unknown, provider: string, reason: string, message?: string): Promise<'new' | 'kept' | null> {
   const e = (m as { envelope?: { id?: unknown; from?: unknown } } | null)?.envelope
   const id = e?.id
   const name = isSafeMessageId(id) ? id : `invalid-${crypto.createHash('sha256').update(JSON.stringify(id ?? null)).digest('hex').slice(0, 24)}`
@@ -215,11 +216,10 @@ async function keepRefused(ampDir: string, m: unknown, provider: string, reason:
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     const copy = { ...(m && typeof m === 'object' ? m : { entry: m }), local: { refused_at: new Date(io.now()).toISOString(), reason, ...(message ? { message } : {}), fetched_from: provider } }
-    await writeNewFile(path.join(dir, `${name}.json`), JSON.stringify(copy, null, 2))
-    return true
+    return (await writeNewFile(path.join(dir, `${name}.json`), JSON.stringify(copy, null, 2))) ? 'new' : 'kept'
   } catch (err) {
     io.log(`[ExternalPull] could not keep refused message in ${dir}: ${(err as NodeJS.ErrnoException).code || 'error'}`)
-    return false
+    return null
   }
 }
 
@@ -243,9 +243,12 @@ function pruneRefused(agentId: string, ampDir: string, now: number): void {
 // ── Backoff (section 8) ──
 
 const originOf = (base: string) => { try { return new URL(base).origin } catch { return base } }
-const regKey = (agentId: string, provider: string) => `${agentId}|${provider}`
+/** A new key (amp-register --force) starts without the old key's backoff */
+const regKey = (agentId: string, reg: PullRegistration) => `${agentId}|${reg.provider}|${crypto.createHash('sha256').update(reg.apiKey).digest('hex').slice(0, 16)}`
 function enterBackoff(map: Map<string, Backoff>, key: string, steps: { first: number; max: number }, now: number, retryAfterMs?: number): Backoff {
   const prev = map.get(key)
+  // Several pulls failing at once are one failure: double only once the last step has run out
+  if (prev && prev.until > now) return prev
   const stepMs = prev ? Math.min(prev.stepMs * 2, steps.max) : steps.first
   const b = { stepMs, until: now + Math.max(stepMs, Math.min(retryAfterMs || 0, steps.max)) }
   map.set(key, b)
@@ -287,20 +290,24 @@ async function runCycle(agentId: string, onlyProvider: string | null): Promise<v
   const inbox = path.join(ampDir, 'messages', 'inbox')
   pruneRefused(agentId, ampDir, now)
   const ledger = loadLedger(ampDir, now)
+  let ledgerDirty = false
+  // On disk before any ack; a failure makes the ack throw, and the next cycle finds the inbox file
+  const flushLedger = () => { if (ledgerDirty) { saveLedger(ampDir, ledger); ledgerDirty = false } }
+  const counted = new Set<string>()
   const written: Written[] = []
   const { intakePulledMessage } = await import('@/services/amp-service')
 
   for (const reg of regs) {
     const origin = originOf(reg.base)
     const pb = st.providerBackoff.get(origin)
-    const rb = st.regBackoff.get(regKey(agentId, reg.provider))
+    const rb = st.regBackoff.get(regKey(agentId, reg))
     const waiting = [pb, rb].filter((b): b is Backoff => !!b && b.until > now)
     if (waiting.length) continue // status was set when it entered backoff
 
     const intake = async (m: unknown): Promise<'written' | 'present' | 'refused' | 'retry'> => {
       const e = (m as { envelope?: Record<string, unknown> } | null)?.envelope
       const id = e?.id
-      const remember = () => { if (isSafeMessageId(id)) { ledger.set(id, io.now()); saveLedger(ampDir, ledger) } }
+      const remember = () => { if (isSafeMessageId(id)) { ledger.set(id, io.now()); ledgerDirty = true } }
       if (isSafeMessageId(id) && (ledger.has(id) || inboxHas(inbox, id))) return 'present'
       const retryKey = `${agentId}|${String(id).slice(0, 256)}`
       let r
@@ -308,6 +315,9 @@ async function runCycle(agentId: string, onlyProvider: string | null): Promise<v
         r = { outcome: 'retry' as const, reason: (err as Error).name || 'error' }
       }
       if (r.outcome === 'retry') {
+        // Once per cycle (the next round of the same pull sees it again), and never for a reason of the host
+        if (r.hold || counted.has(retryKey)) return 'retry'
+        counted.add(retryKey)
         const n = (st.retries.get(retryKey) || 0) + 1
         st.retries.set(retryKey, n)
         if (n < RETRY_LIMIT) return 'retry'
@@ -316,8 +326,10 @@ async function runCycle(agentId: string, onlyProvider: string | null): Promise<v
       }
       st.retries.delete(retryKey)
       if (r.outcome === 'refused') {
-        if (!(await keepRefused(ampDir, m, reg.provider, r.reason || 'refused', r.message))) return 'retry'
-        recordAmpRefusal({ endpoint: 'pull', status: r.status || 403, reason: r.reason || 'refused', message: r.message, from: typeof e?.from === 'string' ? e.from : undefined, to: typeof e?.to === 'string' ? e.to : undefined, via: reg.provider, fingerprint: r.fingerprint })
+        const kept = await keepRefused(ampDir, m, reg.provider, r.reason || 'refused', r.message)
+        if (!kept) return 'retry'
+        // An entry that cannot be acked (no usable id) comes back every cycle: recorded once
+        if (kept === 'new') recordAmpRefusal({ endpoint: 'pull', status: r.status || 403, reason: r.reason || 'refused', message: r.message, from: typeof e?.from === 'string' ? e.from : undefined, to: typeof e?.to === 'string' ? e.to : undefined, via: reg.provider, fingerprint: r.fingerprint })
         remember()
         return 'refused'
       }
@@ -333,6 +345,7 @@ async function runCycle(agentId: string, onlyProvider: string | null): Promise<v
     }
 
     const ack = async (ids: string[]) => {
+      flushLedger()
       for (const id of ids) {
         const res = await io.fetch(`${reg.base}/messages/pending/${encodeURIComponent(id)}`, {
           method: 'DELETE', headers: { Authorization: `Bearer ${reg.apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -346,15 +359,15 @@ async function runCycle(agentId: string, onlyProvider: string | null): Promise<v
     try {
       await pullPending({ base: reg.base, apiKey: reg.apiKey, intake, ack, limit: PULL_LIMIT, rounds: PULL_ROUNDS, maxBytes: MAX_ANSWER_BYTES, timeoutMs: REQUEST_TIMEOUT_MS, fetchImpl: io.fetch as typeof fetch })
       if (st.providerBackoff.delete(origin)) io.log(`[ExternalPull] ${reg.provider} answers again`)
-      if (st.regBackoff.delete(regKey(agentId, reg.provider))) io.log(`[ExternalPull] ${agent.name}: ${reg.provider} accepts the key again`)
+      if (st.regBackoff.delete(regKey(agentId, reg))) io.log(`[ExternalPull] ${agent.name}: ${reg.provider} accepts the key again`)
       setStatus(agentId, { provider: reg.provider, address: reg.address, result: 'ok', lastPullAt: new Date(io.now()).toISOString(), until: undefined, detail: undefined })
     } catch (err) {
       const status = err instanceof PullError ? err.status : undefined
       const retryAfter = err instanceof PullError ? err.retryAfterMs : undefined
       const t = io.now()
       if (status === 401 || status === 403) {
-        const fresh = !st.regBackoff.has(regKey(agentId, reg.provider))
-        const b = enterBackoff(st.regBackoff, regKey(agentId, reg.provider), REGISTRATION_BACKOFF, t)
+        const fresh = !st.regBackoff.has(regKey(agentId, reg))
+        const b = enterBackoff(st.regBackoff, regKey(agentId, reg), REGISTRATION_BACKOFF, t)
         if (fresh) io.log(`[ExternalPull] ${agent.name}: ${reg.provider} refused the key (HTTP ${status}); re-register with amp-register --force`)
         setStatus(agentId, { provider: reg.provider, address: reg.address, result: 'key_refused', lastPullAt: new Date(t).toISOString(), until: new Date(b.until).toISOString(), detail: `HTTP ${status}` })
       } else if (status === undefined || status >= 500 || status === 429) {
@@ -363,13 +376,14 @@ async function runCycle(agentId: string, onlyProvider: string | null): Promise<v
         if (fresh) io.log(`[ExternalPull] ${reg.provider} unreachable (${status ? `HTTP ${status}` : (err as Error).message}); backing off`)
         setStatus(agentId, { provider: reg.provider, address: reg.address, result: 'backoff', lastPullAt: new Date(t).toISOString(), until: new Date(b.until).toISOString(), detail: status ? `HTTP ${status}` : 'unreachable' })
       } else {
-        const fresh = !st.regBackoff.has(regKey(agentId, reg.provider))
-        const b = enterBackoff(st.regBackoff, regKey(agentId, reg.provider), REGISTRATION_BACKOFF, t)
+        const fresh = !st.regBackoff.has(regKey(agentId, reg))
+        const b = enterBackoff(st.regBackoff, regKey(agentId, reg), REGISTRATION_BACKOFF, t)
         if (fresh) io.log(`[ExternalPull] ${agent.name}: ${reg.provider} answered HTTP ${status}; backing off`)
         setStatus(agentId, { provider: reg.provider, address: reg.address, result: 'error', lastPullAt: new Date(t).toISOString(), until: new Date(b.until).toISOString(), detail: `HTTP ${status}` })
       }
     }
   }
+  try { flushLedger() } catch (err) { io.log(`[ExternalPull] ${agent.name}: could not save pulled-ids.json: ${(err as NodeJS.ErrnoException).code || 'error'}`) }
   if (written.length) await wakeOnce(agent, written)
 }
 
@@ -386,11 +400,15 @@ async function wakeOnce(agent: Agent, written: Written[]): Promise<void> {
     const { cannotBeStarted, computeSessionName } = await import('@/types/agent')
     pushToWebhook(agent, lead.envelope as never, { ...(lead.payload as object), message: lead.injectBody } as never)
     if (cannotBeStarted(agent)) return
-    if (agent.preferences?.wakeOnMessage) await wakeIfAsleep(agent, `${sorted.length} message(s) from outside`)
+    // The sweeper or the poll may have announced some of these while the cycle ran
+    const { handOverDue } = await import('@/lib/wake-state')
+    const due = sorted.filter(w => handOverDue(agent.id, w.id, io.now()))
+    if (!due.length) return
+    if (agent.preferences?.wakeOnMessage) await wakeIfAsleep(agent, `${due.length} message(s) from outside`)
     const { handOver, liveDeps } = await import('@/lib/inbox-sweeper')
     const { runWakeChain } = await import('@/lib/wake-chain')
-    const bodies = new Map(sorted.map(w => [w.id, w.injectBody]))
-    const summaries = sorted.map(w => ({
+    const bodies = new Map(due.map(w => [w.id, w.injectBody]))
+    const summaries = due.map(w => ({
       id: w.id, from: w.from, to: '', timestamp: w.timestamp, subject: w.subject, priority: w.priority as 'normal', status: 'unread' as const,
       type: w.type as 'notification', preview: w.injectBody.slice(0, 200),
     }))

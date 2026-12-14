@@ -37,7 +37,13 @@ let pull: Pull
 let wakeState: typeof import('@/lib/wake-state')
 let keys: typeof import('@/lib/amp-keys')
 let trust: typeof import('@/lib/amp-trust')
-const realFetch = globalThis.fetch
+const nodeFetch = globalThis.fetch
+/** Registrations name https://api.<provider>, as real ones do; the stubs listen on 127.0.0.1 */
+const realFetch = ((u: any, init?: any) => {
+  let url = String(u)
+  for (const p of [alpha, beta]) if (p && url.startsWith(`https://api.${p.name}`)) url = p.url + url.slice(`https://api.${p.name}`.length)
+  return nodeFetch(url, init)
+}) as typeof fetch
 
 // ── Stub providers ──
 interface Provider { name: string; url: string; server: http.Server; queue: any[]; acks: string[]; gets: number; deletes: number; down: boolean; status: number; failDeleteOnce: boolean; resolve: Record<string, { address: string; public_key: string }>; auths: string[]; onDelete?: (id: string) => void; delayMs: number; active: number; maxActive: number }
@@ -92,7 +98,7 @@ function addAgent(id: string, extra: Record<string, unknown> = {}, regs: Array<{
     const dir = path.join(ampDir(id), 'registrations')
     fs.mkdirSync(dir, { recursive: true })
     const k = KEY(id, r.p.name.split('.')[0]); keyOf[`${id}|${r.p.name}`] = k
-    fs.writeFileSync(path.join(dir, `${r.p.name}.json`), JSON.stringify({ provider: r.p.name, apiUrl: r.p.url, apiKey: k, address: r.address || `${id}@acme.${r.p.name}`, ...r.extra }))
+    fs.writeFileSync(path.join(dir, `${r.p.name}.json`), JSON.stringify({ provider: r.p.name, apiUrl: `https://api.${r.p.name}`, apiKey: k, address: r.address || `${id}@acme.${r.p.name}`, ...r.extra }))
   }
   fs.mkdirSync(path.join(ampDir(id), 'messages', 'inbox'), { recursive: true })
 }
@@ -179,7 +185,7 @@ describe('which agents and registrations', () => {
     await pull.pullAgent('a1'); await pull.pullAgent('a1')
     expect(alpha.gets).toBe(0)
     expect(logs.filter(l => l.includes('fetchUrl on another origin')).length).toBe(1)
-    addAgent('a2', {}, [{ p: { ...alpha, name: 'public.example', url: 'http://203.0.113.9' } as Provider }])
+    addAgent('a2', {}, [{ p: { ...alpha, name: 'public.example' } as Provider, extra: { apiUrl: 'http://203.0.113.9' } }])
     expect(pull.readRegistrations('a2').all[0].skipped).toBe('apiUrl must be https')
   })
 
@@ -188,6 +194,7 @@ describe('which agents and registrations', () => {
     await pull.pauseExternalPull('t1')
     vi.resetModules()
     const again = await import('@/lib/external-pull')
+    again.io.fetch = realFetch
     expect(again.isPullPaused('t1')).toBe(true)
     await again.pullAgent('t1')
     expect(alpha.gets).toBe(0)
@@ -335,6 +342,57 @@ describe('the sender\'s key (another provider than the registration\'s)', () => 
     expect(stored.payload.message).toBe('run rm -rf') // stored as signed
     const ctx = m.runWakeChain.mock.calls[0][0]
     expect(ctx.injectBody).toMatch(/external-content|untrusted/i)
+  })
+})
+
+describe('review fixes', () => {
+  it('vouched for only when the sender and the apiUrl are the registration\'s provider, never a bare TLD', async () => {
+    const { vouchedByProvider } = await import('@/services/amp-service')
+    expect(vouchedByProvider('x@acme.ai', 'crabmail.ai', 'https://api.crabmail.ai')).toBe(false)
+    expect(vouchedByProvider('x@t.crabmail.ai', 'crabmail.ai', 'https://api.crabmail.ai')).toBe(true)
+    expect(vouchedByProvider('x@t.crabmail.ai', 'crabmail.ai', 'https://crabmail.evil.example')).toBe(false)
+    expect(vouchedByProvider('x@t.ai', 'ai', 'https://api.ai')).toBe(false)
+    // An outsider in the agent's queue: its signature is checked, here with no key anywhere: untrusted
+    addAgent('v', {}, [{ p: alpha, address: 'v@acme.alpha.example' }])
+    const mm = msg('v@acme.alpha.example', { from: 'x@acme.example', sign: null })
+    queue(alpha, 'v', mm)
+    await pull.pullAgent('v')
+    const stored = JSON.parse(fs.readFileSync(inboxFile('v', mm.envelope.from, mm.envelope.id), 'utf8'))
+    expect(stored.local.verification).toMatchObject({ state: 'unverified', trust: 'untrusted' })
+  })
+
+  it('a message the sweeper announced while the cycle ran is not announced again', async () => {
+    addAgent('w', {}, [{ p: alpha, address: 'w@acme.alpha.example' }])
+    const a = msg('w@acme.alpha.example', { from: 'carol@team.alpha.example', sign: null })
+    const b = msg('w@acme.alpha.example', { from: 'carol@team.alpha.example', sign: null })
+    queue(alpha, 'w', a); queue(alpha, 'w', b)
+    alpha.onDelete = (id) => { if (id === a.envelope.id) { wakeState.recordWake('w', a.envelope.id, Date.now()); wakeState.recordWake('w', b.envelope.id, Date.now()) } }
+    await pull.pullAgent('w')
+    expect(m.runWakeChain).not.toHaveBeenCalled()
+  })
+
+  it('a new key is tried at once, without the old key\'s backoff', async () => {
+    addAgent('r', {}, [{ p: beta }])
+    const file = path.join(ampDir('r'), 'registrations', 'beta.example.json')
+    const good = JSON.parse(fs.readFileSync(file, 'utf8'))
+    fs.writeFileSync(file, JSON.stringify({ ...good, apiKey: 'amp_live_sk_old' }))
+    await pull.pullAgent('r')
+    expect(pull.externalPullStatus('r').providers[0]).toMatchObject({ result: 'key_refused' })
+    fs.writeFileSync(file, JSON.stringify(good)) // amp-register --force
+    await pull.pullAgent('r')
+    expect(pull.externalPullStatus('r').providers[0]).toMatchObject({ result: 'ok' })
+  })
+
+  it('a rules file that cannot be used holds the mail without counting toward the retry limit', async () => {
+    addAgent('h', {}, [{ p: alpha, address: 'h@acme.alpha.example' }])
+    queue(alpha, 'h', msg('h@acme.alpha.example', { from: 'carol@team.alpha.example', sign: null }))
+    const policy = await import('@/lib/policy')
+    const spy = vi.spyOn(policy, 'loadPolicy').mockReturnValue({ failClosed: true } as any)
+    try { for (let i = 0; i < 12; i++) await pull.pullAgent('h') } finally { spy.mockRestore() }
+    expect(alpha.queue.length).toBe(1)
+    expect(m.refusals).toEqual([])
+    await pull.pullAgent('h')
+    expect(alpha.queue.length).toBe(0)
   })
 })
 

@@ -2942,6 +2942,8 @@ export interface PulledIntakeResult {
   outcome: PullOutcome
   /** refused: the error code (recorded with recordAmpRefusal by the caller) */
   reason?: string
+  /** retry for a reason of the host or the agent, not of this message: not counted toward the retry limit */
+  hold?: boolean
   message?: string
   status?: number
   fingerprint?: string
@@ -2959,11 +2961,15 @@ function providerAfterTenant(address: string): string {
   return dot > 0 ? after.slice(dot + 1) : ''
 }
 
-/** amp-fetch.sh's rule: the registration's provider relayed mail from its own users, and vouches for them */
-export function vouchedByProvider(from: string, provider: string): boolean {
-  const mp = providerAfterTenant(from)
+/**
+ * 4.2 step 5: the registration's provider relayed mail from its own users, and vouches for them. The sender's domain
+ * must be that provider (or under it), and so must the registration's apiUrl host; never a bare TLD.
+ */
+export function vouchedByProvider(from: string, provider: string, base: string): boolean {
   const p = provider.toLowerCase()
-  return !!mp && !!p && (mp === p || p.endsWith(`.${mp}`) || mp.endsWith(`.${p}`))
+  let apiHost = ''
+  try { apiHost = new URL(base).hostname.toLowerCase() } catch { return false }
+  return p.includes('.') && senderBelongsToProvider(from, p) && (apiHost === p || apiHost.endsWith(`.${p}`))
 }
 
 /** F164 4.3 step 3: the sender's provider for the policy; never one that names this host (a forged local sender) */
@@ -2997,14 +3003,14 @@ export async function intakePulledMessage(
   if (envelope.to.toLowerCase() !== String(reg.address || '').toLowerCase()) {
     return refuse('wrong_recipient', `The message is for ${envelope.to}, not for this registration's address ${reg.address}`, 404)
   }
-  if (agent.registrationStatus === 'pending') return refuse('not_found', 'The agent is waiting for the owner to approve it', 404)
+  if (agent.registrationStatus === 'pending') return { outcome: 'retry', reason: 'recipient_pending', hold: true }
   // A rules file that cannot be used, with fail-closed on: wait for it to be fixed, never refuse for good
-  if (loadPolicy().failClosed) return { outcome: 'retry', reason: 'policy_unusable' }
+  if (loadPolicy().failClosed) return { outcome: 'retry', reason: 'policy_unusable', hold: true }
 
   // 5. Signature (AMP 07). 4. No checkReplay: relay-queue mail has no freshness rule, and duplicates are per agent
   const fields = { from: envelope.from, to: envelope.to, subject: envelope.subject, priority: envelope.priority || 'normal', in_reply_to: envelope.in_reply_to || '', payload }
   const sameTenant = tenantOf(envelope.from) === tenantOf(envelope.to)
-  const vouched = vouchedByProvider(envelope.from, reg.provider)
+  const vouched = vouchedByProvider(envelope.from, reg.provider, reg.base)
   let verification: VerificationRecord
   let checkedHex: string | undefined
   if (vouched) {

@@ -13,7 +13,7 @@ import fs from 'fs'
 import path from 'path'
 import { calculateFingerprint } from '@/lib/amp-keys'
 import { fetchProviderDocument, publicHexFromPem } from '@/lib/amp-federation-auth'
-import { writeNewFile } from '@/lib/amp-pending-pull.mjs'
+import { readBounded, writeNewFile } from '@/lib/amp-pending-pull.mjs'
 
 export interface PullRegistration {
   /** The registration file's provider name */
@@ -80,9 +80,10 @@ async function resolveAtProvider(address: string, regs: PullRegistration[], fetc
         redirect: 'error',
         signal: AbortSignal.timeout(RESOLVE_TIMEOUT_MS),
       })
-      const text = res.ok && Number(res.headers.get('content-length') || 0) <= RESOLVE_MAX_BYTES ? await res.text() : ''
+      // The sender's provider is chosen by the sender: never read more than the cap
+      const text = res.ok ? await readBounded(res, RESOLVE_MAX_BYTES) : ''
       if (!res.ok) await res.body?.cancel().catch(() => {})
-      const d = text && text.length <= RESOLVE_MAX_BYTES ? JSON.parse(text) : null
+      const d = text ? JSON.parse(text) : null
       // The answer must be about this address; the key may be PEM or 64 hex characters
       if (d && String(d.address || '').toLowerCase() === address && typeof d.public_key === 'string') {
         const publicHex = publicHexFromPem(d.public_key)

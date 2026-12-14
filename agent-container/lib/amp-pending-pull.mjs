@@ -41,7 +41,8 @@ export function retryAfterMs(value, now = Date.now()) {
   return Number.isFinite(t) ? Math.max(0, t - now) : undefined
 }
 
-async function readBounded(res, maxBytes) {
+/** The body as text, never more than maxBytes read (a PullError past it) */
+export async function readBounded(res, maxBytes) {
   if (!Number.isFinite(maxBytes) || !res.body) return res.text()
   if (Number(res.headers.get('content-length')) > maxBytes) {
     await res.body.cancel().catch(() => {})

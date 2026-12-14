@@ -18,7 +18,6 @@
 
 import fs from 'fs'
 import path from 'path'
-import sharp from 'sharp'
 import { getAgent, getAgentBySession, updateAgent } from '@/lib/agent-registry'
 import { avatarDir } from '@/lib/avatar-loops'
 import { isSelf } from '@/lib/hosts-config'
@@ -68,6 +67,16 @@ export async function setAgentAvatar(idOrSession: string, bytes: Buffer): Promis
   if (bytes.length > MAX_AVATAR_BYTES) return payloadTooLarge('The picture is larger than 5 MB')
   const kind = sniffImage(bytes)
   if (!kind) return serviceError('invalid_format', 'Only PNG, JPEG, WebP and HEIC/HEIF pictures are accepted', 415)
+
+  // Loaded here, not at import: on a CPU without x86-64-v2 sharp's binary does not load, and a
+  // top-level import then failed the whole build (page data collection imports this module).
+  let sharp: typeof import('sharp').default
+  try {
+    sharp = (await import('sharp')).default
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error)
+    return serviceError('internal_error', 'This server cannot process pictures (the image library does not load on its CPU)', 503, { details: { cause: msg } })
+  }
 
   let full: Buffer
   try {

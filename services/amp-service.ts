@@ -1331,7 +1331,7 @@ async function routeMessageUnrecorded(
     // ── Envelope Construction ──────────────────────────────────────────
     const recipientParsed = parseAMPAddress(body.to)
     // A peer host's forward keeps the sender's id and send time (B034): an outbox retry arrives minutes later, and
-    // the id the sender was told must be the one stored. A repeated forward then overwrites the same inbox file.
+    // the id the sender was told must be the one stored. A repeated forward finds the inbox file there: kept as it is, not announced again.
     // Neither field is signed, so keeping them changes no verification.
     const forwardedId = isMeshForwarded && envelopeIdHeader && /^msg_[A-Za-z0-9_]{1,64}$/.test(envelopeIdHeader) ? envelopeIdHeader : null
     const sentAt = isMeshForwarded ? Date.parse((body as any)._forwarded?.forwarded_at) : NaN
@@ -2915,9 +2915,8 @@ async function intakeExternalMessage(input: {
       status: 'delivered',
       method: 'local',
       delivered_at: new Date().toISOString(),
-      verified: localResult.verified ?? false,
-      // Already in the inbox: kept as it was, not announced again (F169)
-      ...(localResult.existed ? { existed: true } : {}),
+      // Already in the inbox: kept as it was, not announced again (F169); no wake ran, so nothing to call verified
+      ...(localResult.existed ? { existed: true } : { verified: localResult.verified ?? false }),
     },
     status: 200
   }

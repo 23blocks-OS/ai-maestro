@@ -138,7 +138,8 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
     return { delivered: false, notified: false, error: 'Failed to write to AMP inbox' }
   }
   // Already there (the same message by another path, or a pull and a federation push of one message): the copy on
-  // disk keeps its read state, and nothing announces it a second time
+  // disk keeps its read state, and nothing announces it a second time (not even an assistant's webhook: the first
+  // delivery of this file made that call; the sweeper and the poll cover a file that was never announced)
   if (written.existed) return { delivered: true, notified: false, existed: true }
 
   // 1c. WebSocket fan-out. NOT a wake route and deliberately outside the chain:

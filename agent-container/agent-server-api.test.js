@@ -305,6 +305,23 @@ test('a file already in the inbox (amp-fetch wrote it first) is never replaced, 
   assert.deepEqual(fs.readdirSync(path.dirname(inboxFile('msg_own1'))).filter((f) => f.endsWith('.tmp')), [], 'no temp file left')
 })
 
+test('a message that cannot be written stays at the host; the others are written and acknowledged', { skip: process.getuid && process.getuid() === 0 }, async () => {
+  const blocked = 'dave@acme.aimaestro.local'
+  const dir = path.dirname(inboxFile('x', blocked))
+  fs.mkdirSync(dir, { recursive: true })
+  fs.chmodSync(dir, 0o500)
+  try {
+    host.queue = [pending('msg_ro1', blocked), pending('msg_ok9')]
+    const r = await server.pullMessages()
+    assert.deepEqual([r.written, r.retry, r.acknowledged], [1, 1, 1])
+    assert.deepEqual(host.acks, ['msg_ok9'])
+    assert.deepEqual(host.queue.map((m) => m.id), ['msg_ro1'])
+  } finally { fs.chmodSync(dir, 0o700) }
+  const again = await server.pullMessages()
+  assert.deepEqual([again.written, again.acknowledged], [1, 1])
+  assert.equal(host.queue.length, 0)
+})
+
 test('two pulls at once are one pull', async () => {
   host.queue = [pending('msg_join1')]
   host.pendingDelayMs = 50

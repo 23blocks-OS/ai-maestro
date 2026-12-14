@@ -61,6 +61,7 @@ async function readBounded(res, maxBytes) {
  * Pull up to `rounds` pages of `limit` messages from `<base>/messages/pending`. Resolves the counts per outcome
  * and `acknowledged`; rejects with a PullError on a network, HTTP or ack error. Whatever was taken in before the
  * error stays taken in and unacknowledged, and the next pull finds it again (the intake answers 'present').
+ * An `ack` that throws becomes PullError({ phase: 'ack', status }) when it carries a numeric `status`.
  */
 export async function pullPending({ base, apiKey, intake, ack, limit = 50, rounds = 4, maxBytes = Infinity, timeoutMs = 10_000, fetchImpl = fetch }) {
   const result = { written: 0, present: 0, refused: 0, retry: 0, acknowledged: 0 }
@@ -70,7 +71,8 @@ export async function pullPending({ base, apiKey, intake, ack, limit = 50, round
     try {
       res = await fetchImpl(`${base}/messages/pending?limit=${limit}`, { headers, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
     } catch (err) {
-      throw new PullError(`pending: ${err && err.name === 'TimeoutError' ? 'timed out' : 'network error'}`, { phase: 'pending' })
+      const code = err && err.cause && typeof err.cause.code === 'string' ? ` (${err.cause.code})` : ''
+      throw new PullError(`pending: ${err && err.name === 'TimeoutError' ? 'timed out' : 'network error'}${code}`, { phase: 'pending' })
     }
     if (!res.ok) {
       await res.body?.cancel().catch(() => {})
@@ -93,7 +95,12 @@ export async function pullPending({ base, apiKey, intake, ack, limit = 50, round
       if (outcome !== 'retry' && typeof id === 'string' && id && id.length <= 256) ids.push(id)
     }
     if (ids.length) {
-      await ack(ids)
+      try { await ack(ids) } catch (err) {
+        if (err instanceof PullError) throw err
+        // Only the status: an ack's own error text is not trusted to be free of a URL or header
+        const status = err && Number.isInteger(err.status) ? err.status : undefined
+        throw new PullError(`ack: ${status ? `HTTP ${status}` : 'failed'}`, { phase: 'ack', status })
+      }
       result.acknowledged += ids.length
     }
     if (!remaining || !ids.length) break
@@ -128,6 +135,8 @@ export async function writeNewFile(file, data, mode = 0o600) {
       // A file system without hard links: still create-only, though not atomic in content
       if (err.code !== 'EPERM' && err.code !== 'ENOTSUP' && err.code !== 'EOPNOTSUPP') throw err
       try { await fs.copyFile(tmp, file, FS.COPYFILE_EXCL) } catch (e) { if (e.code === 'EEXIST') return false; throw e }
+      const copy = await fs.open(file, 'r+')
+      try { await copy.sync() } finally { await copy.close() }
     }
   } finally {
     await fs.rm(tmp, { force: true })

@@ -147,3 +147,13 @@ describe('writeNewFile', () => {
     await expect(writeNewFile(path.join(os.tmpdir(), 'aim-none-' + Date.now(), 'x', 'm.json'), 'x')).rejects.toThrow()
   })
 })
+
+describe('ack errors', () => {
+  it('become PullError with phase ack and only the status', async () => {
+    const { fetchImpl } = provider([msg('a')])
+    const err = await pullPending({ base: 'https://p.example/v1', apiKey: KEY, fetchImpl, intake: async () => 'written', ack: async () => { throw Object.assign(new Error(`boom Bearer ${KEY}`), { status: 503 }) } }).catch((e) => e)
+    expect(err).toBeInstanceOf(PullError)
+    expect(err).toMatchObject({ phase: 'ack', status: 503, message: 'ack: HTTP 503' })
+    expect(err.message).not.toContain(KEY)
+  })
+})

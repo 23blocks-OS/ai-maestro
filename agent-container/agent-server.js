@@ -1046,6 +1046,8 @@ async function createAgentServer(cfg) {
   }
 
   const pulls = new Map()
+  let lastRetryCount = 0
+  let firstWriteError = null
   /**
    * One pull cycle, on the shared cycle (lib/amp-pending-pull.mjs). Resolves { written, notified, acknowledged,
    * skipped } or rejects on a network or HTTP error; whatever was written before the error stays written and
@@ -1069,9 +1071,14 @@ async function createAgentServer(cfg) {
         if (inboxHas(inbox, id)) return 'present'
         const stored = storedMessage(m, reg.provider)
         const dir = path.join(inbox, senderDir)
-        await fsp.mkdir(dir, { recursive: true })
+        try { await fsp.mkdir(dir, { recursive: true }) } catch (err) { if (!firstWriteError) firstWriteError = err.code || 'mkdir failed'; return 'retry' }
         // Create-only: a file amp-fetch wrote first is never replaced, and is not announced again
-        if (!(await pendingPull.writeNewFile(path.join(dir, `${id}.json`), JSON.stringify(stored, null, 2)))) return 'present'
+        let fresh
+        try { fresh = await pendingPull.writeNewFile(path.join(dir, `${id}.json`), JSON.stringify(stored, null, 2)) } catch (err) {
+          if (!firstWriteError) firstWriteError = err.code || 'write failed'
+          return 'retry'
+        }
+        if (!fresh) return 'present'
         result.written++
         await notifyOrDefer(id, stored, result)
         return 'written'
@@ -1081,10 +1088,15 @@ async function createAgentServer(cfg) {
           method: 'POST', headers: { Authorization: `Bearer ${reg.apiKey}`, Accept: 'application/json', 'Content-Type': 'application/json' },
           body: JSON.stringify({ ids }), redirect: 'error', signal: AbortSignal.timeout(10_000),
         })
-        if (!r.ok) throw new Error(`ack: HTTP ${r.status}`)
+        if (!r.ok) throw Object.assign(new Error(`ack: HTTP ${r.status}`), { status: r.status })
       }
       const r = await pendingPull.pullPending({ base: reg.base, apiKey: reg.apiKey, intake, ack, limit: PULL_LIMIT, rounds: PULL_ROUNDS })
       result.acknowledged = r.acknowledged
+      result.retry = r.retry
+      // A message that could not be written stays at the host; said once per count, not on every heartbeat
+      if (r.retry && r.retry !== lastRetryCount) console.error(`✗ AMP: ${r.retry} pending message(s) could not be written to the inbox${firstWriteError ? ` (${firstWriteError})` : ''}; they stay at the host for the next pull`)
+      lastRetryCount = r.retry
+      firstWriteError = null
       if (result.skipped) console.warn(`⚠ AMP: ${result.skipped} pending message(s) with an unsafe id or sender were acknowledged without being written`)
       return result
     })

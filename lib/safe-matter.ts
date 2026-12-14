@@ -29,3 +29,11 @@ export function safeMatter(content: string) {
 }
 
 export default safeMatter
+
+/**
+ * Parse a YAML document safely: gray-matter's own YAML engine, js-yaml's safeLoad (no !!js tags, no code).
+ * Throws on invalid YAML or an unknown tag.
+ */
+export function safeYaml(text: string): unknown {
+  return (matter as unknown as { engines: { yaml: { parse: (s: string) => unknown } } }).engines.yaml.parse(text)
+}

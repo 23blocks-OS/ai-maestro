@@ -175,6 +175,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F160** — [The chat of a remote agent reads its machine](./backlog/F160-remote-agent-chat.md) — `Todo`
 - **F161** — [A remote agent can be created with its own id (a restore keeps it)](./backlog/F161-remote-agent-given-id.md) — `In Progress`
 - **F167** — [The host checks signatures on a remote agent's inbox itself](./backlog/F167-host-verifies-remote-inbox-signatures.md) — `Pending`
+- **F168** — [Transfer carries the agent's estate (estate.yaml)](./backlog/F168-transfer-carries-estate.md) — `Done`
 
 ## Bugs
 

@@ -3,6 +3,31 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.132] - 2026-12-14
+
+### Added
+- **Transfer reads the agent's estate.yaml** (F168) — items marked `transfer: exclude` (such as `.venv`) stay out of the package and the 2 GB cap; `host` and `board` paths under the home folder travel with the agent, and items marked `secret: true` travel only in the sealed box of a move, with their file modes, into the agent's own `estate-secrets/` for it to put in place; `git`, `clone`, `sync` and `rebuild` items are listed in the transfer report as restored by the agent. Unsafe paths (outside home, `..`, symlinks, key folders) are refused and reported. After the move the agent gets a message to run its own `tools/bootstrap.sh` and `tools/estate.sh check`; the server never runs them.
+
+### Fixed
+- **Devices after a transfer** — a device that connects in to the hub (a phone) kept the old host's hub address after the agent moved; it now follows this host's hub.
+
+## [0.107.131] - 2026-12-13
+
+### Changed
+- **New skill: agentic-local-llm.** Agents can use a small local model through an OpenAI-style gateway for cheap, private jobs (`local-llm status | ask | vision | classify | extract | summarize`). Set `LOCAL_AI_GATEWAY_URL` once where the agent runs and store each agent's key with `aim-secret set LOCAL_AI_GATEWAY_KEY`. Plugin 1.19.65.
+- **Claim an API key without a secret being handed over (AMP spec 15).** `amp-register --key-delivery claim` and the new `amp-claim-key` get an agent its API key by proving its identity key, on providers that offer `claim-key:v1`. Plugin 1.19.67.
+- **Messages from agents on other machines are verified.** The amp scripts check a sender's signature with the key its own provider serves and pin it; a changed key shows as KEY CHANGED and is never trusted. `amp-fetch` polls every registration even when one provider is down, and shows the provider's own check on its own line. Plugin 1.19.66.
+
+### Fixed
+- **A remote agent's inbox shows the mail it fetched itself** — an agent that runs in its own machine and fetches mail
+  from an external AMP provider kept those messages only in its machine, so the dashboard inbox and the sidebar's
+  unread count never showed them. The host now also asks the agent server (`GET /api/inbox`, with the agent's bearer,
+  timeouts and response caps) and merges the two copies by message id, the machine's read state winning. Mark read,
+  archive and delete go to the machine. If it does not answer, the host's copy is shown with an `unreachable` marker.
+  The machine's messages are always shown as external content; its own trust and sender labels are not believed.
+  Agent servers need this release for the new `/api/inbox` routes (feature `inbox`); an older one shows the host's
+  copy only, as before.
+
 ## [0.107.130] - 2026-12-13
 
 ### Added

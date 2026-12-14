@@ -388,6 +388,23 @@ describe('a device that connects in, such as a phone', () => {
     await connection.stop()
   })
 
+  it('after a move, a saved phone points at this host\'s hub, not the old one (F168)', async () => {
+    const host = createDeviceHost({ agentsDir: dir, hubAddress: '127.0.0.1' } as any)
+    hosts.push(host)
+    g._deviceHost = host
+    const { data } = await svc.getAgentDeviceIdentity('a') as any
+    const phone = identity().key
+    // the state.json the old host wrote: its own hub
+    fs.writeFileSync(path.join(dir, 'a/devices/state.json'), JSON.stringify({ version: 1, activeDeviceKey: null, devices: [{ key: phone, name: 'phone', endpoint: { reverse: 'http://100.64.0.9:23112' } }] }))
+    await host.stop()
+    const moved = createDeviceHost({ agentsDir: dir, hubAddress: '127.0.0.1' } as any)
+    hosts.push(moved)
+    g._deviceHost = moved
+    await moved.restore([...agents.values()])
+    const devices = ((await svc.listAgentDevices('a')).data as any).devices
+    expect(devices.find((d: any) => d.key === phone).endpoint).toEqual({ reverse: data.hub })
+  })
+
   it('takes the endpoint as an object too, and refuses nonsense', async () => {
     const device = identity()
     const object = await svc.addAgentDevice('a', { key: device.key, endpoint: { reverse: 'http://127.0.0.1:23112' }, name: 'phone' })

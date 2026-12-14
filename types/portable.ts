@@ -4,6 +4,7 @@
  */
 
 import type { Agent, Repository, AMPExternalRegistration } from './agent'
+import type { EstateReport } from '@/lib/agent-estate'
 
 /**
  * Export manifest that describes the exported agent package
@@ -58,6 +59,7 @@ export interface AgentExportManifest {
     hostSchedules?: number     // host-schedules.json: its entries in the host-wide schedules.json
     transcriptsFrom?: string   // transcripts/ came from ~/.claude/projects/<encoding of this folder>
     workingFolder?: string     // workdir.tar holds this folder's files
+    estate?: EstateReport // F168: what estate.yaml asked; carried items are in estate/
   }
   // Git repositories the agent works with (for cloning on import)
   repositories?: PortableRepository[]
@@ -133,6 +135,7 @@ export interface AgentImportResult {
     devicesImported?: boolean    // Were its devices and their key imported?
     registrationsImported?: number // Number of provider registrations imported
     workingFolderImported?: boolean // workdir.tar was unpacked into the working folder (v1.3.0)
+    estateFilesImported?: number   // F168: files written from estate/ under the home folder
     transcriptsImported?: boolean   // Claude Code transcripts were copied (v1.3.0)
     schedulesImported?: number      // entries of host-schedules.json added to this host's schedules.json
   }

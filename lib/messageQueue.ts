@@ -351,7 +351,7 @@ export const cursorOf = (m: { timestamp: string; id: string }) => `${timeKey(m.t
  * route's default page; only 0 means all (on a large transcript "all" is the slow path); never more than max.
  */
 export function pageLimit(raw: unknown, def: number, max = Infinity): number {
-  if (raw === undefined || raw === null || String(raw).trim() === '') return def
+  if ((typeof raw !== 'number' && typeof raw !== 'string') || String(raw).trim() === '') return def // false or [0] is not 0
   const n = Number(raw)
   if (n === 0) return 0
   return Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), max) : def

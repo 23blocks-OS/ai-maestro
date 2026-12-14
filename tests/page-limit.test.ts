@@ -39,7 +39,7 @@ afterAll(() => { vi.restoreAllMocks(); fs.rmSync(dir, { recursive: true, force: 
 
 describe('pageLimit', () => {
   it('nonsense or negative is the default, only 0 is all, the max caps', () => {
-    for (const raw of [undefined, null, '', '  ', 'abc', '0abc', '-3', -3, '0.5', 'Infinity', NaN, {}]) expect(pageLimit(raw, 25, 200), String(raw)).toBe(25)
+    for (const raw of [undefined, null, '', '  ', 'abc', '0abc', '-3', -3, '0.5', 'Infinity', NaN, {}, false, true, [0]]) expect(pageLimit(raw, 25, 200), String(raw)).toBe(25)
     for (const raw of ['0', 0, '0.0']) expect(pageLimit(raw, 25, 200)).toBe(0)
     expect(pageLimit('7', 25, 200)).toBe(7)
     expect(pageLimit(7.9, 25, 200)).toBe(7)
@@ -76,6 +76,7 @@ describe('the routes', () => {
     expect(await n(null)).toBe(100)
     expect(await n('abc')).toBe(100)
     expect(await n('0abc')).toBe(100)
+    expect(await n('-1')).toBe(100)
     expect(await n('0')).toBe(N)
     expect(await n('99999')).toBe(1000)
   })

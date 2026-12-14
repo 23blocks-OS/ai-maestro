@@ -26,6 +26,29 @@ describe('fleetChecks', () => {
     expect(out.d.map(c => [c.name, c.status])).toEqual([['fleet:reachable', 'fail']])
   })
 
+  it('F169: an agent with an outside registration on two hosts warns on both, naming the other host', () => {
+    const pulls = (...agents: Array<[string, string]>) => ({ name: 'external-pull', status: 'pass', category: 'agents', message: '', details: { agents: agents.map(([id, name]) => ({ id, name })) } })
+    const out = fleetChecks([
+      { hostId: 'a', report: report('1.0.0', { checks: [pulls(['id-1', 'support'], ['id-2', 'sales'])] }) },
+      { hostId: 'b', report: report('1.0.0', { checks: [pulls(['id-1', 'support'])] }) },
+      { hostId: 'c', report: report('1.0.0', { checks: [pulls(['id-3', 'ops'])] }) },
+      { hostId: 'd', report: report('1.0.0') }, // an older host lists nothing
+      { hostId: 'e', error: 'timeout' },
+    ])
+    expect(out.a.map(c => [c.name, c.status, c.category])).toEqual([['fleet:external-pull', 'warn', 'agents']])
+    expect(out.a[0].items).toEqual([expect.objectContaining({ agentId: 'id-1', agentName: 'support', message: 'support has an outside AMP registration on b too' })])
+    expect(out.b[0].items?.[0].message).toBe('support has an outside AMP registration on a too')
+    expect(out.c).toEqual([])
+    expect(out.d).toEqual([])
+  })
+
+  it('F169: a malformed list is ignored', () => {
+    const bad = { name: 'external-pull', status: 'pass', message: '', details: { agents: 'x' } }
+    const odd = { name: 'external-pull', status: 'pass', message: '', details: { agents: [null, { id: 3 }] } }
+    const out = fleetChecks([{ hostId: 'a', report: report('1.0.0', { checks: [bad] }) }, { hostId: 'b', report: report('1.0.0', { checks: [odd] }) }])
+    expect(out).toEqual({ a: [], b: [] })
+  })
+
   it('ignores a version it cannot read', () => {
     const out = fleetChecks([{ hostId: 'a', report: report('unknown') }, { hostId: 'b', report: report('0.106.63') }])
     expect(out.a).toEqual([])

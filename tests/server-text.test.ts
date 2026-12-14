@@ -13,7 +13,7 @@ vi.mock('@/lib/i18n/languages', async (original) => {
 
 import { serverText, SERVER_TEXTS } from '@/lib/server-text'
 import { fleetChecks } from '@/lib/doctor-fleet'
-import { checkAppVersion, checkCrossOrigin, checkPolicyRules, checkModules, checkAgentFolders, checkLegacyBootEntry, checkAddressRules } from '@/services/doctor-checks'
+import { checkExternalPull, checkAppVersion, checkCrossOrigin, checkPolicyRules, checkModules, checkAgentFolders, checkLegacyBootEntry, checkAddressRules } from '@/services/doctor-checks'
 import { agentNotFound, operationFailed } from '@/services/service-errors'
 import type { Agent } from '@/types/agent'
 
@@ -50,6 +50,8 @@ describe('serverText', () => {
     const gone = { id: 'a', name: 'bob', workingDirectory: '/no/such/folder' } as unknown as Agent
     const checks = [
       ...fleetChecks([{ hostId: 'a', report: { schema: 2, version: '1.0.0', checks: [] } as never }, { hostId: 'b', report: { schema: 2, version: '1.0.1', checks: [] } as never }, { hostId: 'c', error: 'x' }]).a,
+      ...fleetChecks(['a', 'b'].map(hostId => ({ hostId, report: { schema: 2, version: '1.0.1', checks: [checkExternalPull([{ id: 'x', name: 'bob' } as Agent], () => true)] } as never }))).a,
+      checkExternalPull([], () => true),
       checkAppVersion('1.0.0', '1.0.1'), checkAgentFolders([gone]), checkAgentFolders([]), checkModules(null), checkModules([]),
       checkModules([{ name: 'm', version: '1', loaded: false, error: 'bad' }]),
       checkCrossOrigin({ mode: 'audit', total: 2, entries: [{ reason: 'r', path: '/p', method: 'GET', origin: null, host: 'h', count: 2, last: 0 }] }),

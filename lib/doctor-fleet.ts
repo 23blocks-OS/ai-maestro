@@ -45,6 +45,30 @@ export function fleetChecks(hosts: HostReport[]): Record<string, DiagnosticCheck
     }
     out[h.hostId] = checks
   }
+  // F169 section 7: an agent with an outside registration on two hosts (a restored backup, a cloned disk) has its
+  // mail split between them, because each host acks what it pulls
+  const owners = new Map<string, { name: string; hosts: string[] }>()
+  for (const h of hosts) {
+    const listed = h.report?.checks?.find(c => c.name === 'external-pull')?.details?.agents
+    if (!Array.isArray(listed)) continue
+    for (const a of listed as Array<{ id?: unknown; name?: unknown }>) {
+      if (typeof a?.id !== 'string') continue
+      const o = owners.get(a.id) || { name: typeof a.name === 'string' ? a.name : a.id, hosts: [] }
+      if (!o.hosts.includes(h.hostId)) o.hosts.push(h.hostId)
+      owners.set(a.id, o)
+    }
+  }
+  for (const h of hosts) {
+    const items = [...owners].filter(([, o]) => o.hosts.length > 1 && o.hosts.includes(h.hostId)).map(([id, o]) => ({
+      key: `external-pull:${id}`, status: 'warn' as const, agentId: id, agentName: o.name,
+      message: `${o.name} has an outside AMP registration on ${o.hosts.filter(x => x !== h.hostId).join(', ')} too`,
+    }))
+    if (items.length) out[h.hostId].push({
+      name: 'fleet:external-pull', status: 'warn', category: 'agents', items,
+      message: `${items.length} agent(s) pull outside mail on another host too`,
+      hint: 'Each host acks the outside mail it pulls, so the agent gets part of its mail on each. Keep the agent on one host and delete it on the other.',
+    })
+  }
   return out
 }
 

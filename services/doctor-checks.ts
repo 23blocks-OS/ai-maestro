@@ -11,7 +11,8 @@ import { execFile } from 'child_process'
 import { promisify } from 'util'
 import type { Agent } from '@/types/agent'
 import { parseSessionName, ORPHAN_TASK_DESCRIPTION } from '@/types/agent'
-import { isSelf } from '@/lib/hosts-config'
+import { isSelf, isLocalAgent } from '@/lib/hosts-config'
+import { isRemoteAgent } from '@/lib/remote-agent-client'
 import { folderOwner } from '@/lib/agent-registry'
 import { loadTeams } from '@/lib/team-registry'
 import { listSchedulesByAgent } from '@/lib/schedule-registry'
@@ -682,6 +683,19 @@ export function checkPolicyApprovals(h: { file: string; pending: number; overdue
 // ---------------------------------------------------------------------------
 // modules (F134): every AI Maestro Module on this host loaded, or why not
 // ---------------------------------------------------------------------------
+
+/**
+ * F169 section 7: the agents with an outside AMP registration on this host, so the host pulls their mail. The list
+ * is in details; the fleet view (lib/doctor-fleet.ts) warns when two hosts list one agent, as each acks what it pulls.
+ */
+export function checkExternalPull(agents: Agent[], hasOutsideRegistration: (agentId: string) => boolean): DiagnosticCheck {
+  const mine = agents.filter(a => !a.deletedAt && isLocalAgent(a) && !isRemoteAgent(a) && hasOutsideRegistration(a.id))
+  return {
+    name: 'external-pull', category: 'agents', status: 'pass',
+    message: `${mine.length} agent(s) have an outside AMP registration on this host`,
+    details: { agents: mine.map(a => ({ id: a.id, name: a.name })) },
+  }
+}
 
 export function checkModules(modules: Array<{ name: string; version: string | null; loaded: boolean; error: string | null }> | null): DiagnosticCheck {
   const items: DiagnosticItem[] = []

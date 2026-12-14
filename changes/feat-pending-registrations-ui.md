@@ -1,0 +1,1 @@
+- Settings > Registrations: the owner sees the agents and gateways waiting for approval (name, address, kind, short key fingerprint), approves or rejects each one (reject asks inline first), and turns "require my approval" on or off. Uses the existing /api/registrations routes.

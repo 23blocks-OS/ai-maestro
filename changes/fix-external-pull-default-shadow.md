@@ -1,1 +1,0 @@
-- F169 host pull starts in shadow mode: with `AIM_EXTERNAL_PULL` unset a host only logs which agents it would pull, as decided in the spec (12.1). Set `AIM_EXTERNAL_PULL=on` to fetch; a later release makes `on` the default after the shadow run.

@@ -294,6 +294,26 @@ test('a failed pull writes and acknowledges nothing', async () => {
   assert.equal(host.queue.length, 1)
 })
 
+test('a file already in the inbox (amp-fetch wrote it first) is never replaced, and is acknowledged', async () => {
+  fs.mkdirSync(path.dirname(inboxFile('msg_own1')), { recursive: true })
+  fs.writeFileSync(inboxFile('msg_own1'), '{"mine":true}')
+  host.queue = [pending('msg_own1')]
+  const r = await server.pullMessages()
+  assert.deepEqual([r.written, r.notified, r.acknowledged], [0, 0, 1])
+  assert.equal(fs.readFileSync(inboxFile('msg_own1'), 'utf8'), '{"mine":true}')
+  assert.equal(host.queue.length, 0)
+  assert.deepEqual(fs.readdirSync(path.dirname(inboxFile('msg_own1'))).filter((f) => f.endsWith('.tmp')), [], 'no temp file left')
+})
+
+test('two pulls at once are one pull', async () => {
+  host.queue = [pending('msg_join1')]
+  host.pendingDelayMs = 50
+  const [a, b] = await Promise.all([server.pullMessages(), server.pullMessages()])
+  assert.equal(a, b)
+  assert.equal(host.pendingGets, 1)
+  assert.equal(a.written, 1)
+})
+
 test('an unsafe id is not written, but it is acknowledged so it cannot stall the queue', async () => {
   host.queue = [pending('../x'), pending('a.b'), pending('ok_d1')]
   const r = await server.pullMessages()

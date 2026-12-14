@@ -3178,6 +3178,7 @@
   "Try new features": "Pruebe funciones nuevas",
   "Turn it on in Settings → Experiments to see your hosts and organizations as islands, with their agents on them.": "Actívela en Configuración → Experimentos para ver sus computadoras y organizaciones como islas, con sus agentes en ellas.",
   "Turned off on this host (AIM_EXTERNAL_PULL=off).": "Desactivado en este host (AIM_EXTERNAL_PULL=off).",
+  "Trial mode on this host: nothing is fetched yet (AIM_EXTERNAL_PULL=shadow).": "Modo de prueba en este host: todavía no se trae nada (AIM_EXTERNAL_PULL=shadow).",
   "Turns conversations into memories. This is the part of memory that costs money: it calls the classifier (your key) and the summarizer (your Claude subscription). Indexing, search and recall are local and keep working while paused.": "Convierte las conversaciones en memorias. Es la parte de la memoria que tiene costo: usa el clasificador (su clave) y el resumidor (su suscripción de Claude). La indexación, la búsqueda y el recuerdo son locales y siguen funcionando durante la pausa.",
   "Tutorials": "Tutoriales",
   "Type": "Tipo",

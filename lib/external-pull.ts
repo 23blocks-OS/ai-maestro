@@ -12,7 +12,7 @@
  * Host-wide like the inbox sweeper (lib/inbox-sweeper.ts), not in the subconscious: AgentRegistry keeps at most 10
  * agents in memory. State lives on globalThis, because server.mjs and Next load their own copy of this module.
  *
- *   AIM_EXTERNAL_PULL=on|shadow|off (default on); `shadow` makes no provider call and logs what it would pull.
+ *   AIM_EXTERNAL_PULL=on|shadow|off (default shadow until the shadow run, decision 12.1); `shadow` makes no provider call and logs what it would pull.
  *   preferences.externalPull === false switches one agent off. A transfer pauses an agent (written to disk).
  *
  * The key is sent only to its registration's apiUrl origin, never logged, never in a status or an error.
@@ -48,8 +48,8 @@ const PROVIDER_BACKOFF = { first: 60_000, max: 30 * 60_000 }
 const REGISTRATION_BACKOFF = { first: 5 * 60_000, max: 6 * 60 * 60_000 }
 
 export function externalPullMode(): PullMode {
-  const v = (process.env.AIM_EXTERNAL_PULL || 'on').toLowerCase()
-  return v === 'off' || v === 'shadow' ? v : 'on'
+  const v = (process.env.AIM_EXTERNAL_PULL || 'shadow').toLowerCase()
+  return v === 'off' || v === 'on' ? v : 'shadow'
 }
 
 export interface ProviderStatus {

@@ -55,6 +55,7 @@ export default function ExternalPullSection({ agent, onToggle }: { agent: Agent;
       {status && status.providers.length > 0 && (
         <ul className="mt-1 ml-6 space-y-0.5 text-gray-500">
           {status.mode === 'off' && <li>{t('Turned off on this host (AIM_EXTERNAL_PULL=off).')}</li>}
+          {status.mode === 'shadow' && <li>{t('Trial mode on this host: nothing is fetched yet (AIM_EXTERNAL_PULL=shadow).')}</li>}
           {status.paused && <li>{t('Paused while the agent is transferred.')}</li>}
           {status.providers.map(p => (
             <li key={p.provider}>

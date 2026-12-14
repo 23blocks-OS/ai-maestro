@@ -264,7 +264,7 @@ Once the host pulls, operators may tell agents that they need not run `amp-fetch
   profile next to "wake on message", with a line per registered provider: address, last pull, last result
   (`ok`, `backing off until …`, `key refused: re-register`). The status comes from a small
   `GET /api/agents/:id/amp/fetch`, never with the key. Text through `t()`, with Spanish in `lib/i18n/es.json`.
-- **Per host:** `AIM_EXTERNAL_PULL=on|shadow|off` (default `on`), like `AIM_INBOX_SWEEP`. `shadow` makes no
+- **Per host:** `AIM_EXTERNAL_PULL=on|shadow|off` (default `shadow` until the shadow run passes, then a release makes it `on`, 12.1), like `AIM_INBOX_SWEEP`. `shadow` makes no
   provider call: it logs which agents and providers it would pull. Recommended rollout: one host in `shadow` for a
   day, then `on`, then the fleet.
 

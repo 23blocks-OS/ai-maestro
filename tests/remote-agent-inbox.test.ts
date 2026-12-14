@@ -40,6 +40,12 @@ vi.mock('@/lib/messageQueue', async (orig) => {
     resolveAgentIdentifier: (s: string) => (agents[s] ? { agentId: s, alias: agents[s].name } : null),
     listInboxMessages: async (id: string, f: { status?: string; limit?: number; cursor?: string } = {}) =>
       (hostInbox[id] || []).filter(m => (!f.status || m.status === f.status) && real.afterCursor(m, f.cursor)).slice(0, f.limit || undefined),
+    pageInboxMessages: async (id: string, f: { status?: string; limit?: number; cursor?: string } = {}) => {
+      const rest = (hostInbox[id] || []).filter(m => (!f.status || m.status === f.status) && real.afterCursor(m, f.cursor))
+      const messages = rest.slice(0, f.limit || undefined)
+      const hasMore = rest.length > messages.length
+      return { messages, total: rest.length, nextCursor: hasMore ? real.cursorOf(messages[messages.length - 1]) : null, hasMore }
+    },
     getUnreadCount: async (id: string) => (hostInbox[id] || []).filter(m => m.status === 'unread').length,
     getUnreadCountsOnHost: async () => {
       const out: Record<string, number> = {}
@@ -113,6 +119,21 @@ describe('remote agent inbox', () => {
     const first: any = (await getMessages({ agent: REMOTE_ID, limit: '2' })).data
     expect(first).toMatchObject({ hasMore: true })
     expect(first.messages.map((m: MessageSummary) => m.id)).toEqual(['m06', 'm05'])
+  })
+
+  it('a host file gone since indexing does not let an older machine message move the cursor past host messages', async () => {
+    const { cursorOf } = await import('@/lib/messageQueue')
+    fake.client.inbox.mockResolvedValue({ messages: [stored('m02', 'read', '2026-12-02T00:00:00Z')], statuses: {} })
+    // host page of 2 (h05, h04), h04 gone before it was read; h03 is on the host's next page
+    const boundary = cursorOf(summary('h04', 'read', '2026-12-04T00:00:00Z'))
+    const r = await inboxLib.mergedInbox(agents[REMOTE_ID] as any, [summary('h05', 'read', '2026-12-05T00:00:00Z')], { limit: 2 }, fake.client as any, boundary)
+    expect(r.messages.map(m => m.id)).toEqual(['h05'])
+    expect(r).toMatchObject({ hasMore: true, nextCursor: cursorOf(r.messages[0]) })
+    // every host file of the page gone: the paging goes on from the host's index
+    const empty = await inboxLib.mergedInbox(agents[REMOTE_ID] as any, [], { limit: 2 }, fake.client as any, boundary)
+    expect(empty).toMatchObject({ messages: [], hasMore: true, nextCursor: boundary })
+    fake.client.inbox.mockRejectedValue(new RemoteAgentError('down', 'timeout'))
+    expect(await inboxLib.mergedInbox(agents[REMOTE_ID] as any, [], { limit: 2 }, fake.client as any, boundary)).toMatchObject({ unreachable: true, hasMore: true, nextCursor: boundary })
   })
 
   it('machine content is wrapped as external and its own labels are not believed', () => {

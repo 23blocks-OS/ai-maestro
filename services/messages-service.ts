@@ -22,7 +22,8 @@
 import {
   listInboxMessages,
   listSentMessages,
-  cursorOf,
+  pageInboxMessages,
+  pageSentMessages,
   getSentCount,
   getMessage,
   markMessageAsRead,
@@ -34,7 +35,7 @@ import {
   getUnreadCountsOnHost,
   resolveAgentIdentifier,
 } from '@/lib/messageQueue'
-import type { MessageSummary } from '@/lib/messageQueue'
+import type { MessageSummary, MessagePage } from '@/lib/messageQueue'
 import { sendFromUI } from '@/lib/message-send'
 import { forwardFromUI } from '@/lib/message-send'
 import { PolicyDeniedError, policyDeniedResult } from '@/lib/policy'
@@ -204,12 +205,10 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
     ? 25
     : parseInt(params.limit, 10) || 0
   const cursor = params.cursor || null
-  // One more than the page shows, so the page knows whether more follow
-  const paged = async (list: (limit: number) => Promise<MessageSummary[]>) => {
-    const got = await list(limit > 0 ? limit + 1 : 0)
-    const hasMore = limit > 0 && got.length > limit
-    const messages = hasMore ? got.slice(0, limit) : got
-    return { messages, hasMore, nextCursor: hasMore ? cursorOf(messages[messages.length - 1]) : null }
+  // hasMore and nextCursor come from the index, so a file gone between indexing and reading does not end the paging
+  const paged = async (page: Promise<MessagePage>) => {
+    const { messages, hasMore, nextCursor } = await page
+    return { messages, hasMore, nextCursor }
   }
 
   // List sent messages
@@ -217,7 +216,7 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
     const priority = params.priority as 'low' | 'normal' | 'high' | 'urgent' | undefined
     const to = params.to || undefined
 
-    const page = await paged(n => listSentMessages(agentIdentifier, { priority, to, limit: n, cursor }))
+    const page = await paged(pageSentMessages(agentIdentifier, { priority, to, limit, cursor }))
     return { data: { ...page, limit }, status: 200 }
   }
 
@@ -226,10 +225,10 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
   const priority = params.priority as 'low' | 'normal' | 'high' | 'urgent' | undefined
   const from = params.from || undefined
 
-  const page = await paged(n => listInboxMessages(agentIdentifier, { status, priority, from, limit: n, cursor }))
+  const page = await paged(pageInboxMessages(agentIdentifier, { status, priority, from, limit, cursor }))
   if (remote) {
     // The agent server's inbox has no cursor: the merged list is paged here, and its total is not known
-    const merged = await mergedInbox(remote, page.messages, { status, priority, from, limit, cursor }, undefined, page.hasMore)
+    const merged = await mergedInbox(remote, page.messages, { status, priority, from, limit, cursor }, undefined, page.nextCursor)
     return { data: { messages: merged.messages, limit, nextCursor: merged.nextCursor, hasMore: merged.hasMore, ...(merged.unreachable ? { unreachable: [remote.id] } : {}) }, status: 200 }
   }
   return { data: { ...page, limit }, status: 200 }

@@ -503,11 +503,11 @@ describe('failure and load', () => {
     expect(pull.schedulePullSoon('sh')).toBe(false)
   })
 
-  it('unset means shadow (decision 12.1: on only after a shadow run)', async () => {
+  it('unset means on', async () => {
     delete process.env.AIM_EXTERNAL_PULL
     addAgent('df', {}, [{ p: alpha }])
     await pull.pullAgent('df')
-    expect(alpha.gets).toBe(0)
+    expect(alpha.gets).toBe(1)
   })
 
   it('no API key in any log line, error, refusal or status answer', async () => {

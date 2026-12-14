@@ -9,8 +9,8 @@ import path from 'path'
 
 export interface AmpRefusal {
   at: string
-  /** route (local and mesh delivery) or federation (from another provider) */
-  endpoint: 'route' | 'federation'
+  /** route (local and mesh delivery), federation (from another provider) or pull (fetched by this host, F169) */
+  endpoint: 'route' | 'federation' | 'pull'
   status: number
   /** The error code returned: invalid_signature, key_revoked, unauthorized, provider_mismatch, ... */
   reason: string

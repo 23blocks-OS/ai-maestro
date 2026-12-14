@@ -26,6 +26,7 @@ import SkillsSection from './SkillsSection'
 import { AgentSkillEditor } from './marketplace'
 import AvatarPicker from './AvatarPicker'
 import EmailAddressesSection from './EmailAddressesSection'
+import ExternalPullSection from './ExternalPullSection'
 import { ManagerSection } from './ReportsTo'
 import { useReportsTo } from '@/hooks/useReportsTo'
 import { useExperiment } from '@/hooks/useExperiment'
@@ -713,6 +714,8 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                         <span className="block text-gray-500">{t('When a message or a board instruction arrives while the agent is hibernated, AI Maestro starts it and hands it over. It starts a new conversation and uses memory until you hibernate it again.')}</span>
                       </span>
                     </label>
+
+                    <ExternalPullSection agent={agent} onToggle={(on) => updateField('preferences', { ...agent.preferences, externalPull: on })} />
 
                     <label className="flex items-start gap-2 text-xs text-gray-300" data-testid="hibernate-when-idle">
                       <span className="flex-1">

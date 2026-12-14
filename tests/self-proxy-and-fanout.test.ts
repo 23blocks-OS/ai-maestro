@@ -14,6 +14,8 @@ vi.mock('@/lib/agent-registry', () => ({ getAgent }))
 vi.mock('@/lib/hosts-config', () => ({
   // Like the real one: the current hostname, or a URL whose host is one of our IPs
   isSelf: (id: string) => id === 'new-name' || id === SELF_URL,
+  // Like the real one (lib/hosts-config.ts), on the isSelf above
+  isLocalAgent: (a?: { hostId?: string; hostUrl?: string }) => !a?.hostId || a.hostId === 'new-name' || a.hostUrl === SELF_URL,
   findHostByAnyIdentifier: (u: string) => (u.startsWith('http://100.64.0.2') ? { id: 'mac-mini', url: 'http://100.64.0.2:23000' } : undefined),
 }))
 

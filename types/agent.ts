@@ -558,6 +558,7 @@ export interface AgentPreferences {
   notificationLevel?: 'all' | 'urgent' | 'none'
   hibernateAfterIdleHours?: number | null  // F073: hibernate when idle this many hours (1-168); unset or 0 = never
   wakeOnMessage?: boolean       // F073: start the agent when a message or a board instruction finds it asleep (hibernated, no session)
+  externalPull?: boolean        // F169: the host pulls the agent's outside AMP registrations (on unless false)
 }
 
 export interface AgentDocumentation {

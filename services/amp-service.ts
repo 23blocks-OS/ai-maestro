@@ -36,7 +36,7 @@ import { enqueue as enqueueOutbox, type OutboxItem } from '@/lib/mesh-outbox'
 import { recordAmpRefusal } from '@/lib/amp-refusals'
 import { hostAuthHeaders } from '@/lib/access-token.mjs'
 import { agentParty, askNotPossible, checkPolicy, holdForApproval, resolveParty } from '@/lib/policy-check'
-import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
+import { loadPolicy, policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import crypto from 'crypto'
 import {
   MAX_ATTACHMENT_SIZE,
@@ -59,6 +59,7 @@ import { checkReplay } from '@/lib/amp-replay'
 import { verifyProviderRequest, senderBelongsToProvider, publicHexFromPem } from '@/lib/amp-federation-auth'
 import type { FetchProviderDocument } from '@/lib/amp-federation-auth'
 import { buildVerification, checkSignature, tenantOf } from '@/lib/amp-trust'
+import { pinSender, senderKey, type PullRegistration } from '@/lib/amp-sender-key'
 import type { SignatureCheck, VerificationRecord } from '@/lib/amp-trust'
 import { canonicalStringify } from '@/lib/amp-canonical-json'
 import { queueMessage, getPendingMessages, acknowledgeMessage, acknowledgeMessages, cleanupAllExpiredMessages, queueFullRefusal, type QueueTrust } from '@/lib/amp-relay'
@@ -2849,6 +2850,11 @@ async function intakeExternalMessage(input: {
   /** A provider notice (AMP 07), checked with the provider's own key */
   notice: boolean
   internalOnly?: boolean
+  /** The sender as a policy party, when the caller derived it (the pull, F164 4.3 step 3); else from providerName */
+  fromParty?: PolicyParty
+  /** For deliver(): the pull writes without a wake, and stores how the message came in */
+  wake?: boolean
+  stored?: { deliveryMethod: 'fetch'; fetchedFrom: string; providerSecurity?: Record<string, unknown> }
 }): Promise<ServiceResult<any>> {
   const { envelope, payload, agent: localAgent, providerName, verification, senderPublicKeyHex, notice, internalOnly } = input
   const recipientName = envelope.to.split('@')[0]
@@ -2859,7 +2865,7 @@ async function intakeExternalMessage(input: {
   else if (!findAgentByAddress(loadAgents() as any[], envelope.from, getOrganization() || undefined)) verification.sender_kind = 'unknown_outside'
 
   // F042: an outside sender, named by its address and its provider
-  const refused = policyRefusal(resolveParty(envelope.from, providerName || undefined), agentParty(localAgent), envelope.from)
+  const refused = policyRefusal(input.fromParty || resolveParty(envelope.from, providerName || undefined), agentParty(localAgent), envelope.from)
   if (refused) return refused
 
   // AMP 14.9.2: this provider lists no internal_providers, so nothing from another provider is internal
@@ -2891,6 +2897,8 @@ async function intakeExternalMessage(input: {
     subject: envelope.subject,
     priority: envelope.priority,
     messageType: payload.type,
+    ...(input.wake === false ? { wake: false } : {}),
+    ...(input.stored ? { stored: input.stored } : {}),
   })
 
   // A failed inbox write is not a delivery. Reporting 200 'delivered' here is
@@ -2917,7 +2925,136 @@ async function intakeExternalMessage(input: {
       delivered_at: new Date().toISOString(),
       // Already in the inbox: kept as it was, not announced again (F169); no wake ran, so nothing to call verified
       ...(localResult.existed ? { existed: true } : { verified: localResult.verified ?? false }),
+      // A pull cycle wakes once at its end with this text (content security applied)
+      ...(localResult.injectBody !== undefined ? { injectBody: localResult.injectBody } : {}),
     },
     status: 200
   }
+}
+
+// ---------------------------------------------------------------------------
+// F169: a message this host pulled from an outside provider for one of its agents
+// ---------------------------------------------------------------------------
+
+export type PullOutcome = 'written' | 'present' | 'refused' | 'retry'
+
+export interface PulledIntakeResult {
+  outcome: PullOutcome
+  /** refused: the error code (recorded with recordAmpRefusal by the caller) */
+  reason?: string
+  /** retry for a reason of the host or the agent, not of this message: not counted toward the retry limit */
+  hold?: boolean
+  message?: string
+  status?: number
+  fingerprint?: string
+  /** written: what the cycle's one wake needs */
+  injectBody?: string
+}
+
+/**
+ * The provider part of an address after its tenant label, as amp-fetch.sh splits it (bob@contractor.provider.example
+ * -> provider.example); '' when there is none.
+ */
+function providerAfterTenant(address: string): string {
+  const after = (address.split('@')[1] || '').toLowerCase()
+  const dot = after.indexOf('.')
+  return dot > 0 ? after.slice(dot + 1) : ''
+}
+
+/**
+ * 4.2 step 5: the registration's provider relayed mail from its own users, and vouches for them. The sender's domain
+ * must be that provider (or under it), and so must the registration's apiUrl host; never a bare TLD.
+ */
+export function vouchedByProvider(from: string, provider: string, base: string): boolean {
+  const p = provider.toLowerCase()
+  let apiHost = ''
+  try { apiHost = new URL(base).hostname.toLowerCase() } catch { return false }
+  return p.includes('.') && senderBelongsToProvider(from, p) && (apiHost === p || apiHost.endsWith(`.${p}`))
+}
+
+/** F164 4.3 step 3: the sender's provider for the policy; never one that names this host (a forged local sender) */
+function pulledSenderParty(from: string, provider: string): PolicyParty {
+  const derived = senderBelongsToProvider(from, provider) ? provider.toLowerCase() : providerAfterTenant(from)
+  if (derived && !isSelf(derived) && !/(^|\.)aimaestro\.local$/.test(derived)) return resolveParty(from, derived)
+  return { kind: 'agent', name: from.split('@')[0] }
+}
+
+/**
+ * docs/design/full-host-external-pull.md 4.2: one pending entry from the agent's registration `reg`. The recipient is
+ * always `agent` (never resolved from `to`), `to` must be that registration's address, no replay ledger, the sender's
+ * key from the agent's pins or the sender's provider, and then the federation intake with no wake. The caller has
+ * already answered `present` for an id in the inbox or the ledger, and keeps refused messages in refused/.
+ */
+export async function intakePulledMessage(
+  agent: Agent,
+  reg: PullRegistration,
+  entry: unknown,
+  opts: { ampDir: string; regs: PullRegistration[]; fetchImpl?: typeof fetch }
+): Promise<PulledIntakeResult> {
+  const refuse = (reason: string, message: string, status = 403, fingerprint?: string): PulledIntakeResult => ({ outcome: 'refused', reason, message, status, ...(fingerprint ? { fingerprint } : {}) })
+  const m = entry as { envelope?: AMPEnvelope; payload?: AMPPayload; security?: unknown; local?: { security?: unknown } } | null
+  const envelope = m && typeof m === 'object' ? m.envelope : undefined
+  const payload = m && typeof m === 'object' ? m.payload : undefined
+  // 1. Shape
+  if (!envelope || typeof envelope !== 'object' || !payload || typeof payload !== 'object') return refuse('invalid_request', 'envelope and payload are required', 400)
+  if (!isSafeMessageId(envelope.id)) return refuse('invalid_field', 'envelope.id must be 1-128 characters: letters, digits, underscore, hyphen', 400)
+  if (typeof envelope.to !== 'string' || typeof envelope.from !== 'string') return refuse('invalid_field', 'envelope.from and envelope.to must be strings', 400)
+  // 2. This registration's mail only: another of the agent's addresses would let provider A hand in mail for provider B
+  if (envelope.to.toLowerCase() !== String(reg.address || '').toLowerCase()) {
+    return refuse('wrong_recipient', `The message is for ${envelope.to}, not for this registration's address ${reg.address}`, 404)
+  }
+  if (agent.registrationStatus === 'pending') return { outcome: 'retry', reason: 'recipient_pending', hold: true }
+  // A rules file that cannot be used, with fail-closed on: wait for it to be fixed, never refuse for good
+  if (loadPolicy().failClosed) return { outcome: 'retry', reason: 'policy_unusable', hold: true }
+
+  // 5. Signature (AMP 07). 4. No checkReplay: relay-queue mail has no freshness rule, and duplicates are per agent
+  const fields = { from: envelope.from, to: envelope.to, subject: envelope.subject, priority: envelope.priority || 'normal', in_reply_to: envelope.in_reply_to || '', payload }
+  const sameTenant = tenantOf(envelope.from) === tenantOf(envelope.to)
+  const vouched = vouchedByProvider(envelope.from, reg.provider, reg.base)
+  let verification: VerificationRecord
+  let checkedHex: string | undefined
+  if (vouched) {
+    // The registration's own provider took it from its own user and checked it then (as amp-fetch.sh trusts it).
+    // The host checks nothing itself, so no key fingerprint and no pin
+    verification = buildVerification({ check: 'verified', sameTenant, method: 'pull', fields })
+  } else if (!envelope.signature) {
+    verification = buildVerification({ check: 'unsigned', sameTenant, method: 'pull', fields })
+  } else {
+    const key = await senderKey(opts.ampDir, envelope.from, opts.regs, opts.fetchImpl)
+    if (key.status === 'key_changed') {
+      return refuse('key_conflict', `Sender ${envelope.from} was pinned to ${key.pinned}, and its provider now serves ${key.served}`, 409, key.served)
+    }
+    if (key.status === 'none') {
+      // No key anywhere: delivered as untrusted and wrapped, as amp-fetch.sh does (a pulled message cannot be sent back)
+      verification = buildVerification({ check: 'no_key', sameTenant, method: 'pull', fields })
+    } else {
+      if (isRevoked(key.fingerprint)) return refuse('key_revoked', 'Message signed with a revoked key', 403, key.fingerprint)
+      const known = checkKnownKey(envelope.from, key.fingerprint)
+      if (known.status === 'conflict') {
+        return refuse('key_conflict', `Sender ${envelope.from} public key changed from its known fingerprint`, 409, key.fingerprint)
+      }
+      const check = checkSignature(fields, envelope.signature, key.publicHex)
+      if (check !== 'verified') return refuse('invalid_signature', 'Message signature failed verification', 403, key.fingerprint)
+      checkedHex = key.publicHex
+      verification = buildVerification({ check, sameTenant, method: 'pull', fields, publicHex: key.publicHex })
+      recordKnownKey(envelope.from, key.fingerprint, new Date().toISOString())
+      if (key.status === 'resolved') await pinSender(opts.ampDir, envelope.from, key.publicHex)
+    }
+  }
+
+  // 6. What the provider says it checked: kept and shown, never taken as this host's check
+  const providerSecurity = [m!.security, m!.local?.security].find(v => v && typeof v === 'object' && !Array.isArray(v)) as Record<string, unknown> | undefined
+
+  // 7-9. Policy, E2E, deliver() with no wake
+  const r = await intakeExternalMessage({
+    envelope, payload, agent, providerName: reg.provider, verification, senderPublicKeyHex: checkedHex,
+    notice: vouched && isProviderAddress(envelope.from),
+    fromParty: pulledSenderParty(envelope.from, reg.provider),
+    wake: false,
+    stored: { deliveryMethod: 'fetch', fetchedFrom: reg.provider, ...(providerSecurity ? { providerSecurity } : {}) },
+  })
+  const d = (r.data || {}) as { error?: string; message?: string; existed?: boolean; injectBody?: string; details?: { fingerprint?: string } }
+  if (r.status === 200) return d.existed ? { outcome: 'present' } : { outcome: 'written', injectBody: d.injectBody ?? '' }
+  if (r.status >= 400 && r.status < 500) return refuse(d.error || 'refused', d.message || `HTTP ${r.status}`, r.status, d.details?.fingerprint)
+  return { outcome: 'retry', reason: d.error || `status ${r.status}`, message: d.message }
 }

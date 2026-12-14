@@ -41,7 +41,7 @@ export function isPlausibleProviderName(name: string): boolean {
   return HOSTNAME_RE.test(name) && !net.isIP(name)
 }
 
-function isPrivateAddress(ip: string): boolean {
+export function isPrivateAddress(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const [a, b] = ip.split('.').map(Number)
     return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) ||

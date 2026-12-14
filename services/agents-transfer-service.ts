@@ -37,6 +37,7 @@ import { execSync, execFileSync } from 'child_process'
 import type { Agent, Repository } from '@/types/agent'
 import type { AgentExportManifest, AgentImportOptions, AgentImportResult, PortableRepository, RepositoryImportResult } from '@/types/portable'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
+import { pauseExternalPull, resumeExternalPull } from '@/lib/external-pull'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { type ServiceResult, notFound, missingField, invalidField, invalidRequest, operationFailed, isServiceError, serviceError } from '@/services/service-errors'
 import { importedMcp } from '@/services/agent-mcp-service'
@@ -1907,6 +1908,29 @@ export async function transferAgent(
   body: TransferRequest,
   caller?: PolicyParty
 ): Promise<ServiceResult<TransferResult>> {
+  // F169: a move pauses the host's pull of the agent's outside mail (on disk, and waits for a pull in flight), so
+  // this host stops acking mail the target will own. Lifted when the move fails or the agent stays on both hosts
+  const agent = resolveAgent(agentIdOrName)
+  const pausing = body?.mode === 'move' && !!agent && !isRemoteAgent(agent)
+  if (pausing) {
+    try { await pauseExternalPull(agent!.id) } catch (error) {
+      return operationFailed('pause the pull of outside mail', (error as Error).message)
+    }
+  }
+  const flags = { keepPaused: false }
+  try {
+    return await transferAgentNow(agentIdOrName, body, caller, flags)
+  } finally {
+    if (pausing && !flags.keepPaused) resumeExternalPull(agent!.id)
+  }
+}
+
+async function transferAgentNow(
+  agentIdOrName: string,
+  body: TransferRequest,
+  caller: PolicyParty | undefined,
+  flags: { keepPaused: boolean }
+): Promise<ServiceResult<TransferResult>> {
   const agent = resolveAgent(agentIdOrName)
   if (!agent) {
     return notFound('Agent', agentIdOrName)
@@ -2063,6 +2087,8 @@ export async function transferAgent(
       fs.renameSync(ampDir, path.join(aside, `${agent.id}-${Date.now()}`))
     })
     if (sessionName) await step('AMP index', () => removeFromIndex(sessionName))
+    // Half removed here: the agent may still be in this registry with its registrations, so it is never pulled here again
+    if (failed.length) flags.keepPaused = true
     if (failed.length) {
       return {
         data: {

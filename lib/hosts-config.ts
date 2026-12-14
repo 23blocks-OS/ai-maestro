@@ -306,6 +306,15 @@ export function isSelf(hostId: string): boolean {
  * between dock and wireless, changing its hostname but keeping its
  * Tailscale IP).
  */
+/**
+ * Does this host own the agent? Empty hostId, isSelf(hostId), or isSelf(hostUrl): hostId can be stale after a
+ * hostname change while hostUrl still points here. Wake (remoteUrlOf) and the external pull (F169) both ask this,
+ * so they never disagree about which host acts for an agent.
+ */
+export function isLocalAgent(agent?: { hostId?: string; hostUrl?: string } | null): boolean {
+  return !agent?.hostId || isSelf(agent.hostId) || (agent.hostUrl ? isSelf(agent.hostUrl) : false)
+}
+
 export function isSelfHost(host: Host): boolean {
   // First try the simple ID-based check
   if (isSelf(host.id)) return true

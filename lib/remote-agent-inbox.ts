@@ -40,14 +40,15 @@ function logFailure(agent: Agent, what: string, err: unknown) {
 /**
  * The host's list (one page, after filter.cursor) merged with the agent server's, newest first, `limit` at most;
  * `unreachable` when it did not answer. The agent server has no cursor: past the first page it is asked for its
- * newest REMOTE_INBOX_MAX and the merge is paged here. `hostHasMore`: the host has messages past its page.
+ * newest REMOTE_INBOX_MAX and the merge is paged here. `hostNext`: the host page's nextCursor (from its index), null on
+ * its last page.
  */
 export async function mergedInbox(
   agent: Agent,
   host: MessageSummary[],
   filter: Filter = {},
   client?: RemoteAgentClient,
-  hostHasMore = false,
+  hostNext: string | null = null,
 ): Promise<{ messages: MessageSummary[]; unreachable: boolean; nextCursor: string | null; hasMore: boolean }> {
   // one more than the page, so the merge knows whether more follow
   const limit = filter.limit && filter.limit > 0 && !filter.cursor ? Math.min(filter.limit + 1, REMOTE_INBOX_MAX) : REMOTE_INBOX_MAX
@@ -56,7 +57,7 @@ export async function mergedInbox(
     answer = await (client ?? remoteClientFor(agent)).inbox({ limit, status: filter.status })
   } catch (err) {
     logFailure(agent, 'inbox not read', err)
-    return { messages: host, unreachable: true, nextCursor: hostHasMore && host.length ? cursorOf(host[host.length - 1]) : null, hasMore: hostHasMore }
+    return { messages: host, unreachable: true, nextCursor: hostNext, hasMore: hostNext !== null }
   }
   const statuses = answer?.statuses && typeof answer.statuses === 'object' ? answer.statuses : {}
   const out: MessageSummary[] = []
@@ -82,11 +83,14 @@ export async function mergedInbox(
     (!filter.status || m.status === filter.status) &&
     (!filter.priority || m.priority === filter.priority) &&
     (!filter.from || m.from === filter.from || m.fromAlias === filter.from) &&
-    afterCursor(m, filter.cursor))
+    afterCursor(m, filter.cursor) &&
+    // nothing older than the host page's end: the host's next page starts there (a host file gone since indexing
+    // must not let an older machine message take its slot and move the cursor past host messages not shown yet)
+    (hostNext === null || !afterCursor(m, hostNext)))
   kept.sort(newestFirst)
   const messages = filter.limit && filter.limit > 0 ? kept.slice(0, filter.limit) : kept
-  const hasMore = hostHasMore || kept.length > messages.length
-  return { messages, unreachable: false, nextCursor: hasMore && messages.length ? cursorOf(messages[messages.length - 1]) : null, hasMore }
+  const hasMore = hostNext !== null || kept.length > messages.length
+  return { messages, unreachable: false, nextCursor: !hasMore ? null : messages.length ? cursorOf(messages[messages.length - 1]) : hostNext, hasMore }
 }
 
 const countFailedAt = new Map<string, number>()

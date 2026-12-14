@@ -228,7 +228,7 @@ export async function getMessages(params: GetMessagesParams, caller?: Caller): P
   const page = await paged(pageInboxMessages(agentIdentifier, { status, priority, from, limit, cursor }))
   if (remote) {
     // The agent server's inbox has no cursor: the merged list is paged here, and its total is not known
-    const merged = await mergedInbox(remote, page.messages, { status, priority, from, limit, cursor }, undefined, page.hasMore)
+    const merged = await mergedInbox(remote, page.messages, { status, priority, from, limit, cursor }, undefined, page.nextCursor)
     return { data: { messages: merged.messages, limit, nextCursor: merged.nextCursor, hasMore: merged.hasMore, ...(merged.unreachable ? { unreachable: [remote.id] } : {}) }, status: 200 }
   }
   return { data: { ...page, limit }, status: 200 }

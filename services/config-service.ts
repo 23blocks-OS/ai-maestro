@@ -38,6 +38,7 @@ import { type ServiceResult, missingField, notFound, operationFailed, invalidReq
 import { linesBackward } from '@/lib/jsonl-backward.mjs'
 import { escapeForCozo } from '@/lib/cozo-utils'
 import { unknownAgentResult } from '@/services/agent-guard'
+import { pageLimit } from '@/lib/messageQueue'
 
 const execFileAsync = promisify(execFile)
 
@@ -604,6 +605,8 @@ async function probeDockerInfo(): Promise<ServiceResult<DockerInfo>> {
 
 /** Entries in one page of a parsed conversation when the caller names no limit */
 export const CONVERSATION_PAGE_SIZE = 100
+/** The most entries one page returns (limit 0 still returns the whole conversation) */
+export const CONVERSATION_PAGE_MAX = 1000
 
 /** One transcript line as the conversation viewer shows it: thinking blocks first, then the line itself. */
 function conversationLineMessages(message: any): any[] {
@@ -687,9 +690,7 @@ export async function parseConversationFile(
     return notFound('Conversation file', conversationFile)
   }
 
-  const limit = options.limit === undefined || options.limit === null
-    ? CONVERSATION_PAGE_SIZE
-    : Math.max(0, Math.floor(Number(options.limit))) || 0
+  const limit = pageLimit(options.limit, CONVERSATION_PAGE_SIZE, CONVERSATION_PAGE_MAX)
   let end: number | undefined
   if (options.cursor !== undefined && options.cursor !== null && options.cursor !== '') {
     if (!/^\d+$/.test(String(options.cursor))) return invalidRequest('cursor must be a nextCursor from a previous page')
@@ -765,9 +766,7 @@ export async function getConversationMessages(
 
     // Newest page first, like /api/conversations/parse: limit (default CONVERSATION_PAGE_SIZE, 0 = all),
     // cursor = the previous page's nextCursor ("<ts>:<msg_id>" of its oldest message)
-    const limit = options.limit === undefined || options.limit === null
-      ? CONVERSATION_PAGE_SIZE
-      : parseInt(options.limit, 10) || 0
+    const limit = pageLimit(options.limit, CONVERSATION_PAGE_SIZE, CONVERSATION_PAGE_MAX)
     let older = ''
     if (options.cursor) {
       const at = options.cursor.indexOf(':')

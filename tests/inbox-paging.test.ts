@@ -87,6 +87,10 @@ describe('inbox paging', () => {
     expect(damaged.data.messages.map((m: any) => m.id)).toEqual(expected().slice(0, 10).map(m => m.id))
     const unbounded = await getMessages({ agent: A, box: 'inbox' })
     expect(unbounded.data.messages.length).toBe(25) // no paging asked: still a bounded page
+    // a nonsense or negative limit is the default page, not everything; 0 is everything; no max (Load more grows the limit)
+    for (const limit of ['abc', '0abc', '-3']) expect((await getMessages({ agent: A, box: 'inbox', limit })).data.messages.length).toBe(25)
+    expect((await getMessages({ agent: A, box: 'inbox', limit: '0' })).data.messages.length).toBe(N)
+    expect((await getMessages({ agent: A, box: 'inbox', limit: '99999' })).data.messages.length).toBe(N)
   })
 
   it('a file gone between indexing and reading does not end the paging', async () => {

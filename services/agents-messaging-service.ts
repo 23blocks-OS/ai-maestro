@@ -39,7 +39,7 @@ import {
 } from '@/lib/agent-messaging'
 import { sendFromUI, forwardFromUI } from '@/lib/message-send'
 import { PolicyDeniedError, policyDeniedResult } from '@/lib/policy'
-import type { Message, MessagePage } from '@/lib/messageQueue'
+import { pageLimit, type Message, type MessagePage } from '@/lib/messageQueue'
 import {
   getAgent,
   getAgentAMPAddresses,
@@ -222,8 +222,7 @@ export async function listMessages(
   if (refused) return refused
   try {
     const { box = 'inbox', status, priority, from, to } = params
-    const asked = params.limit == null || params.limit === '' ? 50 : Number(params.limit)
-    const limit = asked === 0 ? 0 : Math.min(Math.max(Math.floor(asked) || 50, 1), 200)
+    const limit = pageLimit(params.limit, 50, 200)
     const cursor = params.cursor || null
     const reply = ({ messages, nextCursor, hasMore }: MessagePage) => ({ data: { messages, nextCursor, hasMore }, status: 200 })
 

@@ -78,6 +78,8 @@ describe('GET /api/agents/:id/messages paging', () => {
     expect(typeof first.nextCursor).toBe('string')
     expect((await listMessages(A, { box: 'sent', limit: '5000' })).data.messages.length).toBe(200)
     expect((await listMessages(A, { limit: 'abc' })).data.messages.length).toBe(50)
+    expect((await listMessages(A, { limit: '0abc' })).data.messages.length).toBe(50)
+    expect((await listMessages(A, { limit: '-3' })).data.messages.length).toBe(50)
     expect((await listMessages(A, { box: 'stats' })).data.stats).toBeDefined()
   })
 

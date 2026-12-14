@@ -37,7 +37,8 @@ const m = vi.hoisted(() => {
 })
 
 vi.mock('@/lib/message-send', () => ({ sendFromUI: m.sendFromUI, forwardFromUI: m.forwardFromUI }))
-vi.mock('@/lib/messageQueue', () => ({
+vi.mock('@/lib/messageQueue', async (o) => ({
+  pageLimit: (await o<any>()).pageLimit,
   resolveAgentIdentifier: (i: string) => m.agents[i] || null,
   listInboxMessages: m.listInboxMessages,
   listSentMessages: m.listSentMessages,

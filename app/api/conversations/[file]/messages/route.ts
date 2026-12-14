@@ -3,7 +3,7 @@ import { getConversationMessages } from '@/services/config-service'
 import { toResponse } from '@/app/api/_helpers'
 
 /**
- * GET /api/conversations/:file/messages?agentId=X&limit=<n, default 100, 0 = all>&cursor=<nextCursor>
+ * GET /api/conversations/:file/messages?agentId=X&limit=<n, default 100, max 1000, 0 = all>&cursor=<nextCursor>
  * Get messages for a conversation from the RAG database (fast, cached).
  */
 export async function GET(

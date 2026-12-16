@@ -1,0 +1,1 @@
+- Plugin 1.19.71: agentic-local-llm 0.2.1 (a `tools` command where the model proposes tool calls and nothing runs, `extract` keeps values as written, install.sh works when started with sh, `--retries` and `LOCAL_AI_MAX_WAIT` for busy gateways).

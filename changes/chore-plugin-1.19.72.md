@@ -1,0 +1,1 @@
+- Plugin 1.19.72: agentic-local-llm 0.2.2 (input limit read from the gateway, outside text passed as data, `ask --think`, `_iso` dates in extract).

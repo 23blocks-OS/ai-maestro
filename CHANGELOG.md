@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.139] - 2026-12-17
+
+### Changed
+- Plugin 1.19.71: agentic-local-llm 0.2.1 (a `tools` command where the model proposes tool calls and nothing runs, `extract` keeps values as written, install.sh works when started with sh, `--retries` and `LOCAL_AI_MAX_WAIT` for busy gateways).
+- Plugin 1.19.72: agentic-local-llm 0.2.2 (input limit read from the gateway, outside text passed as data, `ask --think`, `_iso` dates in extract).
+
 ## [0.107.138] - 2026-12-14
 
 ### Changed

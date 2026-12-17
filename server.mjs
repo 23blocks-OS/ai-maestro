@@ -3407,7 +3407,10 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
 
 if (MAESTRO_MODE === 'headless') {
   // Headless mode: standalone HTTP router, no Next.js
-  import('./services/headless-router.ts').then(({ createHeadlessRouter }) => {
+  // AI Maestro's own keys from the vault (B020), here too: a worker host's wake hook token (F163) is one of them
+  import('./lib/service-secrets.ts').then(({ loadServiceSecrets }) => loadServiceSecrets())
+    .catch((err) => console.warn('[Secrets] Service keys not loaded:', err.message))
+    .then(() => import('./services/headless-router.ts')).then(({ createHeadlessRouter }) => {
     const router = createHeadlessRouter()
 
     startServer(async (req, res, _parsedUrl) => {

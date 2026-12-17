@@ -12,7 +12,9 @@ import * as vault from '@/lib/secret-vault.mjs'
 export const CLASSIFIER_KEY = 'AIM_MEMORY_CLASSIFIER_KEY'
 export const ATTACHMENT_KEY = 'AIM_ATTACHMENT_TOKEN_KEY'
 export const ANTHROPIC_KEY = 'ANTHROPIC_API_KEY'
-const NAMES = [CLASSIFIER_KEY, ATTACHMENT_KEY, ANTHROPIC_KEY]
+/** The bearer for the platform's agent-wake hook (F163, lib/remote-wake-hook.ts) */
+export const REMOTE_WAKE_KEY = 'AIM_REMOTE_WAKE_TOKEN'
+const NAMES = [CLASSIFIER_KEY, ATTACHMENT_KEY, ANTHROPIC_KEY, REMOTE_WAKE_KEY]
 
 type Vault = Pick<typeof vault, 'getSecret' | 'setSecret' | 'hasSecret' | 'deleteSecret'>
 interface Cache { ok: boolean; values: Map<string, string> }
@@ -40,6 +42,19 @@ export async function loadServiceSecrets(v: Vault = vault): Promise<void> {
   } catch (err) {
     cache().ok = false
     console.warn(`[Secrets] The vault could not be read, service keys stay in their files: ${(err as Error).message}`)
+  }
+}
+
+/** Read one value again (rotated since start). Only on a server whose vault answered at start; else the cached value */
+export async function reloadServiceSecret(name: string, v: Vault = vault): Promise<string | undefined> {
+  if (!cache().ok) return serviceSecret(name)
+  try {
+    const value = await v.getSecret(name)
+    if (value) cache().values.set(name, value)
+    else cache().values.delete(name)
+    return value || undefined
+  } catch {
+    return serviceSecret(name)
   }
 }
 

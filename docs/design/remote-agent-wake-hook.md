@@ -1,6 +1,6 @@
 # Wake a suspended remote agent when a message arrives (F163)
 
-**Status: Approved (Juan, 2026-12-17). See Decisions at the end.** Backlog:
+**Status: Built (Juan approved 2026-12-17; see Decisions at the end).** Backlog:
 [F163](../../backlog/F163-remote-agent-wake-hook.md). It touches message delivery, so it ships in its own release.
 
 A remote agent is a registry record with `deployment.type: 'cloud'` and `deployment.cloud.provider: 'remote'`. It
@@ -203,6 +203,8 @@ No new UI.
 | Over the platform limit (429) | Waits and retries. |
 | 202, but the VM never comes back | No heartbeat, so the agent is still not live. The next message after the cooldown calls again; `handOverDue` stops the same message after `MAX_HANDOFFS`. |
 | Agent is live but its program is hibernated in AI Maestro (`cloud.status: 'stopped'`, fresh heartbeat) | No hook call: the heartbeat is fresh, so AI Maestro wakes it with its own `wakeAgent` through the agent server (F073). |
+| Right after AI Maestro hibernates a remote program | Hibernate clears the heartbeat, so a message within one heartbeat calls the hook (the platform answers "already up") and starts the cooldown. The program starts at the next hand-off (the poll, up to 15 minutes later), when the fresh heartbeat with status `stopped` sends it to `wakeAgent`. |
+| Server restarts | The poll waits one heartbeat window (120 s) after a start before it calls, because heartbeats are not known yet; the message path still calls. |
 | Server restarts between queue and call | The call is lost. `recordWake` is persisted (`~/.aimaestro/wake-state.json`), the cooldown and retries are not. The message stays queued. |
 | Two hosts queue for the same agent | Not possible: a remote agent has one home host, and a mesh-forwarded message lands there. |
 

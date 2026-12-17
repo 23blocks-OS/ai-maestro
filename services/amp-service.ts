@@ -34,6 +34,7 @@ import { recordAddressWarning } from '@/lib/address-warnings'
 import { parseSessionName, type Agent } from '@/types/agent'
 import { enqueue as enqueueOutbox, type OutboxItem } from '@/lib/mesh-outbox'
 import { recordAmpRefusal } from '@/lib/amp-refusals'
+import { maybeWakeRemote } from '@/lib/remote-wake-hook'
 import { hostAuthHeaders } from '@/lib/access-token.mjs'
 import { agentParty, askNotPossible, checkPolicy, holdForApproval, resolveParty } from '@/lib/policy-check'
 import { loadPolicy, policyDeniedResult, type PolicyParty } from '@/lib/policy'
@@ -1707,11 +1708,13 @@ async function routeMessageUnrecorded(
  * puller hands the agent the same trust. The answer is 'queued', never 'delivered'; a full queue is refused (429).
  */
 function queueForRemoteAgent(
-  agentId: string, envelope: AMPEnvelope, payload: AMPPayload, senderPublicKeyHex: string, trust: QueueTrust,
+  agent: Agent, envelope: AMPEnvelope, payload: AMPPayload, senderPublicKeyHex: string, trust: QueueTrust,
   headers?: Record<string, string>,
 ): ServiceResult<AMPRouteResponse> {
   try {
-    const entry = queueMessage(agentId, envelope, payload, senderPublicKeyHex, trust)
+    const entry = queueMessage(agent.id, envelope, payload, senderPublicKeyHex, trust)
+    // F163: a suspended VM pulls nothing; ask its platform to wake it. Fire and forget, the answer is unchanged
+    maybeWakeRemote(agent, [entry], 'message')
     return { data: { id: envelope.id, status: 'queued', method: 'relay', queued_at: entry.queued_at } as AMPRouteResponse, status: 200, ...(headers ? { headers } : {}) }
   } catch (error) {
     const full = queueFullRefusal(error)
@@ -1737,7 +1740,7 @@ async function deliverToPuller(
       return { data: { id: envelope.id, status: 'delivered', method, delivered_at: new Date().toISOString() } as AMPRouteResponse, status: 200, ...(headers ? { headers } : {}) }
     }
   }
-  const r = queueForRemoteAgent(agent.id, envelope, payload, senderPublicKeyHex, trust, headers)
+  const r = queueForRemoteAgent(agent, envelope, payload, senderPublicKeyHex, trust, headers)
   if (r.status === 200) handedToPuller(agent.id, envelope.id, true)
   return r
 }

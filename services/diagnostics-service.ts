@@ -45,7 +45,7 @@ import { isPullPaused, readRegistrations } from '@/lib/external-pull'
 import {
   type DiagnosticStatus, type DiagnosticCheck, type DiagnosticCategory,
   checkAgentFolders, checkNameHints, checkExternalPull, checkAmpMailboxes, checkGhostAgents, checkOutsideAgents,
-  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkLegacyBootEntry, checkHeadlessTokenFile, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkAddressRules, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, checkModules, readAppVersion, runningAppVersion,
+  checkDeletedAgentBackups, checkAppVersion, checkClaudeHook, checkCrashedAgents, checkStartupBlocked, checkSharedFolder, checkLegacyBootEntry, checkHeadlessTokenFile, checkAmpScripts, checkAgentPrograms, checkAmpRefusals, checkAddressRules, checkCrossOrigin, checkPolicyRules, checkPolicyApprovals, checkModules, checkRemoteWakeHook, readAppVersion, runningAppVersion,
   liveTmuxNames, ghostSavers, listDeletedAgentBackups, dirBytes, formatBytes,
 } from '@/services/doctor-checks'
 
@@ -498,6 +498,7 @@ async function buildReport(): Promise<ServiceResult<DiagnosticReport>> {
     ['policy', () => checkPolicyRules(getPolicy().data as PolicyReport)],
     ['policy-approvals', () => checkPolicyApprovals(quarantineHealth())],
     ['external-pull', () => checkExternalPull(agents, id => !isPullPaused(id) && readRegistrations(id).usable.length > 0)],
+    ['remote-wake-hook', () => checkRemoteWakeHook()],
     ['modules', () => { const r = (globalThis as { _modules?: unknown[] })._modules; return checkModules(r ? describeModules(r) : null) }],
   ] as [string, () => DiagnosticCheck | Promise<DiagnosticCheck>][]).map(async ([name, run]): Promise<DiagnosticCheck> => {
     // One broken check must not take the report down

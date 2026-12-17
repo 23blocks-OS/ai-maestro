@@ -139,7 +139,7 @@ heartbeat came back), it stops.
 | `429` | Retry after `Retry-After` if present (capped at 10 min), else after 60 s (the platform's limit is a sliding minute and its wake route sends no `Retry-After` yet). | `warn` |
 | `503` | Retry with the backoff below. | `warn` |
 | Network error, timeout, other `5xx` | Retry with the backoff below. | `warn` |
-| `403` | Read the vault entry again once (decision 2). A different value: retry once with it. The same value, no value, or a second `403`: stop. No call for any agent until the token changes (a later vault read finds a new value) or 1 hour passes, so a revoked token does not make a call per message. | `error` |
+| `403` | Read the vault entry again once (decision 2). A different value: retry once with it. The same value, no value, or a second `403`: stop. No call for any agent for 1 hour (or until a restart), so a revoked token does not make a call per message; the first `403` after that hour reads the vault again. | `error` |
 | `404` | Stop for this agent. Retry this agent only for a message after 1 hour. | `error` |
 | Other `4xx` (for example 400) | Stop. | `error` |
 | Redirect (`3xx`) | Stop. Redirects are not followed (`redirect: 'manual'`), so the token is never sent to another address. | `error` |
@@ -198,7 +198,7 @@ No new UI.
 |---|---|
 | Hook not configured | Nothing. Same as today. |
 | Platform down, network error | Retries, then gives up. The message stays queued; the next message, or the 5-minute poll (decision 4), tries again after the cooldown and the message's backoff. |
-| Token revoked (403) | Reads the vault again once and retries with a new value. Still 403: stops for every agent for 1 hour or until the token changes. Doctor `fail`. Messages still queue. |
+| Token revoked (403) | Reads the vault again once and retries with a new value. Still 403: stops for every agent for 1 hour or until a restart. Doctor `fail`. Messages still queue. |
 | Agent not on that runtime (404) | Stops for that agent for 1 hour. Doctor `fail`. Likely a remote agent that the platform does not run under this host's runtime (one runtime per host, see the platform answers). |
 | Over the platform limit (429) | Waits and retries. |
 | 202, but the VM never comes back | No heartbeat, so the agent is still not live. The next message after the cooldown calls again; `handOverDue` stops the same message after `MAX_HANDOFFS`. |

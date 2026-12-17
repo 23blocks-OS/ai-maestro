@@ -20,7 +20,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { serviceSecret, reloadServiceSecret, REMOTE_WAKE_KEY } from '@/lib/service-secrets'
-import { handOverDue, recordWake } from '@/lib/wake-state'
+import { handOverDue, recordWake, baselineMessage, MAX_HANDOFFS } from '@/lib/wake-state'
 import { applyContentSecurity } from '@/lib/content-security'
 import { classifyHost, isRemoteAgent } from '@/lib/remote-agent-client'
 import { isLocalAgent } from '@/lib/hosts-config'
@@ -119,13 +119,18 @@ export function maybeWakeRemote(
     const cfg = remoteWakeConfig()
     if (!cfg.ok) return `skipped: ${cfg.problem}`
 
-    const clean = messages.filter(m => {
+    // A restart forgets every heartbeat: until one beat interval has passed, a VM that is up looks asleep
+    if (reason === 'poll' && process.uptime() * 1000 < HEARTBEAT_LIVE_MS) return 'skipped: heartbeats not known yet'
+    const pending = messages.filter(m => handOverDue(agent.id, m.id))
+    const due = pending.filter(m => {
       const cats = injectionCategories(m)
-      if (cats.length) log('warn', `${label(agent)} message ${m.id}: skipped: injection flags (${cats.join(', ')})`)
-      return !cats.length
+      if (!cats.length) return true
+      // Logged once: marked used up, so the poll does not report it again every 5 minutes
+      log('warn', `${label(agent)} message ${m.id}: skipped: injection flags (${cats.join(', ')})`)
+      baselineMessage(agent.id, m.id, MAX_HANDOFFS)
+      return false
     })
-    const due = clean.filter(m => handOverDue(agent.id, m.id))
-    if (!due.length) return clean.length ? 'skipped: already handed over' : 'skipped: injection flags'
+    if (!due.length) return pending.length ? 'skipped: injection flags' : 'skipped: already handed over'
     const ids = due.map(m => m.id).join(', ')
 
     const s = st(), now = Date.now()
@@ -193,6 +198,7 @@ async function handOff(agent: Agent, cfg: { endpoint: string; token: string }, d
         signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
       })
       status = res.status
+      res.body?.cancel().catch(() => {})
       if (status === 429) wait = retryAfterMs(res.headers.get('retry-after'))
       else if (status >= 500) wait = RETRY_BACKOFF_MS[retry] ?? 0
       outcome = `${status}`
@@ -203,6 +209,8 @@ async function handOff(agent: Agent, cfg: { endpoint: string; token: string }, d
 
     if (status >= 200 && status < 300) {
       s.acceptedAt.set(agent.id, Date.now())
+      // The token works again: an older 403 on another agent no longer describes the hook
+      for (const [id, r] of s.results) if (r.outcome.startsWith('403')) s.results.delete(id)
       setResult(agent, `${status}`, 'pass')
       return log('info', `${label(agent)}: ${status} accepted`)
     }
@@ -240,6 +248,7 @@ async function handOff(agent: Agent, cfg: { endpoint: string; token: string }, d
     retry++
     const beat = heartbeatOf(agent.id)
     if (beat && Date.now() - beat < HEARTBEAT_LIVE_MS) return log('info', `${label(agent)}: its heartbeat came back, no retry`)
+    if (Date.now() < s.tokenStopUntil) return log('warn', `${label(agent)}: the token was refused (403) meanwhile, no retry`)
   }
 }
 

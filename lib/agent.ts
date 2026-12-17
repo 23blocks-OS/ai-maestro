@@ -481,8 +481,12 @@ export class AgentSubconscious {
 
     try {
       // F163 decision 4: a remote agent's mail waits in its relay queue; a message nothing woke it for gets a hand-off here
-      const self = getAgentFromRegistry(this.agentId)
-      if (isRemoteAgent(self)) maybeWakeRemote(self, getPendingMessages(this.agentId).messages, 'poll')
+      try {
+        const self = getAgentFromRegistry(this.agentId)
+        if (isRemoteAgent(self)) maybeWakeRemote(self, getPendingMessages(this.agentId).messages, 'poll')
+      } catch (err) {
+        console.warn(`[Agent ${this.agentId.substring(0, 8)}] Remote wake check failed:`, err instanceof Error ? err.message : err)
+      }
 
       // Query messages directly by agent ID (agent-first architecture). local=1: a remote agent's own machine is not
       // asked; it notifies its own session of the mail it fetched

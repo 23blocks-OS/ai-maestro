@@ -482,6 +482,11 @@ describe('through the route, the federation path and the poll', () => {
     fs.rmSync(remoteWakeFile())
     await send()
     await configure()
+    vi.spyOn(process, 'uptime').mockReturnValue(30)              // just started: heartbeats unknown, the poll waits
+    await poll(rita.id)
+    await flush()
+    expect(p.calls).toHaveLength(0)
+    vi.spyOn(process, 'uptime').mockReturnValue(3600)
     await poll(rita.id)
     await flush()
     expect(p.calls).toHaveLength(1)

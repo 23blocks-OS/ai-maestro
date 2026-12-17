@@ -15,7 +15,7 @@
  */
 
 import crypto from 'crypto'
-import { deliver } from '@/lib/message-delivery'
+import { deliver, deliversBySpec, pushBySpec } from '@/lib/message-delivery'
 import type { DeliveryResult } from '@/lib/message-delivery'
 import { writeToAMPSent } from '@/lib/amp-inbox-writer'
 import { applyContentSecurity } from '@/lib/content-security'
@@ -146,14 +146,12 @@ export interface SendOutcome {
 
 /**
  * Does this local recipient pull its messages from the relay queue instead of getting deliver()?
- * A remote agent (another machine) always does: deliver() refuses it. An AMP-external agent does while it has no
- * online session. Used by sendFromUI and forwardFromUI alike.
+ * A remote agent (another machine) always does: deliver() refuses it. So does an assistant deliversBySpec() picks
+ * (its WebSocket and webhook are tried first). Used by sendFromUI and forwardFromUI alike.
  */
-export function pullsFromRelay(agent: ReturnType<typeof getAgent>, sessionName: string | undefined | null): { relay: boolean; remote: boolean } {
+export function pullsFromRelay(agent: ReturnType<typeof getAgent>): { relay: boolean; remote: boolean } {
   const remote = isRemoteAgent(agent)
-  const external = agent?.metadata?.amp?.registeredVia === 'amp-v1-api'
-  const noSession = !sessionName || !agent?.sessions?.some((s: any) => s.status === 'online')
-  return { relay: remote || (external && noSession), remote }
+  return { relay: remote || deliversBySpec(agent), remote }
 }
 
 // ============================================================================
@@ -369,18 +367,22 @@ export async function sendFromUI(options: SendFromUIOptions): Promise<SendOutcom
     }
   } else {
     // Local recipient
-    const relay = pullsFromRelay(getAgent(toResolved.agentId), toResolved.sessionName)
+    const recipient = getAgent(toResolved.agentId)
+    const relay = pullsFromRelay(recipient)
 
     if (relay.relay) {
-      // Queue to the AMP relay for the agent to pull
-      console.log(`[MessageSend] Recipient ${toResolved.alias} pulls from the relay (${relay.remote ? 'remote agent' : 'AMP external agent'}) - queuing`)
       const { envelope, payload } = buildAMPEnvelope(message)
       // A remote agent's entry carries what deliver() would get (its trust rule: a key, or 'verified', means verified)
       const senderPublicKey = relay.remote
         ? (isFromVerified ? (options.amp?.senderPublicKey || 'verified') : '')
         : (message.amp?.senderPublicKey || '')
-      queueToAMPRelay(toResolved.agentId, envelope, payload, senderPublicKey)
-      queued = true
+      // AMP 05 deliver_local: an assistant's WebSocket, then its webhook, then the relay queue
+      const pushed = !relay.remote && await pushBySpec(recipient!, envelope, payload, { senderPublicKeyHex: message.amp?.senderPublicKey, verified: isFromVerified, senderName: message.fromAlias || message.from, senderHost: fromHostId })
+      if (!pushed) {
+        console.log(`[MessageSend] Recipient ${toResolved.alias} pulls from the relay (${relay.remote ? 'remote agent' : 'assistant'}) - queuing`)
+        queueToAMPRelay(toResolved.agentId, envelope, payload, senderPublicKey)
+        queued = true
+      }
     } else {
       // Local delivery via deliver()
       const { envelope, payload } = buildAMPEnvelope(message)
@@ -589,16 +591,21 @@ export async function forwardFromUI(options: ForwardFromUIOptions): Promise<Send
       throw new Error(`Failed to forward message to remote agent: ${error}`)
     }
   } else {
-    // Check if recipient is an AMP-external agent without active session
-    const relay = pullsFromRelay(getAgent(toResolved.agentId), toResolved.sessionName)
+    // A remote agent or an assistant pulls from the relay (pullsFromRelay)
+    const recipient = getAgent(toResolved.agentId)
+    const relay = pullsFromRelay(recipient)
 
     if (relay.relay) {
-      // Queue to the AMP relay for the agent to pull
-      console.log(`[MessageSend] Forward recipient ${toResolved.alias} pulls from the relay (${relay.remote ? 'remote agent' : 'AMP external agent'}) - queuing`)
       const { envelope, payload } = buildAMPEnvelope(forwardedMessage)
       // deliver() gets 'verified' for a forward (always from a local agent); a remote agent's entry carries the same
-      queueToAMPRelay(toResolved.agentId, envelope, payload, relay.remote ? 'verified' : '')
-      queued = true
+      const senderPublicKey = relay.remote ? 'verified' : ''
+      // AMP 05 deliver_local: an assistant's WebSocket, then its webhook, then the relay queue
+      const pushed = !relay.remote && await pushBySpec(recipient!, envelope, payload, { verified: true, senderName: fromResolved.alias || fromResolved.agentId || '', senderHost: fromHostId })
+      if (!pushed) {
+        console.log(`[MessageSend] Forward recipient ${toResolved.alias} pulls from the relay (${relay.remote ? 'remote agent' : 'assistant'}) - queuing`)
+        queueToAMPRelay(toResolved.agentId, envelope, payload, senderPublicKey)
+        queued = true
+      }
     } else {
       // Local delivery via deliver()
       const recipientName = toResolved.alias || toResolved.agentId

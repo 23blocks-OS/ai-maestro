@@ -13,7 +13,7 @@ const { deliverMock, HOME, bob } = vi.hoisted(() => {
   }
 })
 
-vi.mock('@/lib/message-delivery', () => ({ deliver: (...a: unknown[]) => deliverMock(...(a as [])) }))
+vi.mock('@/lib/message-delivery', () => ({ deliver: (...a: unknown[]) => deliverMock(...(a as [])), deliversBySpec: () => false, pushBySpec: async () => null }))
 vi.mock('@/lib/hosts-config-server.mjs', () => ({
   getSelfHostId: () => 'mac', getSelfHost: () => ({ id: 'mac', url: 'http://localhost:23000' }),
   getHostById: () => undefined, isSelf: (id: string) => id === 'mac', getOrganization: () => 'acme',

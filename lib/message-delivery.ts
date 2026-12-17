@@ -10,7 +10,8 @@
  * No route may report a delivery it cannot prove. See `verified` on
  * DeliveryResult: a push that merely left our process is not an arrival.
  *
- * No routing. No resolution. No sent write. No remote. No relay.
+ * No routing. No resolution. No sent write. No remote. No relay: an assistant that pulls from it
+ * (deliversBySpec) gets pushBySpec here and the caller queues it.
  */
 
 import { recordWake } from '@/lib/wake-state'
@@ -22,8 +23,9 @@ import { applyContentSecurity } from '@/lib/content-security'
 import { deliverViaWebSocket, isAgentConnectedViaWS } from '@/lib/amp-websocket'
 import { runWakeChain, describeWakeResult } from '@/lib/wake-chain'
 import { enqueueWake } from '@/lib/wake-queue'
-import { computeSessionName, cannotBeStarted } from '@/types/agent'
+import { computeSessionName, cannotBeStarted, memberKind } from '@/types/agent'
 import { getAgent } from '@/lib/agent-registry'
+import { getKeysForAgent } from '@/lib/amp-auth'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 import { getRuntime } from '@/lib/agent-runtime'
 import { hasStreamSession } from '@/lib/streaming-bridge.mjs'
@@ -110,22 +112,8 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
   // signature and the tenant (07); a verified message from another host of this tenant is not wrapped. Callers
   // without a verification record (the dashboard send path) keep the old rule.
   const trust = verification?.trust ?? (senderPublicKeyHex ? 'verified' : 'untrusted')
-  // AMP 14.10: an end-to-end encrypted payload is ciphertext here. Nothing is scanned or claimed about its content;
-  // the recipient's own client decrypts and scans it.
   const encrypted = payload.type === 'encrypted'
-  const { content: securedPayload, flags } = encrypted
-    ? { content: { message: payload.message } as { message: string; security?: unknown }, flags: [] as Array<{ category: string }> }
-    : applyContentSecurity(
-      { type: payload.type, message: payload.message, ...payload.context ? { context: payload.context } : {} },
-      trust,
-      senderName,
-      senderHost,
-      senderAddress
-    )
-  const securedEnvelopePayload: AMPPayload = { ...payload, message: securedPayload.message }
-  if (securedPayload.security) {
-    (securedEnvelopePayload as any).security = securedPayload.security
-  }
+  const { presented: securedEnvelopePayload, flags } = presentedPayload(payload, trust, senderName, senderHost, senderAddress)
 
   // 1b. Write to recipient's AMP per-agent inbox (always, for persistence)
   // Disk persistence is the source of truth for "delivered" — WebSocket is supplementary.
@@ -266,6 +254,61 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
   }
 }
 
+/**
+ * The payload as the agent is SHOWN it (AMP 07 "Where wrapping applies"): content security for the trust level.
+ * AMP 14.10: an end-to-end encrypted payload is ciphertext here. Nothing is scanned or claimed about its content;
+ * the recipient's own client decrypts and scans it.
+ */
+function presentedPayload(payload: AMPPayload, trust: Parameters<typeof applyContentSecurity>[1], senderName: string, senderHost: string | undefined, senderAddress: string | undefined) {
+  const { content, flags } = payload.type === 'encrypted'
+    ? { content: { message: payload.message } as { message: string; security?: unknown }, flags: [] as Array<{ category: string }> }
+    : applyContentSecurity(
+      { type: payload.type, message: payload.message, ...payload.context ? { context: payload.context } : {} },
+      trust,
+      senderName,
+      senderHost,
+      senderAddress
+    )
+  const presented: AMPPayload = { ...payload, message: content.message }
+  if (content.security) (presented as any).security = content.security
+  return { presented, flags }
+}
+
+/**
+ * Does AMP 05 deliver_local apply to this agent (WebSocket, then webhook, then the relay queue) instead of this
+ * host's file inbox? Only for an assistant registered through the AMP API with no working folder and no session on
+ * this host: it runs elsewhere (an email gateway, say) and pulls with its own key. Every other agent keeps the file
+ * inbox: agents made by amp-init are 'amp-v1-api' too, and one with no folder (run from $HOME, or outside tmux)
+ * still reads its inbox files. A pending registration is left out: deliver() refuses it, as the route does.
+ * The one rule for every path that lands a message on an agent of this host (docs/SPEC-DELIVER-LOCAL.md).
+ */
+export function deliversBySpec(agent: ReturnType<typeof getAgent> | undefined): boolean {
+  return !!agent && memberKind(agent) === 'assistant' && agent.metadata?.amp?.registeredVia === 'amp-v1-api'
+    && !agent.workingDirectory && !agent.sessions?.length && agent.registrationStatus !== 'pending' && !isRemoteAgent(agent)
+}
+
+/**
+ * The first two steps of AMP 05 deliver_local for an agent deliversBySpec() picks: its WebSocket if connected, then
+ * its webhook (one attempt). Returns the method that took it, or null: the caller then queues it on the relay.
+ * Content security is applied as deliver() applies it for the same trust.
+ */
+export async function pushBySpec(
+  agent: NonNullable<ReturnType<typeof getAgent>>, envelope: AMPEnvelope, payload: AMPPayload,
+  opts: { senderPublicKeyHex?: string; verification?: VerificationRecord; verified?: boolean; senderName: string; senderHost?: string },
+): Promise<'websocket' | 'webhook' | null> {
+  // `verified`: the dashboard's own rule (a local sender), as deliver() gets it from a 'verified' key
+  const trust = opts.verification?.trust ?? (opts.verified || opts.senderPublicKeyHex ? 'verified' : 'untrusted')
+  const { presented } = presentedPayload(payload, trust, opts.senderName, opts.senderHost, senderAddressOf(envelope.from))
+  const key = opts.senderPublicKeyHex || undefined
+  // A socket is keyed by the address of the API key it signed in with (lib/amp-websocket.ts); a dashboard envelope's
+  // `to` is the mesh address, so look it up by the agent's own active keys
+  const wsAddress = getKeysForAgent(agent.id).filter(k => k.status === 'active').map(k => k.address).find(isAgentConnectedViaWS)
+  if (wsAddress && deliverViaWebSocket(wsAddress, envelope, presented, key)) return 'websocket'
+  const webhookUrl = (agent.metadata?.amp?.delivery as Record<string, unknown> | undefined)?.webhook_url as string | undefined
+  if (webhookUrl && await postWebhook(webhookUrl, envelope, presented, key) === true) return 'webhook'
+  return null
+}
+
 const starting = new Set<string>()
 
 /**
@@ -318,6 +361,25 @@ async function deliverViaWebhook(
   payload: AMPPayload,
   senderPublicKey?: string
 ): Promise<void> {
+  for (let attempt = 0; attempt < WEBHOOK_RETRY_DELAYS.length; attempt++) {
+    if (attempt > 0) {
+      await new Promise(resolve => setTimeout(resolve, WEBHOOK_RETRY_DELAYS[attempt]))
+    }
+    const r = await postWebhook(webhookUrl, envelope, payload, senderPublicKey)
+    if (r !== false) return // delivered, or a URL that is never tried (private or invalid)
+    console.warn(`[Delivery] Webhook attempt ${attempt + 1} for ${envelope.id} failed`)
+  }
+
+  console.error(`[Delivery] Webhook delivery exhausted retries for ${envelope.id}`)
+}
+
+/** One webhook POST. true: the hook took it; false: it failed (worth a retry); null: the URL is never tried. */
+async function postWebhook(
+  webhookUrl: string,
+  envelope: AMPEnvelope,
+  payload: AMPPayload,
+  senderPublicKey?: string
+): Promise<boolean | null> {
   // SSRF prevention: block private IPs
   try {
     const url = new URL(webhookUrl)
@@ -332,48 +394,36 @@ async function deliverViaWebhook(
       hostname === '::1'
     ) {
       console.warn(`[Delivery] Webhook blocked — private IP: ${hostname}`)
-      return
+      return null
     }
   } catch {
     console.warn(`[Delivery] Invalid webhook URL: ${webhookUrl}`)
-    return
+    return null
   }
 
   const body = canonicalStringify({ envelope, payload, sender_public_key: senderPublicKey })
   const signature = createHmac('sha256', webhookUrl).update(body).digest('hex')
-
-  for (let attempt = 0; attempt < WEBHOOK_RETRY_DELAYS.length; attempt++) {
-    if (attempt > 0) {
-      await new Promise(resolve => setTimeout(resolve, WEBHOOK_RETRY_DELAYS[attempt]))
-    }
-
-    try {
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 10_000)
-
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'X-AMP-Signature': `sha256=${signature}`,
-          'X-AMP-Message-Id': envelope.id,
-        },
-        body,
-      })
-
-      clearTimeout(timeout)
-
-      if (response.ok) {
-        console.log(`[Delivery] Webhook delivered ${envelope.id} to ${webhookUrl}`)
-        return
-      }
-
-      console.warn(`[Delivery] Webhook attempt ${attempt + 1} failed: ${response.status}`)
-    } catch (err: unknown) {
-      console.warn(`[Delivery] Webhook attempt ${attempt + 1} error:`, err)
-    }
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 10_000)
+  try {
+    const response = await fetch(webhookUrl, {
+      method: 'POST',
+      signal: controller.signal,
+      redirect: 'manual', // a redirect could lead past the private-address check above
+      headers: {
+        'Content-Type': 'application/json',
+        'X-AMP-Signature': `sha256=${signature}`,
+        'X-AMP-Message-Id': envelope.id,
+      },
+      body,
+    })
+    if (response.ok) console.log(`[Delivery] Webhook delivered ${envelope.id} to ${webhookUrl}`)
+    else console.warn(`[Delivery] Webhook for ${envelope.id} answered ${response.status}`)
+    return response.ok
+  } catch (err: unknown) {
+    console.warn(`[Delivery] Webhook for ${envelope.id} error:`, err)
+    return false
+  } finally {
+    clearTimeout(timeout)
   }
-
-  console.error(`[Delivery] Webhook delivery exhausted retries for ${envelope.id}`)
 }

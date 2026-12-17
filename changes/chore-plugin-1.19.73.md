@@ -1,0 +1,1 @@
+- Plugin 1.19.73: agentic-local-llm 0.3.0 (a usage log of each model call with metadata only, `--task` and `--replaces` labels, and `local-llm report`).

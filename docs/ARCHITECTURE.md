@@ -890,7 +890,8 @@ These scripts test end-to-end behavior against a live AI Maestro instance with t
 
 Three kinds of members reach AMP. An **agent** runs in AI Maestro. An **assistant** (`kind: 'assistant'`, with a
 `platform`) is registered through `POST /api/v1/register` and has no terminal, stream or wake; the server refuses
-those, and mail goes to its inbox and webhook without the wake chain. A **contact** (`/api/contacts`) is an outside
+those. Mail to an assistant with no folder or session here follows AMP 05 `deliver_local` (WebSocket, webhook,
+then the relay queue), never the file inbox or the wake chain: `docs/SPEC-DELIVER-LOCAL.md`. A **contact** (`/api/contacts`) is an outside
 address, never an agent. Federation mail carries `local.verification.sender_kind` of `contact` (with `contact_id`) or
 `unknown_outside`; the message API shows them as `senderKind` and `contactId`. Contact avatars stay outside URLs.
 

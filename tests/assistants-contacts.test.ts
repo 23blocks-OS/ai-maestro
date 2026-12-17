@@ -145,7 +145,8 @@ describe('an assistant has nothing to start', () => {
     expect(getAgent(data.agent_id)!.runtimeMode).toBeUndefined()
   })
 
-  it('takes mail without the wake chain, and pushes to its webhook', async () => {
+  // AMP 05 deliver_local (docs/SPEC-DELIVER-LOCAL.md): its webhook takes it, so there is no inbox file and no queue
+  it('takes mail without the wake chain, through its webhook', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 })
     vi.stubGlobal('fetch', fetchMock)
     const name = unique('hooked')
@@ -156,7 +157,8 @@ describe('an assistant has nothing to start', () => {
     expect(r.status).toBe(200)
     expect(wake).not.toHaveBeenCalled()
     expect(fetchMock.mock.calls.some(([url]) => url === 'https://example.com/hook')).toBe(true)
-    expect(await listInboxMessages(data.agent_id, {})).toHaveLength(1)
+    expect(r.data).toMatchObject({ status: 'delivered', method: 'webhook' })
+    expect(await listInboxMessages(data.agent_id, {})).toEqual([])
   })
 
   it('does not trouble the doctor', async () => {

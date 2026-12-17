@@ -63,7 +63,7 @@ import { pinSender, senderKey, type PullRegistration } from '@/lib/amp-sender-ke
 import type { SignatureCheck, VerificationRecord } from '@/lib/amp-trust'
 import { canonicalStringify } from '@/lib/amp-canonical-json'
 import { queueMessage, getPendingMessages, acknowledgeMessage, acknowledgeMessages, cleanupAllExpiredMessages, queueFullRefusal, type QueueTrust } from '@/lib/amp-relay'
-import { deliver } from '@/lib/message-delivery'
+import { deliver, deliversBySpec, pushBySpec } from '@/lib/message-delivery'
 import { emitPersonMessage } from '@/lib/webhook-service'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 import { liveRuntime } from '@/lib/agent-runtime-kind.mjs'
@@ -1720,6 +1720,45 @@ function queueForRemoteAgent(
   }
 }
 
+/**
+ * AMP 05 deliver_local for an agent that pulls from the relay: an assistant deliversBySpec() picks gets its WebSocket,
+ * then its webhook, and only then the queue; a remote agent gets the queue (its machine has its own push).
+ */
+async function deliverToPuller(
+  agent: Agent, envelope: AMPEnvelope, payload: AMPPayload, senderPublicKeyHex: string, trust: QueueTrust,
+  sender: { senderName: string; senderHost?: string }, headers?: Record<string, string>,
+): Promise<ServiceResult<AMPRouteResponse>> {
+  // The same id again (a mesh outbox retry after a lost answer) is never pushed or queued twice, even once acknowledged
+  if (handedToPuller(agent.id, envelope.id)) return { data: { id: envelope.id, status: 'queued', method: 'relay', queued_at: new Date().toISOString() } as AMPRouteResponse, status: 200, ...(headers ? { headers } : {}) }
+  if (!isRemoteAgent(agent)) {
+    const method = await pushBySpec(agent, envelope, payload, { senderPublicKeyHex, verification: trust.verification, ...sender })
+    if (method) {
+      handedToPuller(agent.id, envelope.id, true)
+      return { data: { id: envelope.id, status: 'delivered', method, delivered_at: new Date().toISOString() } as AMPRouteResponse, status: 200, ...(headers ? { headers } : {}) }
+    }
+  }
+  const r = queueForRemoteAgent(agent.id, envelope, payload, senderPublicKeyHex, trust, headers)
+  if (r.status === 200) handedToPuller(agent.id, envelope.id, true)
+  return r
+}
+
+/** Ids handed to a puller in the last 24 h (one small file per agent); with `record`, adds this one. Only after success. */
+function handedToPuller(agentId: string, id: string, record = false): boolean {
+  const file = path.join(os.homedir(), '.agent-messaging', 'relay-seen', `${agentId}.json`)
+  let seen: Record<string, number> = {}
+  try { seen = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { /* none yet */ }
+  if (!record) return seen[id] !== undefined
+  const now = Date.now()
+  for (const [k, t] of Object.entries(seen)) if (now - t > 24 * 3600_000) delete seen[k]
+  seen[id] = now
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify(seen))
+    fs.renameSync(`${file}.${process.pid}.tmp`, file)
+  } catch (err) { console.warn('[AMP] could not record a relay id:', (err as Error).message) }
+  return true
+}
+
 export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record<string, string>): Promise<ServiceResult<AMPRouteResponse>> {
   const { envelope, body, senderName, forwardedFrom, isMeshForwarded, fromThisHost, personSender, personKeyHex, verification } = c
   const messageId = envelope.id
@@ -1887,13 +1926,13 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
     const operator = !!personSender && localAgent.humanManager === personSender
     if (personSender) verification.operator = operator
 
-    // A remote agent runs in another machine and pulls its messages with its own AMP key
-    // (GET /api/v1/messages/pending). Queue it with its trust: the answer is 'queued', never 'delivered'.
-    if (isRemoteAgent(localAgent)) {
+    // A remote agent, or an assistant that pulls from the relay (deliversBySpec), never gets this host's inbox
+    if (isRemoteAgent(localAgent) || deliversBySpec(localAgent)) {
       // Never more than deliver() gets: a person's key only with operator authority, a forwarded key only once verified
       const keyHex = senderKeyPair?.publicHex || (operator ? personKeyHex : '')
         || (!personSender && verification.state === 'verified' ? c.checkKeyHex : '') || ''
-      return queueForRemoteAgent(localAgent.id, envelope, body.payload, keyHex, { verification, operator }, rateLimitHeaders)
+      return deliverToPuller(localAgent, envelope, body.payload, keyHex, { verification, operator },
+        { senderName, senderHost: senderAgent?.hostId || forwardedFrom || 'unknown' }, rateLimitHeaders)
     }
 
     try {
@@ -2299,7 +2338,8 @@ export async function updateAgentSelf(
     updates.metadata = {
       ...agent.metadata,
       amp: existingAmpMeta,
-      ...withoutAmp(body.metadata)
+      // kind is set only at registration: metadata.kind would turn an agent into an assistant (deliversBySpec)
+      ...(({ kind: _kind, ...rest }) => rest)(withoutAmp(body.metadata) || {})
     }
   }
 
@@ -2879,9 +2919,10 @@ async function intakeExternalMessage(input: {
   const e2eRefused = recipientE2ERefusal(payload, localAgent, 'external', notice)
   if (e2eRefused) return e2eRefused
 
-  // A remote agent pulls its messages from the relay queue (as in the route's local branch)
-  if (isRemoteAgent(localAgent)) {
-    return queueForRemoteAgent(localAgent.id, envelope, payload, senderPublicKeyHex || '', { verification, operator: false })
+  // A remote agent, or an assistant that pulls from the relay (as in the route's local branch)
+  if (isRemoteAgent(localAgent) || deliversBySpec(localAgent)) {
+    return deliverToPuller(localAgent, envelope, payload, senderPublicKeyHex || '', { verification, operator: false },
+      { senderName: envelope.from.split('@')[0], senderHost: providerName })
   }
 
   // ── Local Delivery ──────────────────────────────────────────────────
@@ -3054,6 +3095,8 @@ export async function intakePulledMessage(
     stored: { deliveryMethod: 'fetch', fetchedFrom: reg.provider, ...(providerSecurity ? { providerSecurity } : {}) },
   })
   const d = (r.data || {}) as { error?: string; message?: string; existed?: boolean; injectBody?: string; details?: { fingerprint?: string } }
+  // Pushed or queued for an agent that pulls from the relay: kept, so acknowledged upstream, with no wake here
+  if (r.status === 200 && (r.data as { method?: string })?.method !== 'local') return { outcome: 'present' }
   if (r.status === 200) return d.existed ? { outcome: 'present' } : { outcome: 'written', injectBody: d.injectBody ?? '' }
   if (r.status >= 400 && r.status < 500) return refuse(d.error || 'refused', d.message || `HTTP ${r.status}`, r.status, d.details?.fingerprint)
   return { outcome: 'retry', reason: d.error || `status ${r.status}`, message: d.message }

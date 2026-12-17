@@ -19,6 +19,9 @@ import { loadConsolidationSettings } from './memory/settings'
 import { AgentDatabase } from './cozo-db'
 import { hostHints } from './host-hints'
 import { getAgent as getAgentFromRegistry } from './agent-registry'
+import { isRemoteAgent } from './remote-agent-client'
+import { getPendingMessages } from './amp-relay'
+import { maybeWakeRemote } from './remote-wake-hook'
 import { getSelfHost } from './hosts-config'
 import { computeSessionName } from '@/types/agent'
 import { computeHash } from './hash-utils'
@@ -477,6 +480,10 @@ export class AgentSubconscious {
     this.lastMessageRun = Date.now()
 
     try {
+      // F163 decision 4: a remote agent's mail waits in its relay queue; a message nothing woke it for gets a hand-off here
+      const self = getAgentFromRegistry(this.agentId)
+      if (isRemoteAgent(self)) maybeWakeRemote(self, getPendingMessages(this.agentId).messages, 'poll')
+
       // Query messages directly by agent ID (agent-first architecture). local=1: a remote agent's own machine is not
       // asked; it notifies its own session of the mail it fetched
       const messagesResponse = await fetch(

@@ -13,6 +13,7 @@ import type { Agent } from '@/types/agent'
 import { parseSessionName, ORPHAN_TASK_DESCRIPTION } from '@/types/agent'
 import { isSelf, isLocalAgent } from '@/lib/hosts-config'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
+import { remoteWakeStatus } from '@/lib/remote-wake-hook'
 import { folderOwner } from '@/lib/agent-registry'
 import { loadTeams } from '@/lib/team-registry'
 import { listSchedulesByAgent } from '@/lib/schedule-registry'
@@ -781,5 +782,30 @@ export function checkHeadlessTokenFile(reachable: boolean = loginReachable(), fi
     name: 'headless-token-file', category: 'host', status: 'warn',
     message: `${file} is left over: the server can reach your login, so the file is not needed (streams ignore it now)`,
     hint: `Remove it: rm ${file}`,
+  }
+}
+
+/**
+ * F163: the platform's agent-wake hook for remote agents (lib/remote-wake-hook.ts). Off without its config file;
+ * otherwise the latest result per agent, in memory since the server started. Never shows the token.
+ */
+export function checkRemoteWakeHook(s: ReturnType<typeof remoteWakeStatus> = remoteWakeStatus(), now = Date.now()): DiagnosticCheck {
+  const name = 'remote-wake-hook'
+  if (!s.config.ok) {
+    return s.config.off
+      ? { name, category: 'host', status: 'pass', message: 'Remote agent wake hook: off (not configured)' }
+      : { name, category: 'host', status: 'warn', message: `Remote agent wake hook is misconfigured: ${s.config.problem}`, hint: 'Fix ~/.aimaestro/remote-wake.json ({ "url", "runtimeId" }) or store the token with aim-secret set AIM_REMOTE_WAKE_TOKEN, then restart' }
+  }
+  const ago = (t: number) => `${Math.max(0, Math.round((now - t) / 60_000))} min ago`
+  const items: DiagnosticItem[] = s.results.map(r => ({
+    key: r.agentId, status: r.level, agentId: r.agentId, agentName: r.agentName, message: `${r.outcome}, ${ago(r.at)}`,
+  }))
+  const status = worst(items)
+  const pick = s.results.find(r => r.level === status) ?? s.results[0]
+  return {
+    name, category: 'host', status,
+    message: pick ? `Remote agent wake hook: last wake: agent ${pick.agentName}, ${pick.outcome}, ${ago(pick.at)}` : 'Remote agent wake hook: on, nothing called yet',
+    ...(status === 'fail' ? { hint: 'A 403 means the token is wrong or revoked; a 404 means the agent is not an agent of this runtime' } : {}),
+    ...(items.length ? { items } : {}),
   }
 }

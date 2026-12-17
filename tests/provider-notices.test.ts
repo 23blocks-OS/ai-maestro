@@ -24,7 +24,7 @@ const host = vi.hoisted(() => ({
   getOrganization: () => 'acme',
 }))
 
-vi.mock('@/lib/message-delivery', () => ({ deliver: (...a: unknown[]) => deliverMock(...(a as [])) }))
+vi.mock('@/lib/message-delivery', () => ({ deliver: (...a: unknown[]) => deliverMock(...(a as [])), deliversBySpec: () => false, pushBySpec: async () => null }))
 vi.mock('@/lib/person-keys', () => ({ personKeyFor: async (id: string) => keys.get(id) || null, personHostFor: async () => null }))
 vi.mock('@/lib/person-mailbox', () => ({ saveMessage: (personId: string, m: any) => saved.push({ personId, m }) }))
 const push = vi.hoisted(() => ({ message: vi.fn(async () => {}), approval: vi.fn(async (_a: any) => 1) }))

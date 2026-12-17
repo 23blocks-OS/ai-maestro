@@ -24,7 +24,7 @@ vi.mock('@/lib/policy', async (orig) => {
   return { ...real, loadPolicy: () => { const policy = real.compileV1(policyRules); return { file: 'policy.json', rules: policy.rules, policy } } }
 })
 
-vi.mock('@/lib/message-delivery', () => ({ deliver: (...a: unknown[]) => deliverMock(...(a as [])) }))
+vi.mock('@/lib/message-delivery', () => ({ deliver: (...a: unknown[]) => deliverMock(...(a as [])), deliversBySpec: () => false, pushBySpec: async () => null }))
 vi.mock('@/lib/person-keys', () => ({ personKeyFor: (...a: [string, string?]) => keyMock(...a), personHostFor: (id: string) => homeMock(id) }))
 vi.mock('@/lib/person-mailbox', () => ({ saveMessage: (...a: unknown[]) => saveMock(...a) }))
 vi.mock('@/lib/push-expo', () => ({ pushMessage: (m: unknown) => pushMock(m) }))

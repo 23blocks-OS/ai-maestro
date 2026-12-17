@@ -6,4 +6,5 @@
   call in flight, 3-minute cooldown); a 429 waits, a 403 reads the vault token again once, a 404 stops for that
   agent. Messages with injection flags never wake an agent. Off unless `~/.aimaestro/remote-wake.json`
   (`url`, `runtimeId`) and the vault entry `AIM_REMOTE_WAKE_TOKEN` exist. Doctor check `remote-wake-hook`, log
-  lines `[RemoteWake]`. Spec: `docs/design/remote-agent-wake-hook.md`.
+  lines `[RemoteWake]`. A remote agent whose VM runs but whose program is hibernated is woken through its agent
+  server instead (this path, too, only on a host where the hook is configured). Spec: `docs/design/remote-agent-wake-hook.md`.

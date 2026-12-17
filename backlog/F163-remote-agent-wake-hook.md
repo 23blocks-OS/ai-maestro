@@ -1,6 +1,6 @@
 # F163 — Wake a suspended remote agent when a message arrives
 
-**Status:** Approved
+**Status:** Done
 **Type:** Feature
 **Created:** 2026-12-13
 

@@ -1,6 +1,6 @@
 # Wake a suspended remote agent when a message arrives (F163)
 
-**Status: Approved (Juan, 2026-12-17). See Decisions at the end.** Backlog:
+**Status: Built (Juan approved 2026-12-17; see Decisions at the end).** Backlog:
 [F163](../../backlog/F163-remote-agent-wake-hook.md). It touches message delivery, so it ships in its own release.
 
 A remote agent is a registry record with `deployment.type: 'cloud'` and `deployment.cloud.provider: 'remote'`. It

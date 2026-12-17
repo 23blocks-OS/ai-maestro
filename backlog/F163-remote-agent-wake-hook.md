@@ -1,6 +1,6 @@
 # F163 — Wake a suspended remote agent when a message arrives
 
-**Status:** Proposed
+**Status:** Approved
 **Type:** Feature
 **Created:** 2026-12-13
 
@@ -33,4 +33,8 @@ with a call the platform already supports, and no change to AMP.
    route answer does not change.
 3. Doctor check `remote-wake-hook`; `[RemoteWake]` log lines.
 4. `tests/remote-wake-hook.test.ts` with a fake platform endpoint.
-5. Its own release. Off unless configured.
+5. The 5-minute inbox poll also asks for a remote agent with a non-empty relay queue (same checks).
+6. Its own release. Off unless configured.
+
+Decisions (Juan, 2026-12-17): 3-minute cooldown per agent; on a 403 read the vault again once; no host-wide
+limiter (the platform's 429); the poll covers already-queued messages.

@@ -40,12 +40,15 @@ it.
 
 Full design: [docs/design/email-page.md](../docs/design/email-page.md). In short:
 
-1. **Phase 1 (about 6 weeks):** supervisor in `server.mjs`; pinned, hashed install and update; settings model and the
-   writer to the gateway's files; services, Next.js and headless routes; the page with the password form, one mailbox,
-   Off/Trial/Live and Send; status, Doctor check, change log; import of an existing setup. Gateway items G0, G2, G3, G4
-   and G6 (section 11 of the design).
-2. **Phase 2 (about 3 weeks):** Sign in with Google and Microsoft (OAuth 2.0, XOAUTH2; gateway item G1), per-address
-   send mode (G5), more than one mailbox.
-3. **Phase 3 (about 2 weeks plus the platform side):** a gateway hosted elsewhere, its approval card, Move to host.
+1. **Phase 1 (about 9 to 10 weeks for one person, about 6 with the gateway work in parallel):** supervisor in
+   `server.mjs`; pinned, hashed single-file install and update; settings model and the writer to the gateway's
+   files; services, Next.js and headless routes; the page with the password form and check, one mailbox,
+   Off/Trial/Live and Send, the address rules; status, Doctor check, change log. Gateway items G0, G2, G3, G4, G6 and
+   G8 (section 11 of the design).
+2. **Phase 1b (about 1.5 weeks):** the mailbox-wide rules (watchdog, reports, alerts, business hours, spam folder),
+   Advanced, and import of an existing setup.
+3. **Phase 2 (about 4 weeks):** Sign in with Google and Microsoft (OAuth 2.0, XOAUTH2; G1), STARTTLS (G9), per-address
+   send mode (G5), attachments for agents on other hosts (G10), more than one mailbox.
+4. **Phase 3 (about 2 weeks plus the platform side):** a gateway hosted elsewhere, its approval card, Move to host.
 
 Open questions for the operator: section 12 of the design.

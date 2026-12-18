@@ -91,8 +91,10 @@ When the person clicks **Connect**:
 1. The page sends the password to AI Maestro once. AI Maestro puts it in the vault at once. The page clears the field.
 2. AI Maestro installs the email gateway if it is not installed yet (a progress line: "Installing the email
    service… 40 s").
-3. AI Maestro checks the mailbox: it signs in, reads the folder list and the last 200 message headers (never a body),
-   and signs out. It changes nothing in the mailbox.
+3. AI Maestro checks the mailbox with a one-shot command of the gateway (`--check-mailbox`, section 11, G6): it
+   signs in, reads the folder list and the last 200 message headers (never a body), and signs out. It changes
+   nothing in the mailbox. The check does not need the gateway service to run (the service cannot start until a
+   mailbox is fully set up).
 4. The page shows the result:
 
 ```
@@ -109,7 +111,9 @@ When the person clicks **Connect**:
 ```
 
 The address list comes from the `To`, `Cc` and `Delivered-To` headers of the last 200 mails, only on the mailbox's
-own domain. The page shows addresses and counts, never subjects or senders. The person can add an address by hand
+own domain. The page shows addresses and counts, never subjects or senders. The check also tells whether mail
+between two of the company's own addresses carries the provider's authentication result; "Senders you trust fully"
+(1.5) is offered only when it does (otherwise the gateway would set the team's own mail aside as forged). The person can add an address by hand
 (an alias that got no mail yet, or a Bcc-only alias).
 
 If something fails, the page says what to do, for example: "Google refused the password. Make a new app password
@@ -146,7 +150,8 @@ Settings › Email                                                     Host: [ t
 
 **The agent dropdown** lists every agent the person can pick: agents on this host, agents on the other hosts of
 this AI Maestro network, and remote agents (in their own machine). Each shows its host in grey, for example
-`acme-sales · office-mac`. See section 5.
+`acme-sales · office-mac`. In phase 1 an agent on another host gets the mail text, but not the attachments (they stay
+on the gateway's host); the dropdown says so next to such agents. See section 5.
 
 **Receive** has three positions:
 
@@ -157,13 +162,16 @@ this AI Maestro network, and remote agents (in their own machine). Each shows it
 | Live | The agent gets each new mail as a message. Mail that came before the switch is not delivered. |
 
 When the person moves an address to Live, the page asks once: "From now on, new mail to sales@acme.example goes to
-acme-sales. Mail that is already in the mailbox is not sent. Turn on?" There is nothing else to do. Section 2.6
+acme-sales. Mail that is already in the mailbox is not sent. Turn on?" Then the row shows "Going live at the next
+check (within 5 minutes)", and "Live since 14:32" when the gateway took it. There is nothing else to do. Section 2.6
 says how the cut-over works underneath.
 
 **Send** is Off or On. On means the agent can send mail with this address as the sender. It is available only
 when Receive is Live (the gateway ties the two together today; see section 11 item G5). With Send on, the page
 reminds the person once per address: "In Gmail, add sales@acme.example under Settings → Accounts → Send mail as, or
-Gmail will send it from desk@acme.example." The page then sends one test mail from the address to the mailbox itself
+Gmail will send it from desk@acme.example." Until gateway item G9 is in, Send works only with providers that offer
+SMTP on port 465 (Google, Yahoo, Fastmail, Zoho); for others (for example iCloud) the switch is greyed with the
+reason. The page then sends one test mail from the address to the mailbox itself
 and shows the `From` that arrived.
 
 **Mail to an address that is not in the list** goes to the row "All other mail". It has its own agent and switch.
@@ -192,7 +200,7 @@ authentication headers). The page says so under the rules in one line.
 ### 1.5 Rules for the whole mailbox
 
 ```
-  Senders you trust fully (your own team)       [ @acme.example ] [ + ]
+  Senders you trust fully (your own team)       [ @acme.example ] [ + ]   (only offered when the check allows it, 1.2)
   Keep the whole text of mail from              [ forms@acme.example ] [ + ]
   Spam folder                                   ( Ignore | Count only | Deliver )
   Tell these agents about bounces               [ acme-ops ▾ ]
@@ -204,7 +212,8 @@ authentication headers). The page says so under the rules in one line.
 ```
 
 "Pause these agents" is the gateway's hold list: the agent gets nothing now, and when it leaves the list it gets the
-mail it missed.
+mail it missed. The gateway keeps at most 5,000 waiting mails per paused agent; the page shows the count and warns
+at 4,000.
 
 ### 1.6 Who may receive mail from your agents
 
@@ -223,7 +232,9 @@ secrets) for support.
 ### 1.8 Registration
 
 On the managed path (this host runs the gateway) there is no approval step: the person clicked Connect, and that
-click is the approval. AI Maestro registers the gateway's identity itself (section 2.5).
+click is the approval. AI Maestro registers the gateway's identity itself and approves it in the same step (section
+2.5). If this AI Maestro has no organization name yet (setup was never finished), the Connect form asks for it first,
+in one field.
 
 When the gateway runs somewhere else (section 2.8) and registers on this AI Maestro, a card shows at the top of the
 Email page, with the same row and buttons as Settings → Registrations (the component is reused):
@@ -255,11 +266,14 @@ Three options were weighed:
 **Decision: A.** `server.mjs` starts the gateway with `spawn(process.execPath, [...args])` (no shell), as a separate
 Node process:
 
-- Arguments: `--max-old-space-size=192 --import tsx src/server.ts` (the gateway's own memory ceiling: 256 MB
-  resident, 192 MB heap). AI Maestro also checks the resident size every minute and restarts the gateway above
+- Arguments: `--max-old-space-size=192 <gateway bundle>.mjs` (the gateway's own memory ceiling: 256 MB resident,
+  192 MB heap). Settings and secrets go in the child's environment and an inherited pipe (2.4), not in files the
+  gateway reads (it reads only a `.env` beside its own code, which AI Maestro does not write).
+- When it runs: only while at least one mailbox is connected. The gateway refuses to start with no valid mailbox and
+  no Mandrill setup, so Disconnect of the last mailbox stops the child. AI Maestro also checks the resident size every minute and restarts the gateway above
   320 MB, with a log line.
 - Working folder: `~/.aimaestro/email-gateway/` (mode 0700), with `app/<version>/` (the code), `state/` (the
-  gateway's `STATE_DIR`), `attachments/`, `routing.yaml` and `gateway.env` (no secrets).
+  gateway's `STATE_DIR`), `attachments/` and `routing.yaml` (no secrets).
 - Port: a free port on `127.0.0.1`, chosen at start. The gateway binds only to loopback. Its admin API needs
   `ADMIN_TOKEN`; AI Maestro makes a random token, keeps it in the vault and passes it in the child's environment.
 - Logs: the child's output goes to `~/.aimaestro/email-gateway/logs/gateway.log`, capped at 10 MB with one old copy
@@ -268,25 +282,32 @@ Node process:
   After 5 exits in 10 minutes the page shows "The email service keeps stopping" with the last log lines (already
   free of mail content) and a **Restart** button.
 - Shutdown: on server stop, AI Maestro sends SIGTERM and waits up to 10 s.
-- Node version: the gateway needs Node 22.23.4 or later (or 24.22.1 or later). If AI Maestro's Node is older, the
-  page says which version to install; it does not try to start.
+- Node version: the gateway needs Node 22.23.4 or later (or 24.22.1 or later); AI Maestro allows any Node 22. If
+  AI Maestro's Node is older, the page says which version to install and does not start the gateway. That is a step
+  outside the page; the AI Maestro installers should require the same minimum so a fresh install never meets it
+  (open question Q9).
 
 **One gateway per host**, not per company. One AI Maestro host is one organization (one AMP tenant), and one gateway
 holds any number of mailboxes. A person who wants two companies runs two AI Maestro installs, as today.
 
 ### 2.2 Install and update
 
-- AI Maestro pins one gateway version in code: a release tag of 23blocks-OS/aimaestro-gateways and the SHA-256 of
-  its tarball (`lib/email-gateway-release.json`).
-- **Install** (first Connect): download the tarball from GitHub over HTTPS, check the SHA-256, unpack only the
-  `email-gateway` folder to `app/<version>/`, run `npm ci --omit=dev --ignore-scripts` with `execFile` (argv, no
-  shell). If the hash does not match, nothing is unpacked and the page says so.
+- The gateway repository publishes each email-gateway release as **one self-contained file**: the code and its
+  dependencies bundled into one `.mjs` file (no `tsx`, no `node_modules`), plus its built admin UI (section 11, G0).
+  GitHub's automatic source tarballs are not used: their bytes, and so their hash, are not promised to stay the same.
+- AI Maestro pins one release in code: its tag and the SHA-256 of the file (`lib/email-gateway-release.json`).
+- **Install** (first Connect): download the file over HTTPS, check the SHA-256, put it in `app/<version>/`. No `npm`,
+  no build, no shell, so the same step works on Windows, on a desktop install with a bundled Node, and offline. If the
+  hash does not match, nothing is kept and the page says so.
 - **Update**: when an AI Maestro release pins a newer gateway version, the page shows "An update for the email
   service is ready" and an **Update** button. Update installs the new version beside the old one, stops the old
   child, starts the new one, and checks `/health`. If the new one does not answer healthy within 2 minutes, AI
   Maestro starts the old version again and says so. The state folder is shared and the gateway keeps its format.
   Updates do not happen on their own, because a person should see the switch.
 - Offline hosts: the page shows the download address and the expected hash, and an **Install from file** button.
+  The uploaded file must have the same pinned hash.
+- An update that changes the gateway's state format is marked in the release; for such an update the page does not
+  offer the automatic rollback, and says so before the person clicks.
 
 ### 2.3 Services and routes
 
@@ -311,28 +332,39 @@ There is no route that returns a password, an app password, a refresh token or t
 
 ### 2.4 How settings reach the gateway
 
-AI Maestro keeps the page's settings in `~/.aimaestro/email/settings.json` (no secrets). From it, it writes the
+AI Maestro keeps the page's settings in `~/.aimaestro/email/settings.json` (no secrets). From it, it makes the
 gateway's three inputs:
 
 1. `routing.yaml`: written with the `yaml` library from a typed object (never string building), then checked with
    the gateway's own validator before it is used (section 11, G3). A file the gateway would refuse is never
    written; the page shows the reason next to the control that caused it.
-2. `gateway.env`: modes, paths, the AMP URL and identity names, `OUTBOUND_SOURCE=amp-pending`. No secrets.
-3. The secrets (mailbox passwords, the gateway's AMP key, the admin token): read from the vault and given to the
-   child at start, never written to `routing.yaml` or `gateway.env`. Today the gateway reads mailbox passwords only
-   from a credentials file, so phase 1 writes that file at mode 0600 in a 0700 folder just before the start and
-   deletes it as soon as the gateway answers `/health` (it reads the file once, at start). Section 11, G2 asks the
-   gateway to read the credentials from an inherited pipe instead, so the file never exists.
+2. The child's environment (section 3.2): modes, paths, the AMP URL and identity names,
+   `OUTBOUND_SOURCE=amp-pending`, the admin token and the gateway's AMP API key (`AMP_API_KEY`). No file.
+3. The mailbox passwords: read from the vault and given to the child at start, never written to `routing.yaml`.
+   Today the gateway reads them only from a credentials file. Until gateway item G2 (read the credentials from an
+   inherited pipe) is in, AI Maestro writes that file at mode 0600 in a 0700 folder just before the start and
+   deletes it as soon as the gateway answers `/health` (it reads the file once, at start).
 
-After a change, AI Maestro restarts the gateway. A restart takes a few seconds; the gateway keeps its place in each
-folder, and a mail in progress is at worst delivered twice (it de-duplicates by Message-ID), never lost. Section 11,
-G4 adds a reload so most changes do not need a restart.
+**Applying a change.** The gateway already reloads the whole `routing.yaml`, the `imap` section included, and its
+mail loop reads the new settings at the next check. Its only trigger today is `PATCH /api/config/routing`, which is
+refused when `SETTINGS_READ_ONLY=true`. G4 adds a reload trigger that is allowed in read-only mode. With it, a switch
+or a rule change takes effect at the next check, with no restart. A new mailbox or a new password still needs a
+restart (credentials are read only at start). A restart takes a few seconds; the gateway keeps its place in each
+folder, and a mail in progress is at worst delivered twice (it de-duplicates by Message-ID), never lost. Until G4,
+every change restarts the gateway.
 
 ### 2.5 The gateway's identity on this AI Maestro
 
 On the managed path AI Maestro registers the gateway in-process, with the same `registerAgent` function that
-`POST /api/v1/register` runs, as `kind: 'assistant'` named `email-gateway`, as it already does for remote agents
-(`docs/design/remote-agent-delivery.md`, "Its AMP identity"). The gateway's signing key is made by AI Maestro, stored
+`POST /api/v1/register` runs, as `kind: 'assistant'`, as it already does for remote agents
+(`docs/design/remote-agent-delivery.md`, "Its AMP identity").
+
+- Name: `email-gateway-<host id>`. Agent names are unique across all hosts of the network, so each host's gateway
+  needs its own name.
+- Approval: when this host requires approval for registrations, `registerAgent` marks the new record pending (its key
+  can neither send nor receive). AI Maestro approves it at once in the same service call (`approveRegistration`).
+- No organization yet: `registerAgent` refuses with `organization_not_set`. The Connect form asks for the
+  organization name first (1.8). The gateway's signing key is made by AI Maestro, stored
 as a file at mode 0600 under `~/.aimaestro/email-gateway/keys/`, and passed as `AMP_SIGNING_KEY_FILE`. The API key
 goes to the vault. `AMP_AUTO_BOOTSTRAP=false`, so a restart never registers a second identity.
 
@@ -354,17 +386,22 @@ follows:
 |---|---|
 | Off | The address is in a poll group with its route, and is not in `live_aliases`. The page hides its counts. (The gateway has no per-address "ignore". It logs one line per mail, with no content. Removing the address from the groups would not work: its mail would fall to "All other mail".) |
 | Trial | The same as Off in the gateway. The page shows the counts from the gateway's log and `/health`. |
-| Live | An entry in `live_aliases` with a `from_uid` above the gateway's place in the folder. |
+| Live | An entry in `live_aliases` with a `from_uid` at the folder's next free UID. |
 
 **Going Live** (what the person no longer does by hand):
 
-1. AI Maestro reads the folder's highest seen UID from `/health` (the cursor plus `pendingUids`) and sets
-   `from_uid` to that value plus 1.
-2. It writes the entry and restarts (or reloads) the gateway.
-3. It reads `/health` again. If the gateway refused the entry (new mail arrived and the cursor already passed
-   `from_uid`), AI Maestro picks a new `from_uid` and tries again, up to 3 times.
-4. The page shows "Live since 14:32". Mail that arrived in the seconds between step 1 and the switch is counted as
-   Trial, as for any mail before the switch.
+1. AI Maestro asks the mailbox for the folder's next free UID (IMAP `STATUS UIDNEXT`, through the gateway's
+   one-shot check, G6) and sets `from_uid` to it. `/health` is not used for this: its numbers are as of the last
+   check, and mail that came since would be delivered.
+2. It writes the entry and reloads (or restarts) the gateway.
+3. The gateway takes or refuses the entry only when that address's group next checks the folder (up to 5 or 30
+   minutes, or the next business-hours window). Until then the row says "Going live at the next check". AI Maestro
+   reads the result per entry from the gateway's token-protected stats (`liveAccepted` / `liveRefused`, G6); it is
+   not in `/health`.
+4. If the entry was refused (the gateway's place had already passed `from_uid`, for example after a restart in
+   between), AI Maestro takes a new UIDNEXT and tries again, up to 3 times, then shows the error.
+5. Taken: the page shows "Live since 14:32". Mail that came before `from_uid` stays Trial, as for any mail before
+   the switch.
 
 There is no "old reader" to stop on a fresh install. For an install that moves from another reader (section 7), the
 page shows the UID where the old reader must stop and waits for the person to confirm.
@@ -376,9 +413,14 @@ removes the entry once the cursor has passed it.
 announced. No address is Live at that moment, so the gateway's "first run" guard (`MAIL_ALLOW_FIRST_RUN`) is never
 needed.
 
+**A server change** (another IMAP host for the same mailbox) resets the gateway's place, and the gateway then refuses
+every Live entry of that mailbox. The page treats it as a new connection: every address goes back to Trial, with a
+note, and the person turns them Live again.
+
 **"All other mail"** is the `default: true` group and the `live_aliases` entry `alias: default`.
 
 **Send On** writes a `send_as` entry for the address (its mailbox and its agents) and the mailbox's `smtp` server.
+The gateway sends only with implicit TLS (port 465) today; STARTTLS on port 587 is G9.
 `MAIL_SMTP_MODE` is `live` when at least one address has Send on, and `off` otherwise.
 
 ### 2.7 Status in plain words
@@ -386,20 +428,29 @@ needed.
 The page reads the gateway's `/health` (through AI Maestro, which keeps the admin token) every 30 s while it is open,
 and once a minute in the background for the Settings badge and for the Doctor.
 
+The page maps the mailbox's error **codes** (`errors[].code` in the `/health` `mail` object) and the `reasons` of
+the healthy rule, not only the `state`,
+because one state can have several causes (for example `login-backoff` is used for a refused password and for a
+network outage).
+
 | `/health` says | The page says |
 |---|---|
-| mailbox `ok`, `lastLoginOkAt` recent | Connected · checked 2 min ago |
+| state `ok`, `lastLoginOkAt` recent | Connected · checked 2 min ago |
 | `pendingUids` > 0 | Mail waiting: 3 |
-| `login-backoff` | "Your provider refused the password 3 times. We stopped for an hour so the account is not locked. [Change password]" |
+| `login-refused` | "Your provider refused the password 3 times. We stopped for an hour so the account is not locked. [Change password]" |
+| `network-error` | "Cannot reach imap.example.com. We try again in a few minutes." |
+| reason `poll-stale` or `login-stale` | "No check for 20 minutes." + the last error |
+| reason or alarm `cursor-stuck` | "Mail waits and does not move." + [Restart] |
 | `config-error at <path>` | The control that matches `<path>`, in red, with what to change |
-| `state-error` | "The email service lost its place. [Start from now] skips mail that came while it was stopped." (This is the gateway's `MAIL_ALLOW_FIRST_RUN`, used once, with the person's click.) |
+| state `stopped`, code `first-run-refused` (the state folder was lost while addresses were Live) | "The email service lost its place. [Start from now] skips mail that came while it was stopped." This sets `MAIL_ALLOW_FIRST_RUN` for one start, with the person's click. |
+| `state-error` (the state file and its backup cannot be read) | "The email service's records are damaged. [Start from now] keeps a copy and starts fresh." AI Maestro moves the two files aside (they are not deleted), then starts once as above. |
 | `deadLettersOpen` > 0 | "2 mails could not be delivered after 5 tries. They are still in your mailbox." |
 | `heldOpen` > 0 | "14 mails wait for paused agents." |
 | outbound `retryBacklog` > 0 | "2 mails are waiting to be sent; your provider is slow to answer." |
 
-Trial counts per address come from the gateway's shadow log lines (alias, agent, no content), summed by AI Maestro
-for the last 24 hours. Section 11, G6 asks the gateway to count them in `/health` instead, so AI Maestro does not
-parse logs.
+`/health` needs no token and by design never names an address. Trial counts per address (the gateway already counts
+them in its state, as `not-live:<alias>`) and quarantine counts are read from the gateway's token-protected
+`/api/stats` (G6), never from its logs.
 
 The Doctor (Settings → Doctor) gets one check: "Email: the email service is healthy", with the same words.
 
@@ -434,8 +485,8 @@ From the gateway's schema (`src/mail-config.ts`, `src/config.ts`, the README and
 
 | Field | Control on the page | Notes |
 |---|---|---|
-| `routes.<addr>.agent` | Agent dropdown of the address | Written as the full AMP address `name@<org>`, so agents on other hosts resolve (section 5). |
-| `routes.<addr>.agents` | "Also send a copy to" | The first agent owns the address. |
+| `routes.<addr>.agent` | Agent dropdown of the address | The bare agent name (the gateway accepts only `^[a-zA-Z0-9_-]+$` and builds the address `<name>@<tenant>.aimaestro.local` itself). Agents on other hosts still resolve: names are unique across the network and AI Maestro forwards by name (section 5). |
+| `routes.<addr>.agents` | "Also send a copy to" | With copies, the page writes only `agents: [owner, copy, ...]` and no `agent` (the gateway refuses a route with both). The first agent owns the address. |
 | `routes.<addr>.urgent` | "This address is urgent" | |
 | `routes.<addr>.from_rules` | "Mail from a sender goes to another agent" | `from` is an exact address or `@domain`. |
 | `routes.<addr>.urgent_rules` | "Mark as urgent when…" | `max_per_hour` is required; the page fills 6. |
@@ -448,8 +499,8 @@ From the gateway's schema (`src/mail-config.ts`, `src/config.ts`, the README and
 | `.tenant` | Not shown | This host's organization. |
 | `.host`, `.port` | Server settings, incoming | |
 | `.smtp.host`, `.smtp.port` | Server settings, outgoing | Written only when an address has Send on. |
-| `.credential` | Not shown | Same as the mailbox name; the value is in the vault. |
-| `.authserv_id` | Not shown, filled by the check | The check reads the `Authentication-Results` server name from recent mail (`mx.google.com` for Google). If it finds none or more than one, the page asks the person to pick, in plain words ("Which server checks your incoming mail?"). |
+| `.credential` | Not shown | Same as the mailbox name; the value is in the vault (3.3). |
+| `.authserv_id` | Not shown, filled by the check | Required by the gateway today: a mailbox without it does not start. The check reads the `Authentication-Results` server name from recent mail (`mx.google.com` for Google). More than one: the page asks the person to pick, in plain words ("Which server checks your incoming mail?"). None (common on small and self-hosted providers): needs gateway item G8 (no `authserv_id` means every sender is outside and sender rules are off). G8 is in phase 1, or "any provider" is not true. |
 | `.folder` | Advanced | Default `INBOX`. |
 | `.spam` | "Spam folder" (1.5) | `folder: auto`. "Deliver" also adds the spam folder's `live_aliases` entries when an address goes Live. |
 | `.default_agent` | "All other mail" row | |
@@ -466,18 +517,22 @@ From the gateway's schema (`src/mail-config.ts`, `src/config.ts`, the README and
 | `imap.timers.sent_report` | "Weekly sent report" | |
 | `imap.heartbeat` | Not shown | Only for a platform (`PLATFORM_URL`). |
 
-### 3.2 `gateway.env`
+### 3.2 The child's environment
+
+The gateway reads its settings from the environment (and a `.env` beside its own code, which AI Maestro does not
+write). AI Maestro passes these in `spawn`'s `env`:
 
 | Key | Value |
 |---|---|
 | `PORT`, `BIND_ADDRESS` | A free port, `127.0.0.1` |
 | `AIMAESTRO_URL`, `AMP_MAESTRO_URL` | `http://127.0.0.1:<AI Maestro port>` |
 | `AMP_AGENT_ADDRESS`, `AMP_TENANT`, `AMP_SIGNING_KEY_FILE`, `AMP_AUTO_BOOTSTRAP=false` | From 2.5 |
+| `AMP_API_KEY`, `ADMIN_TOKEN` | From the vault (secrets in the environment of one child process; with G2 they move to the pipe too) |
 | `OUTBOUND_SOURCE` | `amp-pending` |
-| `MAIL_IMAP_MODE` | `live` with a mailbox, `off` with none |
+| `MAIL_IMAP_MODE` | `live` (the child runs only while a mailbox is connected, 2.1) |
 | `MAIL_SMTP_MODE` | `live` if any address has Send on, else `off` |
 | `STATE_DIR`, `ATTACHMENTS_PATH`, `ROUTING_FILE`, `CREDENTIALS_FILE` | Under `~/.aimaestro/email-gateway/` |
-| `SETTINGS_READ_ONLY` | `true`: the gateway's own admin UI must not change settings behind the page. |
+| `SETTINGS_READ_ONLY` | `true`: the gateway's own admin UI must not change settings behind the page (G4 keeps the reload trigger open in this mode). |
 | `OPERATOR_EMAILS` | Empty (the page uses `operator_senders` per mailbox) |
 | `MAIL_ALLOW_FIRST_RUN`, `IMAP_SEED_FILE` | Set for one start only, by the "Start from now" button or by an import (section 7) |
 | `PLATFORM_URL`, `COMPANY_ID` | Unset (managed path) |
@@ -491,6 +546,10 @@ From the gateway's schema (`src/mail-config.ts`, `src/config.ts`, the README and
 | `AIM_EMAIL_<MAILBOX>_OAUTH` | The OAuth refresh token (phase 2) |
 | `AIM_EMAIL_GATEWAY_AMP_KEY` | The gateway's AMP API key |
 | `AIM_EMAIL_GATEWAY_ADMIN_TOKEN` | The gateway's admin token |
+
+`<MAILBOX>` is the mailbox name in upper case with every other character made `_` (`desk-acme-example` →
+`DESK_ACME_EXAMPLE`), as the vault allows only `A-Z`, `0-9` and `_`, at most 64 characters. If two mailboxes map to
+the same name, the second gets `_2`. A long name is cut so the whole vault name fits 64 characters. The settings file keeps the mailbox → vault name map.
 
 ### 3.4 The agent's own email addresses
 
@@ -518,6 +577,10 @@ accounts. What it means for this page:
   token on, the page is behind the token like every other page.
 - **Nobody can read a password back**: not from the page, the API, the logs, `/api/email`, the gateway's
   `/api/config` or its `/health`. A changed password is replaced whole.
+- **A stored password never goes to a new server.** Someone could change the incoming or outgoing server to their own
+  machine and press Check now, and the stored password would be sent to it. So a change of IMAP or SMTP host, port or
+  user name always needs the password typed again in the same form. The stored one is used only with the servers it
+  was entered for.
 - **Every change is logged** (`~/.aimaestro/email/changes.jsonl`, append-only from the app, kept 1 year): time, the
   browser's IP address, the change in words, the before and after values, never a secret and never mail content.
   The page shows the last 50 (1.9).
@@ -530,8 +593,12 @@ accounts. What it means for this page:
 
 - The password goes from the form to AI Maestro once, then into the vault (Keychain, libsecret, DPAPI, or the
   encrypted file). The form field is cleared. It is not saved in the browser, the draft store or the change log.
-- When the vault cannot write (for example, macOS Keychain from a pm2 process outside the login session), the page
-  shows the vault's own plain-language fix (`explainBackendFailure`) and does not store the password anywhere else.
+- When the vault cannot write, the page does not store the password anywhere else. The common cases are the hosts
+  this page recommends for email: a headless Linux server with no keyring, and a Mac where AI Maestro runs under pm2
+  outside the login session. The vault's own fixes for these need a terminal. So the page offers one button: **Use
+  the encrypted file store on this host** (the vault's `file` backend, `setSavedBackend('file')`), with one line that
+  says what it means: the key is beside the data, so it protects against accidents, not against a program on this
+  computer that looks for it (B021). The person can also follow the terminal fix instead.
 - **Limit, stated honestly (B021):** every agent on a host runs as the same OS user as AI Maestro, so an agent that
   goes looking can read any secret on that host, the mailbox password included (for example through `aim-secret exec`
   or the Keychain). The vault keeps secrets out of chats, logs and process lists; it does not keep one agent from
@@ -542,8 +609,8 @@ accounts. What it means for this page:
 
 ### 4.3 Injection and untrusted input
 
-- Every external command is `execFile`/`spawn` with an argument list, never a shell string: `npm ci`, `tar`, the
-  gateway process.
+- Every external command is `execFile`/`spawn` with an argument list, never a shell string: the gateway process
+  and its one-shot check. The install itself runs no command (download, hash, write a file).
 - Every value the page writes is checked before it reaches a file: addresses (one address, no line breaks), agent
   names (`^[a-zA-Z0-9_-]+$`, the gateway's rule), host names and ports, times and zones. YAML is written from objects
   with the `yaml` library.
@@ -569,13 +636,17 @@ network (the same peer list the agent list uses), and remote agents in their own
 agent's host.
 
 **How mail reaches an agent on another host.** The gateway sends each mail as a signed AMP message to its own AI
-Maestro (`POST /api/v1/route`), addressed to the agent's full AMP address. That AI Maestro delivers it locally, or
-forwards it to the agent's host through the normal AMP routing, the same path any agent-to-agent message takes. A
-remote agent gets it through its relay queue, and a suspended remote agent is woken (F163). The gateway does not
-need to know where an agent lives.
+Maestro (`POST /api/v1/route`), addressed to `<agent name>@<tenant>.aimaestro.local`. Agent names are unique across
+the network, so that AI Maestro delivers it locally, or forwards it by name to the agent's host through the normal
+AMP routing, the same path any agent-to-agent message takes. A remote agent gets it through its relay queue, and a
+suspended remote agent is woken (F163).
+
+**Attachments are the exception.** The gateway saves attachments on its own host and puts the file path in the
+message. An agent on another host or in its own machine cannot open that path. Phase 1 says so in the dropdown and in
+the message. Phase 2 carries attachments with the message (AMP attachments or an AFP space, gateway item G10).
 
 **How an agent on another host sends mail.** The agent sends its `emailReply` AMP message to the gateway's address
-(`email-gateway@<org>`). AMP routing brings it to the gateway's host, where it waits in the gateway's queue. The
+(`email-gateway-<host id>`). AMP routing brings it to the gateway's host, where it waits in the gateway's queue. The
 gateway's send-as check compares the full AMP address of the sender, so it holds whatever host the agent is on.
 
 **Headless hosts.** A worker host in headless mode runs the gateway the same way (the supervisor is in `server.mjs`,
@@ -596,20 +667,26 @@ later work (it needs `IMAP_SEED_FILE` from the old state).
 | Wrong password or app password | "Your provider refused the password." + the provider's help link | Nothing is stored. |
 | Google: app passwords turned off by the admin | "Your Google admin turned off app passwords. Use Sign in with Google (phase 2), or ask the admin." | |
 | Microsoft mailbox | "Microsoft mailboxes need Sign in with Microsoft." | Form not offered. |
-| IMAP turned off in the mailbox | "IMAP is off for this mailbox. In Gmail: Settings → Forwarding and POP/IMAP → Enable IMAP." | |
+| IMAP turned off for the mailbox (Google Workspace admin setting; personal Gmail has IMAP always on) | "Your Google admin turned IMAP off for this account. Ask the admin to allow it." | |
 | Server name or port wrong, or TLS certificate bad | "Could not reach imap.example.com on port 993." / "The server's certificate is not valid." | Never falls back to plain text. |
-| No `Authentication-Results` found in recent mail | "We could not tell which server checks your mail. Pick one:" with the names found | Sender rules and trusted senders stay off until set. |
+| No `Authentication-Results` in recent mail (common on small providers) | "Your provider does not mark which senders are real. Sender rules and trusted senders are off for this mailbox." | Needs G8; without G8 the gateway does not start such a mailbox. |
+| Own-domain mail not authenticated | "Trusted senders" is not offered (1.2) | Otherwise the gateway would set the team's mail aside as forged. |
+| Vault has no usable store (headless, pm2 outside the login session) | The button of 4.2 | |
+| No organization name yet | The Connect form asks for it | 2.5 |
+| Server changed for a connected mailbox | Every address back to Trial, with a note; password asked again | 2.6, 4.1 |
+| Provider needs SMTP on port 587 (STARTTLS) | Send greyed with the reason | Until G9 |
+| Paused agent past 4,000 waiting mails | Warning; at 5,000 the gateway stops recording more (the mail stays in the mailbox) | |
 | Vault cannot write | The vault's own fix (4.2) | Nothing is stored elsewhere. |
 | Download of the gateway fails or the hash does not match | "Could not install the email service: …" + Retry, + Install from file | Nothing unpacked. |
 | Node too old | "The email service needs Node 22.23.4 or later." | Not started. |
 | Gateway keeps crashing | "The email service keeps stopping." + last log lines + Restart | Backoff (2.1). |
 | Going Live refused 3 times (busy mailbox) | "Mail is arriving fast. Try again in a minute." | The address stays Trial. |
-| An agent is deleted or renamed | The address row turns red: "acme-sales does not exist any more. Pick an agent." | Until fixed, its mail goes to "All other mail" (the gateway retries a route to a missing agent; the page rewrites the route at once). |
+| An agent is deleted or renamed | The address row turns red: "acme-sales does not exist any more. Pick an agent." | The gateway retries delivery to a missing agent and, after 5 tries, sets the mail aside (it stays in the mailbox). So when AI Maestro sees the agent go, it rewrites the route at once to the "All other mail" agent and tells the person. |
 | The agent's host is offline | Nothing on the page; AMP queues the message on the way | Delivered when the host is back. |
 | Gmail sends from the mailbox, not the alias | The Send test (1.3) shows the wrong `From` and the fix | |
 | Provider other than Gmail: sent mail missing from the Sent folder | A one-time note when Send turns on: "Your provider may not keep a copy in Sent." | The gateway does not write to the mailbox (read-only). |
 | AI Maestro restarts | Nothing | The gateway restarts with it and continues from its place. |
-| The state folder is lost | "The email service lost its place." + Start from now | 2.7 |
+| The state folder is lost, or its files are damaged | "The email service lost its place." + Start from now | 2.7 |
 | Two hosts try to connect one mailbox | "Already connected on office-mac." | 5 |
 
 ---
@@ -652,6 +729,10 @@ Unit (vitest, in this repository):
 - Every external command is argv: a test fails if `email-gateway-service.ts` or the supervisor imports `exec` or uses
   `shell: true`.
 - Input checks: an address with a line break, an agent name with a space, a port out of range are refused.
+- Every route, copy, sender rule and send-as entry is written with bare agent names, and copies only as `agents`.
+- A change of IMAP or SMTP host, port or user name without a new password is refused.
+- Vault names: the mapping, the `_2` collision rule and the 64-character limit.
+- Status mapping by `errors[].code` and `reasons`, one test per row of 2.7.
 - The supervisor: restart backoff, the 5-in-10-minutes stop, the memory restart, SIGTERM on shutdown, the rollback of
   a failed update.
 - Headless routes match the Next.js routes (as for every new route, B012).
@@ -665,6 +746,11 @@ Integration (the gateway's fake IMAP and SMTP servers, `src/__tests__/fake-imap.
   the alias as `From`.
 - Restart of AI Maestro in the middle of a delivery: no mail lost, at most one duplicate.
 - Import of an existing `routing.yaml`, credentials file and state file.
+- A mailbox whose provider adds no `Authentication-Results` (G8), and one that needs SMTP on port 587 (G9).
+- Going Live while new mail arrives between the UIDNEXT read and the next check: no mail before `from_uid` is
+  delivered, every mail from it on is.
+- A server change on a connected mailbox: the password is asked again, every address goes back to Trial.
+- Two hosts with gateways: each registers under its own name; agents on both hosts get mail.
 
 By hand, before each phase ships:
 
@@ -679,39 +765,51 @@ The tests never start or stop tmux.
 
 ## 9. Rollout
 
-**Phase 1: one mailbox, password form.** The page, the supervisor, install and update, one mailbox per host, the
-password form, Receive Off/Trial/Live, Send Off/On, the rules of 1.4 to 1.6, status, the change log, the Doctor
-check, import. Behind no flag: the page does nothing until the person connects a mailbox.
+**Phase 1: one mailbox, password form (the core).** The page, the supervisor, install and update, one mailbox per
+host, the password form and the check, Receive Off/Trial/Live, Send Off/On, the address rules of 1.4 (copies, sender
+rules, urgent rules, who may send), "Pause these agents", "Who may receive mail", status, the change log, the Doctor
+check. Gateway items G0, G2, G3, G4, G6, G8 (G9 if a phase 1 test provider needs port 587). Behind no flag: the page
+does nothing until the person connects a mailbox.
 
-**Phase 2: Sign in with Google and Microsoft.** OAuth 2.0, XOAUTH2 for IMAP and SMTP. Needs gateway item G1. More than
-one mailbox per host.
+**Phase 1b: the rest of the mailbox rules.** The urgent watchdog, the daily and weekly reports, bounce and complaint
+alerts, business hours, the spam folder choice, Advanced, and Import (section 7) with the old gateway's place.
 
-**Phase 3: hosted elsewhere.** The gateway settings API (2.8), the approval card (1.8), "Move to host".
+**Phase 2: Sign in with Google and Microsoft.** OAuth 2.0, XOAUTH2 for IMAP and SMTP (G1), STARTTLS (G9), a
+per-address send mode (G5), attachments for agents on other hosts (G10), more than one mailbox per host.
+
+**Phase 3: hosted elsewhere.** The status view and approval card for a gateway on another machine (1.8, 2.8), then
+the settings API if a platform asks for it, and "Move to host".
 
 ### 9.1 Sign in with Google and Microsoft: the limits
 
 - **Google.** Reading mail over IMAP needs the scope `https://mail.google.com/`, which Google calls *restricted*. An
-  app that any Google user can use must pass Google's verification and a yearly independent security assessment
-  (CASA). That takes weeks and costs money every year. Without it, an app in "testing" status works for at most 100
-  named test users, and their sign-in expires after 7 days, which is no use for a mailbox that must stay connected.
-  A Google Workspace admin can make an **internal** app in the company's own Google Cloud project: then only the
-  company's users can use it, and no verification is needed. Personal `gmail.com` accounts cannot use an internal app.
+  app that any Google user can use must pass Google's verification, which takes weeks. Google also asks for an
+  independent security assessment (CASA, yearly) when restricted data passes through the app maker's servers; a
+  self-hosted install where the mail stays on the user's own computer may not need it. This must be confirmed with
+  Google before it decides Q1. Without verification, an app in "testing" status works for at most 100 named test
+  users, and their sign-in expires after 7 days, which is no use for a mailbox that must stay connected. A Google
+  Workspace admin can make an **internal** app in the company's own Google Cloud project: then only the company's
+  users can use it, and no verification is needed. Personal `gmail.com` accounts cannot use an internal app; they use
+  the password form (an app password).
 - **Google redirect.** Google sends the person back to the app after sign-in. For an installed app, it allows only
   `http://127.0.0.1` / `localhost` or an HTTPS address it can verify, not `http://192.168.1.20:23000`. So when the
   browser is not on the AI Maestro computer, the redirect page will not load. The page then asks the person to copy
   the address from the browser's address bar and paste it in (the code is in it). This works, but it is one extra
   step. Google has no device-code sign-in for mail scopes.
-- **Microsoft.** IMAP and SMTP need `IMAP.AccessAsUser.All` and `SMTP.Send`. Microsoft supports the device code flow
-  ("go to microsoft.com/devicelogin and type ABCD-1234"), so no redirect address is needed and it works from any
-  browser. A tenant admin may have to consent once for the organization, and SMTP AUTH must be on for the mailbox
-  (it is off by default in many tenants; the page says how to turn it on). An app that many organizations use should
-  have Microsoft publisher verification; there is no paid security assessment.
+- **Microsoft.** IMAP and SMTP need `https://outlook.office.com/IMAP.AccessAsUser.All`,
+  `https://outlook.office.com/SMTP.Send` and `offline_access`. The first choice is the device code flow ("go to
+  microsoft.com/devicelogin and type ABCD-1234"): no redirect address, any browser. Many tenants block the device code
+  flow with Conditional Access (Microsoft recommends it), so the page falls back to the code flow with PKCE and the same
+  paste-back as Google. A tenant admin may have to consent once for the organization, and SMTP AUTH must be on for the
+  mailbox (it is off by default in many tenants; the page says how to turn it on). Microsoft sends only through
+  `smtp.office365.com:587` with STARTTLS, so it needs G9. A shared app used by many organizations needs Microsoft
+  publisher verification: many tenants block user consent to unverified multi-tenant apps. There is no paid assessment.
 - **Who owns the app (the OAuth client id).** This is open (Q1). The options:
 
 | Option | For the person | For the project |
 |---|---|---|
 | A. Each person brings their own client (a Google Cloud project, internal; an Entra app registration) | A guided 10-minute setup in the provider's web console, with the values pasted into the page. No terminal. Works for Workspace and Microsoft 365, not for personal Gmail. | Nothing to maintain. |
-| B. One shared client of the project, built into AI Maestro | One click. | Google verification plus a yearly CASA assessment; the project is the name on the consent screen for every user; a client secret in an open-source app is public (allowed for installed apps with PKCE, but Google may still review it). |
+| B. One shared client of the project, built into AI Maestro | One click. | Google verification (and CASA if Google asks for it); the project is the name on the consent screen for every user; a client secret in an open-source app is public (allowed for installed apps with PKCE, but Google may still review it). |
 | C. Shared for Microsoft, bring-your-own for Google until verified | One click for Microsoft; the guided setup for Google; the password form for both and for personal Gmail. | Microsoft publisher verification only. |
 
   The recommendation is **C**. The password form stays for everyone, in every phase.
@@ -723,45 +821,53 @@ one mailbox per host.
 ## 10. Effort
 
 For one engineer who knows the codebase, with tests. Agent-assisted work is faster on the code, not on the provider
-consoles or the real-mailbox checks.
+consoles, the gateway's security review or the real-mailbox checks.
 
 | Part | Days |
 |---|---|
-| Supervisor in `server.mjs`: spawn, backoff, memory watch, logs, shutdown | 3 |
-| Install and update: pinned tarball, hash, `npm ci`, rollback, offline file | 3 |
-| Settings model and the writer to `routing.yaml` / `gateway.env` / secrets, with validation | 4 |
-| Off/Trial/Live and Send, with the cut-over retries | 2 |
+| Supervisor in `server.mjs`: spawn, env and pipe, backoff, memory watch, logs, shutdown, start only with a mailbox | 4 |
+| Install and update: pinned single file, hash, rollback, offline file | 2 |
+| Settings model and the writer to `routing.yaml`, env and secrets, with validation and vault names | 5 |
+| Registration in-process with approval, per-host name, organization prompt | 2 |
+| Off/Trial/Live and Send: UIDNEXT, waiting for the next check, accepted/refused, retries, server change | 4 |
+| Vault store fallback button and the "password again on server change" rule | 1 |
 | Services, Next.js routes, headless routes | 2 |
-| The page: mailbox card, address table, rules panels, connect form, check result, status, i18n and Spanish | 6 |
-| Status mapping, Doctor check, trial counts | 2 |
+| The page: mailbox card, address table, address rules, connect form, check result, status, i18n and Spanish | 7 |
+| Status mapping by error codes, Doctor check, trial and quarantine counts | 2 |
 | Change log | 1 |
-| Import (section 7) | 2 |
-| Tests and two real-mailbox runs | 4 |
-| **Phase 1 in AI Maestro** | **about 29 days (6 weeks)** |
-| Gateway items G2 to G6 (section 11) | 5 |
-| **Phase 2** (OAuth in the page 6, G1 in the gateway 5, provider docs and real runs 3) | **14 days**, plus Google's review time if option B |
-| **Phase 3** (settings API, approval card, Move to host) | **8 days**, plus the platform side |
+| Tests and two real-mailbox runs | 6 |
+| **Phase 1 in AI Maestro** | **about 36 days (7 to 8 weeks)** |
+| Gateway items G0, G2, G3, G4, G6, G8, with that repository's security review | 10 to 12 |
+| **Phase 1b** (mailbox-wide rules panels, Import with the old place) | **7 days** |
+| **Phase 2** (OAuth in the page 7, G1, G5, G9, G10 in the gateway 10, provider docs and real runs 4) | **about 21 days**, plus Google's review time if option B |
+| **Phase 3** (status view and approval card, then settings API and Move to host) | **8 days**, plus the platform side |
 
-The biggest risk to the estimate is the real-world mailbox variety: providers that differ in how they show
-authentication results, aliases and Sent folders. The phase 1 test with two real providers is there to find it early.
+So phase 1 is about 9 to 10 weeks for one person, gateway work included, or about 6 weeks with the gateway items done
+in parallel by a second person. The biggest risk is the real-world mailbox variety: providers that differ in how they
+show authentication results, aliases, SMTP ports and Sent folders. The phase 1 test with two real providers is there
+to find it early.
 
 ---
 
 ## 11. Work in the gateway repository
 
-The page needs these changes in 23blocks-OS/aimaestro-gateways. Each is small. They follow that repository's own
-process (and its security review).
+The page needs these changes in 23blocks-OS/aimaestro-gateways. They follow that repository's own process (and its
+security review).
 
 | Id | Change | Why | Phase |
 |---|---|---|---|
-| G0 | Publish a release tag for the email gateway (the last tag is v0.1.6; 0.2.17 is on `main` only), and move `tsx` from devDependencies to dependencies (`npm start` uses it), or ship a built `dist/` | AI Maestro installs a pinned, hashed release with `npm ci --omit=dev` | 1 |
+| G0 | Publish each email-gateway release as one self-contained file (bundled with its dependencies, no `tsx`, no `npm`; the built admin UI beside it) with its SHA-256, as a GitHub release asset. Today the last release is v0.1.6 with no assets; 0.2.17 is on `main` only, and `npm start` needs `tsx`, a dev dependency | A pinned, hashed install that works on Windows, offline and with a bundled Node | 1 |
 | G1 | XOAUTH2 for IMAP (`imapflow` `accessToken`) and SMTP (`nodemailer` OAuth2), with the refresh in the gateway (the gateway's own F001 item 2) | Sign in with Google and Microsoft | 2 |
-| G2 | Read the credentials from an inherited pipe (for example `CREDENTIALS_FD=3`) as well as from a file | No secrets file on disk, even for seconds | 1 |
-| G3 | Export the routing validator (`parseRouting`) as a function AI Maestro can call, and a `--check-config` command | AI Maestro never writes a file the gateway refuses | 1 |
-| G4 | A reload of the whole `routing.yaml` (`POST /api/config/reload`), including the `imap` section, without a restart | A switch on the page takes effect in a second | 1 (restart works without it) |
+| G2 | Read the credentials (mailbox passwords, the AMP key, the admin token) from an inherited pipe (for example `CREDENTIALS_FD=3`) as well as from a file | No secrets file on disk, even for seconds | 1 |
+| G3 | Export the routing validator (`parseRouting`) as a function AI Maestro can call | AI Maestro never writes a file the gateway refuses | 1 |
+| G4 | A reload trigger (`POST /api/config/reload` with the admin token, or SIGHUP) that is allowed when `SETTINGS_READ_ONLY=true`. The reload itself exists (`reloadRouting`) | A switch on the page takes effect at the next check, with no restart | 1 (restart works without it) |
 | G5 | A per-address send mode (`send_as.<addr>.mode: off/shadow/live`), independent of `live_aliases` | Send Trial per address, and Send without Receive Live | 2 |
-| G6 | Trial counts per alias in `/health` (last 24 hours, numbers only), and a `POST /api/mailbox-check` that signs in and returns folders, the special-use spam folder, the authserv-ids seen and the own-domain addresses with counts from the last N headers | The check of 1.2 and the trial counts of 1.3 without parsing logs | 1 |
+| G6 | (a) A one-shot command `--check-mailbox` that needs no running server: sign in, folders, the special-use spam folder, `UIDNEXT`, the authserv-ids seen, whether own-domain mail is authenticated, and own-domain addresses with counts from the last N headers; (b) in the token-protected `/api/stats`: per-alias trial counts (from the existing `not-live:<alias>` counters), quarantine counts, and `liveAccepted` / `liveRefused` per `live_aliases` entry. `/health` stays free of addresses | The check of 1.2, the cut-over of 2.6 and the counts of 1.3 without parsing logs | 1 |
 | G7 | (later) A per-address "ignore" so Off writes no log line at all | Off is quieter than Trial | later |
+| G8 | `authserv_id` optional: without it every sender is outside, and sender rules, urgent rules and trusted senders are off for that mailbox | Providers that add no `Authentication-Results` | 1 |
+| G9 | SMTP with STARTTLS on port 587 (`requireTLS`, certificate checked), beside implicit TLS on 465. Today `secure: true` is fixed | iCloud, Microsoft 365, Outlook.com and others send only on 587 | 2 (1 if needed) |
+| G10 | Attachments carried with the message (AMP attachments or an AFP space), not as a path on the gateway's host | Agents on other hosts and remote agents get the files | 2 |
+
 
 ---
 
@@ -788,3 +894,9 @@ Each has a recommended answer.
    setup for those who have it today. The page is for "my mailbox".
 8. **Can the person turn an address Live with no Trial first?** **Recommended: yes**, with the confirm dialog. Trial
    is offered first and shown as the default, but not forced.
+9. **Node version.** The gateway needs Node 22.23.4 or later (or 24.22.1 or later); AI Maestro accepts any Node 22.
+   Raise AI Maestro's own minimum to match, so the installers put the right Node in place?
+   **Recommended: yes**, in the release that ships phase 1. Otherwise a person on an older Node meets a terminal step.
+10. **Agents on other hosts in phase 1, without attachments?** **Recommended: yes**, with the note in the dropdown
+    and in the message; attachments follow in phase 2 (G10). Most mail is text, and limiting phase 1 to agents on the
+    gateway's host would hide the multi-host design until phase 2.

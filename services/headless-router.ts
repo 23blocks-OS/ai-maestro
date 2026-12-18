@@ -353,6 +353,12 @@ import {
 } from '@/services/config-service'
 
 import { runDiagnostics, runDiagnosticFix } from '@/services/diagnostics-service'
+import {
+  getEmailState, suggestEmailServers, installEmailGateway, installEmailGatewayFromFile, updateEmailGateway, restartEmailGateway, chooseEmailFileVault,
+  connectMailbox, checkMailboxNow, changeMailboxPassword, disconnectMailbox, updateMailboxSettings, updateEmailAddress, removeEmailAddress,
+  testEmailSend, getEmailRouting, getEmailChanges,
+} from '@/services/email-gateway-service'
+import { MAX_BUNDLE_BYTES } from '@/lib/email-gateway'
 import { toolReadinessRequest } from '@/services/tool-readiness-service'
 import { elevenLabsVoices, speakForAgent } from '@/services/agent-speech-service'
 import { voiceprintStatus, updateConsentText, recordVoiceSample, cancelVoiceSample, removeVoiceprint, renameVoiceprint } from '@/services/voiceprints-service'
@@ -362,7 +368,7 @@ import { unknownAgentResult } from '@/services/agent-guard'
 import { etagJson } from '@/lib/etag'
 import { callerFromHeaders, checkMailbox, agentIdOfSession } from '@/lib/caller-identity'
 import { getCaller } from '@/services/caller-service'
-import { HEALTH_FULL_HEADER, MESH_OK_HEADER } from '@/lib/access-token.mjs'
+import { HEALTH_FULL_HEADER, MESH_OK_HEADER, CLIENT_ADDRESS_HEADER } from '@/lib/access-token.mjs'
 
 // ---------------------------------------------------------------------------
 // Utility helpers
@@ -479,6 +485,11 @@ function sendEtagResult(req: IncomingMessage, res: ServerResponse, result: any) 
 function getHeader(req: IncomingMessage, name: string): string | null {
   const val = req.headers[name.toLowerCase()]
   return typeof val === 'string' ? val : null
+}
+
+/** Who made an email change: the browser's address, set by server.mjs (F170 change log) */
+function emailBy(req: IncomingMessage): string {
+  return getHeader(req, CLIENT_ADDRESS_HEADER) || 'unknown'
 }
 
 /** URLSearchParams.get() semantics (null when absent), as the Next routes read it */
@@ -2252,6 +2263,63 @@ const routes: Route[] = [
   { method: 'POST', pattern: /^\/api\/domains$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req)
     sendServiceResult(res, createNewDomain(body))
+  }},
+
+  // =========================================================================
+  // Settings → Email (F170, services/email-gateway-service.ts)
+  // =========================================================================
+  { method: 'GET', pattern: /^\/api\/email$/, paramNames: [], handler: async (_req, res) => {
+    sendServiceResult(res, await getEmailState())
+  }},
+  { method: 'GET', pattern: /^\/api\/email\/servers$/, paramNames: [], handler: async (_req, res, _params, query) => {
+    sendServiceResult(res, await suggestEmailServers(qp(query, 'address')))
+  }},
+  { method: 'POST', pattern: /^\/api\/email\/install$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, await installEmailGateway(emailBy(req)))
+  }},
+  { method: 'POST', pattern: /^\/api\/email\/install\/file$/, paramNames: [], handler: async (req, res) => {
+    const { bytes, tooLarge } = await readBoundedBuffer(req, MAX_BUNDLE_BYTES)
+    if (tooLarge) return sendJson(res, 413, { error: 'payload_too_large', message: 'The file is too large' })
+    sendServiceResult(res, await installEmailGatewayFromFile(bytes, emailBy(req)))
+  }},
+  { method: 'POST', pattern: /^\/api\/email\/update$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, await updateEmailGateway(emailBy(req)))
+  }},
+  { method: 'POST', pattern: /^\/api\/email\/restart$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, await restartEmailGateway(await readJsonBody(req), emailBy(req)))
+  }},
+  { method: 'POST', pattern: /^\/api\/email\/vault-store$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, chooseEmailFileVault(await readJsonBody(req), emailBy(req)))
+  }},
+  { method: 'GET', pattern: /^\/api\/email\/routing$/, paramNames: [], handler: async (_req, res) => {
+    sendServiceResult(res, getEmailRouting())
+  }},
+  { method: 'GET', pattern: /^\/api\/email\/changes$/, paramNames: [], handler: async (_req, res, _params, query) => {
+    sendServiceResult(res, getEmailChanges(qp(query, 'limit')))
+  }},
+  { method: 'POST', pattern: /^\/api\/email\/mailboxes$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, await connectMailbox(await readJsonBody(req), emailBy(req)))
+  }},
+  { method: 'DELETE', pattern: /^\/api\/email\/mailboxes\/([^/]+)$/, paramNames: ['name'], handler: async (req, res, params) => {
+    sendServiceResult(res, await disconnectMailbox(params.name, emailBy(req)))
+  }},
+  { method: 'POST', pattern: /^\/api\/email\/mailboxes\/([^/]+)\/check$/, paramNames: ['name'], handler: async (_req, res, params) => {
+    sendServiceResult(res, await checkMailboxNow(params.name))
+  }},
+  { method: 'PUT', pattern: /^\/api\/email\/mailboxes\/([^/]+)\/password$/, paramNames: ['name'], handler: async (req, res, params) => {
+    sendServiceResult(res, await changeMailboxPassword(params.name, await readJsonBody(req), emailBy(req)))
+  }},
+  { method: 'PUT', pattern: /^\/api\/email\/mailboxes\/([^/]+)\/settings$/, paramNames: ['name'], handler: async (req, res, params) => {
+    sendServiceResult(res, await updateMailboxSettings(params.name, await readJsonBody(req), emailBy(req)))
+  }},
+  { method: 'POST', pattern: /^\/api\/email\/mailboxes\/([^/]+)\/addresses\/([^/]+)\/send-test$/, paramNames: ['name', 'address'], handler: async (req, res, params) => {
+    sendServiceResult(res, await testEmailSend(params.name, params.address, emailBy(req)))
+  }},
+  { method: 'PUT', pattern: /^\/api\/email\/mailboxes\/([^/]+)\/addresses\/([^/]+)$/, paramNames: ['name', 'address'], handler: async (req, res, params) => {
+    sendServiceResult(res, await updateEmailAddress(params.name, params.address, await readJsonBody(req), emailBy(req)))
+  }},
+  { method: 'DELETE', pattern: /^\/api\/email\/mailboxes\/([^/]+)\/addresses\/([^/]+)$/, paramNames: ['name', 'address'], handler: async (req, res, params) => {
+    sendServiceResult(res, await removeEmailAddress(params.name, params.address, emailBy(req)))
   }},
 
   // =========================================================================

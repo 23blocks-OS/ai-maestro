@@ -1,0 +1,12 @@
+{
+  "_comment": "The email gateway release AI Maestro installs (F170, docs/design/email-page.md 2.2): tag email-gateway-v0.2.19 of 23blocks-OS/aimaestro-gateways. sha256 values are from the release's SHA256SUMS. features lists what this release answers.",
+  "version": "0.2.19",
+  "url": "https://github.com/23blocks-OS/aimaestro-gateways/releases/download/email-gateway-v0.2.19/email-gateway-0.2.19.mjs",
+  "sha256": "4e56afd21a3e1c13cc308c31c94fcca62e1b208744fe427b50d8e555910c62ac",
+  "ui": {
+    "url": "https://github.com/23blocks-OS/aimaestro-gateways/releases/download/email-gateway-v0.2.19/email-gateway-ui-0.2.19.tar.gz",
+    "sha256": "6ba89f76c06174a13360458cdbaa322e7f360b7865343d384e1ffe1d718170ed"
+  },
+  "stateFormatChange": false,
+  "features": ["credentials-fd", "validate-routing", "reload", "check-mailbox", "test-send", "sender-identity", "send-cap", "optional-authserv"]
+}

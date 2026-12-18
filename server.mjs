@@ -10,7 +10,7 @@ import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
 import { installPeerTokens, parsePeerPath, forwardToPeer } from './lib/peer-calls.mjs'
-import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER, MESH_OK_WHY, stripInternalHeaders, setInternalHeader } from './lib/access-token.mjs'
+import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER, MESH_OK_WHY, CLIENT_ADDRESS_HEADER, stripInternalHeaders, setInternalHeader } from './lib/access-token.mjs'
 import { verifierDeclared } from './lib/modules.mjs'
 import { paneSafeText } from './lib/pane-text.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
@@ -1554,6 +1554,7 @@ async function startServer(handleRequest) {
     try {
       callerIdentity.stripCallerHeader(req)
       stripInternalHeaders(req)
+      setInternalHeader(req, CLIENT_ADDRESS_HEADER, String(req.socket?.remoteAddress || 'unknown'))
       if (!accessGate.enabled) { setInternalHeader(req, HEALTH_FULL_HEADER, '1'); setInternalHeader(req, MESH_OK_HEADER, '1') }
       if (!originGuard.check(req).allow) {
         res.writeHead(403, { 'Content-Type': 'application/json' })
@@ -3321,6 +3322,18 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
         console.error('[ExternalPull] Failed to start:', error.message)
       }
     }, 20000)
+
+    // Settings → Email (F170): the gateway runs as a child only when a mailbox is connected; the minute tick
+    // moves addresses that are going Live (docs/design/email-page.md 2.1, 2.6)
+    setTimeout(async () => {
+      try {
+        const email = await import('./services/email-gateway-service.ts')
+        setInterval(() => { email.emailTick().catch(() => { /* next minute */ }) }, 60_000).unref()
+        await email.startEmailGatewayIfConfigured()
+      } catch (error) {
+        console.error('[Email] Failed to start the email gateway:', error.message)
+      }
+    }, 5000)
   })
 
   // Graceful shutdown - kill PTYs FIRST before closing server
@@ -3333,6 +3346,9 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
 
     // Modules stop first, each within 10 s (lib/modules.mjs)
     try { await globalThis._privateParts?.stop?.() } catch { /* ignore */ }
+
+    // The email gateway child (F170): SIGTERM, up to 10 s
+    try { await globalThis.__aimEmailGateway?.supervisor?.stop() } catch { /* ignore */ }
 
     // Stop the scheduler
     try {

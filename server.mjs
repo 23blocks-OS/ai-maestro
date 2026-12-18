@@ -19,7 +19,7 @@ import { resolveBindHost } from './lib/bind-host.mjs'
 import { compressJson } from './lib/json-compression.mjs'
 // Grok Build / Codex keep approval prompts in the terminal only; parse them from the pane.
 import { approvalKindForProgram, chatCardForState } from './lib/pane-approval.mjs'
-import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText, answerKeyAllowed, PERMISSION_PENDING_MESSAGE, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE } from './lib/chat-verify.mjs'
+import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText, answerKeyAllowed, PERMISSION_PENDING_MESSAGE, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE, answerArrowMenu } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
 import { protocolFrame, chatFrameFailure, addChatClient, sweepChatClients, endTerminal, readWhenReady } from './lib/term-socket.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
@@ -1386,6 +1386,17 @@ async function sendPermissionResponse(sessionName, key, cardId) {
       if (!cardStillCurrent(cardId, hook, permissionFromPaneText(pane, program))) return { ok: false, error: CARD_CHANGED_MESSAGE }
     }
     exitCopyMode(sessionName)
+    // A menu without numbers takes Up/Down and Enter, never a digit (answerArrowMenu reads the pane between)
+    if (!escape && pane !== null && permissionFromPaneText(pane, program)?.answerBy === 'arrows') {
+      const answered = await answerArrowMenu(k, {
+        capture: () => tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }),
+        press: (key) => tmuxRt.sendKeySync(sessionName, key, { timeout: 3000 }),
+      }, pane).catch((err) => ({ ok: false, error: 'Failed to send response: ' + err.message }))
+      if (!answered.ok) return answered
+      const sessionState = terminalSessions.get(sessionName)
+      if (sessionState) sessionState._lastPermission = null
+      return { ok: true }
+    }
     try {
       // Raw keypress — what a human presses at the menu. A number selects and confirms; Esc cancels.
       if (escape) tmuxRt.sendKeySync(sessionName, 'Escape', { timeout: 3000 })

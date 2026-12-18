@@ -27,6 +27,7 @@ export function dialogFooterShown(paneText) {
  *  3. TRUNCATE long labels instead of dropping them. Dropping a >90-char label
  *     punched a hole in the middle of the menu that the completeness check would
  *     then reject; long AskUserQuestion choices now survive.
+ * @returns {Record<string, any> | null}
  */
 export function parsePermissionMenu(paneText) {
   if (!paneText) return null
@@ -34,6 +35,11 @@ export function parsePermissionMenu(paneText) {
   // Strip the box-drawing borders Claude Code wraps the menu in, and trailing ws.
   const lines = paneText.split('\n').map((l) =>
     l.replace(/[│┃╎╏┆┇]/g, ' ').replace(/\s+$/, ''))
+
+  // A menu without numbers (answered with the arrow keys) is anchored on its footer, so it goes first: numbered
+  // lists in the conversation above must not stop it, and it never matches a numbered menu.
+  const arrows = parseArrowMenu(lines)
+  if (arrows) return arrows
 
   // Every numbered option line, with its position in the capture.
   const optRe = /^[\s❯>▶*]*(\d+)\.\s+(.+?)\s*$/
@@ -126,6 +132,89 @@ export function parsePermissionMenu(paneText) {
       card.toolInput = { command: dialog.command }
     }
   }
+  return card
+}
+
+const ARROW_FOOTER_RE = /enter to (?:confirm|select)|esc to cancel/i
+const SELECTED_RE = /^(\s*[❯▶]\s+)(\S.*)$/
+const MAX_ARROW_OPTIONS = 12
+
+/**
+ * A Claude Code menu with no numbers, answered by moving the ❯ with Up/Down and pressing Enter:
+ *
+ *     ❯ No, don't use it
+ *       Yes, trust this repository
+ *
+ *    enter to confirm · esc to cancel
+ *
+ * The footer must be one of the last two lines; the options sit directly above it (only blank lines or a rule
+ * between, so nothing was said after the menu); every option starts at the column of the selected label, and exactly
+ * one line carries the selector. The card has the numbered card's shape (key = position, 1-based, so a card answer
+ * names an option the same way), plus answerBy: 'arrows' and selectedIndex (0-based) for the answer path.
+ */
+function parseArrowMenu(lines) {
+  let footer = -1
+  for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 2; i--) {
+    const t = lines[i].trim()
+    if (!t) continue
+    seen++
+    if (ARROW_FOOTER_RE.test(t) && !/continuing automatically/i.test(t)) { footer = i; break }
+  }
+  if (footer === -1) return null
+  let last = footer - 1
+  while (last >= 0 && (!lines[last].trim() || /^[─━═╌]{3,}$/.test(lines[last].trim()))) last--
+  if (last < 0) return null
+
+  // Walk up from the last option while lines are options: the selected line, or a line starting at the label column
+  const col = (() => {
+    for (let i = last; i >= 0 && lines[i].trim(); i--) {
+      const m = lines[i].match(SELECTED_RE)
+      if (m) return m[1].length
+    }
+    return -1
+  })()
+  if (col === -1) return null
+  const options = []
+  let selectedIndex = -1
+  let first = last
+  for (let i = last; i >= 0; i--) {
+    const l = lines[i]
+    const sel = l.match(SELECTED_RE)
+    const sibling = !sel && l.trim() && l.length - l.trimStart().length === col
+    if (sel && sel[1].length !== col) return null
+    if (!sel && !sibling) break
+    const label = (sel ? sel[2] : l.trim()).replace(/\s+/g, ' ')
+    if (/^\d+\.\s/.test(label)) return null // a numbered menu (parsed, or rejected as truncated, by the numbered path)
+    if (/^(?:\[[ x✔]?\]|[☐☑✔◯◉●○])\s/.test(label)) return null // a multi-select list: Enter there does not pick the row
+    if (sel) { if (selectedIndex !== -1) return null; selectedIndex = i }
+    options.unshift(label)
+    first = i
+  }
+  if (selectedIndex === -1 || options.length < 2 || options.length > MAX_ARROW_OPTIONS) return null
+
+  // The question: the last sentence ending in "?" in the text above the options, inside the dialog
+  const above = []
+  for (let i = first - 1; i >= 0 && i >= first - 30; i--) {
+    const t = lines[i].trim()
+    if (/^─{10,}$/.test(t) || /^(?:⏺|●|⎿|✻)/.test(t)) break
+    if (t) above.unshift(t)
+  }
+  const asked = above.join(' ').match(/[^.?!]*\?/g)
+  const dialog = readDialog(lines, first)
+  const question = asked ? asked[asked.length - 1].trim() : (dialog?.header || 'The agent is asking you to choose')
+  const card = {
+    status: 'permission_request',
+    message: question,
+    description: question,
+    options: options.map((l, i) => {
+      const label = l.length > 200 ? l.slice(0, 197) + '…' : l
+      return { key: String(i + 1), label, value: /^(no|decline|cancel|don'?t)\b/i.test(label) ? 'no' : 'yes' }
+    }),
+    answerBy: 'arrows',
+    selectedIndex: selectedIndex - first,
+    source: 'pane',
+  }
+  if (dialog) card.screen = dialog
   return card
 }
 

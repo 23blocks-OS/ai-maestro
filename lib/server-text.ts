@@ -240,6 +240,8 @@ export const SERVER_TEXTS = [
   msg("Agent id {id} belongs to another key. Only the agent's own key pair keeps its id"),
   msg('{name} is stopped. Wake it, then send your message again.'),
   msg("No question or menu is on the agent's screen now, so the key was not sent."),
+  msg("The menu on the agent's screen did not move to your choice, so Enter was not pressed. Look at the menu again."),
+  msg("Enter was pressed on the agent's menu, but the menu is still on its screen. Open the agent's terminal to see why."),
   msg("The question on the agent's screen changed before your answer arrived, so the key was not sent. Look at the new question."),
   msg('An agent cannot be its own manager'),
   msg('That would make a loop of managers'),

@@ -12,7 +12,7 @@
  * programs keep the pane card and have no history yet. docs/CHAT-ARCHITECTURE.md
  */
 import { Buffer } from 'buffer'
-import { chatPreflight, deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, permissionFromPaneText, answerKeyAllowed, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE } from '@/lib/chat-verify.mjs'
+import { chatPreflight, deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, permissionFromPaneText, answerKeyAllowed, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE, answerArrowMenu } from '@/lib/chat-verify.mjs'
 import { encodeProjectDirName, getAgentWorkingDir, parseJsonlLines, pageOfMessages, searchMessages, freshHookState } from '@/lib/chat-transcript.mjs'
 import { approvalKindForProgram, needsPaneApprovalCard, cardWithPaneMenu } from '@/lib/pane-approval.mjs'
 import { liveRuntime } from '@/lib/agent-runtime-kind.mjs'
@@ -75,10 +75,18 @@ export async function sendRemoteKey(agent: Pick<Agent, 'id' | 'name' | 'deployme
         const hook = isClaude(agent) ? freshHookState(await Promise.resolve().then(() => remote.chatState()).catch(() => null)) : null
         if (!cardStillCurrent(cardId, hook, permissionFromPaneText(pane, agent.program))) return 'changed'
       }
+      // A menu without numbers takes Up/Down and Enter, never a digit (as locally)
+      if (key !== 'Escape' && permissionFromPaneText(pane, agent.program)?.answerBy === 'arrows') {
+        return answerArrowMenu(key, {
+          capture: () => remote.capture(200),
+          press: (k: string) => remote.input(k, { literal: false, enter: false }),
+        }, pane)
+      }
       await remote.input(key, { literal: key !== 'Escape', enter: false })
       await new Promise((r) => setTimeout(r, ANSWER_SETTLE_MS)) // the next tap sees the redrawn screen (as locally)
       return true
     })
+    if (typeof pressed === 'object') return pressed
     return pressed === true ? { ok: true } : { ok: false, error: pressed === 'changed' ? CARD_CHANGED_MESSAGE : NO_MENU_MESSAGE }
   } catch (err) {
     return { ok: false, unreachable: true, error: `The remote agent could not be reached: ${(err as Error).message}` }

@@ -34,16 +34,19 @@ export const errorText = (a: ApiAnswer) => serverText(a.body?.message || a.body?
 
 // ---------- the agents a person can pick (spec 1.3) ----------
 
-/** far: the agent lives on another host or in its own machine, so attachments do not reach it in phase 1 (spec 5) */
+/**
+ * far: attachments do not reach the agent: it lives in its own machine, or on another host while the gateway has no
+ * AMP attachments (G10, "attachments-amp": the gateway fetches from the other hosts' AI Maestro)
+ */
 export interface AgentOption { name: string; host: string; far: boolean }
 
-export function agentOptions(agents: AgentView[]): AgentOption[] {
+export function agentOptions(agents: AgentView[], attachmentsAmp = false): AgentOption[] {
   const seen = new Set<string>()
   const out: AgentOption[] = []
   for (const a of agents) {
     if (!a.name || a.kind === 'assistant' || a.registrationStatus === 'pending' || seen.has(a.name)) continue
     seen.add(a.name)
-    out.push({ name: a.name, host: a.hostName || a.hostId || '', far: a.isSelf === false || a.deployment?.type === 'cloud' })
+    out.push({ name: a.name, host: a.hostName || a.hostId || '', far: (a.isSelf === false && !attachmentsAmp) || a.deployment?.type === 'cloud' })
   }
   return out.sort((x, y) => x.name.localeCompare(y.name))
 }
@@ -432,8 +435,8 @@ export function AgentSelect({ label, value, options, empty, onChange, disabled }
 export default function EmailSection() {
   const t = useT()
   const { agents: allAgents } = useAgents()
-  const agents = agentOptions(allAgents)
   const [view, setView] = useState<EmailStateView | null>(null)
+  const agents = agentOptions(allAgents, view?.gateway.features?.attachmentsAmp === true)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)

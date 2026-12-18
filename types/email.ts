@@ -74,7 +74,8 @@ export interface MailboxSettings {
   /** Absent: a password. The refresh token (and a Google client secret) are in the vault, never here. */
   auth?: MailboxOAuth
   imap: { host: string; port: number }
-  smtp: { host: string; port: number }
+  /** security: the person's choice; left out, 587 is STARTTLS and every other port implicit TLS (gateway G9) */
+  smtp: { host: string; port: number; security?: 'tls' | 'starttls' }
   /** Filled by the check (spec 3.1 `authserv_id`) */
   authservId: string
   folder: string

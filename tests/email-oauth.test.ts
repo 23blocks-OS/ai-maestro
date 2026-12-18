@@ -26,11 +26,12 @@ const reg = vi.hoisted(() => ({ registerAgent: vi.fn(), approveRegistration: vi.
 vi.mock('@/services/amp-service', () => ({ registerAgent: reg.registerAgent }))
 vi.mock('@/services/amp-registrations-service', () => ({ approveRegistration: reg.approveRegistration }))
 vi.mock('@/lib/agent-registry', () => ({ getAgent: () => null, getAgentByName: () => null }))
+const peers = vi.hoisted(() => [] as { id: string; url: string; enabled?: boolean }[])
 vi.mock('@/lib/hosts-config', async (orig) => ({
   ...(await orig<typeof import('@/lib/hosts-config')>()),
   getOrganization: () => 'acme',
   getSelfHostId: () => 'office-mac',
-  getPeerHosts: () => [],
+  getPeerHosts: () => peers,
   setOrganization: vi.fn(() => ({ success: true })),
 }))
 
@@ -329,8 +330,8 @@ describe('connect with a sign-in: the token goes only to the vault and the gatew
     // A sender that started on an older sign-in (the gateway before "Sign in again") never writes over the newer one
     await svc.storeRotatedToken('desk-acme-example', '1//stale-child-token', REFRESH)
     expect(JSON.parse(vault.get('AIM_EMAIL_DESK_ACME_EXAMPLE_OAUTH')!).refresh_token).toBe(ROTATED)
-    // A one-shot that rotates (Check now) stores it too, twice in a row
-    oneShot.mockImplementationOnce(async (_c: unknown, _a: unknown, io: any) => { io.onTokenUpdate('desk-acme-example', REFRESH); io.onTokenUpdate('desk-acme-example', '1//third-token'); return checkOk() })
+    // A one-shot that rotates (Check now) stores it too, twice in a row; the gateway names its credential "stdin" there
+    oneShot.mockImplementationOnce(async (_c: unknown, _a: unknown, io: any) => { io.onTokenUpdate('stdin', REFRESH); io.onTokenUpdate('stdin', '1//third-token'); return checkOk() })
     await svc.checkMailboxNow('desk-acme-example')
     await new Promise(r => setTimeout(r, 10))
     expect(JSON.parse(vault.get('AIM_EMAIL_DESK_ACME_EXAMPLE_OAUTH')!).refresh_token).toBe('1//third-token')
@@ -443,7 +444,28 @@ describe('gating on the gateway features (oauth, starttls, send-mode)', () => {
     expect(doc.imap.outbound.send_as['sales@acme.example'].mode).toBe('live')
     expect(doc.imap.outbound.send_as['quotes@acme.example'].mode).toBe('shadow')
     expect(() => routing.checkRoutingLocally(doc)).not.toThrow()
-    expect(routing.smtpSecurity(465)).toBe('tls')
+  })
+
+  it('SMTP security as the gateway (0.2.21) defaults it: STARTTLS on 587 only, implicit TLS elsewhere, a choice wins', () => {
+    expect(routing.smtpSecurity({ port: 587 })).toBe('starttls')
+    expect(routing.smtpSecurity({ port: 465 })).toBe('tls')
+    expect(routing.smtpSecurity({ port: 2525 })).toBe('tls')
+    expect(routing.smtpSecurity({ port: 2525, security: 'starttls' })).toBe('starttls')
+    expect(routing.smtpSecurity({ port: 587, security: 'tls' })).toBe('tls')
+    const s = mb()
+    s.mailboxes[0].smtp = { host: 'smtp.acme.example', port: 2525 }
+    expect((routing.buildRouting(s, 'acme', ['starttls', 'send-mode']) as any).imap.mailboxes['desk-acme-example'].smtp.security).toBe('tls')
+  })
+
+  it('MAIL_SMTP_MODE stays live while any address is Trial (shadow) or Live: the env is the ceiling', () => {
+    const s = mb()
+    expect(routing.anySends(s.mailboxes, ['send-mode'])).toBe(true)
+    s.mailboxes[0].addresses = [s.mailboxes[0].addresses[1]] // only the shadow one
+    expect(routing.anySends(s.mailboxes, ['send-mode'])).toBe(true)
+    // Without send-mode a shadow address does not send
+    expect(routing.anySends(s.mailboxes, [])).toBe(false)
+    s.mailboxes[0].addresses[0].sendMode = 'off'
+    expect(routing.anySends(s.mailboxes, ['send-mode'])).toBe(false)
   })
 
   it('phase 2 features count only when the pinned version is the one installed', async () => {
@@ -453,7 +475,7 @@ describe('gating on the gateway features (oauth, starttls, send-mode)', () => {
     expect(gw.gatewayHas('check-mailbox', '0.0.1-old')).toBe(true)
     freshInstall('0.0.1-old')
     expect((await osvc.startEmailOAuth({ provider: 'google', address: 'desk@acme.example', clientId: GOOGLE_ID, clientSecret: SECRET })).status).toBe(409)
-    expect(((await svc.getEmailState()).data as any).gateway.features).toEqual({ oauth: false, starttls: false, sendMode: false })
+    expect(((await svc.getEmailState()).data as any).gateway.features).toEqual({ oauth: false, starttls: false, sendMode: false, attachmentsAmp: false })
     freshInstall()
     features(['check-mailbox', 'test-send'])
     expect((await osvc.startEmailOAuth({ provider: 'google', address: 'desk@acme.example', clientId: GOOGLE_ID, clientSecret: SECRET })).status).toBe(409)
@@ -480,6 +502,36 @@ describe('gating on the gateway features (oauth, starttls, send-mode)', () => {
     // Without send-mode the old rule holds
     features(['check-mailbox', 'test-send', 'oauth'])
     expect((await svc.updateEmailAddress('desk-acme-example', 'sales@acme.example', { sendMode: 'off' }, 'x')).status).toBe(400)
+  })
+
+  it('the start: SMTP live while one address is only in send Trial; the other hosts as attachment origins (G10)', async () => {
+    freshInstall()
+    features([...PHASE2, 'attachments-amp'])
+    expect((await connectSignedIn()).status).toBe(201)
+    await svc.updateEmailAddress('desk-acme-example', 'sales@acme.example', { agent: 'acme-sales' }, 'x')
+    vault.set('AIM_EMAIL_GATEWAY_AMP_KEY', 'amp_live_sk_gatewaykey123')
+    peers.splice(0, Infinity, { id: 'laptop', url: 'http://100.64.0.2:23000/' }, { id: 'off', url: 'http://100.64.0.3:23000', enabled: false }, { id: 'bad', url: 'not a url' }, { id: 'tls', url: 'https://mini.example.ts.net' })
+    try {
+      expect((await svc.prepareGatewayStart())!.env.MAIL_SMTP_MODE).toBe('off')
+      await svc.updateEmailAddress('desk-acme-example', 'sales@acme.example', { sendMode: 'shadow' }, 'x')
+      const env = (await svc.prepareGatewayStart())!.env
+      expect(env.MAIL_SMTP_MODE).toBe('live')
+      expect(env.AMP_ATTACHMENT_ORIGINS).toBe('http://100.64.0.2:23000,https://mini.example.ts.net')
+      // An older gateway installed: no origins (it would not know the variable)
+      features(PHASE2)
+      expect((await svc.prepareGatewayStart())!.env.AMP_ATTACHMENT_ORIGINS).toBeUndefined()
+    } finally {
+      peers.splice(0, Infinity)
+    }
+  })
+
+  it("/api/stats: send Trial counts per address, and a mailbox stopped for a revoked sign-in asks to sign in again", () => {
+    const stats = { mailboxes: { m: { error: 'oauth-revoked', trial: {}, shadowSends: { 'Sales@acme.example': 3 }, quarantined: { 'sales@acme.example': 2, default: 1 }, liveAliases: [] } } }
+    expect(svc.readMailboxStats(stats, 'm')).toMatchObject({ shadowSends: { 'sales@acme.example': 3 }, error: 'oauth-revoked', quarantined: 3 })
+    expect(svc.readMailboxStats({ mailboxes: { m: { error: 'something-else' } } }, 'm')).toMatchObject({ error: null, shadowSends: {} })
+    // /health says nothing yet (IMAP off, a send found it): the stats error alone decides
+    expect(svc.mailboxStatus({ mail: { mailboxes: {} } }, { name: 'm', imap: { host: 'imap.gmail.com' } }, Date.now(), 'oauth-revoked')).toMatchObject({ level: 'error', action: 'sign-in-again' })
+    expect(svc.mailboxStatus({ mail: { mailboxes: {} } }, { name: 'm', imap: { host: 'imap.gmail.com' } }, Date.now(), 'first-run-refused')).toMatchObject({ level: 'error', action: 'start-from-now' })
   })
 })
 

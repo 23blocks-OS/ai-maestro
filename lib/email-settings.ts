@@ -140,7 +140,7 @@ export function defaultSendCap(imapHost: string): number {
 }
 
 export function newMailbox(input: {
-  address: string; name?: string; username: string; imap: { host: string; port: number }; smtp: { host: string; port: number }
+  address: string; name?: string; username: string; imap: { host: string; port: number }; smtp: MailboxSettings['smtp']
   authservId: string; defaultAgent: string; now?: Date
 }): MailboxSettings {
   const address = input.address.toLowerCase()

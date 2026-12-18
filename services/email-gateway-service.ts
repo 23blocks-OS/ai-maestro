@@ -37,7 +37,7 @@ import {
   saveEmailSettings, senderDefaults, vaultNameFor, writePrivate,
 } from '@/lib/email-settings'
 import {
-  buildChildEnv, checkRoutingLocally, credentialEntry, credentialsJson, routingYaml, RoutingError, scheduleName as scheduleGroup, sendModeOf, smtpSecurity,
+  anySends, attachmentOrigins, buildChildEnv, checkRoutingLocally, credentialEntry, credentialsJson, routingYaml, RoutingError, scheduleName as scheduleGroup, smtpSecurity,
   type MailboxCredential,
 } from '@/lib/email-routing'
 import { MICROSOFT_SHARED_CLIENT_ID, MICROSOFT_SHARED_TENANT, dropFlow, oauthEntry, peekSignedIn, redirectUri } from '@/lib/email-oauth'
@@ -265,8 +265,9 @@ export async function prepareGatewayStart(opts: { firstRun?: boolean } = {}): Pr
     env: buildChildEnv({
       port, maestroPort: emailDeps.maestroPort(), identity: s.identity, signingKeyFile: signingKeyFile(),
       dirs: { state: path.join(dir, 'state'), attachments: path.join(dir, 'attachments'), routing: routingFile() },
-      smtpLive: mailboxes.some(m => m.addresses.some(a => a.send || (has('send-mode', s) && sendModeOf(a) !== 'off'))), firstRun: opts.firstRun,
+      smtpLive: anySends(mailboxes, featuresOf(s)), firstRun: opts.firstRun,
       tokenUpdates: oauth,
+      ...(has('attachments-amp', s) ? { attachmentOrigins: attachmentOrigins(getPeerHosts().filter(h => h.enabled !== false).map(h => h.url)) } : {}),
     }),
     credentials: credentialsJson(creds, ampKey, await adminToken()),
     ...(oauth ? { onTokenUpdate: rotationsOf(creds) } : {}),
@@ -401,13 +402,16 @@ async function uidNext(s: EmailSettings, mb: MailboxSettings): Promise<number | 
 
 // ---------- connect, password, disconnect ----------
 
-interface ServerInput { host?: unknown; port?: unknown }
-function readServer(v: ServerInput | undefined, field: string): { host: string; port: number } | ServiceResult<never> {
+interface ServerInput { host?: unknown; port?: unknown; security?: unknown }
+function readServer(v: ServerInput | undefined, field: string): { host: string; port: number; security?: 'tls' | 'starttls' } | ServiceResult<never> {
   if (!v || typeof v !== 'object') return missingField(field)
   const host = typeof v.host === 'string' ? v.host.trim().toLowerCase() : v.host
   if (!isHostName(host)) return invalidField(`${field}.host`, 'Enter a server name such as imap.example.com')
   if (!isPort(v.port)) return invalidField(`${field}.port`, 'The port is a number from 1 to 65535')
-  return { host, port: v.port }
+  // SMTP only: tls or starttls chosen by the person; left out, the gateway's rule by port
+  if (v.security === undefined || field !== 'smtp') return { host, port: v.port }
+  if (v.security !== 'tls' && v.security !== 'starttls') return invalidField(`${field}.security`, 'tls or starttls')
+  return { host, port: v.port, security: v.security }
 }
 const isFail = (v: unknown): v is ServiceResult<never> => !!v && typeof v === 'object' && 'status' in (v as object)
 
@@ -612,7 +616,7 @@ async function changeMailboxPasswordUnlocked(name: string, body: any, by: string
   if (check.status !== 200) return check as ServiceResult<never>
   // Another IMAP server or account: the gateway's place is gone. Another SMTP server: the From test no longer holds.
   const imapChanged = imap.host !== mb.imap.host || imap.port !== mb.imap.port || username !== mb.username
-  const smtpChanged = smtp.host !== mb.smtp.host || smtp.port !== mb.smtp.port
+  const smtpChanged = smtp.host !== mb.smtp.host || smtp.port !== mb.smtp.port || smtp.security !== mb.smtp.security
   const before = { username: mb.username, imap: `${mb.imap.host}:${mb.imap.port}`, smtp: `${mb.smtp.host}:${mb.smtp.port}` }
   Object.assign(mb, { username, imap, smtp })
   if (imapChanged) backToTrial(mb, 'The server changed: turn Live on again')
@@ -854,7 +858,7 @@ async function testEmailSendUnlocked(name: string, address: string, by: string):
   const c = oneShotCredential(mb.username, cred, mb.name)
   const r = await oneAtATime(mb.name, () => emailDeps.runOneShot(gatewayCommand(s.gateway.version!)!, [
     '--test-send', a.address, '--host', mb.imap.host, '--port', String(mb.imap.port), '--smtp-host', mb.smtp.host,
-    '--smtp-port', String(mb.smtp.port), ...(starttls ? ['--smtp-security', smtpSecurity(mb.smtp.port)] : []),
+    '--smtp-port', String(mb.smtp.port), ...(starttls ? ['--smtp-security', smtpSecurity(mb.smtp)] : []),
     '--user', mb.username, '--folder', mb.folder, '--wait-seconds', '60',
     ...(a.fromName ? ['--from-name', a.fromName] : []), ...(a.signature ? ['--signature', a.signature] : []), ...c.args,
   ], { ...c.io, timeoutMs: 200_000 }))
@@ -1074,15 +1078,16 @@ export function chooseEmailFileVault(body: any, by: string): ServiceResult<{ bac
 const minutesAgo = (iso: string | null | undefined, now: number) => (iso ? Math.max(0, Math.round((now - Date.parse(iso)) / 60_000)) : null)
 
 /** The mailbox's /health entry in plain words; codes and reasons decide, not only the state */
-export function mailboxStatus(health: any, mb: { name: string; imap: { host: string } }, now = Date.now()): MailboxStatus {
-  const m = health?.mail?.mailboxes?.[mb.name]
+export function mailboxStatus(health: any, mb: { name: string; imap: { host: string } }, now = Date.now(), statsError: string | null = null): MailboxStatus {
+  // /api/stats knows a revoked sign-in even while IMAP is off (a send found it)
+  const m = statsError ? { groups: {}, ...health?.mail?.mailboxes?.[mb.name] } : health?.mail?.mailboxes?.[mb.name]
   const reasons: string[] = Array.isArray(health?.mail?.reasons) ? health.mail.reasons : []
   const notes: string[] = []
   // A file-scope refusal stops every mailbox
   const top = (Array.isArray(health?.mail?.errors) ? health.mail.errors : []).find((e: any) => e?.code === 'config-error')
   if (top) return { level: 'error', text: `A setting is refused: ${top.path}`, path: top.path, notes }
   if (!m) return { level: 'off', text: 'Not checked yet', notes }
-  const codes: string[] = (m.errors ?? []).map((e: any) => String(e?.code))
+  const codes: string[] = [...(m.errors ?? []).map((e: any) => String(e?.code)), ...(statsError ? [statsError] : [])]
   const groups = Object.values(m.groups ?? {}) as any[]
   const pending = groups.reduce((n, g) => n + (Number(g?.pendingUids) || 0), 0)
   if (pending > 0) notes.push(`Mail waiting: ${pending}`)
@@ -1109,9 +1114,13 @@ export function mailboxStatus(health: any, mb: { name: string; imap: { host: str
   return { ...base, level: 'ok', text: ago === null ? 'Connected' : `Connected · checked ${ago} min ago` }
 }
 
-/** The per-mailbox part of the gateway's /api/stats (G6 b, G14). shortcut: shape assumed until the gateway PR lands. */
+/** The per-mailbox part of the gateway's /api/stats (G6 b, G14; 0.2.21 mail-stats.ts) */
 interface MailboxStats {
   trial: Record<string, number>
+  /** G5: sends recorded and not sent (send Trial) per alias, last 24 hours */
+  shadowSends: Record<string, number>
+  /** Why the gateway stopped this mailbox until a restart: oauth-revoked or first-run-refused */
+  error: 'oauth-revoked' | 'first-run-refused' | null
   quarantined: number
   liveAccepted: { alias: string; fromUid: number }[]
   liveRefused: { alias: string; fromUid: number }[]
@@ -1126,9 +1135,13 @@ export function readMailboxStats(stats: any, name: string): MailboxStats | null 
     .filter((e: any) => e?.state === state && typeof e?.alias === 'string' && Number.isInteger(e?.fromUid))
     .map((e: any) => ({ alias: e.alias.toLowerCase(), fromUid: e.fromUid }))
   const d = m.last24h
+  const counts = (v: unknown) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, n]) => Number.isInteger(n)).map(([k, n]) => [k.toLowerCase(), n])) as Record<string, number>
   return {
-    trial: Object.fromEntries(Object.entries(m.trial ?? {}).filter(([, n]) => Number.isInteger(n)) as [string, number][]),
-    quarantined: Number.isInteger(m.quarantined) ? m.quarantined : 0,
+    trial: counts(m.trial),
+    shadowSends: counts(m.shadowSends),
+    error: m.error === 'oauth-revoked' || m.error === 'first-run-refused' ? m.error : null,
+    // Per alias since 0.2.18; a plain number before
+    quarantined: Number.isInteger(m.quarantined) ? m.quarantined : Object.values(counts(m.quarantined)).reduce((a, b) => a + b, 0),
     liveAccepted: live('accepted'),
     liveRefused: live('refused'),
     today: d && typeof d === 'object' ? { sends: Number(d.mailsSent) || 0, recipients: Number(d.recipientsSent) || 0, bytesRead: Number(d.imapBytesRead) || 0 } : null,
@@ -1194,7 +1207,7 @@ export interface EmailStateView {
     /** The last log lines (already free of mail content), only when it keeps stopping */
     lastLines?: string[]
     /** Phase 2 features of the gateway this host runs (or will install): without them the page offers the password form and Send Off/On */
-    features: { oauth: boolean; starttls: boolean; sendMode: boolean }
+    features: { oauth: boolean; starttls: boolean; sendMode: boolean; attachmentsAmp: boolean }
     /** The project's shared Microsoft app is set: Sign in with Microsoft needs no setup */
     microsoftShared: boolean
     /** Where Google sends the browser back (shown in the guided setup) */
@@ -1204,6 +1217,8 @@ export interface EmailStateView {
   mailboxes: Array<MailboxSettings & {
     status: MailboxStatus
     trial: Record<string, number>
+    /** Send Trial: what each address would have sent, last 24 hours */
+    shadowSends: Record<string, number>
     quarantined: number
     limits: { sendsToday: number | null; sendCap: number | null; recipientsToday: number | null; recipientsCap: number | null; mbReadToday: number | null; mbReadCap: number | null; connectionsUsed: number; connectionsCap: number | null }
     sendNeedsStartTls: boolean
@@ -1236,7 +1251,7 @@ export async function getEmailState(): Promise<ServiceResult<EmailStateView>> {
       identity: s.identity ? { name: s.identity.name, address: s.identity.address } : null,
       restartsInWindow: st.exitsInWindow,
       ...(state === 'failing' ? { lastLines: st.lastLines } : {}),
-      features: { oauth: has('oauth', s), starttls: has('starttls', s), sendMode: has('send-mode', s) },
+      features: { oauth: has('oauth', s), starttls: has('starttls', s), sendMode: has('send-mode', s), attachmentsAmp: has('attachments-amp', s) },
       microsoftShared: !!MICROSOFT_SHARED_CLIENT_ID,
       oauthRedirect: redirectUri('google', emailDeps.maestroPort()),
     },
@@ -1248,8 +1263,9 @@ export async function getEmailState(): Promise<ServiceResult<EmailStateView>> {
         ...mb,
         status: state === 'failing' ? { level: 'error', text: 'The email service keeps stopping.', action: 'restart', notes: [] }
           : !port ? { level: 'off', text: complete(mb) ? 'The email service is not running' : 'Pick the agent for all other mail to start', notes: [] }
-          : mailboxStatus(health, mb),
+          : mailboxStatus(health, mb, emailDeps.now(), ms?.error ?? null),
         trial: ms?.trial ?? {},
+        shadowSends: ms?.shadowSends ?? {},
         quarantined: ms?.quarantined ?? 0,
         limits: {
           sendsToday: ms?.today?.sends ?? null, sendCap: ms?.maxSendsPerDay ?? (mb.maxSendsPerDay || limits?.sendsPerDay || null),

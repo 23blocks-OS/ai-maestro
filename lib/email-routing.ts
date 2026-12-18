@@ -45,8 +45,14 @@ const PINNED_FEATURES: GatewayFeatures = (release as { features: string[] }).fea
 export const sendModeOf = (a: EmailAddressSettings): SendMode => a.sendMode ?? (a.send ? 'live' : 'off')
 /** Which addresses get a send_as entry: Trial and Live with G5 ("send-mode"), only On without it */
 const sends = (a: EmailAddressSettings, features: GatewayFeatures) => (features.includes('send-mode') ? sendModeOf(a) !== 'off' : a.send)
-/** Gateway G9: 465 is implicit TLS, any other port STARTTLS (certificate checked either way) */
-export const smtpSecurity = (port: number): 'tls' | 'starttls' => (port === 465 ? 'tls' : 'starttls')
+/** Which addresses keep MAIL_SMTP_MODE live: the env mode is the ceiling, send_as modes choose below it */
+export const anySends = (mbs: MailboxSettings[], features: GatewayFeatures) => mbs.some(m => m.addresses.some(a => sends(a, features)))
+/**
+ * Gateway G9 as built (0.2.21 defaultSmtpSecurity): STARTTLS on 587 only, implicit TLS on every other port; a choice
+ * the person made wins. Written out so the file says what the gateway does.
+ */
+export const smtpSecurity = (smtp: { port: number; security?: 'tls' | 'starttls' }): 'tls' | 'starttls' =>
+  smtp.security ?? (smtp.port === 587 ? 'starttls' : 'tls')
 
 function mailbox(mb: MailboxSettings, tenant: string, features: GatewayFeatures): Record<string, unknown> {
   const groups: Record<string, { schedule: string; aliases: string[]; default?: true }> = {
@@ -77,7 +83,7 @@ function mailbox(mb: MailboxSettings, tenant: string, features: GatewayFeatures)
       ? { alerts: { ...(mb.alerts.bounce.length ? { bounce: mb.alerts.bounce } : {}), ...(mb.alerts.complaint.length ? { complaint: mb.alerts.complaint } : {}) } }
       : {}),
     // Written only when an address may send (spec 3.1)
-    ...(smtp ? { smtp: { host: mb.smtp.host, port: mb.smtp.port, ...(features.includes('starttls') ? { security: smtpSecurity(mb.smtp.port) } : {}) } } : {}),
+    ...(smtp ? { smtp: { host: mb.smtp.host, port: mb.smtp.port, ...(features.includes('starttls') ? { security: smtpSecurity(mb.smtp) } : {}) } } : {}),
     ...(live.length ? { live_aliases: live } : {}),
     ...mb.caps,
     // Gateway G14: the daily send cap
@@ -268,6 +274,21 @@ export interface ChildEnvInput {
   firstRun?: boolean
   /** Gateway G1: rotated refresh tokens come back on fd 4 */
   tokenUpdates?: boolean
+  /** Gateway G10: the mesh URLs of the other hosts, where an agent's AMP attachment may live */
+  attachmentOrigins?: string[]
+}
+
+/** http(s) origins only: the gateway refuses to start on an entry it cannot parse, so a bad host URL is left out */
+export function attachmentOrigins(urls: (string | undefined)[]): string[] {
+  const out = new Set<string>()
+  for (const u of urls) {
+    try {
+      const o = new URL(u ?? '')
+      // The list is comma-separated: an origin holding a comma would split into two bad entries
+      if ((o.protocol === 'http:' || o.protocol === 'https:') && !o.origin.includes(',')) out.add(o.origin)
+    } catch { /* not a URL */ }
+  }
+  return [...out]
 }
 
 /** Only what the gateway needs: AI Maestro's own environment (and anything secret in it) is not passed on */
@@ -297,6 +318,7 @@ export function buildChildEnv(i: ChildEnvInput, base: NodeJS.ProcessEnv = proces
     OPERATOR_EMAILS: '',
     ...(i.firstRun ? { MAIL_ALLOW_FIRST_RUN: 'true' } : {}),
     ...(i.tokenUpdates ? { TOKEN_UPDATES_FD: '4' } : {}),
+    ...(i.attachmentOrigins?.length ? { AMP_ATTACHMENT_ORIGINS: i.attachmentOrigins.join(',') } : {}),
   }
 }
 

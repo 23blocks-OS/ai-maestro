@@ -25,8 +25,8 @@ export interface GatewayRelease { version: string; url: string; sha256: string; 
 export const PINNED_RELEASE: GatewayRelease = release as GatewayRelease
 export const releasePinned = (r: GatewayRelease = PINNED_RELEASE) => !!(r.version && r.url && /^[0-9a-f]{64}$/.test(r.sha256))
 export const hasFeature = (f: string, r: GatewayRelease = PINNED_RELEASE) => r.features.includes(f)
-/** Phase 2 features (gateway G1, G9, G5): trusted only when the installed version is the pinned one (or none is installed yet) */
-const PHASE2_FEATURES = ['oauth', 'starttls', 'send-mode']
+/** Phase 2 features (gateway G1, G9, G5, G10): trusted only when the installed version is the pinned one (or none is installed yet) */
+const PHASE2_FEATURES = ['oauth', 'starttls', 'send-mode', 'attachments-amp']
 /** Does the gateway that runs (or will be installed) answer this feature? An older one still installed does not. */
 export const gatewayHas = (f: string, installed: string | null | undefined, r: GatewayRelease = PINNED_RELEASE) =>
   hasFeature(f, r) && (!PHASE2_FEATURES.includes(f) || !installed || installed === r.version)

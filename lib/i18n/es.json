@@ -4484,6 +4484,7 @@
   "{n} waiting": "{n} en espera",
   "{n} working": "{n} trabajando",
   "{n} would arrive": "llegarían {n}",
+  "{n} would be sent": "{n} se habrían enviado",
   "{n} {method} {path} {reason}: {why}, Origin {origin}, Host {host}; last at {time} UTC": "{n} {method} {path}, {reason}: {why}, Origin {origin}, Host {host}; la última, {time} UTC",
   "{n}% confidence": "{n}% de confianza",
   "{n}% match": "{n}% de coincidencia",

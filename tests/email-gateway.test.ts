@@ -300,6 +300,10 @@ imap:
     expect(env.MAIL_ALLOW_FIRST_RUN).toBeUndefined()
     expect(env.CREDENTIALS_FILE).toBeUndefined()
     expect(env.ADMIN_TOKEN).toBeUndefined()
+    expect(env.AMP_ATTACHMENT_ORIGINS).toBeUndefined()
+    // G10: origins only (no path, no user), http(s) only, junk left out so the gateway still starts
+    expect(routing.attachmentOrigins(['http://100.64.0.2:23000/api', 'https://user:pw@mini.example.ts.net', 'ftp://x.example', 'nope', undefined, 'http://a,b:23000', 'http://100.64.0.2:23000']))
+      .toEqual(['http://100.64.0.2:23000', 'https://mini.example.ts.net'])
     expect(JSON.parse(routing.credentialsJson([{ name: 'm', username: 'u', password: 'p' }], 'k', 't'))).toEqual({ mailboxes: { m: { username: 'u', app_password: 'p' } }, amp: { api_key: 'k' }, admin_token: 't' })
   })
 })
@@ -618,7 +622,7 @@ describe('the gateway /api/stats answer (0.2.18)', () => {
     const stats = { mailboxes: { m: { last24h: { mailsSent: 3, recipientsSent: 5, imapBytesRead: 2097152 }, maxSendsPerDay: 1800, trial: { 'sales@acme.example': 4, default: 2 }, quarantined: 1,
       spamFolder: '[Gmail]/Spam', liveAliases: [{ alias: 'Sales@acme.example', folder: 'INBOX', fromUid: 10, untilUid: null, state: 'accepted' }, { alias: 'quotes@acme.example', folder: 'INBOX', fromUid: 11, state: 'refused' }, { alias: 'x@acme.example', fromUid: 12, state: 'waiting' }],
       recentSends: [] } } }
-    expect(svc.readMailboxStats(stats, 'm')).toEqual({ trial: { 'sales@acme.example': 4, default: 2 }, quarantined: 1, liveAccepted: [{ alias: 'sales@acme.example', fromUid: 10 }],
+    expect(svc.readMailboxStats(stats, 'm')).toEqual({ trial: { 'sales@acme.example': 4, default: 2 }, shadowSends: {}, error: null, quarantined: 1, liveAccepted: [{ alias: 'sales@acme.example', fromUid: 10 }],
       liveRefused: [{ alias: 'quotes@acme.example', fromUid: 11 }], today: { sends: 3, recipients: 5, bytesRead: 2097152 }, maxSendsPerDay: 1800 })
     expect(svc.readMailboxStats(stats, 'other')).toBeNull()
   })
@@ -635,10 +639,14 @@ describe('install (spec 2.2)', () => {
     expect(gw.isInstalled('9.9.9')).toBe(true)
     expect(() => gw.installBundle(bytes, { ...r, version: '' })).toThrow(/pinned/)
   })
-  it('pins the 0.2.19 release: .mjs and UI, https, full hashes', () => {
+  it('pins the 0.2.21 release: .mjs and UI, https, the SHA256SUMS hashes, the /health features', () => {
     expect(gw.releasePinned()).toBe(true)
-    expect(gw.PINNED_RELEASE.url).toMatch(/^https:\/\/github\.com\/23blocks-OS\/aimaestro-gateways\/releases\/download\/email-gateway-v0\.2\.19\/email-gateway-0\.2\.19\.mjs$/)
-    expect(gw.PINNED_RELEASE.ui?.sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(gw.PINNED_RELEASE.url).toMatch(/^https:\/\/github\.com\/23blocks-OS\/aimaestro-gateways\/releases\/download\/email-gateway-v0\.2\.21\/email-gateway-0\.2\.21\.mjs$/)
+    expect(gw.PINNED_RELEASE.sha256).toBe('0bf72378e2022689e9554f02eda17bf2c1fc03d2c0afa3e6ee4201e3904b9826')
+    expect(gw.PINNED_RELEASE.ui?.sha256).toBe('9b21a778339b13d4e618ff2fb0af0860cb199ac04a0c3ce60bab343027918fb5')
+    // As the gateway's src/health.ts FEATURES lists them
+    const pinned = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'lib', 'email-gateway-release.json'), 'utf8'))
+    for (const f of ['send-mode', 'attachments-amp', 'oauth', 'starttls']) expect(pinned.features).toContain(f)
   })
   it('knows which Node runs the gateway', () => {
     expect(gw.nodeSupportsGateway('22.23.4')).toBe(true)

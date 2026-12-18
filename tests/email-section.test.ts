@@ -33,7 +33,7 @@ const mailbox = (o: Partial<MailboxData> = {}): MailboxData => ({
     address({ address: 'quotes@acme.example', agent: 'gone-agent' }),
   ],
   status: { level: 'ok', text: 'Connected · checked 2 min ago', notes: ['Mail waiting: 3'] },
-  trial: { 'sales@acme.example': 9, default: 3 }, quarantined: 0,
+  trial: { 'sales@acme.example': 9, default: 3 }, shadowSends: {}, quarantined: 0,
   limits: { sendsToday: 1700, sendCap: 2000, recipientsToday: 3, recipientsCap: 10000, mbReadToday: 120, mbReadCap: 2500, connectionsUsed: 2, connectionsCap: 15 },
   sendNeedsStartTls: false,
   ...o,
@@ -212,6 +212,17 @@ describe('helpers', () => {
     ])).toEqual([
       { name: 'a-agent', host: 'laptop', far: true }, { name: 'b-agent', host: 'office-mac', far: false }, { name: 'boxed', host: 'office-mac', far: true },
     ])
+    // With AMP attachments (G10) another host gets the files; an agent in its own machine still does not
+    expect(agentOptions([a({ name: 'a-agent', isSelf: false, hostId: 'laptop' }), a({ name: 'boxed', deployment: { type: 'cloud' } })], true)).toEqual([
+      { name: 'a-agent', host: 'laptop', far: false }, { name: 'boxed', host: 'office-mac', far: true },
+    ])
+  })
+  it('the Trial column shows what a send-Trial address would have sent', () => {
+    const mb = mailbox({ addresses: [address({ sendMode: 'shadow' })], shadowSends: { 'sales@acme.example': 4 } })
+    const g = gateway({ features: { oauth: true, starttls: true, sendMode: true, attachmentsAmp: true } } as any)
+    const out = html(createElement(MailboxView, { view: { ...empty, gateway: g, mailboxes: [mb] }, mailbox: mb, agents, busy: null, run }))
+    expect(out).toContain('4 would be sent')
+    expect(out).toContain('9 would arrive')
   })
   it('limitParts: counts without a cap never warn', () => {
     expect(limitParts({ sendsToday: 5, sendCap: null, recipientsToday: null, recipientsCap: null, mbReadToday: null, mbReadCap: null, connectionsUsed: 0, connectionsCap: null }))

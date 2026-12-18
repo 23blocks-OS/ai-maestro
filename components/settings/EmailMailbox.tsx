@@ -304,6 +304,7 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, host
                       </td>
                       <td className="py-2 text-gray-300 whitespace-nowrap">
                         {a.receive === 'trial' ? t('{n} would arrive', { n: mb.trial[a.address] ?? 0 }) : a.receive === 'live' ? t('Live') : '—'}
+                        {sendModes && mode === 'shadow' && <p className="text-xs text-blue-300 mt-0.5">{t('{n} would be sent', { n: mb.shadowSends?.[a.address] ?? 0 })}</p>}
                       </td>
                     </tr>
                     {(test || confirm?.at === `row:${a.address}`) && (

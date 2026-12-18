@@ -178,6 +178,7 @@ An agent's body in a toy that travels with its person: no screen, no button, any
 - **F167** — [The host checks signatures on a remote agent's inbox itself](./backlog/F167-host-verifies-remote-inbox-signatures.md) — `Pending`
 - **F168** — [Transfer carries the agent's estate (estate.yaml)](./backlog/F168-transfer-carries-estate.md) — `Done`
 - **F169** — [The host pulls external AMP mail for its agents](./backlog/F169-host-pulls-external-amp-mail.md) — `Approved`
+- **F170** — [Connect email from one page (Settings → Email)](./backlog/F170-email-settings-page.md) — `Proposed`
 
 ## Bugs
 

@@ -1,11 +1,11 @@
 'use client'
 
-import { ShieldCheck, Server, KeyRound, Stethoscope, HelpCircle, Info, Compass, FlaskConical, Webhook, Globe, Store, Brain, SquareTerminal, Languages, AudioLines, Shapes, Puzzle, Monitor, UserCheck } from 'lucide-react'
+import { ShieldCheck, Server, KeyRound, Stethoscope, HelpCircle, Info, Compass, FlaskConical, Webhook, Globe, Store, Brain, SquareTerminal, Languages, AudioLines, Shapes, Puzzle, Monitor, UserCheck, Mail } from 'lucide-react'
 import { LANGUAGES, useT } from '@/lib/i18n'
 
 interface SettingsSidebarProps {
-  activeSection: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'registrations' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'desktop' | 'language' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules'
-  onSectionChange: (section: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'registrations' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'desktop' | 'language' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules') => void
+  activeSection: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'registrations' | 'email' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'desktop' | 'language' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules'
+  onSectionChange: (section: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'registrations' | 'email' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'desktop' | 'language' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules') => void
 }
 
 export default function SettingsSidebar({ activeSection, onSectionChange }: SettingsSidebarProps) {
@@ -40,6 +40,12 @@ export default function SettingsSidebar({ activeSection, onSectionChange }: Sett
       label: t('Registrations'),
       icon: UserCheck,
       description: t('New agents and gateways waiting'),
+    },
+    {
+      id: 'email' as const,
+      label: t('Email'),
+      icon: Mail,
+      description: t('Mailboxes for your agents'),
     },
     {
       id: 'domains' as const,

@@ -286,7 +286,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `DELETE /api/webhooks/{id}` | Delete a webhook |
 | `POST /api/webhooks/{id}/test` | Send a test event to a webhook |
 
-## Internal (93)
+## Internal (110)
 
 These can change in any release.
 
@@ -354,6 +354,23 @@ These can change in any release.
 | `GET /api/debug/pty` | Show terminal (PTY) use on this host |
 | `GET /api/docker/info` | Check if Docker runs on this host |
 | `GET /api/docker/stats` | Read CPU and memory of the containers |
+| `GET /api/email` | Read the Email settings and status of this host (read only, never a secret) |
+| `GET /api/email/changes` | List the Email change log |
+| `POST /api/email/install` | Install the pinned email gateway release (SHA-256 checked) |
+| `POST /api/email/install/file` | Install the email gateway from an uploaded file with the pinned SHA-256 |
+| `POST /api/email/mailboxes` | Connect a mailbox: check it, store the password in the vault, register the gateway, start it |
+| `DELETE /api/email/mailboxes/{name}` | Disconnect a mailbox and remove its password |
+| `PUT /api/email/mailboxes/{name}/addresses/{address}` | Route an address (default = all other mail): agent, copies, Off/Trial/Live, sender identity, rules |
+| `DELETE /api/email/mailboxes/{name}/addresses/{address}` | Stop routing an address |
+| `POST /api/email/mailboxes/{name}/addresses/{address}/send-test` | Send a test mail as the address; Send turns on only when it arrives from the alias |
+| `POST /api/email/mailboxes/{name}/check` | Check a connected mailbox again |
+| `PUT /api/email/mailboxes/{name}/password` | Change the mailbox password or server; a server change sets every address back to Trial |
+| `PUT /api/email/mailboxes/{name}/settings` | Change mailbox and host-wide Email settings |
+| `POST /api/email/restart` | Restart the email gateway; fromNow starts again from the newest mail |
+| `GET /api/email/routing` | Show the routing.yaml written for the gateway |
+| `GET /api/email/servers` | Suggest the IMAP and SMTP servers for an address |
+| `POST /api/email/update` | Update the email gateway to the pinned release, rolling back when it is not healthy in 2 minutes |
+| `POST /api/email/vault-store` | Keep Email secrets in the file vault on this host |
 | `GET /api/export/jobs/{jobId}` | Read an export job (placeholder) |
 | `DELETE /api/export/jobs/{jobId}` | Delete an export job (placeholder) |
 | `GET /api/help/agent` | Check if the help assistant runs |

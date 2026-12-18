@@ -23907,6 +23907,378 @@
     }
    }
   },
+  "/api/email": {
+   "get": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Read the Email settings and status of this host (read only, never a secret)",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "host, organization, gateway, settings, mailboxes with status, trial counts and limits"
+     }
+    }
+   }
+  },
+  "/api/email/changes": {
+   "get": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "List the Email change log",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "changes"
+     }
+    }
+   }
+  },
+  "/api/email/install": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Install the pinned email gateway release (SHA-256 checked)",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "version"
+     },
+     "409": {
+      "description": "No release is pinned, or Node is too old"
+     }
+    }
+   }
+  },
+  "/api/email/install/file": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Install the email gateway from an uploaded file with the pinned SHA-256",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "version"
+     },
+     "413": {
+      "description": "The file is too large"
+     }
+    }
+   }
+  },
+  "/api/email/mailboxes": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Connect a mailbox: check it, store the password in the vault, register the gateway, start it",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "mailbox, check"
+     },
+     "201": {
+      "description": "mailbox, check"
+     },
+     "409": {
+      "description": "Pick an authserv-id (details.choices), a peer host did not answer (details.unreachable), or the mailbox is connected elsewhere"
+     },
+     "502": {
+      "description": "The provider refused (details.code)"
+     }
+    }
+   }
+  },
+  "/api/email/mailboxes/{name}": {
+   "delete": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Disconnect a mailbox and remove its password",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "disconnected"
+     },
+     "404": {
+      "description": "No such mailbox"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/email/mailboxes/{name}/addresses/{address}": {
+   "put": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Route an address (default = all other mail): agent, copies, Off/Trial/Live, sender identity, rules",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "address, warnings"
+     },
+     "400": {
+      "description": "A field is not valid (field named)"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "address",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   },
+   "delete": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Stop routing an address",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "removed"
+     },
+     "404": {
+      "description": "No such address"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "address",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/email/mailboxes/{name}/addresses/{address}/send-test": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Send a test mail as the address; Send turns on only when it arrives from the alias",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "passed, from, sentCopy, send"
+     },
+     "502": {
+      "description": "The send failed (details.code, details.stage)"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "address",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/email/mailboxes/{name}/check": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Check a connected mailbox again",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "check"
+     },
+     "502": {
+      "description": "The provider refused (details.code)"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/email/mailboxes/{name}/password": {
+   "put": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Change the mailbox password or server; a server change sets every address back to Trial",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "changed, backToTrial"
+     },
+     "400": {
+      "description": "A field is not valid (field named)"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/email/mailboxes/{name}/settings": {
+   "put": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Change mailbox and host-wide Email settings",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "updated"
+     },
+     "400": {
+      "description": "A field is not valid (field named)"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/email/restart": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Restart the email gateway; fromNow starts again from the newest mail",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "state"
+     }
+    }
+   }
+  },
+  "/api/email/routing": {
+   "get": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Show the routing.yaml written for the gateway",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "yaml"
+     }
+    }
+   }
+  },
+  "/api/email/servers": {
+   "get": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Suggest the IMAP and SMTP servers for an address",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "provider, imap, smtp, microsoft, sendNeedsStartTls"
+     },
+     "400": {
+      "description": "A field is not valid (field named)"
+     }
+    }
+   }
+  },
+  "/api/email/update": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Update the email gateway to the pinned release, rolling back when it is not healthy in 2 minutes",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "version, rolledBack"
+     }
+    }
+   }
+  },
+  "/api/email/vault-store": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Keep Email secrets in the file vault on this host",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "backend"
+     },
+     "400": {
+      "description": "A field is not valid (field named)"
+     }
+    }
+   }
+  },
   "/api/export/jobs/{jobId}": {
    "parameters": [
     {

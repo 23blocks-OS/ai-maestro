@@ -1,9 +1,10 @@
 'use client'
 
 /**
- * Settings > Email (F170 phase 1, docs/design/email-page.md section 1): connect one shared mailbox, pick an agent per
- * address, and move each address Off → Trial → Live. Reads and writes this host only, through /api/email/*.
- * A password goes to the server once, in the Connect or Change password call, and is never read back or shown.
+ * Settings > Email (F170, docs/design/email-page.md section 1): connect shared mailboxes (a password, or Sign in with
+ * Google or Microsoft), pick an agent per address, and move each address Off → Trial → Live. Reads and writes this
+ * host only, through /api/email/*. A password goes to the server once, in the Connect or Change password call, and is
+ * never read back or shown; a sign-in's token never reaches the page at all.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertCircle, CheckCircle2, Mail, RefreshCw, X } from 'lucide-react'
@@ -13,6 +14,7 @@ import { useAgents } from '@/hooks/useAgents'
 import type { AgentView } from '@/types/agent'
 import type { EmailStateView, MailboxCheck } from '@/services/email-gateway-service'
 import MailboxView from './EmailMailbox'
+import OAuthView, { type Provider } from './EmailOAuth'
 
 // ---------- calling the API ----------
 
@@ -58,6 +60,8 @@ export interface ConnectForm {
   smtpPort: string
   organization: string
   authservId?: string
+  /** A finished Sign in with Google or Microsoft: the flow's handle, instead of a password */
+  oauthFlow?: string
 }
 
 export type ConnectOutcome =
@@ -81,8 +85,11 @@ export function connectOutcome(a: ApiAnswer): ConnectOutcome {
 
 export function connectBody(f: ConnectForm, needsOrg: boolean, once: { ignoreUnreachableHosts?: boolean } = {}): Record<string, unknown> {
   return {
-    address: f.address.trim(), password: f.password, username: f.username.trim() || f.address.trim(),
-    imap: { host: f.imapHost.trim(), port: Number(f.imapPort) }, smtp: { host: f.smtpHost.trim(), port: Number(f.smtpPort) },
+    address: f.address.trim(), username: f.username.trim() || f.address.trim(),
+    // A sign-in: the server knows the provider's servers
+    ...(f.oauthFlow ? { oauthFlow: f.oauthFlow } : {
+      password: f.password, imap: { host: f.imapHost.trim(), port: Number(f.imapPort) }, smtp: { host: f.smtpHost.trim(), port: Number(f.smtpPort) },
+    }),
     ...(needsOrg ? { organization: f.organization.trim() } : {}),
     ...(f.authservId ? { authservId: f.authservId } : {}),
     ...(once.ignoreUnreachableHosts ? { ignoreUnreachableHosts: true } : {}),
@@ -117,31 +124,45 @@ export function ErrorBanner({ text, onDismiss, children }: { text: string; onDis
 
 // ---------- first visit (spec 1.1, "Which setup fits") ----------
 
-export function FirstVisit({ view, busy, onConnect, onInstall }: { view: EmailStateView; busy: string | null; onConnect: () => void; onInstall: () => void }) {
+interface ChoicesProps { view: EmailStateView; busy: string | null; onConnect: () => void; onInstall: () => void; onSignIn: (p: Provider) => void; onCancel?: () => void }
+
+/** The ways to connect (spec 1.1): the sign-in buttons need a gateway with "oauth"; the password form is always there */
+export function ConnectChoices({ view, busy, onConnect, onInstall, onSignIn, onCancel }: ChoicesProps) {
   const t = useT()
   const installed = view.gateway.state !== 'not-installed'
+  const oauth = view.gateway.features?.oauth === true
+  const signIn = (p: Provider, label: string, hint: string) => (
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" disabled={!oauth || busy !== null} onClick={() => onSignIn(p)} className={oauth ? btnPrimary : btnPlain}>{label}</button>
+      <span className="text-xs text-gray-500">{oauth ? hint : t('(needs a newer email service)')}</span>
+    </div>
+  )
+  return (
+    <div className={`${card} mb-6 space-y-3`}>
+      {signIn('google', t('Sign in with Google'), t('Google Workspace. A one-time setup of your own Google app, about 10 minutes.'))}
+      {signIn('microsoft', t('Sign in with Microsoft'), view.gateway.microsoftShared
+        ? t('Microsoft 365 and Outlook.com. One click.')
+        : t('Microsoft 365. A one-time setup of your own Microsoft app, about 10 minutes.'))}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={onConnect} disabled={busy !== null} className={btnPrimary}>
+          {t('Other provider, or Google with an app password')}
+        </button>
+        {!installed && (
+          <button type="button" onClick={onInstall} disabled={busy !== null} className={btnPlain}>
+            {busy === 'install' ? t('Installing the email service…') : t('Install the email service')}
+          </button>
+        )}
+        {onCancel && <button type="button" onClick={onCancel} className={`${btnPlain} ml-auto`}>{t('Cancel')}</button>}
+      </div>
+    </div>
+  )
+}
+
+export function FirstVisit(props: Omit<ChoicesProps, 'onCancel'>) {
+  const t = useT()
   return (
     <>
-      <div className={`${card} mb-6 space-y-3`}>
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" disabled className={btnPlain}>{t('Sign in with Google')}</button>
-          <span className="text-xs text-gray-500">{t('(coming in phase 2)')}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" disabled className={btnPlain}>{t('Sign in with Microsoft')}</button>
-          <span className="text-xs text-gray-500">{t('(coming in phase 2)')}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" onClick={onConnect} disabled={busy !== null} className={btnPrimary}>
-            {t('Other provider, or Google with an app password')}
-          </button>
-          {!installed && (
-            <button type="button" onClick={onInstall} disabled={busy !== null} className={btnPlain}>
-              {busy === 'install' ? t('Installing the email service…') : t('Install the email service')}
-            </button>
-          )}
-        </div>
-      </div>
+      <ConnectChoices {...props} />
       <p className="text-sm text-gray-300 mb-2">{t('Nothing reads your mail until you turn an address on. Every address starts in Trial: Trial shows what would arrive, and delivers nothing.')}</p>
       <p className="text-sm text-gray-300 mb-6">{t('This mailbox is for your agents. If a person must read an address, use a group or a separate account.')}</p>
       <section className={card} aria-labelledby="email-setup-fits">
@@ -174,9 +195,11 @@ interface ConnectViewProps {
   onSubmit: (extra?: Partial<ConnectForm>, once?: { ignoreUnreachableHosts?: boolean }) => void
   onCancel: () => void
   onFileVault: () => void
+  /** The gateway signs in with Microsoft: a Microsoft address goes there instead */
+  onMicrosoft?: () => void
 }
 
-export function ConnectView({ form, servers, needsOrg, busy, outcome, onChange, onAddressDone, onSubmit, onCancel, onFileVault }: ConnectViewProps) {
+export function ConnectView({ form, servers, needsOrg, busy, outcome, onChange, onAddressDone, onSubmit, onCancel, onFileVault, onMicrosoft }: ConnectViewProps) {
   const t = useT()
   // null: open by itself for a provider we do not know (the servers are the person's to type)
   const [showServers, setShowServers] = useState<boolean | null>(null)
@@ -214,7 +237,12 @@ export function ConnectView({ form, servers, needsOrg, busy, outcome, onChange, 
       {microsoft ? (
         <div role="status" className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-sm">
           <p className="font-medium">{t('Microsoft mailboxes need Sign in with Microsoft.')}</p>
-          <p>{t('Microsoft 365 and Outlook.com no longer accept passwords for mail programs. Sign in with Microsoft comes in phase 2.')}</p>
+          {onMicrosoft ? (
+            <>
+              <p>{t('Microsoft 365 and Outlook.com no longer accept passwords for mail programs.')}</p>
+              <button type="button" onClick={onMicrosoft} className={`${btnPrimary} mt-2`}>{t('Sign in with Microsoft')}</button>
+            </>
+          ) : <p>{t('Microsoft 365 and Outlook.com no longer accept passwords for mail programs. Sign in with Microsoft needs a newer email service.')}</p>}
         </div>
       ) : (
         <>
@@ -260,39 +288,13 @@ export function ConnectView({ form, servers, needsOrg, busy, outcome, onChange, 
               ), t('Usually the email address'))}
             </div>
           </div>
-          {servers?.sendNeedsStartTls && (
+          {servers?.sendNeedsStartTls && !servers.microsoft && (
             <p className="text-xs text-amber-300">{t('This provider sends only on port 587, which the email service cannot use yet: your agents can receive mail, not send it.')}</p>
           )}
         </>
       )}
 
-      {outcome?.kind === 'error' && <ErrorBanner text={outcome.message} />}
-      {outcome?.kind === 'needs-org' && <ErrorBanner text={outcome.message} />}
-      {outcome?.kind === 'vault' && (
-        <ErrorBanner text={outcome.message}>
-          <button type="button" onClick={onFileVault} disabled={busy} className={btnPlain}>{t('Use the encrypted file store')}</button>
-        </ErrorBanner>
-      )}
-      {outcome?.kind === 'choose-authserv' && (
-        <fieldset className="p-3 rounded-lg bg-gray-900/60 border border-gray-700 space-y-2">
-          <legend className="text-sm text-gray-200 px-1">{t('Which server checks your incoming mail?')}</legend>
-          {outcome.choices.map(c => (
-            <label key={c} className="flex items-center gap-2 text-sm text-gray-300">
-              <input type="radio" name="email-authserv" value={c} checked={form.authservId === c} onChange={() => onChange({ authservId: c })} />
-              <span className="font-mono">{c}</span>
-            </label>
-          ))}
-          <button type="button" disabled={busy || !form.authservId} onClick={() => onSubmit()} className={btnPrimary}>{t('Connect with this one')}</button>
-        </fieldset>
-      )}
-      {outcome?.kind === 'confirm-unreachable' && (
-        <div role="alertdialog" aria-labelledby="email-unreachable" className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-2">
-          <p id="email-unreachable" className="text-sm text-amber-200">
-            {t('Could not ask {hosts} whether this mailbox is connected there. If it is, every mail would arrive twice.', { hosts: outcome.hosts.join(', ') })}
-          </p>
-          <button type="button" autoFocus disabled={busy} onClick={() => onSubmit({}, { ignoreUnreachableHosts: true })} className={btnPrimary}>{t('Connect anyway')}</button>
-        </div>
-      )}
+      <OutcomeView outcome={outcome} authservId={form.authservId} busy={busy} onAuthserv={c => onChange({ authservId: c })} onRetry={onSubmit} onFileVault={onFileVault} />
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         {busy && <span role="status" className="text-sm text-gray-400 mr-auto">{t('Connecting… The first time also installs the email service, which can take a minute.')}</span>}
@@ -301,6 +303,42 @@ export function ConnectView({ form, servers, needsOrg, busy, outcome, onChange, 
       </div>
     </form>
   )
+}
+
+/** The connect call's answer when it is not "connected": a question for the person, or the error (password and sign-in alike) */
+export function OutcomeView({ outcome, authservId, busy, onAuthserv, onRetry, onFileVault }: {
+  outcome: ConnectOutcome | null; authservId?: string; busy: boolean; onAuthserv: (c: string) => void
+  onRetry: (extra?: Partial<ConnectForm>, once?: { ignoreUnreachableHosts?: boolean }) => void; onFileVault: () => void
+}) {
+  const t = useT()
+  if (!outcome) return null
+  if (outcome.kind === 'error' || outcome.kind === 'needs-org') return <ErrorBanner text={outcome.message} />
+  if (outcome.kind === 'vault') return (
+    <ErrorBanner text={outcome.message}>
+      <button type="button" onClick={onFileVault} disabled={busy} className={btnPlain}>{t('Use the encrypted file store')}</button>
+    </ErrorBanner>
+  )
+  if (outcome.kind === 'choose-authserv') return (
+    <fieldset className="p-3 rounded-lg bg-gray-900/60 border border-gray-700 space-y-2">
+      <legend className="text-sm text-gray-200 px-1">{t('Which server checks your incoming mail?')}</legend>
+      {outcome.choices.map(c => (
+        <label key={c} className="flex items-center gap-2 text-sm text-gray-300">
+          <input type="radio" name="email-authserv" value={c} checked={authservId === c} onChange={() => onAuthserv(c)} />
+          <span className="font-mono">{c}</span>
+        </label>
+      ))}
+      <button type="button" disabled={busy || !authservId} onClick={() => onRetry()} className={btnPrimary}>{t('Connect with this one')}</button>
+    </fieldset>
+  )
+  if (outcome.kind === 'confirm-unreachable') return (
+    <div role="alertdialog" aria-labelledby="email-unreachable" className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-2">
+      <p id="email-unreachable" className="text-sm text-amber-200">
+        {t('Could not ask {hosts} whether this mailbox is connected there. If it is, every mail would arrive twice.', { hosts: outcome.hosts.join(', ') })}
+      </p>
+      <button type="button" autoFocus disabled={busy} onClick={() => onRetry({}, { ignoreUnreachableHosts: true })} className={btnPrimary}>{t('Connect anyway')}</button>
+    </div>
+  )
+  return null
 }
 
 // ---------- the check result (spec 1.2 step 4) ----------
@@ -399,7 +437,8 @@ export default function EmailSection() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
-  const [mode, setMode] = useState<'home' | 'connect' | 'check'>('home')
+  const [mode, setMode] = useState<'home' | 'choose' | 'connect' | 'oauth' | 'check'>('home')
+  const [provider, setProvider] = useState<Provider>('google')
   const [form, setForm] = useState<ConnectForm>(emptyForm)
   const [servers, setServers] = useState<Servers | null>(null)
   const [outcome, setOutcome] = useState<ConnectOutcome | null>(null)
@@ -477,6 +516,8 @@ export default function EmailSection() {
     const a = await call('/api/email/mailboxes', jsonInit('POST', connectBody(f, !view?.organization, once)))
     const o = connectOutcome(a)
     setBusy(null)
+    // A sign-in that the server dropped (expired, refused, used): sign in again from the start
+    if (f.oauthFlow && o.kind === 'error') setForm(x => ({ ...x, oauthFlow: undefined }))
     if (o.kind === 'connected') {
       // The password is in the vault now: nothing of it stays in the page
       setForm(emptyForm())
@@ -516,7 +557,10 @@ export default function EmailSection() {
     setChecked(null)
   }
 
-  const mailbox = view?.mailboxes[0]
+  const cancelConnect = () => { setForm(emptyForm()); setOutcome(null); setServers(null); suggested.current = { imapHost: '', smtpHost: '' }; addressNow.current = ''; setMode('home') }
+  const signIn = (p: Provider) => { setProvider(p); setOutcome(null); setMode('oauth') }
+  const choices = { view: view!, busy, onConnect: () => setMode('connect'), onInstall: () => run('install', () => call('/api/email/install', { method: 'POST' })), onSignIn: signIn }
+  const mailboxes = view?.mailboxes ?? []
   return (
     <div className="p-8 max-w-5xl">
       <div className="flex items-start justify-between gap-4 mb-6">
@@ -545,8 +589,15 @@ export default function EmailSection() {
           onDefault={setDefaultAgent}
           onContinue={finishCheck}
         />
-      ) : mailbox ? (
-        <MailboxView view={view} mailbox={mailbox} agents={agents} busy={busy} run={run} />
+      ) : mode === 'oauth' ? (
+        <OAuthView
+          key={provider} provider={provider} microsoftShared={view.gateway.microsoftShared === true} redirect={view.gateway.oauthRedirect} needsOrg={!view.organization}
+          initialAddress={form.address} busy={busy === 'connect'}
+          onSignedIn={(flow, address, organization) => connect({ address, organization, oauthFlow: flow, username: '', authservId: undefined })}
+          onCancel={cancelConnect}
+        >
+          <OutcomeView outcome={outcome} authservId={form.authservId} busy={busy === 'connect'} onAuthserv={c => setForm(x => ({ ...x, authservId: c }))} onRetry={connect} onFileVault={fileVault} />
+        </OAuthView>
       ) : mode === 'connect' ? (
         <ConnectView
           form={form} servers={servers} needsOrg={!view.organization} busy={busy === 'connect' || busy === 'vault'} outcome={outcome}
@@ -560,11 +611,19 @@ export default function EmailSection() {
           }}
           onAddressDone={lookupServers}
           onSubmit={connect}
-          onCancel={() => { setForm(emptyForm()); setOutcome(null); setServers(null); suggested.current = { imapHost: '', smtpHost: '' }; addressNow.current = ''; setMode('home') }}
+          onCancel={cancelConnect}
           onFileVault={fileVault}
+          onMicrosoft={view.gateway.features?.oauth ? () => signIn('microsoft') : undefined}
         />
+      ) : mode === 'choose' ? (
+        <ConnectChoices {...choices} onCancel={() => setMode('home')} />
+      ) : mailboxes.length ? (
+        <div className="space-y-10">
+          {mailboxes.map((mb, i) => <MailboxView key={mb.name} view={view} mailbox={mb} agents={agents} busy={busy} run={run} hostWide={i === 0} />)}
+          <button type="button" onClick={() => setMode('choose')} disabled={busy !== null} className={btnPlain}>{t('+ Connect another mailbox')}</button>
+        </div>
       ) : (
-        <FirstVisit view={view} busy={busy} onConnect={() => setMode('connect')} onInstall={() => run('install', () => call('/api/email/install', { method: 'POST' }))} />
+        <FirstVisit {...choices} />
       )}
 
       {view && !(mode === 'check' && checked) && (

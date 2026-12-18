@@ -358,6 +358,7 @@ import {
   connectMailbox, checkMailboxNow, changeMailboxPassword, disconnectMailbox, updateMailboxSettings, updateEmailAddress, removeEmailAddress,
   testEmailSend, getEmailRouting, getEmailChanges,
 } from '@/services/email-gateway-service'
+import { startEmailOAuth, emailOAuthCallback, pasteEmailOAuth, pollEmailOAuth } from '@/services/email-oauth-service'
 import { MAX_BUNDLE_BYTES } from '@/lib/email-gateway'
 import { toolReadinessRequest } from '@/services/tool-readiness-service'
 import { elevenLabsVoices, speakForAgent } from '@/services/agent-speech-service'
@@ -2320,6 +2321,21 @@ const routes: Route[] = [
   }},
   { method: 'DELETE', pattern: /^\/api\/email\/mailboxes\/([^/]+)\/addresses\/([^/]+)$/, paramNames: ['name', 'address'], handler: async (req, res, params) => {
     sendServiceResult(res, await removeEmailAddress(params.name, params.address, emailBy(req)))
+  }},
+  // Sign in with Google and Microsoft (F170 phase 2, services/email-oauth-service.ts)
+  { method: 'POST', pattern: /^\/api\/email\/oauth\/start$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, await startEmailOAuth(await readJsonBody(req)))
+  }},
+  { method: 'POST', pattern: /^\/api\/email\/oauth\/paste$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, await pasteEmailOAuth(await readJsonBody(req)))
+  }},
+  { method: 'POST', pattern: /^\/api\/email\/oauth\/poll$/, paramNames: [], handler: async (req, res) => {
+    sendServiceResult(res, await pollEmailOAuth(await readJsonBody(req)))
+  }},
+  { method: 'GET', pattern: /^\/api\/email\/oauth\/callback$/, paramNames: [], handler: async (req, res, _params, query) => {
+    const { status, html } = await emailOAuthCallback(new URLSearchParams(query), getHeader(req, 'accept-language'))
+    res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
+    res.end(html)
   }},
 
   // =========================================================================

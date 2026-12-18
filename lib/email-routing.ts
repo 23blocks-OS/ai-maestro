@@ -8,7 +8,8 @@
 
 import { stringify } from 'yaml'
 import release from '@/lib/email-gateway-release.json'
-import type { EmailAddressSettings, EmailSettings, LiveEntry, MailboxSettings } from '@/types/email'
+import type { EmailAddressSettings, EmailSettings, LiveEntry, MailboxSettings, SendMode } from '@/types/email'
+import type { OAuthEntry } from '@/lib/email-oauth'
 
 // ---------- routing.yaml (spec 3.1) ----------
 
@@ -40,6 +41,13 @@ function route(a: EmailAddressSettings): Record<string, unknown> {
 export type GatewayFeatures = readonly string[]
 const PINNED_FEATURES: GatewayFeatures = (release as { features: string[] }).features
 
+/** The Send switch of an address: G5's mode when set, else phase 1's On/Off */
+export const sendModeOf = (a: EmailAddressSettings): SendMode => a.sendMode ?? (a.send ? 'live' : 'off')
+/** Which addresses get a send_as entry: Trial and Live with G5 ("send-mode"), only On without it */
+const sends = (a: EmailAddressSettings, features: GatewayFeatures) => (features.includes('send-mode') ? sendModeOf(a) !== 'off' : a.send)
+/** Gateway G9: 465 is implicit TLS, any other port STARTTLS (certificate checked either way) */
+export const smtpSecurity = (port: number): 'tls' | 'starttls' => (port === 465 ? 'tls' : 'starttls')
+
 function mailbox(mb: MailboxSettings, tenant: string, features: GatewayFeatures): Record<string, unknown> {
   const groups: Record<string, { schedule: string; aliases: string[]; default?: true }> = {
     [DEFAULT_SCHEDULE]: { schedule: DEFAULT_SCHEDULE, aliases: [], default: true },
@@ -48,7 +56,7 @@ function mailbox(mb: MailboxSettings, tenant: string, features: GatewayFeatures)
     const g = scheduleName(a.schedule)
     ;(groups[g] ??= { schedule: g, aliases: [] }).aliases.push(a.address)
   }
-  const sends = mb.addresses.some(a => a.send)
+  const smtp = mb.addresses.some(a => sends(a, features))
   const live = [
     ...mb.addresses.flatMap(a => liveAlias(a.address, a.live)),
     ...liveAlias('default', mb.defaultLive),
@@ -69,7 +77,7 @@ function mailbox(mb: MailboxSettings, tenant: string, features: GatewayFeatures)
       ? { alerts: { ...(mb.alerts.bounce.length ? { bounce: mb.alerts.bounce } : {}), ...(mb.alerts.complaint.length ? { complaint: mb.alerts.complaint } : {}) } }
       : {}),
     // Written only when an address may send (spec 3.1)
-    ...(sends ? { smtp: { host: mb.smtp.host, port: mb.smtp.port } } : {}),
+    ...(smtp ? { smtp: { host: mb.smtp.host, port: mb.smtp.port, ...(features.includes('starttls') ? { security: smtpSecurity(mb.smtp.port) } : {}) } } : {}),
     ...(live.length ? { live_aliases: live } : {}),
     ...mb.caps,
     // Gateway G14: the daily send cap
@@ -106,10 +114,12 @@ export function buildRouting(s: EmailSettings, tenant: string, features: Gateway
 
   const sendAs: Record<string, unknown> = {}
   for (const mb of s.mailboxes) {
-    for (const a of mb.addresses.filter(x => x.send)) {
+    for (const a of mb.addresses.filter(x => sends(x, features))) {
       sendAs[a.address] = {
         mailbox: mb.name,
         agents: uniq([a.agent, ...a.sendAgents]),
+        // Gateway G5: shadow records what the agent would send, live sends
+        ...(features.includes('send-mode') ? { mode: sendModeOf(a) } : {}),
         // Gateway G13: applied to every send from the address; the agent cannot drop them
         ...(identity && a.fromName ? { from_name: a.fromName } : {}),
         ...(identity && a.signature ? { signature: a.signature } : {}),
@@ -233,6 +243,10 @@ export function checkRoutingLocally(doc: unknown): void {
       if (!mb) throw new RoutingError(`${w}.mailbox`, `"${e.mailbox}" is not a valid mailbox`)
       if (!mb.smtp) throw new RoutingError(`${w}.mailbox`, `${e.mailbox} has no smtp`)
       if (names(e.agents, `${w}.agents`).length === 0) throw new RoutingError(`${w}.agents`, 'at least one agent')
+      if (e.mode !== undefined && !['off', 'shadow', 'live'].includes(e.mode)) throw new RoutingError(`${w}.mode`, 'must be off, shadow or live')
+    }
+    for (const [name, mb] of Object.entries(mailboxes) as [string, any][]) {
+      if (mb.smtp?.security !== undefined && !['tls', 'starttls'].includes(mb.smtp.security)) throw new RoutingError(`imap.mailboxes.${name}.smtp.security`, 'must be tls or starttls')
     }
     if (outbound.allowed_recipients !== undefined) {
       if (!Array.isArray(outbound.allowed_recipients) || outbound.allowed_recipients.length === 0) throw new RoutingError('imap.outbound.allowed_recipients', 'must be a list of addresses or @domains')
@@ -252,6 +266,8 @@ export interface ChildEnvInput {
   smtpLive: boolean
   /** "Start from now" or an import: set for one start only */
   firstRun?: boolean
+  /** Gateway G1: rotated refresh tokens come back on fd 4 */
+  tokenUpdates?: boolean
 }
 
 /** Only what the gateway needs: AI Maestro's own environment (and anything secret in it) is not passed on */
@@ -280,14 +296,20 @@ export function buildChildEnv(i: ChildEnvInput, base: NodeJS.ProcessEnv = proces
     SETTINGS_READ_ONLY: 'true',
     OPERATOR_EMAILS: '',
     ...(i.firstRun ? { MAIL_ALLOW_FIRST_RUN: 'true' } : {}),
+    ...(i.tokenUpdates ? { TOKEN_UPDATES_FD: '4' } : {}),
   }
 }
 
-/** The credentials document the child reads from fd 3 (the gateway's credentials-file schema) */
+/** One mailbox's sign-in for the gateway: an app password, or OAuth (gateway G1) */
+export type MailboxCredential = { password: string } | { oauth: OAuthEntry }
+/** The gateway's mailbox entry: {username, app_password} or {username, oauth:{…}} (fd 3, and one-shots' --credential-stdin) */
+export const credentialEntry = (username: string, c: MailboxCredential) =>
+  'oauth' in c ? { username, oauth: c.oauth } : { username, app_password: c.password }
+
 /** The credentials document written to fd 3 (gateway 0.2.19: JSON; its admin_token and amp.api_key win over the environment) */
-export function credentialsJson(mailboxes: { name: string; username: string; password: string }[], ampApiKey: string, adminToken: string): string {
+export function credentialsJson(mailboxes: ({ name: string; username: string } & MailboxCredential)[], ampApiKey: string, adminToken: string): string {
   return JSON.stringify({
-    mailboxes: Object.fromEntries(mailboxes.map(m => [m.name, { username: m.username, app_password: m.password }])),
+    mailboxes: Object.fromEntries(mailboxes.map(m => [m.name, credentialEntry(m.username, m)])),
     amp: { api_key: ampApiKey },
     admin_token: adminToken,
   })

@@ -1,0 +1,7 @@
+### Added
+- **Settings → Email: Sign in with Google and Microsoft (F170, phase 2)** — Google through your own Google Cloud app (a guided 10-minute setup on the page, values pasted in), with the sign-in sent back to AI Maestro on this computer, or the address of that tab pasted into the page when the browser is on another computer. Microsoft with a code typed at microsoft.com/devicelogin, or the same paste-back when the organization blocks codes; through your own Entra app (guided setup) until the project's shared Microsoft app is registered, then one click. The refresh token and a Google client secret go only to the vault and the email service, never to the page or a log; tokens the provider renews are stored again. "Sign in again" when the provider ends a sign-in. The password form stays for every provider.
+- **More than one mailbox per computer** — "Connect another mailbox"; each mailbox has its own sign-in, addresses and connection budget, and an address or mailbox is still in one place across hosts.
+- **Send Trial per address** — with an email service that has it, Send is Off / Trial / Live: Trial records what the agent would send and sends nothing; Live still needs the send test, and no longer needs Receive Live.
+- **Outgoing mail on port 587 (STARTTLS)** — with an email service that has it, providers that send only on 587 (Microsoft 365, iCloud) can send.
+
+Everything new needs an email service release that offers it; with the current one the page shows the password form and Send Off/On as before.

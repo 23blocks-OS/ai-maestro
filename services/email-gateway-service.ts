@@ -30,15 +30,19 @@ import path from 'path'
 import dns from 'dns/promises'
 import crypto from 'crypto'
 import { parse as parseYaml } from 'yaml'
-import type { EmailAddressSettings, EmailChange, EmailSettings, GatewayState, LiveEntry, MailboxSettings, MailboxStatus, ReceiveMode } from '@/types/email'
+import type { EmailAddressSettings, EmailChange, EmailSettings, GatewayState, LiveEntry, MailboxOAuth, MailboxSettings, MailboxStatus, ReceiveMode } from '@/types/email'
 import {
   GATEWAY_ADMIN_TOKEN_SECRET, GATEWAY_AMP_KEY_SECRET, appendEmailChange, gatewayAgentName, gatewayDir, isAddress, isAgentName, isDay, isHhmm,
   isHostName, isLine, isPort, isSenderPattern, isTimeZone, listEmailChanges, loadEmailSettings, mailboxNameFor, newAddress, newMailbox,
   saveEmailSettings, senderDefaults, vaultNameFor, writePrivate,
 } from '@/lib/email-settings'
-import { buildChildEnv, checkRoutingLocally, credentialsJson, routingYaml, RoutingError, scheduleName as scheduleGroup } from '@/lib/email-routing'
 import {
-  PINNED_RELEASE, downloadBundle, gatewayCommand, oneShotBusy, type GatewayCommand, freePort, gatewayFetch, gatewaySupervisor, hasFeature, installBundle, isInstalled,
+  buildChildEnv, checkRoutingLocally, credentialEntry, credentialsJson, routingYaml, RoutingError, scheduleName as scheduleGroup, sendModeOf, smtpSecurity,
+  type MailboxCredential,
+} from '@/lib/email-routing'
+import { MICROSOFT_SHARED_CLIENT_ID, MICROSOFT_SHARED_TENANT, dropFlow, oauthEntry, peekSignedIn, redirectUri } from '@/lib/email-oauth'
+import {
+  PINNED_RELEASE, downloadBundle, gatewayCommand, gatewayHas, oneShotBusy, type GatewayCommand, freePort, gatewayFetch, gatewaySupervisor, hasFeature, installBundle, isInstalled,
   nodeSupportsGateway, oneAtATime, releasePinned, runOneShot, setGatewayPrepare, type OneShotResult, type StartPlan,
 } from '@/lib/email-gateway'
 import { deleteSecret, explainBackendFailure, getSecret, setSavedBackend, setSecret } from '@/lib/secret-vault.mjs'
@@ -69,7 +73,10 @@ const fail = (code: Parameters<typeof serviceError>[0], message: string, status:
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const signingKeyFile = () => path.join(gatewayDir(), 'keys', 'amp-signing-key.pem')
 const routingFile = () => path.join(gatewayDir(), 'routing.yaml')
-const MAX_MAILBOXES = 1
+
+/** The features of the gateway this host runs (or will install): phase 2 ones only once the pinned version is installed */
+const featuresOf = (s: EmailSettings) => PINNED_RELEASE.features.filter(f => gatewayHas(f, s.gateway.version))
+const has = (f: string, s: EmailSettings) => gatewayHas(f, s.gateway.version)
 
 function findMailbox(s: EmailSettings, name: string): MailboxSettings | null {
   return s.mailboxes.find(m => m.name === name) ?? null
@@ -94,6 +101,8 @@ const PROVIDERS: Record<string, Provider> = {
   icloud: { id: 'icloud', imap: ['imap.mail.me.com', 993], smtp: ['smtp.mail.me.com', 587] },
   fastmail: { id: 'fastmail', imap: ['imap.fastmail.com', 993], smtp: ['smtp.fastmail.com', 465] },
   zoho: { id: 'zoho', imap: ['imap.zoho.com', 993], smtp: ['smtp.zoho.com', 465] },
+  // Sign in with Microsoft only (no passwords for IMAP); sends only on 587 with STARTTLS (gateway G9)
+  microsoft: { id: 'microsoft', imap: ['outlook.office365.com', 993], smtp: ['smtp.office365.com', 587] },
 }
 const DOMAINS: Record<string, string> = {
   'gmail.com': 'google', 'googlemail.com': 'google', 'yahoo.com': 'yahoo', 'icloud.com': 'icloud', 'me.com': 'icloud', 'mac.com': 'icloud',
@@ -107,22 +116,21 @@ export async function suggestEmailServers(address: unknown, resolveMx: (d: strin
 }>> {
   if (!isAddress(address)) return invalidField('address', 'Enter one email address')
   const domain = address.split('@')[1].toLowerCase()
-  let id = DOMAINS[domain] ?? null
-  let microsoft = /^(outlook|hotmail|live|msn)\.com$/.test(domain)
-  if (!id && !microsoft) {
+  let id = DOMAINS[domain] ?? (/^(outlook|hotmail|live|msn)\.com$/.test(domain) ? 'microsoft' : null)
+  if (!id) {
     try {
       const mx = (await resolveMx(domain)).map(r => r.exchange.toLowerCase())
       if (mx.some(h => /(^|\.)(google\.com|googlemail\.com)$/.test(h))) id = 'google'
-      else if (mx.some(h => h.endsWith('.mail.protection.outlook.com'))) microsoft = true
+      else if (mx.some(h => h.endsWith('.mail.protection.outlook.com'))) id = 'microsoft'
     } catch { /* unknown provider: the person types the servers */ }
   }
   const p = id ? PROVIDERS[id] : null
   return ok({
-    provider: microsoft ? 'microsoft' : p?.id ?? null,
+    provider: p?.id ?? null,
     imap: p ? { host: p.imap[0], port: p.imap[1] } : null,
     smtp: p ? { host: p.smtp[0], port: p.smtp[1] } : null,
-    microsoft,
-    sendNeedsStartTls: !!p && p.smtp[1] !== 465 && !hasFeature('starttls'),
+    microsoft: id === 'microsoft',
+    sendNeedsStartTls: !!p && p.smtp[1] !== 465 && !has('starttls', loadEmailSettings()),
   })
 }
 
@@ -146,7 +154,7 @@ async function validateRouting(yamlText: string, s: EmailSettings): Promise<void
 /** A file the gateway would refuse is never written: the page gets the path of the control that caused it */
 async function writeRouting(s: EmailSettings): Promise<ServiceResult<never> | null> {
   const tenant = s.identity?.tenant || getOrganization() || ''
-  const text = routingYaml(s, tenant)
+  const text = routingYaml(s, tenant, featuresOf(s))
   try {
     await validateRouting(text, s)
   } catch (e) {
@@ -167,6 +175,68 @@ async function adminToken(): Promise<string> {
   return token
 }
 
+// ---------- a mailbox's sign-in: a password, or OAuth (phase 2) ----------
+
+/** The vault value of an OAuth mailbox: its refresh token and, for Google, the client secret. Never in settings. */
+const oauthVaultValue = (refreshToken: string, clientSecret?: string) => JSON.stringify({ refresh_token: refreshToken, ...(clientSecret ? { client_secret: clientSecret } : {}) })
+
+/** The mailbox's sign-in from the vault, or null when nothing (or nothing readable) is stored */
+export async function mailboxCredential(s: EmailSettings, mb: Pick<MailboxSettings, 'name' | 'auth'>): Promise<MailboxCredential | null> {
+  const raw = await getSecret(s.vaultNames[mb.name]).catch(() => null)
+  if (!raw) return null
+  if (!mb.auth) return { password: raw }
+  try {
+    const v = JSON.parse(raw)
+    if (typeof v?.refresh_token !== 'string' || !v.refresh_token) return null
+    return { oauth: oauthEntry({ provider: mb.auth.provider, clientId: mb.auth.clientId, tenant: mb.auth.tenant, clientSecret: typeof v.client_secret === 'string' ? v.client_secret : undefined }, v.refresh_token) }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Every write of a mailbox sign-in goes through this queue: a rotation and a "sign in again" never interleave (the
+ * keychain writes a long value in pieces). Never the email lock: one-shots run inside it.
+ */
+let vaultQueue: Promise<unknown> = Promise.resolve()
+function queued<T>(fn: () => Promise<T>): Promise<T> {
+  const job = vaultQueue.catch(() => undefined).then(fn)
+  vaultQueue = job.catch(() => undefined)
+  return job
+}
+
+/**
+ * A refresh token the provider rotated (gateway G1, fd 4): into the vault, beside the client secret, only while the
+ * vault still holds `given`, the token the sender was started with. A gateway or check that runs on an older sign-in
+ * never writes over a newer one. Only for an OAuth mailbox this host knows; never logged.
+ */
+export function storeRotatedToken(credential: string, refreshToken: string, given: string): Promise<void> {
+  return queued(async () => {
+    if (!isLine(refreshToken, 4096) || !refreshToken) return
+    const s = loadEmailSettings()
+    const mb = s.mailboxes.find(m => m.name === credential)
+    if (!mb?.auth || !s.vaultNames[mb.name]) return
+    const cur = await mailboxCredential(s, mb)
+    if (!cur || !('oauth' in cur) || cur.oauth.refresh_token !== given) return
+    await setSecret(s.vaultNames[mb.name], oauthVaultValue(refreshToken, cur.oauth.client_secret))
+  }).catch(() => console.warn(`[Email] a renewed sign-in for ${credential} could not be stored in the vault`))
+}
+
+/**
+ * The argv and stdin of a one-shot for this sign-in: a password on stdin (0.2.18), or the mailbox entry as JSON with
+ * --credential-stdin (G1). A token rotated during the run updates `cred`, and the vault when the mailbox is saved.
+ */
+function oneShotCredential(username: string, cred: MailboxCredential, saved: string | null): { args: string[]; io: { stdin: string; onTokenUpdate?: (c: string, t: string) => void } } {
+  if (!('oauth' in cred)) return { args: [], io: { stdin: cred.password } }
+  return {
+    args: ['--credential-stdin'],
+    io: {
+      stdin: JSON.stringify(credentialEntry(username, cred)),
+      onTokenUpdate: (_c, t) => { const given = cred.oauth.refresh_token; cred.oauth.refresh_token = t; if (saved) void storeRotatedToken(saved, t, given) },
+    },
+  }
+}
+
 export async function prepareGatewayStart(opts: { firstRun?: boolean } = {}): Promise<StartPlan | null> {
   const s = loadEmailSettings()
   const mailboxes = s.mailboxes.filter(complete)
@@ -175,11 +245,13 @@ export async function prepareGatewayStart(opts: { firstRun?: boolean } = {}): Pr
   if (!hasFeature('credentials-fd')) throw new Error('the installed email service cannot read credentials from a pipe (gateway G2)')
   const refused = await writeRouting({ ...s, mailboxes })
   if (refused) throw new Error((refused.data as { message: string }).message)
-  const creds: { name: string; username: string; password: string }[] = []
+  const oauth = has('oauth', s)
+  const creds: ({ name: string; username: string } & MailboxCredential)[] = []
   for (const mb of mailboxes) {
-    const password = await getSecret(s.vaultNames[mb.name])
-    if (!password) throw new Error(`no password in the vault for ${mb.name}`)
-    creds.push({ name: mb.name, username: mb.username, password })
+    if (mb.auth && !oauth) throw new Error(`${mb.name} signs in with ${mb.auth.provider}, which the installed email service cannot do (update it)`)
+    const cred = await mailboxCredential(s, mb)
+    if (!cred) throw new Error(`no sign-in in the vault for ${mb.name}`)
+    creds.push({ name: mb.name, username: mb.username, ...cred })
   }
   const ampKey = await getSecret(GATEWAY_AMP_KEY_SECRET)
   if (!ampKey) throw new Error('the gateway has no AMP key in the vault')
@@ -193,12 +265,25 @@ export async function prepareGatewayStart(opts: { firstRun?: boolean } = {}): Pr
     env: buildChildEnv({
       port, maestroPort: emailDeps.maestroPort(), identity: s.identity, signingKeyFile: signingKeyFile(),
       dirs: { state: path.join(dir, 'state'), attachments: path.join(dir, 'attachments'), routing: routingFile() },
-      smtpLive: mailboxes.some(m => m.addresses.some(a => a.send)), firstRun: opts.firstRun,
+      smtpLive: mailboxes.some(m => m.addresses.some(a => a.send || (has('send-mode', s) && sendModeOf(a) !== 'off'))), firstRun: opts.firstRun,
+      tokenUpdates: oauth,
     }),
     credentials: credentialsJson(creds, ampKey, await adminToken()),
+    ...(oauth ? { onTokenUpdate: rotationsOf(creds) } : {}),
   }
 }
 setGatewayPrepare(prepareGatewayStart)
+
+/** One gateway child's rotations: each line is checked against the token this child holds for that mailbox */
+function rotationsOf(creds: ({ name: string } & MailboxCredential)[]): (c: string, t: string) => void {
+  const held = new Map(creds.flatMap(c => 'oauth' in c ? [[c.name, c.oauth.refresh_token] as const] : []))
+  return (c, t) => {
+    const given = held.get(c)
+    if (!given) return
+    held.set(c, t)
+    void storeRotatedToken(c, t, given)
+  }
+}
 
 /** server.mjs at startup: run the gateway only when a mailbox is connected (spec 2.1) */
 export async function startEmailGatewayIfConfigured(): Promise<void> {
@@ -263,24 +348,28 @@ export interface MailboxCheck {
 /** The provider's answers, in words (spec section 6). The codes are the check's, never the password. */
 const CHECK_ERRORS: Record<string, string> = {
   'login-refused': 'Your provider refused the password. Make a new app password and paste it here. (Your normal password does not work here.)',
-  'app-passwords-off': 'Your Google admin turned off app passwords. Use Sign in with Google (phase 2), or ask the admin.',
+  'app-passwords-off': 'Your Google admin turned off app passwords. Use Sign in with Google, or ask the admin.',
   'imap-disabled': 'Your Google admin turned IMAP off for this account. Ask the admin to allow it.',
   'network-error': 'Could not reach the mail server. Check the server name and port.',
   'tls-error': "The server's certificate is not valid.",
   'too-many-connections': 'Too many programs are connected to this mailbox.',
   'folder-missing': 'That folder is not in the mailbox.',
   'timeout': 'The mail server did not answer in time. Try again in a minute.',
+  'oauth-revoked': 'The provider refused the sign-in. Sign in again.',
   'error': 'The check failed. Try again in a minute.',
 }
 
-async function runCheck(s: EmailSettings, mb: { name: string; address: string; username: string; imap: { host: string; port: number }; folder?: string }, password: string, headers = 200): Promise<ServiceResult<MailboxCheck>> {
+/** `saved`: the mailbox is in the settings, so a rotated token also goes to the vault */
+async function runCheck(s: EmailSettings, mb: { name: string; address: string; username: string; imap: { host: string; port: number }; folder?: string }, cred: MailboxCredential, headers = 200, saved = true): Promise<ServiceResult<MailboxCheck>> {
   if (!isInstalled(s.gateway.version)) return fail('not_initialized', 'The email service is not installed', 409)
   if (!hasFeature('check-mailbox')) return fail('not_initialized', 'The installed email service cannot check a mailbox yet', 409)
-  // Gateway 0.2.18 mailbox tools: argv flags with separate values (a value starting with -- is refused), password on stdin
+  if ('oauth' in cred && !has('oauth', s)) return fail('not_initialized', 'The installed email service cannot sign in with Google or Microsoft. Update it first.', 409)
+  const c = oneShotCredential(mb.username, cred, saved ? mb.name : null)
+  // Gateway 0.2.18 mailbox tools: argv flags with separate values (a value starting with -- is refused), the secret on stdin
   const r = await oneAtATime(mb.name, () => emailDeps.runOneShot(gatewayCommand(s.gateway.version!)!, [
     '--check-mailbox', '--host', mb.imap.host, '--port', String(mb.imap.port), '--user', mb.username,
-    '--domain', mb.address.split('@')[1], '--headers', String(headers), '--folder', mb.folder ?? 'INBOX',
-  ], { stdin: password, timeoutMs: 150_000 }))
+    '--domain', mb.address.split('@')[1], '--headers', String(headers), '--folder', mb.folder ?? 'INBOX', ...c.args,
+  ], { ...c.io, timeoutMs: 150_000 }))
   const d = r.data
   if (r.exitCode === 2 || !r.data) return fail('internal_error', 'The email service did not understand the check', 500)
   if (d.ok !== true) {
@@ -304,9 +393,9 @@ async function runCheck(s: EmailSettings, mb: { name: string; address: string; u
 
 /** UIDNEXT of the mailbox's folder, read fresh: /health's numbers are as of the last check (spec 2.6 step 1) */
 async function uidNext(s: EmailSettings, mb: MailboxSettings): Promise<number | null> {
-  const password = await getSecret(s.vaultNames[mb.name])
-  if (!password) return null
-  const r = await runCheck(s, mb, password, 1)
+  const cred = await mailboxCredential(s, mb)
+  if (!cred) return null
+  const r = await runCheck(s, mb, cred, 1)
   return r.status === 200 ? (r.data as MailboxCheck).uidNext : null
 }
 
@@ -340,22 +429,59 @@ async function connectedElsewhere(address: string): Promise<{ host: string | nul
   return { host: hits.find(Boolean) ?? null, unreachable }
 }
 
+/**
+ * The sign-in a connect or a "sign in again" carries: a password, or a finished Sign in with Google or Microsoft
+ * (`oauthFlow`, the page's handle of a signed-in flow; the refresh token never came through the page).
+ */
+function credentialFrom(body: any, address: string, s: EmailSettings): { cred: MailboxCredential; auth?: MailboxOAuth } | ServiceResult<never> {
+  if (body?.oauthFlow === undefined) {
+    const password = typeof body?.password === 'string' ? body.password : ''
+    if (password.length < 6 || !isLine(password, 1024)) return invalidField('password', 'Enter the password (an app password for Google)')
+    return { cred: { password } }
+  }
+  if (!has('oauth', s)) return fail('not_initialized', 'The installed email service cannot sign in with Google or Microsoft. Update it first.', 409)
+  const signed = peekSignedIn(body.oauthFlow)
+  if (!signed) return fail('precondition_failed', 'The sign-in expired or was already used. Sign in again.', 409, 'oauthFlow')
+  // The token is for the account the person signed in to; it must be the mailbox they named
+  if (signed.address !== address) return invalidField('address', 'Sign in again with this address')
+  const c = signed.client
+  return {
+    cred: { oauth: oauthEntry(c, signed.refreshToken) },
+    auth: { kind: 'oauth', provider: c.provider, clientId: c.clientId, ...(c.provider === 'microsoft' ? { tenant: c.tenant || MICROSOFT_SHARED_TENANT } : {}) },
+  }
+}
+
+/** The vault value for a sign-in (after the check: a token rotated during it is the one kept) */
+const vaultValue = (cred: MailboxCredential) => ('oauth' in cred ? oauthVaultValue(cred.oauth.refresh_token, cred.oauth.client_secret) : cred.password)
+
+/** A flow is used once: gone after a connect that worked or failed for good; kept when the page asks the person something (409) */
+async function withFlow<T>(body: any, job: () => Promise<ServiceResult<T>>): Promise<ServiceResult<T>> {
+  const r = await job()
+  if (typeof body?.oauthFlow === 'string' && r.status !== 409) dropFlow(body.oauthFlow)
+  return r
+}
+
 async function connectMailboxUnlocked(body: any, by: string): Promise<ServiceResult<{ mailbox: string; check: MailboxCheck }>> {
   const address = typeof body?.address === 'string' ? body.address.trim().toLowerCase() : body?.address
   if (!isAddress(address)) return invalidField('address', 'Enter one email address')
-  const password = typeof body?.password === 'string' ? body.password : ''
-  if (password.length < 6 || !isLine(password, 1024)) return invalidField('password', 'Enter the password (an app password for Google)')
+  const s = loadEmailSettings()
+  const signIn = credentialFrom(body, address, s)
+  if (isFail(signIn)) return signIn
+  const { cred, auth } = signIn
   const username = body?.username === undefined ? address : body.username
   if (!isLine(username, 320) || !username) return invalidField('username', 'Enter the user name (usually the email address)')
-  const imap = readServer(body?.imap, 'imap')
+  // Sign in with Google or Microsoft: the provider's own servers unless the page sent others
+  const known = auth ? PROVIDERS[auth.provider] : null
+  const imap = readServer(body?.imap ?? (known ? { host: known.imap[0], port: known.imap[1] } : undefined), 'imap')
   if (isFail(imap)) return imap
-  const smtp = readServer(body?.smtp, 'smtp')
+  const smtp = readServer(body?.smtp ?? (known ? { host: known.smtp[0], port: known.smtp[1] } : undefined), 'smtp')
   if (isFail(smtp)) return smtp
   if (body?.defaultAgent !== undefined && !isAgentName(body.defaultAgent)) return invalidField('defaultAgent', 'Pick an agent')
 
-  const s = loadEmailSettings()
-  const name = mailboxNameFor(address)
-  if (s.mailboxes.length >= MAX_MAILBOXES) return fail('already_exists', 'One mailbox per computer for now', 409)
+  if (s.mailboxes.some(m => m.address === address)) return fail('already_exists', 'This mailbox is already connected here', 409)
+  // Two addresses can make one name (a.b@ and a-b@): the second gets -2
+  let name = mailboxNameFor(address)
+  for (let n = 2; s.mailboxes.some(m => m.name === name); n++) name = `${mailboxNameFor(address).slice(0, 59)}-${n}`
   if (!nodeSupportsGateway()) return fail('precondition_failed', `The email service needs Node 22.23.4 or later (this is ${process.versions.node})`, 409)
 
   // No organization yet: the form asks for its name first (spec 1.8); it is set once the check passed
@@ -376,8 +502,8 @@ async function connectMailboxUnlocked(body: any, by: string): Promise<ServiceRes
     Object.assign(s, loadEmailSettings())
   }
 
-  const vaultName = s.vaultNames[name] ?? vaultNameFor(name, Object.values(s.vaultNames))
-  const check = await runCheck(s, { name, address, username, imap }, password)
+  const vaultName = vaultNameFor(name, Object.values(s.vaultNames), auth ? 'oauth' : 'password')
+  const check = await runCheck(s, { name, address, username, imap }, cred, 200, false)
   if (check.status !== 200) return check as ServiceResult<never>
   const found = check.data as MailboxCheck
 
@@ -400,22 +526,24 @@ async function connectMailboxUnlocked(body: any, by: string): Promise<ServiceRes
   }
 
   try {
-    await setSecret(vaultName, password)
+    await setSecret(vaultName, vaultValue(cred))
   } catch (e) {
     return vaultFailure(e)
   }
   const idFail = await ensureIdentity(s)
   if (idFail) { await deleteSecret(vaultName).catch(() => undefined); return idFail }
 
-  const mb = newMailbox({ address, username, imap, smtp, authservId, defaultAgent: body?.defaultAgent ?? '' })
+  const mb = newMailbox({ address, name, username, imap, smtp, authservId, defaultAgent: body?.defaultAgent ?? '' })
+  if (auth) mb.auth = auth
   s.mailboxes.push(mb)
   s.vaultNames[name] = vaultName
-  // Agents write only to the mailbox's own domain until the person chooses Anyone (spec 1.6)
+  // Agents write only to the mailbox's own domain until the person chooses Anyone (spec 1.6); another mailbox's domain is the team's too
   if (s.mailboxes.length === 1) s.allowedRecipients = [`@${mb.domain}`]
+  else if (s.allowedRecipients && !s.allowedRecipients.includes(`@${mb.domain}`)) s.allowedRecipients = [...s.allowedRecipients, `@${mb.domain}`]
   const refused = await apply(s, { restart: true })
   // Nothing half-stored: the password leaves the vault with the refused mailbox
   if (refused) { await deleteSecret(vaultName).catch(() => undefined); return refused }
-  appendEmailChange(by, `Connected ${address}`, undefined, { imap: `${imap.host}:${imap.port}`, smtp: `${smtp.host}:${smtp.port}` })
+  appendEmailChange(by, `Connected ${address}${auth ? ` (signed in with ${auth.provider === 'google' ? 'Google' : 'Microsoft'})` : ''}`, undefined, { imap: `${imap.host}:${imap.port}`, smtp: `${smtp.host}:${smtp.port}` })
   return ok({ mailbox: name, check: found }, 201)
 }
 
@@ -423,9 +551,19 @@ export async function checkMailboxNow(name: string): Promise<ServiceResult<Mailb
   const s = loadEmailSettings()
   const mb = findMailbox(s, name)
   if (!mb) return notFound('Mailbox', name)
-  const password = await getSecret(s.vaultNames[mb.name]).catch(() => null)
-  if (!password) return fail('precondition_failed', 'No password is stored for this mailbox. Enter it again.', 409, 'password')
-  return runCheck(s, mb, password)
+  const cred = await mailboxCredential(s, mb)
+  if (!cred) return noSignIn(mb)
+  return runCheck(s, mb, cred)
+}
+
+const noSignIn = (mb: MailboxSettings) => mb.auth
+  ? fail('precondition_failed', 'No sign-in is stored for this mailbox. Sign in again.', 409, 'oauthFlow')
+  : fail('precondition_failed', 'No password is stored for this mailbox. Enter it again.', 409, 'password')
+
+/** Send off for an address (a new server, a refused cut-over): Trial (shadow) stays, it sends nothing */
+function sendOff(a: EmailAddressSettings): void {
+  a.send = false
+  if (a.sendMode === 'live') a.sendMode = 'off'
 }
 
 /**
@@ -437,7 +575,7 @@ function backToTrial(mb: MailboxSettings, note: string): void {
   for (const a of mb.addresses) {
     if (a.receive === 'live') { a.receive = 'trial'; a.note = note }
     delete a.live
-    a.send = false
+    sendOff(a)
   }
   if (mb.defaultReceive === 'live') mb.defaultReceive = 'trial'
   delete mb.defaultLive
@@ -448,7 +586,7 @@ async function checkOnly(s: EmailSettings): Promise<ServiceResult<never> | null>
   const ready = s.mailboxes.filter(complete)
   if (!ready.length) return null
   try {
-    await validateRouting(routingYaml({ ...s, mailboxes: ready }, s.identity?.tenant || getOrganization() || ''), s)
+    await validateRouting(routingYaml({ ...s, mailboxes: ready }, s.identity?.tenant || getOrganization() || '', featuresOf(s)), s)
     return null
   } catch (e) {
     if (e instanceof RoutingError) return fail('invalid_field', e.message, 400, e.path)
@@ -460,8 +598,9 @@ async function changeMailboxPasswordUnlocked(name: string, body: any, by: string
   const s = loadEmailSettings()
   const mb = findMailbox(s, name)
   if (!mb) return notFound('Mailbox', name)
-  const password = typeof body?.password === 'string' ? body.password : ''
-  if (password.length < 6 || !isLine(password, 1024)) return invalidField('password', 'Enter the password again')
+  const signIn = credentialFrom(body, mb.address, s)
+  if (isFail(signIn)) return signIn
+  const { cred, auth } = signIn
   const username = body?.username === undefined ? mb.username : body.username
   if (!isLine(username, 320) || !username) return invalidField('username', 'Enter the user name')
   const imap = body?.imap === undefined ? mb.imap : readServer(body.imap, 'imap')
@@ -469,7 +608,7 @@ async function changeMailboxPasswordUnlocked(name: string, body: any, by: string
   const smtp = body?.smtp === undefined ? mb.smtp : readServer(body.smtp, 'smtp')
   if (isFail(smtp)) return smtp
 
-  const check = await runCheck(s, { ...mb, username, imap }, password)
+  const check = await runCheck(s, { ...mb, username, imap }, cred, 200, false)
   if (check.status !== 200) return check as ServiceResult<never>
   // Another IMAP server or account: the gateway's place is gone. Another SMTP server: the From test no longer holds.
   const imapChanged = imap.host !== mb.imap.host || imap.port !== mb.imap.port || username !== mb.username
@@ -477,18 +616,25 @@ async function changeMailboxPasswordUnlocked(name: string, body: any, by: string
   const before = { username: mb.username, imap: `${mb.imap.host}:${mb.imap.port}`, smtp: `${mb.smtp.host}:${mb.smtp.port}` }
   Object.assign(mb, { username, imap, smtp })
   if (imapChanged) backToTrial(mb, 'The server changed: turn Live on again')
-  if (smtpChanged) for (const a of mb.addresses) a.send = false
+  if (smtpChanged) for (const a of mb.addresses) sendOff(a)
+  // A password replaced by a sign-in (or back) changes the vault name: _PASSWORD or _OAUTH
+  const oldVault = s.vaultNames[mb.name]
+  const vaultName = !!auth === !!mb.auth && oldVault ? oldVault : vaultNameFor(mb.name, Object.values(s.vaultNames).filter(n => n !== oldVault), auth ? 'oauth' : 'password')
+  if (auth) mb.auth = auth
+  else delete mb.auth
+  s.vaultNames[mb.name] = vaultName
   // The settings are checked before the vault changes: a refused file never leaves a password for another server
   const invalid = await checkOnly(s)
   if (invalid) return invalid
   try {
-    await setSecret(s.vaultNames[mb.name], password)
+    await queued(() => setSecret(vaultName, vaultValue(cred)))
   } catch (e) {
     return vaultFailure(e)
   }
   const refused = await apply(s, { restart: true })
   if (refused) return refused
-  appendEmailChange(by, `${mb.address}: password changed${imapChanged ? ', server changed (every address back to Trial)' : ''}`, before,
+  if (oldVault && oldVault !== vaultName) await queued(() => deleteSecret(oldVault)).catch(() => undefined)
+  appendEmailChange(by, `${mb.address}: ${auth ? 'signed in again' : 'password changed'}${imapChanged ? ', server changed (every address back to Trial)' : ''}`, before,
     { username, imap: `${imap.host}:${imap.port}`, smtp: `${smtp.host}:${smtp.port}` })
   return ok({ changed: true, backToTrial: imapChanged })
 }
@@ -614,6 +760,14 @@ async function updateEmailAddressUnlocked(name: string, address: string, body: a
   if (body.send !== undefined) {
     if (body.send !== false) return invalidField('send', 'Send turns on only through the send test')
     a.send = false
+    if (a.sendMode) a.sendMode = 'off'
+  }
+  // Gateway G5: Off and Trial (shadow) by hand; Live only through the send test
+  if (body.sendMode !== undefined) {
+    if (!has('send-mode', s)) return invalidField('sendMode', 'The installed email service has no send Trial')
+    if (body.sendMode !== 'off' && body.sendMode !== 'shadow') return invalidField('sendMode', 'Send turns Live only through the send test')
+    a.sendMode = body.sendMode
+    a.send = false
   }
   if (body.receive !== undefined) {
     const r = await setReceive(s, mb, body.receive, a.receive, a.live)
@@ -621,8 +775,8 @@ async function updateEmailAddressUnlocked(name: string, address: string, body: a
     a.receive = r.receive
     a.live = r.live
     delete a.note
-    // Send is tied to Receive Live in the gateway today (G5)
-    if (a.receive !== 'live') a.send = false
+    // Before G5 the gateway ties Send to Receive Live
+    if (a.receive !== 'live' && !has('send-mode', s)) sendOff(a)
   }
 
   const refused = await apply(s)
@@ -650,7 +804,7 @@ async function setReceive(s: EmailSettings, mb: MailboxSettings, raw: unknown, c
 }
 
 function snapshot(a: EmailAddressSettings) {
-  return { agent: a.agent, copies: a.copies, receive: a.receive, send: a.send, sendAgents: a.sendAgents, fromName: a.fromName, signature: a.signature,
+  return { agent: a.agent, copies: a.copies, receive: a.receive, send: a.send, ...(a.sendMode ? { sendMode: a.sendMode } : {}), sendAgents: a.sendAgents, fromName: a.fromName, signature: a.signature,
     urgent: a.urgent, fromRules: a.fromRules, urgentRules: a.urgentRules, schedule: a.schedule }
 }
 
@@ -688,16 +842,22 @@ async function testEmailSendUnlocked(name: string, address: string, by: string):
   if (!mb) return notFound('Mailbox', name)
   const a = mb.addresses.find(x => x.address === address.trim().toLowerCase())
   if (!a) return notFound('Address', address)
-  if (a.receive !== 'live') return invalidState('Send needs Receive Live first')
-  if (mb.smtp.port !== 465 && !hasFeature('starttls')) return invalidState('Your provider sends only on port 587; the email service cannot use it yet')
+  const sendMode = has('send-mode', s)
+  // Before G5 the gateway sends only for an address that is Live
+  if (a.receive !== 'live' && !sendMode) return invalidState('Send needs Receive Live first')
+  const starttls = has('starttls', s)
+  if (mb.smtp.port !== 465 && !starttls) return invalidState('Your provider sends only on port 587; the email service cannot use it yet')
   if (!isInstalled(s.gateway.version) || !hasFeature('test-send')) return fail('not_initialized', 'The installed email service cannot run the send test yet', 409)
-  const password = await getSecret(s.vaultNames[mb.name]).catch(() => null)
-  if (!password) return fail('precondition_failed', 'No password is stored for this mailbox. Enter it again.', 409, 'password')
+  const cred = await mailboxCredential(s, mb)
+  if (!cred) return noSignIn(mb)
+  if ('oauth' in cred && !has('oauth', s)) return fail('not_initialized', 'The installed email service cannot sign in with Google or Microsoft. Update it first.', 409)
+  const c = oneShotCredential(mb.username, cred, mb.name)
   const r = await oneAtATime(mb.name, () => emailDeps.runOneShot(gatewayCommand(s.gateway.version!)!, [
     '--test-send', a.address, '--host', mb.imap.host, '--port', String(mb.imap.port), '--smtp-host', mb.smtp.host,
-    '--smtp-port', String(mb.smtp.port), '--user', mb.username, '--folder', mb.folder, '--wait-seconds', '60',
-    ...(a.fromName ? ['--from-name', a.fromName] : []), ...(a.signature ? ['--signature', a.signature] : []),
-  ], { stdin: password, timeoutMs: 200_000 }))
+    '--smtp-port', String(mb.smtp.port), ...(starttls ? ['--smtp-security', smtpSecurity(mb.smtp.port)] : []),
+    '--user', mb.username, '--folder', mb.folder, '--wait-seconds', '60',
+    ...(a.fromName ? ['--from-name', a.fromName] : []), ...(a.signature ? ['--signature', a.signature] : []), ...c.args,
+  ], { ...c.io, timeoutMs: 200_000 }))
   if (r.exitCode === 2 || !r.data) return fail('internal_error', 'The email service did not understand the send test', 500)
   if (r.data.ok !== true) {
     const code = String(r.data.error || 'error')
@@ -711,6 +871,7 @@ async function testEmailSendUnlocked(name: string, address: string, by: string):
   const sentCopy: SentCopy | null = SENT_COPY.includes(r.data.sentCopy) ? r.data.sentCopy : null
   if (passed && !a.send) {
     a.send = true
+    if (sendMode) a.sendMode = 'live'
     const refused = await apply(s, { restart: true })
     if (refused) return refused
   }
@@ -937,6 +1098,7 @@ export function mailboxStatus(health: any, mb: { name: string; imap: { host: str
   }
   if (codes.includes('state-error') || m.state === 'state-error') return { ...base, level: 'error', text: "The email service's records are damaged.", action: 'start-from-now' }
   if (codes.includes('first-run-refused')) return { ...base, level: 'error', text: 'The email service lost its place.', action: 'start-from-now' }
+  if (codes.includes('oauth-revoked')) return { ...base, level: 'error', text: 'The provider ended the sign-in (revoked, expired or the password changed). Sign in again.', action: 'sign-in-again' }
   if (codes.includes('login-refused')) return { ...base, level: 'error', text: 'Your provider refused the password 3 times. We stopped for an hour so the account is not locked.', action: 'change-password' }
   if (codes.includes('network-error')) return { ...base, level: 'warn', text: `Cannot reach ${mb.imap.host}. We try again in a few minutes.` }
   if (reasons.some(r => r.startsWith(`cursor-stuck:${mb.name}:`))) return { ...base, level: 'warn', text: 'Mail waits and does not move.', action: 'restart' }
@@ -993,7 +1155,7 @@ export async function reconcileLive(mb: MailboxSettings, stats: MailboxStats, he
   const rows: { alias: string; group: string | null; get: () => LiveEntry | undefined; set: (l: LiveEntry | undefined, refused?: boolean) => void }[] = [
     ...mb.addresses.map(a => ({
       alias: a.address, group: scheduleGroup(a.schedule) as string | null, get: () => a.live,
-      set: (l: LiveEntry | undefined, refused?: boolean) => { a.live = l; if (refused) { a.receive = 'trial'; a.send = false; a.note = 'Mail is arriving fast. Try again in a minute.' } },
+      set: (l: LiveEntry | undefined, refused?: boolean) => { a.live = l; if (refused) { a.receive = 'trial'; sendOff(a); a.note = 'Mail is arriving fast. Try again in a minute.' } },
     })),
     { alias: 'default', group: null, get: () => mb.defaultLive, set: (l: LiveEntry | undefined, refused?: boolean) => { mb.defaultLive = l; if (refused) mb.defaultReceive = 'trial' } },
   ]
@@ -1031,6 +1193,12 @@ export interface EmailStateView {
     restartsInWindow: number
     /** The last log lines (already free of mail content), only when it keeps stopping */
     lastLines?: string[]
+    /** Phase 2 features of the gateway this host runs (or will install): without them the page offers the password form and Send Off/On */
+    features: { oauth: boolean; starttls: boolean; sendMode: boolean }
+    /** The project's shared Microsoft app is set: Sign in with Microsoft needs no setup */
+    microsoftShared: boolean
+    /** Where Google sends the browser back (shown in the guided setup) */
+    oauthRedirect: string
   }
   settings: Pick<EmailSettings, 'timezone' | 'businessHours' | 'hold' | 'allowedRecipients' | 'digest' | 'sentReport'>
   mailboxes: Array<MailboxSettings & {
@@ -1068,6 +1236,9 @@ export async function getEmailState(): Promise<ServiceResult<EmailStateView>> {
       identity: s.identity ? { name: s.identity.name, address: s.identity.address } : null,
       restartsInWindow: st.exitsInWindow,
       ...(state === 'failing' ? { lastLines: st.lastLines } : {}),
+      features: { oauth: has('oauth', s), starttls: has('starttls', s), sendMode: has('send-mode', s) },
+      microsoftShared: !!MICROSOFT_SHARED_CLIENT_ID,
+      oauthRedirect: redirectUri('google', emailDeps.maestroPort()),
     },
     settings: { timezone: s.timezone, businessHours: s.businessHours, hold: s.hold, allowedRecipients: s.allowedRecipients, digest: s.digest, sentReport: s.sentReport },
     mailboxes: s.mailboxes.map(mb => {
@@ -1084,10 +1255,10 @@ export async function getEmailState(): Promise<ServiceResult<EmailStateView>> {
           sendsToday: ms?.today?.sends ?? null, sendCap: ms?.maxSendsPerDay ?? (mb.maxSendsPerDay || limits?.sendsPerDay || null),
           recipientsToday: ms?.today?.recipients ?? null, recipientsCap: limits?.recipientsPerDay ?? null,
           mbReadToday: ms?.today ? Math.round(ms.today.bytesRead / 1024 / 1024) : null, mbReadCap: limits?.downloadMbPerDay ?? null,
-          // The running gateway: one IMAP connection, plus one for the Sent copy after each send (one at a time); a check or send test holds one more
+          // Per mailbox: the running gateway's IMAP connection, plus one for the Sent copy after each send (one at a time); a check or send test holds one more
           connectionsUsed: (port ? 2 : 0) + (oneShotBusy(mb.name) ? 1 : 0), connectionsCap: limits?.connections ?? null,
         },
-        sendNeedsStartTls: mb.smtp.port !== 465 && !hasFeature('starttls'),
+        sendNeedsStartTls: mb.smtp.port !== 465 && !has('starttls', s),
       }
     }),
   })
@@ -1102,7 +1273,7 @@ export function getEmailChanges(limit?: unknown): ServiceResult<{ changes: Email
 /** Advanced → Download settings: the generated routing.yaml, which holds no secret */
 export function getEmailRouting(): ServiceResult<{ yaml: string }> {
   const s = loadEmailSettings()
-  return ok({ yaml: routingYaml(s, s.identity?.tenant || getOrganization() || '') })
+  return ok({ yaml: routingYaml(s, s.identity?.tenant || getOrganization() || '', featuresOf(s)) })
 }
 
 /** The Doctor's check (spec 2.7), in the same words as the page */
@@ -1154,10 +1325,10 @@ function withEmailLock<T>(job: () => Promise<T>): Promise<T> {
 }
 
 export function connectMailbox(body: any, by: string): Promise<ServiceResult<{ mailbox: string; check: MailboxCheck }>> {
-  return withEmailLock(() => connectMailboxUnlocked(body, by))
+  return withEmailLock(() => withFlow(body, () => connectMailboxUnlocked(body, by)))
 }
 export function changeMailboxPassword(name: string, body: any, by: string): Promise<ServiceResult<{ changed: true; backToTrial: boolean }>> {
-  return withEmailLock(() => changeMailboxPasswordUnlocked(name, body, by))
+  return withEmailLock(() => withFlow(body, () => changeMailboxPasswordUnlocked(name, body, by)))
 }
 export function disconnectMailbox(name: string, by: string): Promise<ServiceResult<{ disconnected: string }>> {
   return withEmailLock(() => disconnectMailboxUnlocked(name, by))

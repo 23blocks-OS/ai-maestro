@@ -286,7 +286,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `DELETE /api/webhooks/{id}` | Delete a webhook |
 | `POST /api/webhooks/{id}/test` | Send a test event to a webhook |
 
-## Internal (110)
+## Internal (114)
 
 These can change in any release.
 
@@ -364,8 +364,12 @@ These can change in any release.
 | `DELETE /api/email/mailboxes/{name}/addresses/{address}` | Stop routing an address |
 | `POST /api/email/mailboxes/{name}/addresses/{address}/send-test` | Send a test mail as the address; Send turns on only when it arrives from the alias |
 | `POST /api/email/mailboxes/{name}/check` | Check a connected mailbox again |
-| `PUT /api/email/mailboxes/{name}/password` | Change the mailbox password or server; a server change sets every address back to Trial |
+| `PUT /api/email/mailboxes/{name}/password` | Change the mailbox password or server, or sign in again ({ oauthFlow }); a server change sets every address back to Trial |
 | `PUT /api/email/mailboxes/{name}/settings` | Change mailbox and host-wide Email settings |
+| `GET /api/email/oauth/callback` | The provider's redirect on loopback: finishes the sign-in on the server and shows a page (the code never reaches the browser's page) |
+| `POST /api/email/oauth/paste` | Finish a code flow with the address of the tab the provider sent back (paste-back) |
+| `POST /api/email/oauth/poll` | A sign-in's status; a device code flow asks Microsoft at most once per interval |
+| `POST /api/email/oauth/start` | Start Sign in with Google or Microsoft (code flow with PKCE, or Microsoft device code); answers the flow handle, never a secret |
 | `POST /api/email/restart` | Restart the email gateway; fromNow starts again from the newest mail |
 | `GET /api/email/routing` | Show the routing.yaml written for the gateway |
 | `GET /api/email/servers` | Suggest the IMAP and SMTP servers for an address |

@@ -130,7 +130,7 @@ export async function suggestEmailServers(address: unknown, resolveMx: (d: strin
     imap: p ? { host: p.imap[0], port: p.imap[1] } : null,
     smtp: p ? { host: p.smtp[0], port: p.smtp[1] } : null,
     microsoft: id === 'microsoft',
-    sendNeedsStartTls: !!p && p.smtp[1] !== 465 && !has('starttls', loadEmailSettings()),
+    sendNeedsStartTls: !!p && smtpSecurity({ port: p.smtp[1] }) === 'starttls' && !has('starttls', loadEmailSettings()),
   })
 }
 
@@ -294,6 +294,9 @@ export async function startEmailGatewayIfConfigured(): Promise<void> {
 
 /** Save, rewrite routing.yaml and make the gateway take it: a reload (G4) when it has one, else a restart */
 async function apply(s: EmailSettings, opts: { restart?: boolean } = {}): Promise<ServiceResult<never> | null> {
+  // MAIL_SMTP_MODE is read from the env at start: a reload cannot turn sending on or off (the first send Trial needs a restart)
+  const sendsNow = (x: EmailSettings) => anySends(x.mailboxes.filter(complete), featuresOf(x))
+  if (sendsNow(loadEmailSettings()) !== sendsNow(s)) opts = { ...opts, restart: true }
   if (s.mailboxes.some(complete)) {
     const refused = await writeRouting({ ...s, mailboxes: s.mailboxes.filter(complete) })
     if (refused) return refused
@@ -609,15 +612,18 @@ async function changeMailboxPasswordUnlocked(name: string, body: any, by: string
   if (!isLine(username, 320) || !username) return invalidField('username', 'Enter the user name')
   const imap = body?.imap === undefined ? mb.imap : readServer(body.imap, 'imap')
   if (isFail(imap)) return imap
-  const smtp = body?.smtp === undefined ? mb.smtp : readServer(body.smtp, 'smtp')
-  if (isFail(smtp)) return smtp
+  const read = body?.smtp === undefined ? mb.smtp : readServer(body.smtp, 'smtp')
+  if (isFail(read)) return read
+  // A security chosen earlier stays unless the call sets it
+  const smtp = read.security || !mb.smtp.security ? read : { ...read, security: mb.smtp.security }
 
   const check = await runCheck(s, { ...mb, username, imap }, cred, 200, false)
   if (check.status !== 200) return check as ServiceResult<never>
   // Another IMAP server or account: the gateway's place is gone. Another SMTP server: the From test no longer holds.
   const imapChanged = imap.host !== mb.imap.host || imap.port !== mb.imap.port || username !== mb.username
   const smtpChanged = smtp.host !== mb.smtp.host || smtp.port !== mb.smtp.port || smtp.security !== mb.smtp.security
-  const before = { username: mb.username, imap: `${mb.imap.host}:${mb.imap.port}`, smtp: `${mb.smtp.host}:${mb.smtp.port}` }
+  const smtpText = (x: MailboxSettings['smtp']) => `${x.host}:${x.port}${x.security ? ` (${x.security})` : ''}`
+  const before = { username: mb.username, imap: `${mb.imap.host}:${mb.imap.port}`, smtp: smtpText(mb.smtp) }
   Object.assign(mb, { username, imap, smtp })
   if (imapChanged) backToTrial(mb, 'The server changed: turn Live on again')
   if (smtpChanged) for (const a of mb.addresses) sendOff(a)
@@ -639,7 +645,7 @@ async function changeMailboxPasswordUnlocked(name: string, body: any, by: string
   if (refused) return refused
   if (oldVault && oldVault !== vaultName) await queued(() => deleteSecret(oldVault)).catch(() => undefined)
   appendEmailChange(by, `${mb.address}: ${auth ? 'signed in again' : 'password changed'}${imapChanged ? ', server changed (every address back to Trial)' : ''}`, before,
-    { username, imap: `${imap.host}:${imap.port}`, smtp: `${smtp.host}:${smtp.port}` })
+    { username, imap: `${imap.host}:${imap.port}`, smtp: smtpText(smtp) })
   return ok({ changed: true, backToTrial: imapChanged })
 }
 
@@ -850,7 +856,7 @@ async function testEmailSendUnlocked(name: string, address: string, by: string):
   // Before G5 the gateway sends only for an address that is Live
   if (a.receive !== 'live' && !sendMode) return invalidState('Send needs Receive Live first')
   const starttls = has('starttls', s)
-  if (mb.smtp.port !== 465 && !starttls) return invalidState('Your provider sends only on port 587; the email service cannot use it yet')
+  if (smtpSecurity(mb.smtp) === 'starttls' && !starttls) return invalidState('Your provider sends only on port 587; the email service cannot use it yet')
   if (!isInstalled(s.gateway.version) || !hasFeature('test-send')) return fail('not_initialized', 'The installed email service cannot run the send test yet', 409)
   const cred = await mailboxCredential(s, mb)
   if (!cred) return noSignIn(mb)
@@ -1274,7 +1280,7 @@ export async function getEmailState(): Promise<ServiceResult<EmailStateView>> {
           // Per mailbox: the running gateway's IMAP connection, plus one for the Sent copy after each send (one at a time); a check or send test holds one more
           connectionsUsed: (port ? 2 : 0) + (oneShotBusy(mb.name) ? 1 : 0), connectionsCap: limits?.connections ?? null,
         },
-        sendNeedsStartTls: mb.smtp.port !== 465 && !has('starttls', s),
+        sendNeedsStartTls: smtpSecurity(mb.smtp) === 'starttls' && !has('starttls', s),
       }
     }),
   })

@@ -525,6 +525,40 @@ describe('gating on the gateway features (oauth, starttls, send-mode)', () => {
     }
   })
 
+  it('the first send Trial restarts the gateway (MAIL_SMTP_MODE is read at start); other changes only reload', async () => {
+    freshInstall()
+    expect((await connectSignedIn()).status).toBe(201)
+    await svc.updateEmailAddress('desk-acme-example', 'sales@acme.example', { agent: 'acme-sales' }, 'x')
+    const port = fakeSupervisor.port, fetchBefore = svc.emailDeps.fetch
+    fakeSupervisor.port = () => 4100
+    svc.emailDeps.fetch = (async () => new Response('{}', { status: 200 })) as any
+    features([...PHASE2, 'reload'])
+    try {
+      fakeSupervisor.restart.mockClear()
+      await svc.updateEmailAddress('desk-acme-example', 'sales@acme.example', { copies: ['acme-desk'] }, 'x')
+      expect(fakeSupervisor.restart).not.toHaveBeenCalled()
+      await svc.updateEmailAddress('desk-acme-example', 'sales@acme.example', { sendMode: 'shadow' }, 'x')
+      expect(fakeSupervisor.restart).toHaveBeenCalledTimes(1)
+      await svc.updateEmailAddress('desk-acme-example', 'sales@acme.example', { sendMode: 'off' }, 'x')
+      expect(fakeSupervisor.restart).toHaveBeenCalledTimes(2)
+    } finally {
+      fakeSupervisor.port = port
+      svc.emailDeps.fetch = fetchBefore
+    }
+  })
+
+  it('a chosen SMTP security stays when "Sign in again" sends only host and port', async () => {
+    freshInstall()
+    expect((await connectSignedIn()).status).toBe(201)
+    oneShot.mockResolvedValueOnce(checkOk())
+    expect((await svc.changeMailboxPassword('desk-acme-example', { password: 'app-password-123', smtp: { host: 'smtp.gmail.com', port: 2525, security: 'starttls' } }, 'x')).status).toBe(200)
+    expect(settings.loadEmailSettings().mailboxes[0].smtp).toEqual({ host: 'smtp.gmail.com', port: 2525, security: 'starttls' })
+    oneShot.mockResolvedValueOnce(checkOk())
+    expect((await svc.changeMailboxPassword('desk-acme-example', { password: 'app-password-123', smtp: { host: 'smtp.gmail.com', port: 2525 } }, 'x')).status).toBe(200)
+    expect(settings.loadEmailSettings().mailboxes[0].smtp.security).toBe('starttls')
+    expect((await svc.changeMailboxPassword('desk-acme-example', { password: 'app-password-123', smtp: { host: 'smtp.gmail.com', port: 2525, security: 'plain' } }, 'x')).status).toBe(400)
+  })
+
   it("/api/stats: send Trial counts per address, and a mailbox stopped for a revoked sign-in asks to sign in again", () => {
     const stats = { mailboxes: { m: { error: 'oauth-revoked', trial: {}, shadowSends: { 'Sales@acme.example': 3 }, quarantined: { 'sales@acme.example': 2, default: 1 }, liveAliases: [] } } }
     expect(svc.readMailboxStats(stats, 'm')).toMatchObject({ shadowSends: { 'sales@acme.example': 3 }, error: 'oauth-revoked', quarantined: 3 })

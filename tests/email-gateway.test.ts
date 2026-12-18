@@ -302,7 +302,7 @@ imap:
     expect(env.ADMIN_TOKEN).toBeUndefined()
     expect(env.AMP_ATTACHMENT_ORIGINS).toBeUndefined()
     // G10: origins only (no path, no user), http(s) only, junk left out so the gateway still starts
-    expect(routing.attachmentOrigins(['http://100.64.0.2:23000/api', 'https://user:pw@mini.example.ts.net', 'ftp://x.example', 'nope', undefined, 'http://100.64.0.2:23000']))
+    expect(routing.attachmentOrigins(['http://100.64.0.2:23000/api', 'https://user:pw@mini.example.ts.net', 'ftp://x.example', 'nope', undefined, 'http://a,b:23000', 'http://100.64.0.2:23000']))
       .toEqual(['http://100.64.0.2:23000', 'https://mini.example.ts.net'])
     expect(JSON.parse(routing.credentialsJson([{ name: 'm', username: 'u', password: 'p' }], 'k', 't'))).toEqual({ mailboxes: { m: { username: 'u', app_password: 'p' } }, amp: { api_key: 'k' }, admin_token: 't' })
   })

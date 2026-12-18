@@ -284,7 +284,8 @@ export function attachmentOrigins(urls: (string | undefined)[]): string[] {
   for (const u of urls) {
     try {
       const o = new URL(u ?? '')
-      if (o.protocol === 'http:' || o.protocol === 'https:') out.add(o.origin)
+      // The list is comma-separated: an origin holding a comma would split into two bad entries
+      if ((o.protocol === 'http:' || o.protocol === 'https:') && !o.origin.includes(',')) out.add(o.origin)
     } catch { /* not a URL */ }
   }
   return [...out]

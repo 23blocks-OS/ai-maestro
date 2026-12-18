@@ -293,6 +293,8 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
       action: string;
       rule?: string;
     }>;
+    answerBy?: 'arrows';
+    selectedIndex?: number;
     cardId?: string;
     notificationType?: string;
     updatedAt?: string;
@@ -1462,7 +1464,8 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                             : 'bg-amber-800/30 hover:bg-amber-700/40 border border-amber-600/30 hover:border-amber-500/50'
                         }`}
                       >
-                        <span className="text-amber-400 font-bold w-5 text-center">{option.key}</span>
+                        {/* A menu without numbers: the key is not a key to press, the server moves the selector to it */}
+                        <span className="text-amber-400 font-bold w-5 text-center">{hookState.answerBy === 'arrows' ? (idx === hookState.selectedIndex ? '❯' : '') : option.key}</span>
                         <span className={`text-sm flex-1 ${option.value === 'no' ? 'text-gray-300' : 'text-amber-200'}`}>
                           {option.label}
                         </span>

@@ -136,6 +136,8 @@ since — `●` assistant turn, `⎿` tool result, `✻` status, or a submitted
 `❯ <text>` — the menu is over. An empty `❯` is the waiting input box and still
 counts as live.
 
+**Menus without numbers.** Some Claude Code dialogs (the worktree trust question) list options with only a `❯` on the selected one and are answered with Up/Down and Enter. `parsePermissionMenu` reads them first, anchored on the footer (`enter to confirm`, `Enter to select`, `esc to cancel`) in the last two lines with the options directly above it. The card has the usual shape (`key` is the 1-based position) plus `answerBy: 'arrows'` and `selectedIndex`; renderers hide the key badge. The client still answers with `chat:permissionResponse {key, cardId}`; the server (`answerArrowMenu` in `lib/chat-verify.mjs`, local and remote) moves the selector one Up/Down at a time, reading the pane after each press and stopping if the menu is no longer the one checked, presses Enter only once it sits on that option, and checks the menu left. It never types a digit into such a menu.
+
 **Identity reconciliation (v0.38.33).** This card had no `tool_use` id, so it was
 the last place in the chat that resolved a target by *screen position* rather than
 *identity* — the same class as the `amp-inbox | head -1` reply misroute. The fix

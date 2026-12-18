@@ -17,8 +17,27 @@ The page does not add a new mail engine. It runs the email gateway that exists t
 folder `email-gateway`, version 0.2.17 or later, which passed a 15-point security review) and writes its settings for
 the person.
 
+The defaults and guards below come from field experience: an install running one shared mailbox with 18 aliases and
+7 agents since October, a transactional service on a subdomain, and a separate mailbox on an outreach subdomain.
+
+## Which setup fits
+
+The page is built for the first row. The others are said in one line on the page, so a person does not force the
+wrong setup into it.
+
+| The need | The setup |
+|---|---|
+| Agents write with people for one company, at human volume (tens of mails a day) | **The default: one shared mailbox with aliases.** One paid mailbox (one Google Workspace seat, for example) holds up to about 30 aliases. Each alias is one agent (`sales@`, `support@`, `quotes@`). This is what the page sets up. |
+| A person must also read or write that address | Not the shared mailbox (a person and the poller fight over it, 6). Use a group with the agent's alias as a member, or a separate real user. |
+| The address's reputation must be separate (cold outreach) | Its own subdomain (`hello.acme.example`) and its own mailbox user. Never the company's main domain, never a transactional service. A guide is follow-up work (9.2). |
+| The agent needs its own sign-in identity (its own calendar, its own drive) | Its own mailbox user. |
+| Its mail must be walled off (legal, HR) | Its own mailbox user. |
+| Software writes the mail and nobody answers it (notifications, receipts, form confirmations, alerts, reports), or the volume is past one mailbox user's limits (Google: 2,000 mails a day, 10,000 recipients a day), or each message needs its own bounce and complaint events | A **transactional service** (for example Mandrill) for sending, always on a subdomain (`notify.acme.example`). It is not for conversations: it keeps no copy in Sent, threads only when the sender sets `In-Reply-To` and `References`, and replies come back by another path. It is never for cold outreach. Phase 1 keeps it off the page (a file setup, Q7). |
+| An agent only **receives** and reacts, and never holds a conversation (form submissions, a catch-all, monitoring alerts, an intake address such as `invoices@`) | A **receive-only address by inbound webhook**: the transactional service's inbound route on a subdomain (`in.acme.example`) posts each mail to the gateway. No mailbox, no seat, no password, no IMAP polling, no provider download limit. Each new address is free. It needs the subdomain's MX record, an account at the service, and a webhook address the internet can reach (2.10). A later phase on the page (9, phase 2b); today a file setup. |
+
 ## Contents
 
+0. Which setup fits (above)
 1. What the person sees
 2. What happens underneath
 3. Settings the page writes (field by field)
@@ -52,9 +71,14 @@ Settings › Email                                                     Host: [ t
   │  [ ✉  Other provider, or Google with an app password ]                        │
   └───────────────────────────────────────────────────────────────────────────────┘
 
-  Nothing reads your mail until you turn an address on. You can try every address in
-  Trial first: Trial shows what would arrive, and delivers nothing.
+  Nothing reads your mail until you turn an address on. Every address starts in
+  Trial: Trial shows what would arrive, and delivers nothing.
+
+  This mailbox is for your agents. If a person must read an address, use a group
+  or a separate account.
 ```
+
+Everything the page turns on or off by itself is in 1.10.
 
 The host picker is new on this page (most Settings sections manage only the host they are opened on). It is there
 because the gateway runs on one host (see section 5).
@@ -80,8 +104,9 @@ The person clicks **Other provider, or Google with an app password**. The form:
 - The page fills in the servers from the address's domain when it knows the provider (a short built-in list:
   Google, Yahoo, iCloud, Fastmail, Zoho; and the domain's MX records, for a Google Workspace domain that is not
   `gmail.com`). The person changes them only for other providers.
-- For Google the page shows a short help: turn on 2-Step Verification, then make an app password. If the Workspace
-  admin turned app passwords off, the page says so in plain words and points to phase 2 (Sign in with Google).
+- For Google the page shows a short help: turn on 2-Step Verification, then make an app password. Google offers app
+  passwords only with 2-Step Verification on, and many Workspace admins turn app passwords off. When that is the case,
+  the page says so in plain words and points to phase 2 (Sign in with Google), which does not need them.
 - Microsoft mailboxes (Microsoft 365 and Outlook.com) do not accept passwords for IMAP any more. When the domain's MX
   is Microsoft's, the page says: "Microsoft mailboxes need Sign in with Microsoft" and does not offer the form. This is
   honest, and it saves the person a failed try.
@@ -113,8 +138,10 @@ When the person clicks **Connect**:
 The address list comes from the `To`, `Cc` and `Delivered-To` headers of the last 200 mails, only on the mailbox's
 own domain. The page shows addresses and counts, never subjects or senders. The check also tells whether mail
 between two of the company's own addresses carries the provider's authentication result; "Senders you trust fully"
-(1.5) is offered only when it does (otherwise the gateway would set the team's own mail aside as forged). The person can add an address by hand
-(an alias that got no mail yet, or a Bcc-only alias).
+(1.5) is offered only when it does (otherwise the gateway would set the team's own mail aside as forged). In the
+field install these three headers found all 18 aliases. The person can add an address by hand (an alias that got no
+mail yet). Mail that reaches an alias only by Bcc carries none of the three headers for it, so it shows no alias and
+always goes to "All other mail"; the page says so under the list.
 
 If something fails, the page says what to do, for example: "Google refused the password. Make a new app password
 and paste it here. (Your normal Google password does not work here.)" Section 6 has the full list.
@@ -128,25 +155,40 @@ Settings › Email                                                     Host: [ t
 
   desk@acme.example                                      ● Connected · checked 2 min ago
   Gmail · Inbox · mail waiting: 0                       [ Check now ]  [ Change password ]  [ Disconnect ]
+  Today: 34 of 2,000 sends · 120 MB of 2,500 MB read · AI Maestro uses 1 of 15 connections
 
   Address                  Agent                   Receive               Send        Trial, last 24 h
   ───────────────────────────────────────────────────────────────────────────────────────────────────
   sales@acme.example       [ acme-sales ▾ ]        ( Off | Trial | Live )  ( Off | On )   9 would arrive
-  quotes@acme.example      [ acme-sales ▾ ]        ( Off | Trial | Live )  ( Off | On )   1 would arrive
+  quotes@acme.example      [ acme-quotes ▾ ]       ( Off | Trial | Live )  ( Off | On )   1 would arrive
   support@acme.example     [ acme-support ▾ ] ⚡    ( Off | Trial | Live )  ( Off | On )   —  (Live)
   desk@acme.example        [ acme-desk ▾ ]         ( Off | Trial | Live )  ( Off | On )   22 would arrive
   All other mail           [ acme-desk ▾ ]         ( Off | Trial | Live )                 3 would arrive
+       (mail to an address not listed above, and mail that reached you only by Bcc)
   [ + Add an address ]
 
   ⚡ = urgent. Click an address for its rules.
+  Your agents can write only to @acme.example.  [ Let them write to anyone ]
+
+  This mailbox is for your agents. If a person must read an address, use a group or a separate account.
+  Notifications and forms at volume: use a transactional service on a subdomain (file setup).
+  Addresses that only receive (forms, alerts, intake): an inbound webhook on a subdomain (coming later).
+  Cold outreach: not from this mailbox. Use its own subdomain and mailbox (guide).
 
   ▸ Rules for the whole mailbox
   ▸ Who may receive mail from your agents
   ▸ Advanced
   ▸ Recent changes (who changed what, and when)
 
-  [ + Connect another mailbox ]
+  [ + Connect another mailbox ]   (Advanced)
 ```
+
+**The limits line** shows the provider's daily limits and how much of them is used, so a person sees a limit coming
+before the provider stops the mailbox. For Google: 2,000 sends a day per mailbox user, 10,000 recipients a day, 2,500
+MB of IMAP download a day, and 15 IMAP connections at once (the page counts only its own; a person's mail clients
+use the rest). The page warns at 80 % of each daily limit. For other providers the
+page shows the counts without a limit, unless the built-in provider list knows it. Section 2.9 has the connection
+budget.
 
 **The agent dropdown** lists every agent the person can pick: agents on this host, agents on the other hosts of
 this AI Maestro network, and remote agents (in their own machine). Each shows its host in grey, for example
@@ -166,15 +208,31 @@ acme-sales. Mail that is already in the mailbox is not sent. Turn on?" Then the 
 check (within 5 minutes)", and "Live since 14:32" when the gateway took it. There is nothing else to do. Section 2.6
 says how the cut-over works underneath.
 
-**Send** is Off or On. On means the agent can send mail with this address as the sender. It is available only
-when Receive is Live (the gateway ties the two together today; see section 11 item G5). With Send on, the page
-reminds the person once per address: "In Gmail, add sales@acme.example under Settings → Accounts → Send mail as, or
-Gmail will send it from desk@acme.example." Until gateway item G9 is in, Send works only with providers that offer
-SMTP on port 465 (Google, Yahoo, Fastmail, Zoho); for others (for example iCloud) the switch is greyed with the
-reason. The page then sends one test mail from the address to the mailbox itself
-and shows the `From` that arrived.
+**Send** is Off or On, and Off for every address at first. On means the agent can send mail with this address as
+the sender. It is available only when Receive is Live (the gateway ties the two together today; see section 11 item
+G5). Until gateway item G9 is in, Send works only with providers that offer SMTP on port 465 (Google, Yahoo,
+Fastmail, Zoho); for others (for example iCloud) the switch is greyed with the reason.
 
-**Mail to an address that is not in the list** goes to the row "All other mail". It has its own agent and switch.
+**Send turns on only after a test passes.** When the person clicks On, the page sends one test mail from the address
+to the mailbox itself, reads the `From` that arrived, and looks for the copy in Sent (G6 c). The row shows "Testing…".
+
+```
+  sales@acme.example  Send test
+    ✗ The mail arrived from desk@acme.example, not from sales@acme.example.
+      In Gmail, open Settings → Accounts → Send mail as, add sales@acme.example,
+      and leave "Treat as an alias" checked. Then test again.        [ Test again ]
+
+    ✓ Arrived from "Ana from Acme" <sales@acme.example> · copy in Sent      Send is on
+```
+
+The switch stays Off until the arrived `From` is the address. This is a block, not a reminder: Gmail rewrites the
+`From` of every mail to the mailbox's main address until the alias is in "Send mail as". In the field install, 17 of
+17 test mails came out rewritten before that step, and 17 of 17 came out clean after it. "Copy in Sent" is the proof
+that the person and the agent will find the mail in Sent later (2.6). A failed Sent copy does not block Send; it
+shows "no copy in Sent" with the reason.
+
+**Mail to an address that is not in the list** goes to the row "All other mail". It has its own agent and switch,
+and it is Off at first, so a person sees what the addresses bring before a catch-all agent gets everything else.
 
 ### 1.4 The rules of one address
 
@@ -183,7 +241,9 @@ Click an address to open its rules. Each control is a plain sentence.
 ```
   sales@acme.example → acme-sales
 
-  [x] Also send a copy to    [ acme-manager ▾ ] [ + ]
+  Sender name     [ Ana from Acme          ]
+  [x] Sign each mail as an AI team member:  "Ana · AI team member, Acme"
+  [ ] Also send a copy to    [ acme-manager ▾ ] [ + ]
   [ ] This address is urgent: if nobody answers in [ 15 ] minutes, tell [ acme-ops ▾ ]
   Mail from a sender goes to another agent:
        [ @bigcustomer.example ] → [ acme-key-accounts ▾ ]           [ remove ]
@@ -197,12 +257,23 @@ Click an address to open its rules. Each control is a plain sentence.
 Sender rules apply only when the mail provider proved the sender is real (the gateway reads this from the mail's
 authentication headers). The page says so under the rules in one line.
 
+**Sender name and disclosure.** The page fills the sender name as "<the agent's first name> from <the
+organization's name>" and turns the signature on: one line that says the writer is an AI team member. People who get
+the mail know who wrote it, without a paragraph of fine print. The gateway adds both to every mail from the address
+(G13), so an agent cannot leave them out. The person can change the name and turn the signature off; turning it off
+asks once ("People who get these mails will not be told an AI wrote them. Turn off?") and goes in the change log.
+
+**One address, one sender.** The address's agent is its only sender at first. Adding a second agent under "Agents
+that may send as this address" shows a warning: "Two agents writing as sales@acme.example means two voices in one
+thread. To keep another agent informed, use Also send a copy." The person can still add it. Copies are off at first;
+"Also send a copy" is how a second agent follows an address without writing as it.
+
 ### 1.5 Rules for the whole mailbox
 
 ```
   Senders you trust fully (your own team)       [ @acme.example ] [ + ]   (only offered when the check allows it, 1.2)
   Keep the whole text of mail from              [ forms@acme.example ] [ + ]
-  Spam folder                                   ( Ignore | Count only | Deliver )
+  Spam folder                                   ( Ignore | [Count only] | Deliver )
   Tell these agents about bounces               [ acme-ops ▾ ]
   Tell these agents about spam complaints       [ acme-ops ▾ ]
   Pause these agents (their mail waits)         [ acme-away ▾ ]
@@ -211,6 +282,10 @@ authentication headers). The page says so under the rules in one line.
   Business hours  [ Mon–Fri ] [ 08:00 ]–[ 18:00 ]  Time zone [ America/New_York ▾ ]
 ```
 
+**Spam folder** is "Count only" at first: the page shows how many mails land there per address, and delivers none.
+Real customers do land in spam (the field install saw it), so "Ignore" would hide them; "Deliver" would send every
+spam mail to an agent. With the count in view, the person decides.
+
 "Pause these agents" is the gateway's hold list: the agent gets nothing now, and when it leaves the list it gets the
 mail it missed. The gateway keeps at most 5,000 waiting mails per paused agent; the page shows the count and warns
 at 4,000.
@@ -218,16 +293,23 @@ at 4,000.
 ### 1.6 Who may receive mail from your agents
 
 ```
-  ( Anyone )  ( Only these: )  [ @acme.example ] [ @partner.example ] [ + ]
+  ( Anyone )  ( [Only these:] )  [ @acme.example ] [ + ]
 ```
 
 This is the gateway's `allowed_recipients`. It applies to every address and every agent of this host's gateway.
 
+**At first it is "Only these: @<the mailbox's own domain>".** Agents can write to the team, and to nobody outside,
+until the person chooses Anyone (or adds a partner's domain). A first-time user wants this safety without knowing to
+ask for it: a new agent's first mails go to colleagues, who can tell the person if something is wrong, not to
+customers. The mailbox page shows the limit in one line with the button "Let them write to anyone" (1.3); choosing
+Anyone asks once (4.1). A mail to someone outside the list is refused by the gateway and the agent is told why
+(`[EMAIL-FAILED]`).
+
 ### 1.7 Advanced
 
 Collapsed. For the few who need it: the size caps, the number of retries before a mail is set aside, extra folders,
-the check interval of the spam folder, and a **Download settings** button (the generated `routing.yaml`, without
-secrets) for support.
+the check interval of the spam folder, the daily send cap (2.9), and a **Download settings** button (the generated
+`routing.yaml`, without secrets) for support.
 
 ### 1.8 Registration
 
@@ -248,6 +330,29 @@ Email page, with the same row and buttons as Settings → Registrations (the com
 
 A list of the last 50 changes: time, what changed in words ("sales@acme.example: Trial → Live"), and the address of
 the browser that made it. Never a password or a mail. See section 4.
+
+### 1.10 What is set at first, and what is in Advanced
+
+A person who accepts every default gets the setup that worked in the field: one shared mailbox, one agent per
+address, nothing sent outside the company until they say so.
+
+| Setting | At first | Why |
+|---|---|---|
+| Mailboxes | One | The shared mailbox with aliases ("Which setup fits"). |
+| How to connect | The app-password form | Works on day one; Sign in with Google and Microsoft is phase 2. |
+| Receive, every address | Trial | The person sees what would arrive before an agent gets it. |
+| "All other mail" | Off | No catch-all agent before the person has seen the addresses. |
+| Agents per address | One, the owner; no copies | One voice per address. |
+| Send, every address | Off, and On only after the From test passes (1.3) | Gmail rewrites the From until the alias is set up. |
+| Who may receive mail | Only these: @<own domain> (1.6) | First mails go to colleagues, not customers. |
+| Sender name | "<First name> from <Company>" | People know who wrote. |
+| AI disclosure signature | On (1.4) | People know an AI wrote. |
+| Spam folder | Count only (1.5) | Real customers land there; the person decides with the count in view. |
+
+**In Advanced** (or behind a "More" link of their section): sender rules, urgent addresses and the watchdog, business
+hours, copies to other agents, groups ("Check this address every"), a second agent that may send as an address, more
+than one mailbox (phase 2), the outreach-subdomain guide (9.2), the transactional service by file (Q7), and
+receive-only addresses by inbound webhook (phase 2b, 2.10).
 
 ---
 
@@ -419,9 +524,23 @@ note, and the person turns them Live again.
 
 **"All other mail"** is the `default: true` group and the `live_aliases` entry `alias: default`.
 
-**Send On** writes a `send_as` entry for the address (its mailbox and its agents) and the mailbox's `smtp` server.
-The gateway sends only with implicit TLS (port 465) today; STARTTLS on port 587 is G9.
-`MAIL_SMTP_MODE` is `live` when at least one address has Send on, and `off` otherwise.
+**Send On** writes a `send_as` entry for the address (its mailbox, its agents, its sender name and signature, G13)
+and the mailbox's `smtp` server, but only after the From test of 1.3 passed. The test is the gateway's one-shot
+command (G6 c): send one mail from the alias to the mailbox, find it in the inbox by its Message-ID, return its
+`From`, and look for it in the `\Sent` folder. The gateway sends only with implicit TLS (port 465) today; STARTTLS on
+port 587 is G9. `MAIL_SMTP_MODE` is `live` when at least one address has Send on, and `off` otherwise.
+
+**Threads.** A reply stays in the person's thread when it keeps the subject ("Re: …") and carries `In-Reply-To` and
+`References`. The gateway (0.2.17) gives the agent the mail's `messageId` and `inReplyTo`, sets `In-Reply-To` on the
+reply from the agent's `inReplyTo`, and sets `References` to that same one id. Gmail and most clients thread on that,
+and the field install's threads held. But `References` should carry the whole chain (the parent's `References` plus
+its Message-ID); with only one id a long thread can split in some clients. G11 fixes it in the gateway, so no agent
+has to build the chain. The subject is the agent's: the email instructions the agent gets must tell it to keep "Re: <subject>".
+
+**The copy in Sent.** Gmail saves every mail sent through its SMTP server to Sent. Most other providers do not, so
+the person and the agent would not find what the agent wrote. G12: after each send, the gateway looks for the
+Message-ID in the `\Sent` folder and, only when it is missing, appends the copy over IMAP. This is the gateway's
+only write to the mailbox (4.1). The From test shows "copy in Sent" as the proof.
 
 ### 2.7 Status in plain words
 
@@ -474,6 +593,70 @@ implements it, with its own token, which AI Maestro keeps in the vault. Today th
 `SETTINGS_READ_ONLY=true` and takes settings only from a disk written at boot, so this path needs work on the
 platform side. That is phase 3, and it is an open question (12, Q6).
 
+### 2.9 Provider limits and the connection budget
+
+Google's limits per mailbox user (other providers have their own; the built-in provider list carries the known
+ones):
+
+| Limit | Google | What uses it |
+|---|---|---|
+| IMAP connections at once | 15 | The gateway's poll, the one-shot check and test, and every mail client a person has open on the account |
+| IMAP download a day | 2,500 MB | The gateway's body reads (headers are small) |
+| Sends a day | 2,000 mails, 10,000 recipients | Every agent's mail through SMTP |
+
+**Connections.** The gateway opens one TLS connection per mailbox per check run and reads every due group in it, one
+after another, then logs out (0.2.17). AI Maestro's budget is at most 3 at once: that poll, one one-shot command
+(the check, "Check now" or the From test; AI Maestro runs one at a time per mailbox and queues the rest), and in
+phase 2 one IDLE connection if it comes. That leaves 12 for people's mail clients and other tools. Past the limit
+Google refuses new logins, which looks like a wrong password; the page tells the two apart by the error text and
+says "Too many programs are connected to this mailbox."
+
+**Download.** Body reads are capped per mail (the gateway's size caps), and spam is Count only at first (headers
+only). The page shows the day's bytes from the gateway's stats (G14) and warns at 80 %.
+
+**Sends.** The gateway keeps a ledger of every send. G14 adds a daily cap per mailbox (at first 1,800 for Google, so
+the mailbox never meets Google's own stop, which blocks the person's mail too) and the day's count in `/api/stats`.
+A send past the cap is refused with `[EMAIL-FAILED]` and the reason; the page shows the count and warns at 80 %.
+Volume past this is the transactional service's job ("Which setup fits").
+
+### 2.10 Receive-only addresses by inbound webhook (phase 2b)
+
+An agent that only reacts (forms, a catch-all, alerts, `invoices@`) does not need a mailbox. A transactional
+service's inbound route can post each mail to the gateway: no seat, no password, no polling, no download limit.
+
+**What the gateway already has (0.2.17):** `POST /inbound` takes Mandrill's inbound events, checks Mandrill's
+signature (HMAC-SHA1 over the webhook URL and the posted fields, per-tenant `webhook_keys`; no key, no signature or a
+wrong one is refused), skips a retried event by its `_id` (kept 24 hours), reads Mandrill's SPF, DKIM, DMARC and
+spam score, and delivers through the same path, routes and content checks as IMAP mail. So routing, trust and
+delivery need no new work. What does not fit the page yet:
+
+- The URL the signature covers is built as `https://email.<tenant>.<EMAIL_BASE_DOMAIN>/inbound`, and the tenant is
+  read from the request's host name. Behind a tunnel or a relay the URL is different. G15: a configured webhook URL
+  per tenant.
+- A `mandrill` section must carry the API key, which is for sending. A receive-only setup needs only the webhook key.
+  G15 lets the API key be left out (no Mandrill sends then).
+- Every routed webhook mail is delivered; there is no Trial or Off for webhook addresses (`live_aliases` is IMAP
+  only). G15 adds them, so the page's switches mean the same for both kinds of address.
+
+**What the person must do outside the page:** an account at the service, a subdomain (`in.acme.example`) with the
+service's MX records (the page shows the exact records and checks them by DNS), and the inbound route pointing at
+the webhook URL (the page can make it through the service's API with a key the person pastes once, into the vault).
+
+**How the webhook reaches the host.** AI Maestro binds the local network; the service posts from the internet. Two
+ways:
+
+| Way | Good | Bad |
+|---|---|---|
+| A. A tunnel to this host (for example Cloudflare Tunnel or Tailscale Funnel) that exposes **only** one path, which AI Maestro passes to the gateway's `/inbound` unchanged (body and signature header). That path is exempt from the F058 token: the signature is its guard. | No third party holds the mail. Works today with the gateway's own check. | The host takes posts from the internet on that one path. The person sets up the tunnel (a guided step, the tunnel tool's own login). Mail sent while the host is down waits only as long as the service retries. |
+| B. A small hosted relay that takes the post, checks the signature, keeps the mail, and lets the host fetch it (the host only calls out). | Nothing on the host is reachable from the internet. Mail waits while the host is down. | Someone runs the relay, and it holds mail. A new service to build and secure. |
+
+**Recommendation:** a named later phase, **2b**, not phase 1. Phase 1 is "my mailbox" with nothing reachable from
+the internet; this adds DNS, an account at the service and an exposed path. Start with way A, as an Advanced option
+"Receive-only address", one card per subdomain: the MX check, the tunnel check (the page posts a signed test event
+to the public URL and sees it arrive), and the same address table with Receive Off/Trial/Live and no Send column.
+Way A or B is open (12, Q11). Sending stays as "Which setup fits" says: the service is never for conversations and
+never for cold outreach.
+
 ---
 
 ## 3. Settings the page writes (field by field)
@@ -502,7 +685,7 @@ From the gateway's schema (`src/mail-config.ts`, `src/config.ts`, the README and
 | `.credential` | Not shown | Same as the mailbox name; the value is in the vault (3.3). |
 | `.authserv_id` | Not shown, filled by the check | Required by the gateway today: a mailbox without it does not start. The check reads the `Authentication-Results` server name from recent mail (`mx.google.com` for Google). More than one: the page asks the person to pick, in plain words ("Which server checks your incoming mail?"). None (common on small and self-hosted providers): needs gateway item G8 (no `authserv_id` means every sender is outside and sender rules are off). G8 is in phase 1, or "any provider" is not true. |
 | `.folder` | Advanced | Default `INBOX`. |
-| `.spam` | "Spam folder" (1.5) | `folder: auto`. "Deliver" also adds the spam folder's `live_aliases` entries when an address goes Live. |
+| `.spam` | "Spam folder" (1.5) | `folder: auto`, at first `mode: count` ("Count only"). "Deliver" also adds the spam folder's `live_aliases` entries when an address goes Live. |
 | `.default_agent` | "All other mail" row | |
 | `.operator_senders` | "Senders you trust fully" | These senders' mail is not wrapped as outside content. The page warns: "Only your own team." |
 | `.full_body_senders` | "Keep the whole text of mail from" | |
@@ -510,8 +693,8 @@ From the gateway's schema (`src/mail-config.ts`, `src/config.ts`, the README and
 | caps (`max_*`) | Advanced | Defaults kept unless changed. |
 | `.groups` | Not shown | Made from the "Check every" choice of each address, plus one `default: true` group. |
 | `.live_aliases` | Receive switch | Section 2.6. Never edited by hand. |
-| `imap.outbound.send_as` | Send switch and "Agents that may send as this address" | |
-| `imap.outbound.allowed_recipients` | "Who may receive mail from your agents" | |
+| `imap.outbound.send_as` | Send switch and "Agents that may send as this address" | Written only after the From test passed (1.3). With G13, also the sender name and the signature line (1.4). |
+| `imap.outbound.allowed_recipients` | "Who may receive mail from your agents" | At first `["@<own domain>"]` (1.6); removed (Anyone) only by the person's click. |
 | `imap.timers.watchdog` | "If nobody answers in N minutes, tell…" | `escalate_to` is the union of the agents chosen there; `ack_within` the shortest time chosen. The gateway has one watchdog for all urgent addresses, so the page shows one time and one list when more than one address is urgent. `poll_stale_after` and `cursor_stuck_after`: Advanced. |
 | `imap.timers.postmaster_digest` | "Daily mail report" | |
 | `imap.timers.sent_report` | "Weekly sent report" | |
@@ -585,9 +768,11 @@ accounts. What it means for this page:
   browser's IP address, the change in words, the before and after values, never a secret and never mail content.
   The page shows the last 50 (1.9).
 - **The risky changes ask first**: turning an address Live, Send On, "Anyone" as recipients, adding a trusted sender,
-  and Disconnect.
+  a second sender for one address, turning the AI signature off, and Disconnect.
 - **The mailbox is read-only for the gateway**: it opens folders with EXAMINE and fetches with `BODY.PEEK`. It never
-  marks, moves or deletes mail.
+  marks, moves or deletes mail. The one exception, with G12: it appends a copy of a mail it sent to the `\Sent`
+  folder, only when the provider did not save one. It changes no existing mail. G12 goes through the gateway
+  repository's security review like any write.
 
 ### 4.2 Where the secrets are, and who could read them
 
@@ -665,7 +850,7 @@ later work (it needs `IMAP_SEED_FILE` from the old state).
 | What goes wrong | What the person sees | What happens |
 |---|---|---|
 | Wrong password or app password | "Your provider refused the password." + the provider's help link | Nothing is stored. |
-| Google: app passwords turned off by the admin | "Your Google admin turned off app passwords. Use Sign in with Google (phase 2), or ask the admin." | |
+| Google: no 2-Step Verification, or app passwords turned off by the admin (common in Workspace) | "Google offers app passwords only with 2-Step Verification on." / "Your Google admin turned off app passwords. Use Sign in with Google (phase 2), or ask the admin." | Phase 2 removes the need. |
 | Microsoft mailbox | "Microsoft mailboxes need Sign in with Microsoft." | Form not offered. |
 | IMAP turned off for the mailbox (Google Workspace admin setting; personal Gmail has IMAP always on) | "Your Google admin turned IMAP off for this account. Ask the admin to allow it." | |
 | Server name or port wrong, or TLS certificate bad | "Could not reach imap.example.com on port 993." / "The server's certificate is not valid." | Never falls back to plain text. |
@@ -683,8 +868,14 @@ later work (it needs `IMAP_SEED_FILE` from the old state).
 | Going Live refused 3 times (busy mailbox) | "Mail is arriving fast. Try again in a minute." | The address stays Trial. |
 | An agent is deleted or renamed | The address row turns red: "acme-sales does not exist any more. Pick an agent." | The gateway retries delivery to a missing agent and, after 5 tries, sets the mail aside (it stays in the mailbox). So when AI Maestro sees the agent go, it rewrites the route at once to the "All other mail" agent and tells the person. |
 | The agent's host is offline | Nothing on the page; AMP queues the message on the way | Delivered when the host is back. |
-| Gmail sends from the mailbox, not the alias | The Send test (1.3) shows the wrong `From` and the fix | |
-| Provider other than Gmail: sent mail missing from the Sent folder | A one-time note when Send turns on: "Your provider may not keep a copy in Sent." | The gateway does not write to the mailbox (read-only). |
+| Gmail sends from the mailbox, not the alias (until the alias is in "Send mail as") | The From test (1.3) shows the `From` that arrived and the fix | Send stays Off until the test passes. |
+| Provider other than Gmail: sent mail missing from the Sent folder | The From test shows "copy in Sent" (G12 appended it) | Until G12: "no copy in Sent; your provider does not keep one", and Send still turns on. |
+| Two agents may send as one address | A warning when the second is added (1.4) | Allowed after the warning. |
+| Mail reached an alias only by Bcc | Counted under "All other mail", which says so (1.3) | No header names the alias. |
+| A person reads, archives or labels mail in the agents' mailbox | The page's rule: "This mailbox is for your agents." | Mail archived or deleted before the next check never reaches the agent. A person who must read an address uses a group or a separate account. |
+| Too many programs connected (Google: 15 at once) | "Too many programs are connected to this mailbox." | AI Maestro uses at most 3 (2.9). |
+| Near a daily limit (sends or download) | A warning at 80 % on the limits line | At the send cap, sends are refused with the reason (G14). |
+| An agent writes to someone outside the allowed recipients | The agent gets `[EMAIL-FAILED]` with the reason; the page shows "Your agents can write only to @acme.example" | The gateway refuses before sending. |
 | AI Maestro restarts | Nothing | The gateway restarts with it and continues from its place. |
 | The state folder is lost, or its files are damaged | "The email service lost its place." + Start from now | 2.7 |
 | Two hosts try to connect one mailbox | "Already connected on office-mac." | 5 |
@@ -738,6 +929,14 @@ Unit (vitest, in this repository):
 - Headless routes match the Next.js routes (as for every new route, B012).
 - The change log: every write adds one line; no secret in it.
 - i18n: every new string has a Spanish entry (the existing i18n test).
+- Defaults: a new mailbox's settings equal the table of 1.10 (every address Trial, "All other mail" Off, Send Off,
+  recipients `@<own domain>`, spam `count`, one agent per address, sender name and signature on).
+- Send stays Off when the From test returns another address, and turns on only when it returns the alias.
+- A second sender on one address shows the warning; copies are written as `agents`, not as senders.
+- Choosing Anyone removes `allowed_recipients` only after the confirm; the change log has it.
+- The limits line: counts from a fake `/api/stats`, the 80 % warning, and the "too many connections" message told
+  apart from a refused password.
+- No more than one one-shot command per mailbox at a time (the connection budget, 2.9).
 
 Integration (the gateway's fake IMAP and SMTP servers, `src/__tests__/fake-imap.ts`):
 
@@ -751,11 +950,19 @@ Integration (the gateway's fake IMAP and SMTP servers, `src/__tests__/fake-imap.
   delivered, every mail from it on is.
 - A server change on a connected mailbox: the password is asked again, every address goes back to Trial.
 - Two hosts with gateways: each registers under its own name; agents on both hosts get mail.
+- The From test against a fake SMTP that rewrites `From` (Send stays Off) and one that does not (Send turns on).
+- Sent copy: a fake IMAP that saves sent mail (no append) and one that does not (one append, G12); never two copies.
+- A reply to a mail with a `References` chain carries the whole chain plus the parent's id (G11).
+- The sender name and signature are on every sent mail, also when the agent's request leaves them out (G13).
+- Mail to an alias only by Bcc goes to "All other mail".
+- The fake IMAP counts open connections: never more than 3 from AI Maestro and the gateway together.
+- The daily send cap refuses the next send with the reason (G14).
 
 By hand, before each phase ships:
 
 - A real Google Workspace mailbox with an app password, on macOS and on Linux, the browser on another computer of the
-  network.
+  network. With one alias not yet in "Send mail as" (the From test must fail and show the fix), then added (it must
+  pass), and a person's mail client open on the account at the same time.
 - A real Fastmail or Zoho mailbox (another provider).
 - A headless host managed from another host's page.
 
@@ -768,14 +975,18 @@ The tests never start or stop tmux.
 **Phase 1: one mailbox, password form (the core).** The page, the supervisor, install and update, one mailbox per
 host, the password form and the check, Receive Off/Trial/Live, Send Off/On, the address rules of 1.4 (copies, sender
 rules, urgent rules, who may send), "Pause these agents", "Who may receive mail", status, the change log, the Doctor
-check. Gateway items G0, G2, G3, G4, G6, G8 (G9 if a phase 1 test provider needs port 587). Behind no flag: the page
-does nothing until the person connects a mailbox.
+check, the defaults of 1.10, the From test, the limits line. Gateway items G0, G2, G3, G4, G6, G8, G11, G12, G13,
+G14 (G9 if a phase 1 test provider needs port 587). Behind no flag: the page does nothing until the person connects a
+mailbox.
 
 **Phase 1b: the rest of the mailbox rules.** The urgent watchdog, the daily and weekly reports, bounce and complaint
 alerts, business hours, the spam folder choice, Advanced, and Import (section 7) with the old gateway's place.
 
 **Phase 2: Sign in with Google and Microsoft.** OAuth 2.0, XOAUTH2 for IMAP and SMTP (G1), STARTTLS (G9), a
 per-address send mode (G5), attachments for agents on other hosts (G10), more than one mailbox per host.
+
+**Phase 2b: receive-only addresses by inbound webhook** (2.10). The Advanced "Receive-only address" card: MX check,
+the service's inbound route, the tunnel path to the gateway's `/inbound`, Receive Off/Trial/Live. Gateway item G15.
 
 **Phase 3: hosted elsewhere.** The status view and approval card for a gateway on another machine (1.8, 2.8), then
 the settings API if a platform asks for it, and "Move to host".
@@ -816,6 +1027,15 @@ the settings API if a platform asks for it, and "Move to host".
 - **Tokens.** The refresh token goes to the vault. The gateway gets it at start and renews the short-lived access
   token itself (G1). If the provider revokes it, the mailbox shows "Sign in again" and a button.
 
+### 9.2 Follow-up guides (not in this spec)
+
+The page links to these; writing them is separate work:
+
+- **An outreach subdomain**: its own subdomain and mailbox user, SPF, DKIM and DMARC, warm-up, and why never the main
+  domain or a transactional service.
+- **A transactional service by file**: notifications, forms and reports on a subdomain, with the gateway's existing
+  Mandrill setup (its README).
+
 ---
 
 ## 10. Effort
@@ -833,17 +1053,20 @@ consoles, the gateway's security review or the real-mailbox checks.
 | Vault store fallback button and the "password again on server change" rule | 1 |
 | Services, Next.js routes, headless routes | 2 |
 | The page: mailbox card, address table, address rules, connect form, check result, status, i18n and Spanish | 7 |
+| The field guards: the From test that blocks Send, the limits line, the defaults of 1.10, the second-sender warning, sender name and signature, the Bcc and "for your agents" notes | 3 |
 | Status mapping by error codes, Doctor check, trial and quarantine counts | 2 |
 | Change log | 1 |
-| Tests and two real-mailbox runs | 6 |
-| **Phase 1 in AI Maestro** | **about 36 days (7 to 8 weeks)** |
-| Gateway items G0, G2, G3, G4, G6, G8, with that repository's security review | 10 to 12 |
+| Tests and two real-mailbox runs | 7 |
+| **Phase 1 in AI Maestro** | **about 40 days (8 weeks)** |
+| Gateway items G0, G2, G3, G4, G6 (with the From test), G8, with that repository's security review | 10 to 12 |
+| Gateway items G11 (References chain, 1), G12 (copy in Sent, a write, 2 with review), G13 (sender name and signature, 1), G14 (daily counters and send cap, 2) | 6 |
 | **Phase 1b** (mailbox-wide rules panels, Import with the old place) | **7 days** |
 | **Phase 2** (OAuth in the page 7, G1, G5, G9, G10 in the gateway 10, provider docs and real runs 4) | **about 21 days**, plus Google's review time if option B |
+| **Phase 2b** (receive-only card, MX and tunnel checks, the one exposed path 5; G15 in the gateway 2; a real run 1) | **about 8 days**, plus the service account and DNS |
 | **Phase 3** (status view and approval card, then settings API and Move to host) | **8 days**, plus the platform side |
 
-So phase 1 is about 9 to 10 weeks for one person, gateway work included, or about 6 weeks with the gateway items done
-in parallel by a second person. The biggest risk is the real-world mailbox variety: providers that differ in how they
+So phase 1 is about 11 weeks for one person, gateway work included (it was 9 to 10 before the field guards: 4 days
+in AI Maestro, 6 in the gateway), or about 8 weeks with the gateway items done in parallel by a second person. The biggest risk is the real-world mailbox variety: providers that differ in how they
 show authentication results, aliases, SMTP ports and Sent folders. The phase 1 test with two real providers is there
 to find it early.
 
@@ -862,11 +1085,16 @@ security review).
 | G3 | Export the routing validator (`parseRouting`) as a function AI Maestro can call | AI Maestro never writes a file the gateway refuses | 1 |
 | G4 | A reload trigger (`POST /api/config/reload` with the admin token, or SIGHUP) that is allowed when `SETTINGS_READ_ONLY=true`. The reload itself exists (`reloadRouting`) | A switch on the page takes effect at the next check, with no restart | 1 (restart works without it) |
 | G5 | A per-address send mode (`send_as.<addr>.mode: off/shadow/live`), independent of `live_aliases` | Send Trial per address, and Send without Receive Live | 2 |
-| G6 | (a) A one-shot command `--check-mailbox` that needs no running server: sign in, folders, the special-use spam folder, `UIDNEXT`, the authserv-ids seen, whether own-domain mail is authenticated, and own-domain addresses with counts from the last N headers; (b) in the token-protected `/api/stats`: per-alias trial counts (from the existing `not-live:<alias>` counters), quarantine counts, and `liveAccepted` / `liveRefused` per `live_aliases` entry. `/health` stays free of addresses | The check of 1.2, the cut-over of 2.6 and the counts of 1.3 without parsing logs | 1 |
+| G6 | (a) A one-shot command `--check-mailbox` that needs no running server: sign in, folders, the special-use spam folder, `UIDNEXT`, the authserv-ids seen, whether own-domain mail is authenticated, and own-domain addresses with counts from the last N headers; (b) in the token-protected `/api/stats`: per-alias trial counts (from the existing `not-live:<alias>` counters), quarantine counts, and `liveAccepted` / `liveRefused` per `live_aliases` entry. `/health` stays free of addresses; (c) a one-shot `--test-send <alias>`: send one mail from the alias to the mailbox, find it by Message-ID, return its `From` and whether a copy is in `\Sent` | The check of 1.2, the cut-over of 2.6, the counts of 1.3 without parsing logs, and the From test that gates Send | 1 |
 | G7 | (later) A per-address "ignore" so Off writes no log line at all | Off is quieter than Trial | later |
 | G8 | `authserv_id` optional: without it every sender is outside, and sender rules, urgent rules and trusted senders are off for that mailbox | Providers that add no `Authentication-Results` | 1 |
 | G9 | SMTP with STARTTLS on port 587 (`requireTLS`, certificate checked), beside implicit TLS on 465. Today `secure: true` is fixed | iCloud, Microsoft 365, Outlook.com and others send only on 587 | 2 (1 if needed) |
 | G10 | Attachments carried with the message (AMP attachments or an AFP space), not as a path on the gateway's host | Agents on other hosts and remote agents get the files | 2 |
+| G11 | Threads: give the agent the mail's `references`; on a reply, set `References` to the parent's `References` plus its Message-ID (today it is the parent's id only, `smtp.ts` `buildMail`) | Long threads stay one thread in every client | 1 |
+| G12 | After an SMTP send, look for the Message-ID in the `\Sent` folder and append the copy over IMAP only when it is missing (Gmail saves its own). The only write the gateway makes to a mailbox: one APPEND, never a flag, move or delete. Report "copy in Sent" per send in `/api/stats` | The person and the agent find what was sent, on every provider | 1 |
+| G13 | Per-address sender name and signature line in `send_as` (`from_name`, `signature`), applied by the gateway to every send from that address; the agent's own `fromName` cannot replace them | The AI disclosure cannot be dropped by an agent | 1 |
+| G14 | Daily counters per mailbox in `/api/stats` (mails and recipients sent, IMAP bytes read) and a daily send cap per mailbox (`limits.max_sends_per_day`), refused with `[EMAIL-FAILED]` and the reason | The limits line of 1.3; the mailbox never meets the provider's own stop | 1 |
+| G15 | Receive-only webhook: a configured public webhook URL per tenant for the signature check (today `https://email.<tenant>.<EMAIL_BASE_DOMAIN>/inbound`, tenant from the host name); a `mandrill` section with webhook keys and no API key (receive only); Off and Trial for webhook addresses as for IMAP | Receive-only addresses behind a tunnel, with the page's switches (2.10) | 2b |
 
 
 ---
@@ -890,8 +1118,9 @@ Each has a recommended answer.
 6. **Hosted elsewhere: does the platform implement the small settings API (2.8), or stay read-only and show
    status only?** **Recommended: status only in phase 3a** (no platform work), the settings API in phase 3b when a
    platform asks for it.
-7. **Mandrill on the page?** **Recommended: no.** Mandrill needs DNS changes and a paid account; it stays a file
-   setup for those who have it today. The page is for "my mailbox".
+7. **Mandrill on the page?** **Recommended: no for sending.** Mandrill needs DNS changes and a paid account; sending
+   through it stays a file setup for those who have it today, and the page only points to it ("Which setup fits",
+   9.2). The page is for "my mailbox". Its inbound webhook comes to the page in phase 2b (2.10, Q11).
 8. **Can the person turn an address Live with no Trial first?** **Recommended: yes**, with the confirm dialog. Trial
    is offered first and shown as the default, but not forced.
 9. **Node version.** The gateway needs Node 22.23.4 or later (or 24.22.1 or later); AI Maestro accepts any Node 22.
@@ -900,3 +1129,13 @@ Each has a recommended answer.
 10. **Agents on other hosts in phase 1, without attachments?** **Recommended: yes**, with the note in the dropdown
     and in the message; attachments follow in phase 2 (G10). Most mail is text, and limiting phase 1 to agents on the
     gateway's host would hide the multi-host design until phase 2.
+11. **Receive-only addresses: how does the webhook reach a host on a local network?** (2.10) **Recommended: a
+    tunnel that exposes only the one webhook path (way A)**, guarded by the service's signature, in phase 2b. A hosted
+    relay (way B) only if people will not open even one path, because someone must run it and it holds mail.
+
+Decided by recommendation, from the field experience (no longer open):
+
+- **Who may receive mail, at first:** only the mailbox's own domain, until the person chooses Anyone (1.6).
+- **AI disclosure, at first:** sender name "<First name> from <Company>" and the signature on; the person may turn
+  it off with a confirm (1.4).
+- **Send:** blocked until the From test passes (1.3).

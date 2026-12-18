@@ -149,7 +149,8 @@ const SECRET_KEY = /(^|_)(password|passwd|pass|secret|token|apikey|api_key|priva
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 export class RoutingError extends Error {
-  constructor(readonly path: string, message: string) { super(`${path}: ${message}`) }
+  // The gateway's own messages already start with the path
+  constructor(readonly path: string, message: string) { super(message.startsWith(path) ? message : `${path}: ${message}`) }
 }
 
 function names(raw: unknown, where: string): string[] {
@@ -166,7 +167,7 @@ function secretPaths(v: unknown, at = ''): string[] {
 
 /**
  * The rules of the gateway's parseRouting (email-gateway src/mail-config.ts, 0.2.17) that a page-made file can break.
- * shortcut: a subset of the gateway's checks; replace with --validate-routing once the pinned release has G3.
+ * A subset of the gateway's checks: the fallback when the installed gateway has no --validate-routing.
  */
 export function checkRoutingLocally(doc: unknown): void {
   if (!isObj(doc)) throw new RoutingError('routing file', 'must be a map')
@@ -247,7 +248,6 @@ export interface ChildEnvInput {
   maestroPort: number
   identity: { address: string; tenant: string }
   signingKeyFile: string
-  adminToken: string
   dirs: { state: string; attachments: string; routing: string }
   smtpLive: boolean
   /** "Start from now" or an import: set for one start only */
@@ -270,7 +270,6 @@ export function buildChildEnv(i: ChildEnvInput, base: NodeJS.ProcessEnv = proces
     AMP_TENANT: i.identity.tenant,
     AMP_SIGNING_KEY_FILE: i.signingKeyFile,
     AMP_AUTO_BOOTSTRAP: 'false',
-    ADMIN_TOKEN: i.adminToken,
     OUTBOUND_SOURCE: 'amp-pending',
     MAIL_IMAP_MODE: 'live',
     MAIL_SMTP_MODE: i.smtpLive ? 'live' : 'off',
@@ -285,9 +284,11 @@ export function buildChildEnv(i: ChildEnvInput, base: NodeJS.ProcessEnv = proces
 }
 
 /** The credentials document the child reads from fd 3 (the gateway's credentials-file schema) */
-export function credentialsYaml(mailboxes: { name: string; username: string; password: string }[], ampApiKey: string): string {
-  return stringify({
-    amp: { api_key: ampApiKey },
+/** The credentials document written to fd 3 (gateway 0.2.19: JSON; its admin_token and amp.api_key win over the environment) */
+export function credentialsJson(mailboxes: { name: string; username: string; password: string }[], ampApiKey: string, adminToken: string): string {
+  return JSON.stringify({
     mailboxes: Object.fromEntries(mailboxes.map(m => [m.name, { username: m.username, app_password: m.password }])),
+    amp: { api_key: ampApiKey },
+    admin_token: adminToken,
   })
 }

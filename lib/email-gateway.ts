@@ -21,31 +21,27 @@ import { gatewayDir, writePrivate } from '@/lib/email-settings'
 
 // ---------- the pinned release (spec 2.2) ----------
 
-export interface GatewayRelease { version: string; url: string; sha256: string; stateFormatChange: boolean; features: string[] }
+export interface GatewayRelease { version: string; url: string; sha256: string; ui?: { url: string; sha256: string }; stateFormatChange: boolean; features: string[] }
 export const PINNED_RELEASE: GatewayRelease = release as GatewayRelease
 export const releasePinned = (r: GatewayRelease = PINNED_RELEASE) => !!(r.version && r.url && /^[0-9a-f]{64}$/.test(r.sha256))
 export const hasFeature = (f: string, r: GatewayRelease = PINNED_RELEASE) => r.features.includes(f)
 
+/** spawn() typed once: its overloads on the stdio tuple can make the child `never` in some editors */
+export type SpawnFn = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess
+
 export const MAX_BUNDLE_BYTES = 100 * 1024 * 1024
 const VERSION_RE = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/
 
-export const bundlePath = (version: string) => path.join(gatewayDir(), 'app', version, 'email-gateway.mjs')
-const sourceEntry = (version: string) => path.join(gatewayDir(), 'app', version, 'src', 'server.ts')
+/** The release asset's own name (email-gateway-<version>.mjs, one esbuild file, no node_modules) */
+export const bundlePath = (version: string) => path.join(gatewayDir(), 'app', version, `email-gateway-${version}.mjs`)
 
 /** How to run one installed version: node arguments (after the memory flag) and the working directory */
 export interface GatewayCommand { args: string[]; cwd: string }
 
-/**
- * The one place that says how the gateway is started (service and one-shots alike).
- * shortcut: a source checkout in app/<version>/ (with its node_modules) runs as `node --import tsx src/server.ts`
- * until the gateway publishes its single-file bundle (G0); drop that branch then.
- */
+/** The one place that says how the gateway is started (service and one-shots alike) */
 export function gatewayCommand(version: string): GatewayCommand | null {
-  if (!VERSION_RE.test(version)) return null
-  const dir = path.join(gatewayDir(), 'app', version)
-  if (fs.existsSync(bundlePath(version))) return { args: [bundlePath(version)], cwd: dir }
-  if (fs.existsSync(sourceEntry(version))) return { args: ['--import', 'tsx', sourceEntry(version)], cwd: dir }
-  return null
+  if (!VERSION_RE.test(version) || !fs.existsSync(bundlePath(version))) return null
+  return { args: [bundlePath(version)], cwd: path.dirname(bundlePath(version)) }
 }
 export const isInstalled = (version: string | null | undefined) => !!version && gatewayCommand(version) !== null
 
@@ -77,7 +73,31 @@ export async function downloadBundle(fetchImpl: typeof fetch = fetch, r: Gateway
   if (!res.ok) throw new Error(`The download answered ${res.status}`)
   const declared = Number(res.headers.get('content-length') || 0)
   if (declared > MAX_BUNDLE_BYTES) throw new Error('The file is too large')
-  return installBundle(Buffer.from(await res.arrayBuffer()), r)
+  const done = installBundle(Buffer.from(await res.arrayBuffer()), r)
+  await installUi(fetchImpl, r).catch(e => console.warn(`[Email] the gateway's own UI was not installed: ${(e as Error).message}`))
+  return done
+}
+
+/**
+ * The gateway's own UI (ui/dist, unpacked beside the .mjs). Optional: the gateway runs without it and AI Maestro's
+ * Email page is the UI people use, so a failure here never fails the install.
+ */
+async function installUi(fetchImpl: typeof fetch, r: GatewayRelease): Promise<void> {
+  if (!r.ui?.url || !/^[0-9a-f]{64}$/.test(r.ui.sha256) || new URL(r.ui.url).protocol !== 'https:') return
+  const res = await fetchImpl(r.ui.url, { redirect: 'follow', signal: AbortSignal.timeout(120_000) })
+  if (!res.ok) throw new Error(`the download answered ${res.status}`)
+  const bytes = Buffer.from(await res.arrayBuffer())
+  if (bytes.length > MAX_BUNDLE_BYTES) throw new Error('the file is too large')
+  if (crypto.createHash('sha256').update(bytes).digest('hex') !== r.ui.sha256) throw new Error('the SHA-256 does not match')
+  const dir = path.dirname(bundlePath(r.version))
+  const tgz = path.join(dir, 'ui.tar.gz')
+  writePrivate(tgz, bytes)
+  try {
+    // Only the ui/dist member, argv only; tar refuses absolute and parent paths by default
+    await new Promise<void>((resolve, reject) => execFile('tar', ['-xzf', tgz, '-C', dir, 'ui/dist'], { timeout: 60_000 }, e => (e ? reject(e) : resolve())))
+  } finally {
+    fs.rmSync(tgz, { force: true })
+  }
 }
 
 // ---------- one-shot commands (gateway G3, G6) ----------
@@ -88,8 +108,8 @@ export interface OneShotResult { ok: boolean; data: any; exitCode: number | null
  * Run the gateway once with argv and read one JSON object from its last stdout line (gateway 0.2.18 mailbox tools:
  * the password on stdin, never a flag; exit 0 ok, 1 failed with ok:false, 2 usage). `--validate-routing` (G3) reads YAML on stdin.
  */
-export function runOneShot(cmd: GatewayCommand, args: string[], io: { stdin?: string; credentials?: string; env?: Record<string, string>; timeoutMs?: number; spawnImpl?: typeof nodeSpawn } = {}): Promise<OneShotResult> {
-  const spawnImpl = io.spawnImpl ?? nodeSpawn
+export function runOneShot(cmd: GatewayCommand, args: string[], io: { stdin?: string; credentials?: string; env?: Record<string, string>; timeoutMs?: number; spawnImpl?: SpawnFn } = {}): Promise<OneShotResult> {
+  const spawnImpl: SpawnFn = io.spawnImpl ?? (nodeSpawn as SpawnFn)
   return new Promise(resolve => {
     const child: ChildProcess = spawnImpl(process.execPath, ['--max-old-space-size=192', ...cmd.args, ...args], {
       env: { ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...(process.env.HOME ? { HOME: process.env.HOME } : {}), ...io.env, ...(io.credentials !== undefined ? { CREDENTIALS_FD: '3' } : {}) } as NodeJS.ProcessEnv,
@@ -152,7 +172,7 @@ export interface StartPlan {
 export interface SupervisorDeps {
   /** Null: nothing to run (no mailbox connected, or not installed) */
   prepare: (opts: { firstRun?: boolean }) => Promise<StartPlan | null>
-  spawn?: (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess
+  spawn?: SpawnFn
   now?: () => number
   rssKb?: (pid: number) => Promise<number | null>
   logFile?: () => string
@@ -210,7 +230,7 @@ export class GatewaySupervisor {
   private starting: Promise<SupervisorState> | null = null
 
   constructor(private readonly deps: SupervisorDeps) {
-    this.spawnImpl = deps.spawn ?? nodeSpawn
+    this.spawnImpl = deps.spawn ?? (nodeSpawn as SpawnFn)
     this.now = deps.now ?? Date.now
     this.rssKb = deps.rssKb ?? psRssKb
   }
@@ -256,7 +276,7 @@ export class GatewaySupervisor {
     if (!plan || this.stopping) { this.state = 'stopped'; return this.state }
     await this.killStale()
     this.plan = plan
-    const child = this.spawnImpl(process.execPath, ['--max-old-space-size=192', ...plan.command.args], {
+    const child: ChildProcess = this.spawnImpl(process.execPath, ['--max-old-space-size=192', ...plan.command.args], {
       env: plan.env as NodeJS.ProcessEnv,
       stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
       cwd: plan.command.cwd,

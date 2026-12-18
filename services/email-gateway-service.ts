@@ -36,7 +36,7 @@ import {
   isHostName, isLine, isPort, isSenderPattern, isTimeZone, listEmailChanges, loadEmailSettings, mailboxNameFor, newAddress, newMailbox,
   saveEmailSettings, senderDefaults, vaultNameFor, writePrivate,
 } from '@/lib/email-settings'
-import { buildChildEnv, checkRoutingLocally, credentialsYaml, routingYaml, RoutingError, scheduleName as scheduleGroup } from '@/lib/email-routing'
+import { buildChildEnv, checkRoutingLocally, credentialsJson, routingYaml, RoutingError, scheduleName as scheduleGroup } from '@/lib/email-routing'
 import {
   PINNED_RELEASE, downloadBundle, gatewayCommand, oneShotBusy, type GatewayCommand, freePort, gatewayFetch, gatewaySupervisor, hasFeature, installBundle, isInstalled,
   nodeSupportsGateway, oneAtATime, releasePinned, runOneShot, setGatewayPrepare, type OneShotResult, type StartPlan,
@@ -131,9 +131,14 @@ export async function suggestEmailServers(address: unknown, resolveMx: (d: strin
 /** The gateway's own validator when the pinned release has it, else the local subset. Throws RoutingError. */
 async function validateRouting(yamlText: string, s: EmailSettings): Promise<void> {
   if (hasFeature('validate-routing') && isInstalled(s.gateway.version)) {
-    const r = await emailDeps.runOneShot(gatewayCommand(s.gateway.version!)!, ['--validate-routing'], { stdin: yamlText, timeoutMs: 20_000 })
+    // Gateway 0.2.19: YAML on stdin, the credential names the file may use, one JSON line {ok, errors[{scope, name?, message}]}
+    const names = s.mailboxes.filter(complete).map(m => m.name).join(',')
+    const r = await emailDeps.runOneShot(gatewayCommand(s.gateway.version!)!, ['--validate-routing', '-', ...(names ? ['--credentials', names] : [])], { stdin: yamlText, timeoutMs: 20_000 })
     if (r.data?.ok === true) return
-    throw new RoutingError(String(r.data?.path || 'routing file'), String(r.data?.error || 'the email service refused the settings'))
+    const e = Array.isArray(r.data?.errors) ? r.data.errors[0] : null
+    const name = typeof e?.name === 'string' ? e.name : ''
+    const at = e?.scope === 'mailbox' && name ? `imap.mailboxes.${name}` : e?.scope === 'send_as' && name ? `imap.outbound.send_as.${name}` : e?.scope === 'imap' ? 'imap' : 'routing file'
+    throw new RoutingError(at, String(e?.message || 'the email service refused the settings'))
   }
   checkRoutingLocally(parseYaml(yamlText))
 }
@@ -186,11 +191,11 @@ export async function prepareGatewayStart(opts: { firstRun?: boolean } = {}): Pr
     version: s.gateway.version!,
     port,
     env: buildChildEnv({
-      port, maestroPort: emailDeps.maestroPort(), identity: s.identity, signingKeyFile: signingKeyFile(), adminToken: await adminToken(),
+      port, maestroPort: emailDeps.maestroPort(), identity: s.identity, signingKeyFile: signingKeyFile(),
       dirs: { state: path.join(dir, 'state'), attachments: path.join(dir, 'attachments'), routing: routingFile() },
       smtpLive: mailboxes.some(m => m.addresses.some(a => a.send)), firstRun: opts.firstRun,
     }),
-    credentials: credentialsYaml(creds, ampKey),
+    credentials: credentialsJson(creds, ampKey, await adminToken()),
   }
 }
 setGatewayPrepare(prepareGatewayStart)

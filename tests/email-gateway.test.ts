@@ -53,7 +53,8 @@ beforeAll(async () => {
   svc = await import('@/services/email-gateway-service')
   svc.emailDeps.supervisor = () => fakeSupervisor as any
   svc.emailDeps.runOneShot = oneShot as any
-  gw.PINNED_RELEASE.features.push('check-mailbox', 'test-send')
+  // A fixed feature set: each test turns on what it checks
+  gw.PINNED_RELEASE.features.splice(0, Infinity, 'check-mailbox', 'test-send')
 })
 afterAll(() => {
   vi.unstubAllEnvs()
@@ -292,13 +293,14 @@ imap:
   })
 
   it('the child gets only what it needs, credentials go to fd 3', () => {
-    const env = routing.buildChildEnv({ port: 4100, maestroPort: 23000, identity: { address: 'gw@acme.aimaestro.local', tenant: 'acme' }, signingKeyFile: '/k', adminToken: 'admintoken123',
+    const env = routing.buildChildEnv({ port: 4100, maestroPort: 23000, identity: { address: 'gw@acme.aimaestro.local', tenant: 'acme' }, signingKeyFile: '/k',
       dirs: { state: '/s', attachments: '/a', routing: '/r' }, smtpLive: false }, { HOME: '/h', PATH: '/bin', SOME_KEY: 'leak' } as any)
     expect(env).toMatchObject({ PORT: '4100', BIND_ADDRESS: '127.0.0.1', AMP_AUTO_BOOTSTRAP: 'false', OUTBOUND_SOURCE: 'amp-pending', MAIL_IMAP_MODE: 'live', MAIL_SMTP_MODE: 'off', CREDENTIALS_FD: '3', SETTINGS_READ_ONLY: 'true', OPERATOR_EMAILS: '' })
     expect(env.SOME_KEY).toBeUndefined()
     expect(env.MAIL_ALLOW_FIRST_RUN).toBeUndefined()
     expect(env.CREDENTIALS_FILE).toBeUndefined()
-    expect(parseYaml(routing.credentialsYaml([{ name: 'm', username: 'u', password: 'p' }], 'k'))).toEqual({ amp: { api_key: 'k' }, mailboxes: { m: { username: 'u', app_password: 'p' } } })
+    expect(env.ADMIN_TOKEN).toBeUndefined()
+    expect(JSON.parse(routing.credentialsJson([{ name: 'm', username: 'u', password: 'p' }], 'k', 't'))).toEqual({ mailboxes: { m: { username: 'u', app_password: 'p' } }, amp: { api_key: 'k' }, admin_token: 't' })
   })
 })
 
@@ -372,6 +374,23 @@ describe('connect, registration and secrets (spec 2.5, 4.1, 4.2)', () => {
     // The change log has who and what
     const changes = (await svc.getEmailChanges(undefined)).data as any
     expect(changes.changes.some((c: any) => c.what === 'Connected desk@acme.example' && c.by === '10.0.0.7')).toBe(true)
+  })
+
+  it('the gateway validates the settings (--validate-routing - --credentials) before they are written', async () => {
+    await connect()
+    gw.PINNED_RELEASE.features.push('validate-routing')
+    try {
+      oneShot.mockResolvedValueOnce({ ok: false, exitCode: 1, data: { ok: false, errors: [{ scope: 'mailbox', name: 'desk-acme-example', message: 'imap.mailboxes.desk-acme-example.folder is required' }] } })
+      const r = await svc.updateMailboxSettings('desk-acme-example', { spam: 'deliver' }, 'x')
+      expect(r.status).toBe(400)
+      expect(r.data).toMatchObject({ message: 'imap.mailboxes.desk-acme-example.folder is required', field: 'imap.mailboxes.desk-acme-example' })
+      const [, args, io] = oneShot.mock.calls.at(-1)!
+      expect(args).toEqual(['--validate-routing', '-', '--credentials', 'desk-acme-example'])
+      expect(io.stdin).toContain('desk-acme-example:')
+      expect(settings.loadEmailSettings().mailboxes[0].spam).not.toBe('deliver')
+    } finally {
+      gw.PINNED_RELEASE.features.splice(gw.PINNED_RELEASE.features.indexOf('validate-routing'), 1)
+    }
   })
 
   it('a server change resets every address to Trial; the password is required for it', async () => {
@@ -583,14 +602,12 @@ describe('the supervisor (spec 2.1)', () => {
 })
 
 describe('the gateway command (one place)', () => {
-  it('runs the bundle, or a source checkout with tsx until the bundle exists', () => {
-    const dir = path.join(tmp, '.aimaestro', 'email-gateway', 'app', '0.2.18')
-    fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
-    expect(gw.gatewayCommand('0.2.18')).toBeNull()
-    fs.writeFileSync(path.join(dir, 'src', 'server.ts'), '')
-    expect(gw.gatewayCommand('0.2.18')).toEqual({ args: ['--import', 'tsx', path.join(dir, 'src', 'server.ts')], cwd: dir })
-    fs.writeFileSync(gw.bundlePath('0.2.18'), '')
-    expect(gw.gatewayCommand('0.2.18')).toEqual({ args: [gw.bundlePath('0.2.18')], cwd: dir })
+  it('runs app/<version>/email-gateway-<version>.mjs', () => {
+    const dir = path.join(tmp, '.aimaestro', 'email-gateway', 'app', '0.2.19')
+    expect(gw.gatewayCommand('0.2.19')).toBeNull()
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'email-gateway-0.2.19.mjs'), '')
+    expect(gw.gatewayCommand('0.2.19')).toEqual({ args: [path.join(dir, 'email-gateway-0.2.19.mjs')], cwd: dir })
     expect(gw.gatewayCommand('../x')).toBeNull()
     fs.rmSync(dir, { recursive: true, force: true })
   })
@@ -617,6 +634,11 @@ describe('install (spec 2.2)', () => {
     expect(gw.installBundle(bytes, r)).toEqual({ version: '9.9.9' })
     expect(gw.isInstalled('9.9.9')).toBe(true)
     expect(() => gw.installBundle(bytes, { ...r, version: '' })).toThrow(/pinned/)
+  })
+  it('pins the 0.2.19 release: .mjs and UI, https, full hashes', () => {
+    expect(gw.releasePinned()).toBe(true)
+    expect(gw.PINNED_RELEASE.url).toMatch(/^https:\/\/github\.com\/23blocks-OS\/aimaestro-gateways\/releases\/download\/email-gateway-v0\.2\.19\/email-gateway-0\.2\.19\.mjs$/)
+    expect(gw.PINNED_RELEASE.ui?.sha256).toMatch(/^[0-9a-f]{64}$/)
   })
   it('knows which Node runs the gateway', () => {
     expect(gw.nodeSupportsGateway('22.23.4')).toBe(true)

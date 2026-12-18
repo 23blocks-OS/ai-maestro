@@ -809,3 +809,10 @@ export function checkRemoteWakeHook(s: ReturnType<typeof remoteWakeStatus> = rem
     ...(items.length ? { items } : {}),
   }
 }
+
+/** Settings → Email (F170, docs/design/email-page.md 2.7): the same words as the page; null is no mailbox */
+export function checkEmailGateway(summary: { status: DiagnosticStatus; message: string } | null): DiagnosticCheck {
+  const name = 'email'
+  if (!summary) return { name, category: 'host', status: 'pass', message: 'Email: no mailbox connected' }
+  return { name, category: 'host', ...summary, ...(summary.status !== 'pass' ? { hint: 'Open Settings → Email.' } : {}) }
+}

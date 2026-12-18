@@ -1,0 +1,8 @@
+{
+  "_comment": "The email gateway release AI Maestro installs (F170, docs/design/email-page.md 2.2). Empty until 23blocks-OS/aimaestro-gateways publishes a single-file release (G0) that also has G2 (CREDENTIALS_FD), G3 (--validate-routing), G6 (--check-mailbox, --test-send, /api/stats), G13 and G14. Fill version, url (https) and the file's sha256. features lists the one-shot commands that release answers.",
+  "version": "",
+  "url": "",
+  "sha256": "",
+  "stateFormatChange": false,
+  "features": []
+}

@@ -57,15 +57,15 @@ export function mailboxNameFor(address: string): string {
 }
 
 const VAULT_PREFIX = 'AIM_EMAIL_'
-const VAULT_SUFFIX = '_PASSWORD'
 export const GATEWAY_AMP_KEY_SECRET = 'AIM_EMAIL_GATEWAY_AMP_KEY'
 export const GATEWAY_ADMIN_TOKEN_SECRET = 'AIM_EMAIL_GATEWAY_ADMIN_TOKEN'
 
 /**
- * The vault name of a mailbox's password: upper case, every other character `_`, a second mailbox with the same
- * name gets `_2` (then `_3`), and the whole name fits the vault's 64 characters.
+ * The vault name of a mailbox's password (`_PASSWORD`) or its OAuth secrets (`_OAUTH`): upper case, every other
+ * character `_`, a second mailbox with the same name gets `_2` (then `_3`), and the whole name fits the vault's 64 characters.
  */
-export function vaultNameFor(mailbox: string, taken: Iterable<string>): string {
+export function vaultNameFor(mailbox: string, taken: Iterable<string>, kind: 'password' | 'oauth' = 'password'): string {
+  const VAULT_SUFFIX = kind === 'oauth' ? '_OAUTH' : '_PASSWORD'
   const used = new Set(taken)
   const base = mailbox.toUpperCase().replace(/[^A-Z0-9]/g, '_')
   const room = 64 - VAULT_PREFIX.length - VAULT_SUFFIX.length
@@ -140,12 +140,12 @@ export function defaultSendCap(imapHost: string): number {
 }
 
 export function newMailbox(input: {
-  address: string; username: string; imap: { host: string; port: number }; smtp: { host: string; port: number }
+  address: string; name?: string; username: string; imap: { host: string; port: number }; smtp: { host: string; port: number }
   authservId: string; defaultAgent: string; now?: Date
 }): MailboxSettings {
   const address = input.address.toLowerCase()
   return {
-    name: mailboxNameFor(address), address, domain: address.split('@')[1], username: input.username,
+    name: input.name ?? mailboxNameFor(address), address, domain: address.split('@')[1], username: input.username,
     imap: input.imap, smtp: input.smtp, authservId: input.authservId.toLowerCase(), folder: 'INBOX', spam: 'count',
     defaultAgent: input.defaultAgent, defaultReceive: 'off', addresses: [], operatorSenders: [], fullBodySenders: [],
     alerts: { bounce: [], complaint: [] }, maxSendsPerDay: defaultSendCap(input.imap.host), caps: {},

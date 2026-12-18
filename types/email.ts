@@ -6,6 +6,12 @@
 /** The Receive switch of one address (spec 1.3) */
 export type ReceiveMode = 'off' | 'trial' | 'live'
 
+/** The Send switch with gateway G5 (`send_as.<addr>.mode`) */
+export type SendMode = 'off' | 'shadow' | 'live'
+
+/** How AI Maestro signs in to a mailbox: a password (no `auth`), or Sign in with Google or Microsoft (phase 2) */
+export interface MailboxOAuth { kind: 'oauth'; provider: 'google' | 'microsoft'; clientId: string; tenant?: string }
+
 /** Spam folder (spec 1.5); the gateway's `spam.mode` */
 export type SpamMode = 'ignore' | 'count' | 'deliver'
 
@@ -37,8 +43,10 @@ export interface EmailAddressSettings {
   /** "Also send a copy to" (bare names); written as `agents: [owner, ...copies]` */
   copies: string[]
   receive: ReceiveMode
-  /** Send On: only after the From test passed (spec 1.3) */
+  /** Send On: only after the From test passed (spec 1.3). With gateway G5, the same as sendMode 'live'. */
   send: boolean
+  /** Gateway G5 (feature "send-mode"): Trial ('shadow') records what the agent would send and sends nothing */
+  sendMode?: SendMode
   /** Other agents that may send as this address; the owner always may */
   sendAgents: string[]
   /** Sender name and the AI signature line (spec 1.4, gateway G13); an empty signature is off */
@@ -63,6 +71,8 @@ export interface MailboxSettings {
   /** The address's domain, lower case */
   domain: string
   username: string
+  /** Absent: a password. The refresh token (and a Google client secret) are in the vault, never here. */
+  auth?: MailboxOAuth
   imap: { host: string; port: number }
   smtp: { host: string; port: number }
   /** Filled by the check (spec 3.1 `authserv_id`) */
@@ -94,9 +104,8 @@ export interface EmailSettings {
   allowedRecipients: string[] | null
   digest: { at: string; to: string } | null
   sentReport: { day: string; at: string; to: string } | null
-  /** Phase 1: at most one */
   mailboxes: MailboxSettings[]
-  /** mailbox name → vault name of its password (spec 3.3) */
+  /** mailbox name → vault name of its password, or of its OAuth secrets (spec 3.3) */
   vaultNames: Record<string, string>
   /** The installed gateway version, and the one before it (for the rollback of an update) */
   gateway: { version: string | null; previousVersion: string | null }
@@ -118,7 +127,7 @@ export interface EmailChange {
 export interface MailboxStatus {
   level: 'ok' | 'warn' | 'error' | 'off'
   text: string
-  action?: 'change-password' | 'restart' | 'start-from-now'
+  action?: 'change-password' | 'sign-in-again' | 'restart' | 'start-from-now'
   /** A config-error path, for the control that matches it */
   path?: string
   lastLoginOkAt?: string | null

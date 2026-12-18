@@ -24154,7 +24154,7 @@
     "tags": [
      "Settings"
     ],
-    "summary": "Change the mailbox password or server; a server change sets every address back to Trial",
+    "summary": "Change the mailbox password or server, or sign in again ({ oauthFlow }); a server change sets every address back to Trial",
     "x-internal": true,
     "responses": {
      "200": {
@@ -24201,6 +24201,86 @@
       }
      }
     ]
+   }
+  },
+  "/api/email/oauth/callback": {
+   "get": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "The provider's redirect on loopback: finishes the sign-in on the server and shows a page (the code never reaches the browser's page)",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "HTML: signed in, cancelled or failed"
+     },
+     "400": {
+      "description": "HTML: no sign-in waits for this state"
+     }
+    }
+   }
+  },
+  "/api/email/oauth/paste": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Finish a code flow with the address of the tab the provider sent back (paste-back)",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "The flow's status"
+     },
+     "400": {
+      "description": "The text holds no code and state"
+     },
+     "404": {
+      "description": "The flow expired"
+     },
+     "409": {
+      "description": "The state is another sign-in's"
+     }
+    }
+   }
+  },
+  "/api/email/oauth/poll": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "A sign-in's status; a device code flow asks Microsoft at most once per interval",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "The flow's status"
+     },
+     "404": {
+      "description": "The flow expired"
+     }
+    }
+   }
+  },
+  "/api/email/oauth/start": {
+   "post": {
+    "tags": [
+     "Settings"
+    ],
+    "summary": "Start Sign in with Google or Microsoft (code flow with PKCE, or Microsoft device code); answers the flow handle, never a secret",
+    "x-internal": true,
+    "responses": {
+     "200": {
+      "description": "flow, status, authUrl (code) or userCode and verificationUri (device)"
+     },
+     "400": {
+      "description": "A field is not valid (field named)"
+     },
+     "409": {
+      "description": "The installed email service cannot sign in yet"
+     },
+     "502": {
+      "description": "The provider refused the device code (details.fallback: code)"
+     }
+    }
    }
   },
   "/api/email/restart": {

@@ -9,8 +9,9 @@ import { Fragment, useState } from 'react'
 import { useT } from '@/lib/i18n'
 import { serverText } from '@/lib/server-text'
 import type { EmailStateView } from '@/services/email-gateway-service'
-import type { EmailAddressSettings, EmailChange, ReceiveMode } from '@/types/email'
+import type { EmailAddressSettings, EmailChange, ReceiveMode, SendMode } from '@/types/email'
 import { AgentSelect, call, errorText, jsonInit, card, btnPlain, btnPrimary, btnDanger, input, type AgentOption, type ApiAnswer } from './EmailSection'
+import OAuthView from './EmailOAuth'
 
 export type MailboxData = EmailStateView['mailboxes'][number]
 type Run = (key: string, job: () => Promise<ApiAnswer | null>) => Promise<ApiAnswer | null>
@@ -30,12 +31,15 @@ export function limitParts(l: MailboxData['limits']): { key: 'sends' | 'recipien
 
 export type SendTest = { state: 'testing' } | { state: 'done'; passed: boolean; from: string | null; sentCopy: string | null } | { state: 'error'; message: string }
 
-/** Why the Send switch cannot be turned on now, or null */
-export function sendBlocked(a: EmailAddressSettings, mb: MailboxData): 'receive' | 'starttls' | null {
+/** Why the Send switch cannot be turned on now, or null. With gateway G5 (sendMode) Send no longer needs Receive Live. */
+export function sendBlocked(a: EmailAddressSettings, mb: MailboxData, sendMode = false): 'receive' | 'starttls' | null {
   if (mb.sendNeedsStartTls) return 'starttls'
-  if (a.receive !== 'live') return 'receive'
+  if (a.receive !== 'live' && !sendMode) return 'receive'
   return null
 }
+
+/** The Send switch's position: G5's mode, else phase 1's On/Off */
+export const sendModeOf = (a: EmailAddressSettings): SendMode => a.sendMode ?? (a.send ? 'live' : 'off')
 
 // ---------- the view ----------
 
@@ -45,13 +49,15 @@ interface Props {
   agents: AgentOption[]
   busy: string | null
   run: Run
+  /** The host-wide rules (who may receive mail) show once, under the first mailbox */
+  hostWide?: boolean
   /** Tests start with a panel open */
-  initial?: { open?: string | null; tests?: Record<string, SendTest>; confirm?: Confirm | null; changes?: EmailChange[] | null }
+  initial?: { open?: string | null; tests?: Record<string, SendTest>; confirm?: Confirm | null; changes?: EmailChange[] | null; signIn?: boolean }
 }
 
 interface Confirm { at: string; text: string; yes: string; danger?: boolean; go: () => void }
 
-export default function MailboxView({ view, mailbox: mb, agents, busy, run, initial }: Props) {
+export default function MailboxView({ view, mailbox: mb, agents, busy, run, hostWide = true, initial }: Props) {
   const t = useT()
   const base = `/api/email/mailboxes/${encodeURIComponent(mb.name)}`
   const [open, setOpen] = useState<string | null>(initial?.open ?? null)
@@ -63,7 +69,12 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, init
   const [newAgent, setNewAgent] = useState('')
   const [checkResult, setCheckResult] = useState<string | null>(null)
   const [changes, setChanges] = useState<EmailChange[] | null>(initial?.changes ?? null)
+  const [signIn, setSignIn] = useState(initial?.signIn ?? false)
   const loaded = agents.length > 0
+  const oauth = mb.auth?.kind === 'oauth'
+  const sendModes = view.gateway.features?.sendMode === true
+  // Ids are per mailbox: the page shows several
+  const uid = (k: string) => `email-${mb.name}-${k}`
 
   const putAddress = (address: string, body: Record<string, unknown>) =>
     run(`addr:${address}`, async () => {
@@ -75,9 +86,9 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, init
   const ask = (c: Confirm) => setConfirm(c)
   // A plain function, not a component: a component made in render would remount, and lose focus, at every poll
   const confirmBar = (at: string) => confirm?.at !== at ? null : (
-    <div role="alertdialog" aria-labelledby={`confirm-${at}`} className="mt-2 flex flex-wrap items-center gap-2 p-3 rounded-lg bg-gray-900/70 border border-gray-600"
+    <div role="alertdialog" aria-labelledby={uid(`confirm-${at}`)} className="mt-2 flex flex-wrap items-center gap-2 p-3 rounded-lg bg-gray-900/70 border border-gray-600"
       onKeyDown={e => { if (e.key === 'Escape') setConfirm(null) }}>
-      <span id={`confirm-${at}`} className="text-sm text-gray-200 flex-1 min-w-0">{confirm.text}</span>
+      <span id={uid(`confirm-${at}`)} className="text-sm text-gray-200 flex-1 min-w-0">{confirm.text}</span>
       <button type="button" onClick={() => { setConfirm(null); confirm.go() }} disabled={busy !== null} className={confirm.danger ? btnDanger : btnPrimary}>{confirm.yes}</button>
       <button type="button" autoFocus onClick={() => setConfirm(null)} className={btnPlain}>{t('Cancel')}</button>
     </div>
@@ -144,19 +155,24 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, init
   return (
     <div className="space-y-6">
       {/* The mailbox and its status in plain words (spec 2.7) */}
-      <section className={card} aria-labelledby="email-mailbox-title">
+      <section className={card} aria-labelledby={uid('title')}>
         <div className="flex flex-wrap items-center gap-3">
-          <h2 id="email-mailbox-title" className="text-lg font-semibold text-gray-100 break-all">{mb.address}</h2>
+          <h2 id={uid('title')} className="text-lg font-semibold text-gray-100 break-all">{mb.address}</h2>
+          {oauth && <span className="text-xs text-gray-400">{mb.auth!.provider === 'google' ? t('Signed in with Google') : t('Signed in with Microsoft')}</span>}
           <span className="flex items-center gap-2 text-sm text-gray-300">
             <span className={`w-2.5 h-2.5 rounded-full ${dot}`} aria-hidden="true" />
             {serverText(st.text)}
           </span>
           <div className="ml-auto flex flex-wrap gap-2">
             <button type="button" onClick={checkNow} disabled={busy !== null} className={btnPlain}>{busy === 'check' ? t('Checking…') : t('Check now')}</button>
-            <button type="button" onClick={() => setPasswordOpen(v => !v)} aria-expanded={passwordOpen} className={btnPlain}>{t('Change password')}</button>
+            {oauth
+              ? <button type="button" onClick={() => setSignIn(v => !v)} aria-expanded={signIn} className={btnPlain}>{t('Sign in again')}</button>
+              : <button type="button" onClick={() => setPasswordOpen(v => !v)} aria-expanded={passwordOpen} className={btnPlain}>{t('Change password')}</button>}
             <button type="button" disabled={busy !== null} className={btnPlain} onClick={() => ask({
               at: 'disconnect', yes: t('Yes, disconnect'), danger: true,
-              text: t('Disconnect {address}? Your agents stop getting its mail, and its password is deleted from the vault. The mailbox itself is not changed.', { address: mb.address }),
+              text: oauth
+                ? t('Disconnect {address}? Your agents stop getting its mail, and its sign-in is deleted from the vault. The mailbox itself is not changed.', { address: mb.address })
+                : t('Disconnect {address}? Your agents stop getting its mail, and its password is deleted from the vault. The mailbox itself is not changed.', { address: mb.address }),
               go: () => run('disconnect', () => call(base, { method: 'DELETE' })),
             })}>{t('Disconnect')}</button>
           </div>
@@ -164,7 +180,8 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, init
         {confirmBar('disconnect')}
         {st.action && (
           <div className="mt-2 flex flex-wrap gap-2">
-            {st.action === 'change-password' && <button type="button" onClick={() => setPasswordOpen(true)} className={btnPrimary}>{t('Change password')}</button>}
+            {st.action === 'change-password' && !oauth && <button type="button" onClick={() => setPasswordOpen(true)} className={btnPrimary}>{t('Change password')}</button>}
+            {(st.action === 'sign-in-again' || (st.action === 'change-password' && oauth)) && <button type="button" onClick={() => setSignIn(true)} className={btnPrimary}>{t('Sign in again')}</button>}
             {st.action === 'restart' && <button type="button" disabled={busy !== null} onClick={() => run('restart', () => call('/api/email/restart', jsonInit('POST', {})))} className={btnPrimary}>{t('Restart')}</button>}
             {st.action === 'start-from-now' && (
               <button type="button" disabled={busy !== null} className={btnPrimary} onClick={() => ask({
@@ -195,11 +212,22 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, init
         </p>
         {checkResult && <p role="status" className="mt-2 text-sm text-gray-300">{checkResult}</p>}
         {passwordOpen && <PasswordForm mailbox={mb} busy={busy} run={run} base={base} onDone={msg => { setPasswordOpen(false); if (msg) setCheckResult(msg) }} />}
+        {signIn && oauth && (
+          <div className="mt-4">
+            <OAuthView provider={mb.auth!.provider} microsoftShared={view.gateway.microsoftShared === true} redirect={view.gateway.oauthRedirect} needsOrg={false}
+              mailbox={{ name: mb.name, address: mb.address, sameApp: true }} busy={busy === 'password'}
+              onSignedIn={async flow => {
+                const a = await run('password', () => call(`${base}/password`, jsonInit('PUT', { oauthFlow: flow })))
+                if (a?.ok) { setSignIn(false); setCheckResult(t('Signed in again.')) }
+              }}
+              onCancel={() => setSignIn(false)} />
+          </div>
+        )}
       </section>
 
       {/* The addresses (spec 1.3) */}
-      <section className={card} aria-labelledby="email-addresses-title">
-        <h2 id="email-addresses-title" className="sr-only">{t('Addresses')}</h2>
+      <section className={card} aria-labelledby={uid('addresses')}>
+        <h2 id={uid('addresses')} className="sr-only">{t('Addresses of {address}', { address: mb.address })}</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -213,7 +241,8 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, init
             </thead>
             <tbody>
               {mb.addresses.map(a => {
-                const blocked = sendBlocked(a, mb)
+                const blocked = sendBlocked(a, mb, sendModes)
+                const mode = sendModeOf(a)
                 const test = tests[a.address]
                 const missing = loaded && !agents.some(o => o.name === a.agent)
                 const lt = liveText(a.receive, a.live)
@@ -239,6 +268,22 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, init
                         {!mb.defaultAgent && a.receive !== 'live' && <p className="text-xs text-gray-500 mt-0.5">{t('Pick the agent for all other mail first')}</p>}
                       </td>
                       <td className="py-2 pr-3">
+                        {sendModes ? (
+                          <div role="radiogroup" aria-label={t('Send as {address}', { address: a.address })} className="inline-flex rounded-lg overflow-hidden border border-gray-600">
+                            {(['off', 'shadow', 'live'] as const).map(m => (
+                              <button key={m} type="button" role="radio" aria-checked={mode === m} disabled={busy !== null || test?.state === 'testing' || (m === 'live' && mode !== 'live' && blocked !== null)}
+                                onClick={() => mode !== m && (m === 'live' ? ask({
+                                  at: `row:${a.address}`, yes: t('Send the test'),
+                                  text: t('Send a test mail from {address} to this mailbox? If it arrives from {address}, {agent} can send mail as it.', { address: a.address, agent: a.agent }),
+                                  go: () => sendTest(a.address),
+                                }) : putAddress(a.address, { sendMode: m }))}
+                                title={m === 'shadow' ? t('Trial: what the agent sends is recorded, and nothing goes out') : undefined}
+                                className={`px-2.5 py-1 text-xs disabled:opacity-50 ${mode === m ? (m === 'live' ? 'bg-green-600 text-white' : m === 'shadow' ? 'bg-blue-600 text-white' : 'bg-gray-600 text-white') : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}>
+                                {test?.state === 'testing' && m === 'live' ? t('Testing…') : m === 'off' ? t('Off') : m === 'shadow' ? t('Trial') : t('Live')}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
                         <button type="button" role="switch" aria-checked={a.send} aria-label={t('Send as {address}', { address: a.address })}
                           disabled={busy !== null || (!a.send && blocked !== null) || test?.state === 'testing'}
                           onClick={() => (a.send ? putAddress(a.address, { send: false }) : ask({
@@ -249,6 +294,8 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, init
                           className={`px-2.5 py-1 text-xs rounded-lg disabled:opacity-50 ${a.send ? 'bg-green-600 text-white' : 'bg-gray-800 border border-gray-600 text-gray-300 hover:bg-gray-700'}`}>
                           {test?.state === 'testing' ? t('Testing…') : a.send ? t('On') : t('Off')}
                         </button>
+                        )}
+                        {sendModes && mode === 'shadow' && <p className="text-xs text-gray-400 mt-0.5 max-w-[12rem]">{t('Trial: recorded, nothing goes out')}</p>}
                         {!a.send && blocked && (
                           <p className="text-xs text-gray-500 mt-0.5 max-w-[12rem]">
                             {blocked === 'starttls' ? t('Your provider sends only on port 587; the email service cannot use it yet') : t('Turn Receive Live first')}
@@ -315,8 +362,8 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, init
         <p className="mt-1 text-xs text-gray-500">{t('Mail that reaches an address only by Bcc names no address, so it always goes to All other mail.')}</p>
       </section>
 
-      {/* Who may receive mail (spec 1.6) and the plain rules of the page */}
-      <section className={`${card} space-y-1 text-sm`} aria-label={t('Who may receive mail from your agents')}>
+      {/* Who may receive mail (spec 1.6) and the plain rules of the page: host-wide, shown once */}
+      {hostWide && <section className={`${card} space-y-1 text-sm`} aria-label={t('Who may receive mail from your agents')}>
         <div className="flex flex-wrap items-center gap-2 text-gray-200">
           {recipients === null
             ? <span>{t('Your agents may write to anyone.')}</span>
@@ -338,7 +385,7 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, init
           <li>{t('Addresses that only receive (forms, alerts, intake): an inbound webhook on a subdomain (coming later).')}</li>
           <li>{t('Cold outreach: not from this mailbox. Use its own subdomain and its own mailbox.')}</li>
         </ul>
-      </section>
+      </section>}
 
       <details className={card}>
         <summary className="cursor-pointer text-sm font-medium text-gray-200">{t('Rules for the whole mailbox')}</summary>
@@ -534,22 +581,22 @@ function PasswordForm({ mailbox: mb, busy, run, base, onDone }: { mailbox: Mailb
         if (a?.ok) onDone(a.body.backToTrial ? t('Password saved. The server changed, so every address is back in Trial.') : t('Password saved.'))
       }}>
       <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="email-new-password" className="text-sm text-gray-300 w-40">{t('New password')}</label>
-        <input id="email-new-password" type="password" required autoComplete="new-password" className={`${input} w-64`} value={password} onChange={e => setPassword(e.target.value)} />
+        <label htmlFor={`email-${mb.name}-new-password`} className="text-sm text-gray-300 w-40">{t('New password')}</label>
+        <input id={`email-${mb.name}-new-password`} type="password" required autoComplete="new-password" className={`${input} w-64`} value={password} onChange={e => setPassword(e.target.value)} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="email-pw-imap" className="text-sm text-gray-300 w-40">{t('Incoming (IMAP)')}</label>
-        <input id="email-pw-imap" autoComplete="off" spellCheck={false} className={input} value={imapHost} onChange={e => setImapHost(e.target.value)} />
+        <label htmlFor={`email-${mb.name}-pw-imap`} className="text-sm text-gray-300 w-40">{t('Incoming (IMAP)')}</label>
+        <input id={`email-${mb.name}-pw-imap`} autoComplete="off" spellCheck={false} className={input} value={imapHost} onChange={e => setImapHost(e.target.value)} />
         <input aria-label={t('Incoming port')} type="number" min={1} max={65535} className={`${input} w-24`} value={imapPort} onChange={e => setImapPort(e.target.value)} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="email-pw-smtp" className="text-sm text-gray-300 w-40">{t('Outgoing (SMTP)')}</label>
-        <input id="email-pw-smtp" autoComplete="off" spellCheck={false} className={input} value={smtpHost} onChange={e => setSmtpHost(e.target.value)} />
+        <label htmlFor={`email-${mb.name}-pw-smtp`} className="text-sm text-gray-300 w-40">{t('Outgoing (SMTP)')}</label>
+        <input id={`email-${mb.name}-pw-smtp`} autoComplete="off" spellCheck={false} className={input} value={smtpHost} onChange={e => setSmtpHost(e.target.value)} />
         <input aria-label={t('Outgoing port')} type="number" min={1} max={65535} className={`${input} w-24`} value={smtpPort} onChange={e => setSmtpPort(e.target.value)} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="email-pw-user" className="text-sm text-gray-300 w-40">{t('User name')}</label>
-        <input id="email-pw-user" autoComplete="off" spellCheck={false} className={`${input} w-64`} value={username} onChange={e => setUsername(e.target.value)} />
+        <label htmlFor={`email-${mb.name}-pw-user`} className="text-sm text-gray-300 w-40">{t('User name')}</label>
+        <input id={`email-${mb.name}-pw-user`} autoComplete="off" spellCheck={false} className={`${input} w-64`} value={username} onChange={e => setUsername(e.target.value)} />
       </div>
       <p className={`text-xs ${imapChanged || smtpChanged ? 'text-amber-300' : 'text-gray-500'}`}>
         {imapChanged ? t('The incoming server or user name changed: every address goes back to Trial, and Send turns off.')

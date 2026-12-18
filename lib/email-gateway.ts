@@ -25,6 +25,36 @@ export interface GatewayRelease { version: string; url: string; sha256: string; 
 export const PINNED_RELEASE: GatewayRelease = release as GatewayRelease
 export const releasePinned = (r: GatewayRelease = PINNED_RELEASE) => !!(r.version && r.url && /^[0-9a-f]{64}$/.test(r.sha256))
 export const hasFeature = (f: string, r: GatewayRelease = PINNED_RELEASE) => r.features.includes(f)
+/** Phase 2 features (gateway G1, G9, G5): trusted only when the installed version is the pinned one (or none is installed yet) */
+const PHASE2_FEATURES = ['oauth', 'starttls', 'send-mode']
+/** Does the gateway that runs (or will be installed) answer this feature? An older one still installed does not. */
+export const gatewayHas = (f: string, installed: string | null | undefined, r: GatewayRelease = PINNED_RELEASE) =>
+  hasFeature(f, r) && (!PHASE2_FEATURES.includes(f) || !installed || installed === r.version)
+
+/**
+ * Rotated refresh tokens from the gateway (G1): JSON lines {"credential","refresh_token"} on fd 4 (TOKEN_UPDATES_FD=4).
+ * Each goes to `store`; a line is never logged, and a line that is not one of these is dropped.
+ */
+export function readTokenUpdates(stream: NodeJS.ReadableStream | null | undefined, store: (credential: string, refreshToken: string) => void): void {
+  if (!stream) return
+  let buf = ''
+  stream.on('error', () => undefined)
+  stream.on('data', (d: Buffer | string) => {
+    buf += d.toString()
+    let nl: number
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim()
+      buf = buf.slice(nl + 1)
+      if (!line) continue
+      try {
+        const u = JSON.parse(line)
+        if (typeof u?.credential === 'string' && typeof u?.refresh_token === 'string' && u.refresh_token) store(u.credential, u.refresh_token)
+      } catch { /* not a token line */ }
+    }
+    // An unfinished line longer than any token: drop it, never keep growing
+    if (buf.length > 64 * 1024) buf = ''
+  })
+}
 
 /** spawn() typed once: its overloads on the stdio tuple can make the child `never` in some editors */
 export type SpawnFn = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess
@@ -108,14 +138,22 @@ export interface OneShotResult { ok: boolean; data: any; exitCode: number | null
  * Run the gateway once with argv and read one JSON object from its last stdout line (gateway 0.2.18 mailbox tools:
  * the password on stdin, never a flag; exit 0 ok, 1 failed with ok:false, 2 usage). `--validate-routing` (G3) reads YAML on stdin.
  */
-export function runOneShot(cmd: GatewayCommand, args: string[], io: { stdin?: string; credentials?: string; env?: Record<string, string>; timeoutMs?: number; spawnImpl?: SpawnFn } = {}): Promise<OneShotResult> {
+export function runOneShot(cmd: GatewayCommand, args: string[], io: {
+  stdin?: string; credentials?: string; env?: Record<string, string>; timeoutMs?: number; spawnImpl?: SpawnFn
+  /** An OAuth mailbox: a refresh token the provider rotated during the run comes back on fd 4 */
+  onTokenUpdate?: (credential: string, refreshToken: string) => void
+} = {}): Promise<OneShotResult> {
   const spawnImpl: SpawnFn = io.spawnImpl ?? (nodeSpawn as SpawnFn)
   return new Promise(resolve => {
     const child: ChildProcess = spawnImpl(process.execPath, ['--max-old-space-size=192', ...cmd.args, ...args], {
-      env: { ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...(process.env.HOME ? { HOME: process.env.HOME } : {}), ...io.env, ...(io.credentials !== undefined ? { CREDENTIALS_FD: '3' } : {}) } as NodeJS.ProcessEnv,
-      stdio: ['pipe', 'pipe', 'ignore', io.credentials !== undefined ? 'pipe' : 'ignore'],
+      env: {
+        ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...(process.env.HOME ? { HOME: process.env.HOME } : {}), ...io.env,
+        ...(io.credentials !== undefined ? { CREDENTIALS_FD: '3' } : {}), ...(io.onTokenUpdate ? { TOKEN_UPDATES_FD: '4' } : {}),
+      } as NodeJS.ProcessEnv,
+      stdio: ['pipe', 'pipe', 'ignore', io.credentials !== undefined ? 'pipe' : 'ignore', ...(io.onTokenUpdate ? ['pipe' as const] : [])],
       cwd: cmd.cwd,
     })
+    if (io.onTokenUpdate) readTokenUpdates(child.stdio[4] as NodeJS.ReadableStream | null, io.onTokenUpdate)
     let out = ''
     child.stdout?.on('data', (d: Buffer) => { if (out.length < 1024 * 1024) out += d.toString('utf8') })
     const timer = setTimeout(() => child.kill('SIGKILL'), io.timeoutMs ?? 60_000)
@@ -167,6 +205,8 @@ export interface StartPlan {
   env: Record<string, string>
   /** Written to fd 3 once, then the pipe is closed */
   credentials: string
+  /** Gateway G1: rotated refresh tokens are read from fd 4 (the env has TOKEN_UPDATES_FD=4) and stored by this */
+  onTokenUpdate?: (credential: string, refreshToken: string) => void
 }
 
 export interface SupervisorDeps {
@@ -278,10 +318,11 @@ export class GatewaySupervisor {
     this.plan = plan
     const child: ChildProcess = this.spawnImpl(process.execPath, ['--max-old-space-size=192', ...plan.command.args], {
       env: plan.env as NodeJS.ProcessEnv,
-      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe', ...(plan.onTokenUpdate ? ['pipe' as const] : [])],
       cwd: plan.command.cwd,
     })
     this.child = child
+    if (plan.onTokenUpdate) readTokenUpdates(child.stdio?.[4] as NodeJS.ReadableStream | null, plan.onTokenUpdate)
     this.startedAt = this.now()
     child.stdout?.on('data', (d: Buffer) => this.log(d.toString('utf8')))
     child.stderr?.on('data', (d: Buffer) => this.log(d.toString('utf8')))

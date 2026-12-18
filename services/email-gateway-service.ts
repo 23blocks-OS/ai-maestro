@@ -38,7 +38,7 @@ import {
 } from '@/lib/email-settings'
 import { buildChildEnv, checkRoutingLocally, credentialsYaml, routingYaml, RoutingError, scheduleName as scheduleGroup } from '@/lib/email-routing'
 import {
-  PINNED_RELEASE, bundlePath, downloadBundle, freePort, gatewayFetch, gatewaySupervisor, hasFeature, installBundle, isInstalled,
+  PINNED_RELEASE, downloadBundle, gatewayCommand, oneShotBusy, type GatewayCommand, freePort, gatewayFetch, gatewaySupervisor, hasFeature, installBundle, isInstalled,
   nodeSupportsGateway, oneAtATime, releasePinned, runOneShot, setGatewayPrepare, type OneShotResult, type StartPlan,
 } from '@/lib/email-gateway'
 import { deleteSecret, explainBackendFailure, getSecret, setSavedBackend, setSecret } from '@/lib/secret-vault.mjs'
@@ -53,7 +53,7 @@ import { invalidField, missingField, notFound, serviceError, type ServiceResult 
 // ---------- seams for the tests ----------
 
 export const emailDeps = {
-  runOneShot: runOneShot as (bundle: string, args: string[], io?: Parameters<typeof runOneShot>[2]) => Promise<OneShotResult>,
+  runOneShot: runOneShot as (cmd: GatewayCommand, args: string[], io?: Parameters<typeof runOneShot>[2]) => Promise<OneShotResult>,
   fetch: ((...a: Parameters<typeof fetch>) => fetch(...a)) as typeof fetch,
   supervisor: () => gatewaySupervisor(),
   sleep: (ms: number) => new Promise<void>(r => setTimeout(r, ms)),
@@ -131,7 +131,7 @@ export async function suggestEmailServers(address: unknown, resolveMx: (d: strin
 /** The gateway's own validator when the pinned release has it, else the local subset. Throws RoutingError. */
 async function validateRouting(yamlText: string, s: EmailSettings): Promise<void> {
   if (hasFeature('validate-routing') && isInstalled(s.gateway.version)) {
-    const r = await emailDeps.runOneShot(bundlePath(s.gateway.version!), ['--validate-routing'], { stdin: yamlText, timeoutMs: 20_000 })
+    const r = await emailDeps.runOneShot(gatewayCommand(s.gateway.version!)!, ['--validate-routing'], { stdin: yamlText, timeoutMs: 20_000 })
     if (r.data?.ok === true) return
     throw new RoutingError(String(r.data?.path || 'routing file'), String(r.data?.error || 'the email service refused the settings'))
   }
@@ -182,7 +182,7 @@ export async function prepareGatewayStart(opts: { firstRun?: boolean } = {}): Pr
   const dir = gatewayDir()
   for (const d of ['state', 'attachments']) fs.mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 })
   return {
-    bundle: bundlePath(s.gateway.version!),
+    command: gatewayCommand(s.gateway.version!)!,
     version: s.gateway.version!,
     port,
     env: buildChildEnv({
@@ -248,6 +248,7 @@ async function ensureIdentity(s: EmailSettings): Promise<ServiceResult<never> | 
 export interface MailboxCheck {
   inboxCount: number | null
   spamFolder: string | null
+  sentFolder: string | null
   uidNext: number | null
   authservIds: string[]
   ownDomainAuthenticated: boolean
@@ -262,32 +263,37 @@ const CHECK_ERRORS: Record<string, string> = {
   'network-error': 'Could not reach the mail server. Check the server name and port.',
   'tls-error': "The server's certificate is not valid.",
   'too-many-connections': 'Too many programs are connected to this mailbox.',
+  'folder-missing': 'That folder is not in the mailbox.',
+  'timeout': 'The mail server did not answer in time. Try again in a minute.',
+  'error': 'The check failed. Try again in a minute.',
 }
 
 async function runCheck(s: EmailSettings, mb: { name: string; address: string; username: string; imap: { host: string; port: number }; folder?: string }, password: string, headers = 200): Promise<ServiceResult<MailboxCheck>> {
   if (!isInstalled(s.gateway.version)) return fail('not_initialized', 'The email service is not installed', 409)
   if (!hasFeature('check-mailbox')) return fail('not_initialized', 'The installed email service cannot check a mailbox yet', 409)
-  const r = await oneAtATime(mb.name, () => emailDeps.runOneShot(bundlePath(s.gateway.version!), [
-    // --flag=value: a value can never be read as another flag
-    '--check-mailbox', `--host=${mb.imap.host}`, `--port=${mb.imap.port}`, `--credential=${mb.name}`,
-    `--domain=${mb.address.split('@')[1]}`, `--headers=${headers}`, `--folder=${mb.folder ?? 'INBOX'}`,
-  ], { credentials: credentialsYaml([{ name: mb.name, username: mb.username, password }], 'none'), timeoutMs: 90_000 }))
+  // Gateway 0.2.18 mailbox tools: argv flags with separate values (a value starting with -- is refused), password on stdin
+  const r = await oneAtATime(mb.name, () => emailDeps.runOneShot(gatewayCommand(s.gateway.version!)!, [
+    '--check-mailbox', '--host', mb.imap.host, '--port', String(mb.imap.port), '--user', mb.username,
+    '--domain', mb.address.split('@')[1], '--headers', String(headers), '--folder', mb.folder ?? 'INBOX',
+  ], { stdin: password, timeoutMs: 150_000 }))
   const d = r.data
-  if (!r.ok || d?.ok !== true) {
-    const code = String(d?.code || 'network-error')
-    return fail('external_provider', CHECK_ERRORS[code] ?? CHECK_ERRORS['network-error'], 502, undefined, { code })
+  if (r.exitCode === 2 || !r.data) return fail('internal_error', 'The email service did not understand the check', 500)
+  if (d.ok !== true) {
+    const code = String(d.error || 'error')
+    return fail('external_provider', CHECK_ERRORS[code] ?? CHECK_ERRORS.error, 502, undefined, { code })
   }
   const ownDomain = `@${mb.address.split('@')[1].toLowerCase()}`
   return ok({
-    inboxCount: Number.isInteger(d.inboxCount) ? d.inboxCount : null,
-    spamFolder: typeof d.spamFolder === 'string' ? d.spamFolder : null,
-    uidNext: Number.isInteger(d.uidNext) ? d.uidNext : null,
-    authservIds: Array.isArray(d.authservIds) ? d.authservIds.filter((x: unknown) => typeof x === 'string').map((x: string) => x.toLowerCase()) : [],
-    ownDomainAuthenticated: d.ownDomainAuthenticated === true,
+    inboxCount: Number.isInteger(d.folder?.messages) ? d.folder.messages : null,
+    spamFolder: typeof d.spam?.path === 'string' ? d.spam.path : null,
+    sentFolder: typeof d.sent?.path === 'string' ? d.sent.path : null,
+    uidNext: Number.isInteger(d.folder?.uidNext) ? d.folder.uidNext : null,
+    authservIds: (Array.isArray(d.authservIds) ? d.authservIds : []).filter((x: any) => typeof x?.id === 'string').map((x: any) => x.id.toLowerCase()),
+    ownDomainAuthenticated: d.ownDomainMail?.authenticated === true,
     // Only the mailbox's own domain, only addresses and counts (spec 4.3)
     addresses: (Array.isArray(d.addresses) ? d.addresses : [])
-      .filter((a: any) => isAddress(a?.address) && a.address.toLowerCase().endsWith(ownDomain) && Number.isInteger(a.count))
-      .map((a: any) => ({ address: a.address.toLowerCase(), count: a.count })),
+      .filter((a: any) => isAddress(a?.address) && a.address.toLowerCase().endsWith(ownDomain) && Number.isInteger(a.mails))
+      .map((a: any) => ({ address: a.address.toLowerCase(), count: a.mails })),
   })
 }
 
@@ -295,7 +301,7 @@ async function runCheck(s: EmailSettings, mb: { name: string; address: string; u
 async function uidNext(s: EmailSettings, mb: MailboxSettings): Promise<number | null> {
   const password = await getSecret(s.vaultNames[mb.name])
   if (!password) return null
-  const r = await runCheck(s, mb, password, 0)
+  const r = await runCheck(s, mb, password, 1)
   return r.status === 200 ? (r.data as MailboxCheck).uidNext : null
 }
 
@@ -668,7 +674,10 @@ async function removeEmailAddressUnlocked(name: string, address: string, by: str
  * The From test (spec 1.3, gateway G6 c): one mail from the alias to the mailbox; Send turns on only when the mail
  * arrived from the alias itself. "Copy in Sent" is reported, not required.
  */
-async function testEmailSendUnlocked(name: string, address: string, by: string): Promise<ServiceResult<{ passed: boolean; from: string | null; sentCopy: boolean; send: boolean }>> {
+const SENT_COPY = ['provider', 'appended', 'no-sent-folder', 'failed'] as const
+type SentCopy = typeof SENT_COPY[number]
+
+async function testEmailSendUnlocked(name: string, address: string, by: string): Promise<ServiceResult<{ passed: boolean; from: string | null; sentCopy: SentCopy | null; send: boolean }>> {
   const s = loadEmailSettings()
   const mb = findMailbox(s, name)
   if (!mb) return notFound('Mailbox', name)
@@ -679,23 +688,28 @@ async function testEmailSendUnlocked(name: string, address: string, by: string):
   if (!isInstalled(s.gateway.version) || !hasFeature('test-send')) return fail('not_initialized', 'The installed email service cannot run the send test yet', 409)
   const password = await getSecret(s.vaultNames[mb.name]).catch(() => null)
   if (!password) return fail('precondition_failed', 'No password is stored for this mailbox. Enter it again.', 409, 'password')
-  const r = await oneAtATime(mb.name, () => emailDeps.runOneShot(bundlePath(s.gateway.version!), [
-    `--test-send=${a.address}`, `--host=${mb.imap.host}`, `--port=${mb.imap.port}`, `--smtp-host=${mb.smtp.host}`, `--smtp-port=${mb.smtp.port}`,
-    `--credential=${mb.name}`, ...(a.fromName ? [`--from-name=${a.fromName}`] : []),
-  ], { credentials: credentialsYaml([{ name: mb.name, username: mb.username, password }], 'none'), timeoutMs: 120_000 }))
-  if (!r.ok || r.data?.ok !== true) {
-    const code = String(r.data?.code || 'network-error')
-    return fail('external_provider', CHECK_ERRORS[code] ?? 'The test mail could not be sent.', 502, undefined, { code })
+  const r = await oneAtATime(mb.name, () => emailDeps.runOneShot(gatewayCommand(s.gateway.version!)!, [
+    '--test-send', a.address, '--host', mb.imap.host, '--port', String(mb.imap.port), '--smtp-host', mb.smtp.host,
+    '--smtp-port', String(mb.smtp.port), '--user', mb.username, '--folder', mb.folder, '--wait-seconds', '60',
+    ...(a.fromName ? ['--from-name', a.fromName] : []), ...(a.signature ? ['--signature', a.signature] : []),
+  ], { stdin: password, timeoutMs: 200_000 }))
+  if (r.exitCode === 2 || !r.data) return fail('internal_error', 'The email service did not understand the send test', 500)
+  if (r.data.ok !== true) {
+    const code = String(r.data.error || 'error')
+    const stage = r.data.stage === 'smtp' || r.data.stage === 'imap' ? r.data.stage : undefined
+    return fail('external_provider', CHECK_ERRORS[code] ?? 'The test mail could not be sent.', 502, undefined, { code, stage })
   }
-  const from = typeof r.data.from === 'string' ? r.data.from.trim().toLowerCase() : null
-  const passed = from === a.address
-  const sentCopy = r.data.sentCopy === true
+  const arrived = r.data.arrived ?? {}
+  const from = typeof arrived.from === 'string' ? arrived.from.trim().toLowerCase() : null
+  // Send opens only when the mail arrived and its From is the alias (the provider did not rewrite it)
+  const passed = arrived.found === true && arrived.fromIsAlias === true
+  const sentCopy: SentCopy | null = SENT_COPY.includes(r.data.sentCopy) ? r.data.sentCopy : null
   if (passed && !a.send) {
     a.send = true
     const refused = await apply(s, { restart: true })
     if (refused) return refused
   }
-  appendEmailChange(by, `${a.address}: send test ${passed ? 'passed, Send on' : `failed (arrived from ${from ?? 'unknown'})`}`, undefined, { from, sentCopy })
+  appendEmailChange(by, `${a.address}: send test ${passed ? 'passed, Send on' : `failed (${arrived.found ? `arrived from ${from ?? 'unknown'}` : 'did not arrive'})`}`, undefined, { from, sentCopy })
   return ok({ passed, from, sentCopy, send: a.send })
 }
 
@@ -935,17 +949,23 @@ interface MailboxStats {
   liveAccepted: { alias: string; fromUid: number }[]
   liveRefused: { alias: string; fromUid: number }[]
   today: { sends: number; recipients: number; bytesRead: number } | null
+  maxSendsPerDay: number | null
 }
+/** One mailbox from the gateway's /api/stats (0.2.18: `mailboxes.<name>`, the cut-over in liveAliases[].state) */
 export function readMailboxStats(stats: any, name: string): MailboxStats | null {
-  const m = stats?.mail?.mailboxes?.[name]
+  const m = stats?.mailboxes?.[name]
   if (!m || typeof m !== 'object') return null
-  const entries = (v: unknown) => (Array.isArray(v) ? v : []).filter((e: any) => typeof e?.alias === 'string' && Number.isInteger(e?.fromUid)).map((e: any) => ({ alias: e.alias.toLowerCase(), fromUid: e.fromUid }))
+  const live = (state: string) => (Array.isArray(m.liveAliases) ? m.liveAliases : [])
+    .filter((e: any) => e?.state === state && typeof e?.alias === 'string' && Number.isInteger(e?.fromUid))
+    .map((e: any) => ({ alias: e.alias.toLowerCase(), fromUid: e.fromUid }))
+  const d = m.last24h
   return {
     trial: Object.fromEntries(Object.entries(m.trial ?? {}).filter(([, n]) => Number.isInteger(n)) as [string, number][]),
     quarantined: Number.isInteger(m.quarantined) ? m.quarantined : 0,
-    liveAccepted: entries(m.liveAccepted),
-    liveRefused: entries(m.liveRefused),
-    today: m.today && typeof m.today === 'object' ? { sends: Number(m.today.sends) || 0, recipients: Number(m.today.recipients) || 0, bytesRead: Number(m.today.bytesRead) || 0 } : null,
+    liveAccepted: live('accepted'),
+    liveRefused: live('refused'),
+    today: d && typeof d === 'object' ? { sends: Number(d.mailsSent) || 0, recipients: Number(d.recipientsSent) || 0, bytesRead: Number(d.imapBytesRead) || 0 } : null,
+    maxSendsPerDay: Number.isInteger(m.maxSendsPerDay) ? m.maxSendsPerDay : null,
   }
 }
 
@@ -1056,10 +1076,11 @@ export async function getEmailState(): Promise<ServiceResult<EmailStateView>> {
         trial: ms?.trial ?? {},
         quarantined: ms?.quarantined ?? 0,
         limits: {
-          sendsToday: ms?.today?.sends ?? null, sendCap: mb.maxSendsPerDay || limits?.sendsPerDay || null,
+          sendsToday: ms?.today?.sends ?? null, sendCap: ms?.maxSendsPerDay ?? (mb.maxSendsPerDay || limits?.sendsPerDay || null),
           recipientsToday: ms?.today?.recipients ?? null, recipientsCap: limits?.recipientsPerDay ?? null,
           mbReadToday: ms?.today ? Math.round(ms.today.bytesRead / 1024 / 1024) : null, mbReadCap: limits?.downloadMbPerDay ?? null,
-          connectionsUsed: port ? 1 : 0, connectionsCap: limits?.connections ?? null,
+          // The running gateway: one IMAP connection, plus one for the Sent copy after each send (one at a time); a check or send test holds one more
+          connectionsUsed: (port ? 2 : 0) + (oneShotBusy(mb.name) ? 1 : 0), connectionsCap: limits?.connections ?? null,
         },
         sendNeedsStartTls: mb.smtp.port !== 465 && !hasFeature('starttls'),
       }
@@ -1142,7 +1163,7 @@ export function updateEmailAddress(name: string, address: string, body: any, by:
 export function removeEmailAddress(name: string, address: string, by: string): Promise<ServiceResult<{ removed: string }>> {
   return withEmailLock(() => removeEmailAddressUnlocked(name, address, by))
 }
-export function testEmailSend(name: string, address: string, by: string): Promise<ServiceResult<{ passed: boolean; from: string | null; sentCopy: boolean; send: boolean }>> {
+export function testEmailSend(name: string, address: string, by: string): Promise<ServiceResult<{ passed: boolean; from: string | null; sentCopy: SentCopy | null; send: boolean }>> {
   return withEmailLock(() => testEmailSendUnlocked(name, address, by))
 }
 export function updateMailboxSettings(name: string, body: any, by: string): Promise<ServiceResult<{ updated: true }>> {

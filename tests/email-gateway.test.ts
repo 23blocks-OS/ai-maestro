@@ -73,8 +73,11 @@ function freshInstall() {
 
 const checkOk = (extra: Record<string, unknown> = {}) => ({
   ok: true, exitCode: 0,
-  data: { ok: true, inboxCount: 12408, spamFolder: '[Gmail]/Spam', uidNext: 500, authservIds: ['mx.google.com'], ownDomainAuthenticated: true,
-    addresses: [{ address: 'sales@acme.example', count: 31 }, { address: 'someone@outside.example', count: 9 }], ...extra },
+  // The gateway 0.2.18 --check-mailbox answer
+  data: { ok: true, folder: { path: 'INBOX', messages: 12408, uidValidity: 1, uidNext: 500 }, folders: ['INBOX', '[Gmail]/Spam', '[Gmail]/Sent Mail'],
+    spam: { path: '[Gmail]/Spam', uidValidity: 2, uidNext: 40 }, sent: { path: '[Gmail]/Sent Mail' }, headersRead: 200,
+    authservIds: [{ id: 'mx.google.com', mails: 190 }], ownDomain: 'acme.example', ownDomainMail: { mails: 60, authenticated: true, authservId: 'mx.google.com' },
+    addresses: [{ address: 'sales@acme.example', mails: 31 }, { address: 'someone@outside.example', mails: 9 }], ...extra },
 })
 
 const connectBody = { address: 'desk@acme.example', password: PASSWORD, imap: { host: 'imap.gmail.com', port: 993 }, smtp: { host: 'smtp.gmail.com', port: 465 }, defaultAgent: 'acme-desk' }
@@ -236,8 +239,7 @@ imap:
         - alias: quotes@acme.example
           from_uid: 400
           until_uid: 520
-      limits:
-        max_sends_per_day: 1800
+      max_sends_per_day: 1800
   outbound:
     send_as:
       sales@acme.example:
@@ -258,7 +260,7 @@ imap:
 
   it('writes the G13 and G14 keys only for a gateway that has them (0.2.17 refuses unknown keys)', () => {
     const doc = routing.buildRouting(sample(), 'acme', []) as any
-    expect(doc.imap.mailboxes['desk-acme-example'].limits).toBeUndefined()
+    expect(doc.imap.mailboxes['desk-acme-example'].max_sends_per_day).toBeUndefined()
     expect(doc.imap.outbound.send_as['sales@acme.example']).toEqual({ mailbox: 'desk-acme-example', agents: ['acme-sales'] })
   })
 
@@ -317,10 +319,12 @@ describe('connect, registration and secrets (spec 2.5, 4.1, 4.2)', () => {
     const s = settings.loadEmailSettings()
     expect(s.allowedRecipients).toEqual(['@acme.example'])
     expect(s.identity).toMatchObject({ name: 'email-gateway-office-mac', agentId: 'gw-1' })
-    // The password went to the one-shot check on fd 3, never in argv
+    // The password went to the one-shot check on stdin, never in argv; flags and values are separate arguments
     const [, args, io] = oneShot.mock.calls[0]
     expect(args.join(' ')).not.toContain(PASSWORD)
-    expect(io.credentials).toContain(PASSWORD)
+    expect(io.stdin).toBe(PASSWORD)
+    expect(io.credentials).toBeUndefined()
+    expect(args).toEqual(['--check-mailbox', '--host', 'imap.gmail.com', '--port', '993', '--user', 'desk@acme.example', '--domain', 'acme.example', '--headers', '200', '--folder', 'INBOX'])
   })
 
   it('a peer that does not answer is named, and Connect waits for the person', async () => {
@@ -339,7 +343,7 @@ describe('connect, registration and secrets (spec 2.5, 4.1, 4.2)', () => {
   })
 
   it('a refused password stores nothing', async () => {
-    oneShot.mockResolvedValueOnce({ ok: false, exitCode: 1, data: { ok: false, code: 'login-refused' } })
+    oneShot.mockResolvedValueOnce({ ok: false, exitCode: 1, data: { ok: false, error: 'login-refused' } })
     const r = await svc.connectMailbox({ ...connectBody }, 'x')
     expect(r.status).toBe(502)
     expect((r.data as any).message).toMatch(/refused the password/)
@@ -394,11 +398,15 @@ describe('connect, registration and secrets (spec 2.5, 4.1, 4.2)', () => {
     a.receive = 'live'; a.live = { fromUid: 1, state: 'accepted', tries: 1, requestedAt: 'x' }
     s.mailboxes[0].addresses = [a]
     settings.saveEmailSettings(s)
-    oneShot.mockResolvedValueOnce({ ok: true, exitCode: 0, data: { ok: true, from: 'desk@acme.example', sentCopy: true } })
+    oneShot.mockResolvedValueOnce({ ok: true, exitCode: 0, data: { ok: true, alias: 'sales@acme.example', messageId: '<m1>', arrived: { found: true, folder: 'INBOX', from: 'desk@acme.example', fromName: null, fromIsAlias: false }, sentCopy: 'provider' } })
     expect((await svc.testEmailSend('desk-acme-example', 'sales@acme.example', 'x')).data).toMatchObject({ passed: false, send: false })
     expect(settings.loadEmailSettings().mailboxes[0].addresses[0].send).toBe(false)
-    oneShot.mockResolvedValueOnce({ ok: true, exitCode: 0, data: { ok: true, from: 'Sales@acme.example', sentCopy: false } })
-    expect((await svc.testEmailSend('desk-acme-example', 'sales@acme.example', 'x')).data).toMatchObject({ passed: true, send: true, sentCopy: false })
+    oneShot.mockResolvedValueOnce({ ok: true, exitCode: 0, data: { ok: true, alias: 'sales@acme.example', messageId: '<m2>', arrived: { found: true, folder: 'INBOX', from: 'Sales@acme.example', fromName: 'Ana from Acme', fromIsAlias: true }, sentCopy: 'no-sent-folder' } })
+    expect((await svc.testEmailSend('desk-acme-example', 'sales@acme.example', 'x')).data).toMatchObject({ passed: true, send: true, sentCopy: 'no-sent-folder' })
+    const args = oneShot.mock.calls.at(-1)![1] as string[]
+    expect(args.slice(0, 2)).toEqual(['--test-send', 'sales@acme.example'])
+    expect(args).toContain('--from-name')
+    expect(args.join(' ')).not.toContain(PASSWORD)
     expect(settings.loadEmailSettings().mailboxes[0].addresses[0].send).toBe(true)
     // Send cannot be turned on by a plain update
     expect((await svc.updateEmailAddress('desk-acme-example', 'sales@acme.example', { send: true }, 'x')).status).toBe(400)
@@ -406,7 +414,7 @@ describe('connect, registration and secrets (spec 2.5, 4.1, 4.2)', () => {
 
   it('going Live reads UIDNEXT; a second sender warns; copies stay copies', async () => {
     await connect()
-    oneShot.mockResolvedValueOnce(checkOk({ uidNext: 777 }))
+    oneShot.mockResolvedValueOnce(checkOk({ folder: { path: 'INBOX', messages: 1, uidValidity: 1, uidNext: 777 } }))
     const r = await svc.updateEmailAddress('desk-acme-example', 'sales@acme.example', { agent: 'acme-sales', receive: 'live', sendAgents: ['acme-other'], copies: ['acme-manager'] }, 'x')
     expect(r.data).toEqual({ address: 'sales@acme.example', warnings: ['second-sender'] })
     const a = settings.loadEmailSettings().mailboxes[0].addresses[0]
@@ -426,7 +434,7 @@ describe('the cut-over (spec 2.6)', () => {
     m.addresses = [a]
     return m
   }
-  const stats = (o: Partial<ReturnType<typeof svc.readMailboxStats> & object> = {}) => ({ trial: {}, quarantined: 0, liveAccepted: [], liveRefused: [], today: null, ...o })
+  const stats = (o: Partial<ReturnType<typeof svc.readMailboxStats> & object> = {}) => ({ trial: {}, quarantined: 0, liveAccepted: [], liveRefused: [], today: null, maxSendsPerDay: null, ...o })
 
   it('waits until the gateway took the entry, then says since when', async () => {
     const m = mb()
@@ -493,7 +501,7 @@ describe('the supervisor (spec 2.1)', () => {
     c.kill = vi.fn((sig: string) => { setTimeout(() => c.emit('exit', null, sig), 0) })
     return c
   }
-  const plan = { bundle: '/b.mjs', version: '1.0.0', port: 4100, env: { PORT: '4100' }, credentials: 'mailboxes: {}' }
+  const plan = { command: { args: ['/b.mjs'], cwd: '/' }, version: '1.0.0', port: 4100, env: { PORT: '4100' }, credentials: 'mailboxes: {}' }
 
   it('restarts after 5 s, 30 s, 2 min, 5 min, and stops after 5 exits in 10 minutes', async () => {
     vi.useFakeTimers()
@@ -571,6 +579,31 @@ describe('the supervisor (spec 2.1)', () => {
     const job = () => gw.oneAtATime('m', async () => { running++; max = Math.max(max, running); await new Promise(r => setTimeout(r, 5)); running-- })
     await Promise.all([job(), job(), job()])
     expect(max).toBe(1)
+  })
+})
+
+describe('the gateway command (one place)', () => {
+  it('runs the bundle, or a source checkout with tsx until the bundle exists', () => {
+    const dir = path.join(tmp, '.aimaestro', 'email-gateway', 'app', '0.2.18')
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true })
+    expect(gw.gatewayCommand('0.2.18')).toBeNull()
+    fs.writeFileSync(path.join(dir, 'src', 'server.ts'), '')
+    expect(gw.gatewayCommand('0.2.18')).toEqual({ args: ['--import', 'tsx', path.join(dir, 'src', 'server.ts')], cwd: dir })
+    fs.writeFileSync(gw.bundlePath('0.2.18'), '')
+    expect(gw.gatewayCommand('0.2.18')).toEqual({ args: [gw.bundlePath('0.2.18')], cwd: dir })
+    expect(gw.gatewayCommand('../x')).toBeNull()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+})
+
+describe('the gateway /api/stats answer (0.2.18)', () => {
+  it('reads the cut-over from liveAliases[].state and the day from last24h', () => {
+    const stats = { mailboxes: { m: { last24h: { mailsSent: 3, recipientsSent: 5, imapBytesRead: 2097152 }, maxSendsPerDay: 1800, trial: { 'sales@acme.example': 4, default: 2 }, quarantined: 1,
+      spamFolder: '[Gmail]/Spam', liveAliases: [{ alias: 'Sales@acme.example', folder: 'INBOX', fromUid: 10, untilUid: null, state: 'accepted' }, { alias: 'quotes@acme.example', folder: 'INBOX', fromUid: 11, state: 'refused' }, { alias: 'x@acme.example', fromUid: 12, state: 'waiting' }],
+      recentSends: [] } } }
+    expect(svc.readMailboxStats(stats, 'm')).toEqual({ trial: { 'sales@acme.example': 4, default: 2 }, quarantined: 1, liveAccepted: [{ alias: 'sales@acme.example', fromUid: 10 }],
+      liveRefused: [{ alias: 'quotes@acme.example', fromUid: 11 }], today: { sends: 3, recipients: 5, bytesRead: 2097152 }, maxSendsPerDay: 1800 })
+    expect(svc.readMailboxStats(stats, 'other')).toBeNull()
   })
 })
 

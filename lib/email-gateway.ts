@@ -1,7 +1,7 @@
 /**
  * Settings → Email (F170): the email gateway as a child process of server.mjs (docs/design/email-page.md 2.1, 2.2).
  *
- * - Start: `spawn(process.execPath, ['--max-old-space-size=192', <bundle>])`, no shell. Settings in the environment,
+ * - Start: `spawn(process.execPath, ['--max-old-space-size=192', ...gatewayCommand(version).args])`, no shell. Settings in the environment,
  *   credentials written once to an inherited pipe (fd 3, CREDENTIALS_FD=3, gateway G2): no secrets file on disk.
  * - Supervision: restart after 5 s, 30 s, 2 min, then every 5 min; 5 exits in 10 minutes stop it ("keeps stopping").
  *   Resident size checked every minute, restarted above 320 MB. SIGTERM on stop, SIGKILL after 10 s.
@@ -30,7 +30,24 @@ export const MAX_BUNDLE_BYTES = 100 * 1024 * 1024
 const VERSION_RE = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/
 
 export const bundlePath = (version: string) => path.join(gatewayDir(), 'app', version, 'email-gateway.mjs')
-export const isInstalled = (version: string | null | undefined) => !!version && VERSION_RE.test(version) && fs.existsSync(bundlePath(version))
+const sourceEntry = (version: string) => path.join(gatewayDir(), 'app', version, 'src', 'server.ts')
+
+/** How to run one installed version: node arguments (after the memory flag) and the working directory */
+export interface GatewayCommand { args: string[]; cwd: string }
+
+/**
+ * The one place that says how the gateway is started (service and one-shots alike).
+ * shortcut: a source checkout in app/<version>/ (with its node_modules) runs as `node --import tsx src/server.ts`
+ * until the gateway publishes its single-file bundle (G0); drop that branch then.
+ */
+export function gatewayCommand(version: string): GatewayCommand | null {
+  if (!VERSION_RE.test(version)) return null
+  const dir = path.join(gatewayDir(), 'app', version)
+  if (fs.existsSync(bundlePath(version))) return { args: [bundlePath(version)], cwd: dir }
+  if (fs.existsSync(sourceEntry(version))) return { args: ['--import', 'tsx', sourceEntry(version)], cwd: dir }
+  return null
+}
+export const isInstalled = (version: string | null | undefined) => !!version && gatewayCommand(version) !== null
 
 /** The gateway needs Node 22.23.4 or later on 22, 24.22.1 or later on 24, or a newer major (spec 2.1) */
 export function nodeSupportsGateway(v: string = process.versions.node): boolean {
@@ -68,17 +85,16 @@ export async function downloadBundle(fetchImpl: typeof fetch = fetch, r: Gateway
 export interface OneShotResult { ok: boolean; data: any; exitCode: number | null }
 
 /**
- * Run the bundle once with argv and read one JSON object from its last stdout line. Credentials go on fd 3.
- * The assumed contract (to confirm against the gateway PRs): `--validate-routing` reads YAML on stdin;
- * `--check-mailbox` and `--test-send` read their arguments from argv and the password from fd 3.
+ * Run the gateway once with argv and read one JSON object from its last stdout line (gateway 0.2.18 mailbox tools:
+ * the password on stdin, never a flag; exit 0 ok, 1 failed with ok:false, 2 usage). `--validate-routing` (G3) reads YAML on stdin.
  */
-export function runOneShot(bundle: string, args: string[], io: { stdin?: string; credentials?: string; env?: Record<string, string>; timeoutMs?: number; spawnImpl?: typeof nodeSpawn } = {}): Promise<OneShotResult> {
+export function runOneShot(cmd: GatewayCommand, args: string[], io: { stdin?: string; credentials?: string; env?: Record<string, string>; timeoutMs?: number; spawnImpl?: typeof nodeSpawn } = {}): Promise<OneShotResult> {
   const spawnImpl = io.spawnImpl ?? nodeSpawn
   return new Promise(resolve => {
-    const child: ChildProcess = spawnImpl(process.execPath, ['--max-old-space-size=192', bundle, ...args], {
+    const child: ChildProcess = spawnImpl(process.execPath, ['--max-old-space-size=192', ...cmd.args, ...args], {
       env: { ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...(process.env.HOME ? { HOME: process.env.HOME } : {}), ...io.env, ...(io.credentials !== undefined ? { CREDENTIALS_FD: '3' } : {}) } as NodeJS.ProcessEnv,
       stdio: ['pipe', 'pipe', 'ignore', io.credentials !== undefined ? 'pipe' : 'ignore'],
-      cwd: gatewayDir(),
+      cwd: cmd.cwd,
     })
     let out = ''
     child.stdout?.on('data', (d: Buffer) => { if (out.length < 1024 * 1024) out += d.toString('utf8') })
@@ -103,6 +119,8 @@ export function runOneShot(bundle: string, args: string[], io: { stdin?: string;
 /** AI Maestro opens at most one one-shot connection per mailbox at a time (spec 2.9): the rest wait in line */
 /** On globalThis: server.mjs (tsx) and the Next.js bundle load their own copy of this module */
 const queues: Map<string, Promise<unknown>> = ((globalThis as any).__aimEmailOneShots ??= new Map())
+/** A one-shot holds one IMAP connection while it runs (counted in the page's connection budget) */
+export const oneShotBusy = (mailbox: string) => queues.has(mailbox)
 export function oneAtATime<T>(mailbox: string, job: () => Promise<T>): Promise<T> {
   const prev = queues.get(mailbox) ?? Promise.resolve()
   const next = prev.catch(() => undefined).then(job)
@@ -123,7 +141,7 @@ const LOG_CAP_BYTES = 10 * 1024 * 1024
 const STABLE_MS = 10 * 60_000
 
 export interface StartPlan {
-  bundle: string
+  command: GatewayCommand
   version: string
   port: number
   env: Record<string, string>
@@ -169,7 +187,7 @@ function psRssKb(pid: number): Promise<number | null> {
 function isGatewayProcess(pid: number): Promise<boolean> {
   if (process.platform === 'win32') return Promise.resolve(false)
   return new Promise(resolve => execFile('ps', ['-o', 'command=', '-p', String(pid)], { timeout: 5000 }, (err, out) =>
-    resolve(!err && String(out).includes(path.join('email-gateway', 'app')) && String(out).includes('email-gateway.mjs'))))
+    resolve(!err && String(out).includes(path.join(gatewayDir(), 'app') + path.sep))))
 }
 
 export class GatewaySupervisor {
@@ -238,10 +256,10 @@ export class GatewaySupervisor {
     if (!plan || this.stopping) { this.state = 'stopped'; return this.state }
     await this.killStale()
     this.plan = plan
-    const child = this.spawnImpl(process.execPath, ['--max-old-space-size=192', plan.bundle], {
+    const child = this.spawnImpl(process.execPath, ['--max-old-space-size=192', ...plan.command.args], {
       env: plan.env as NodeJS.ProcessEnv,
       stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
-      cwd: gatewayDir(),
+      cwd: plan.command.cwd,
     })
     this.child = child
     this.startedAt = this.now()

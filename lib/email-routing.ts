@@ -34,7 +34,7 @@ function route(a: EmailAddressSettings): Record<string, unknown> {
 }
 
 /**
- * Keys only a newer gateway knows (0.2.17 refuses unknown keys): `limits` (G14, feature "send-cap") and
+ * Keys only a newer gateway knows (0.2.17 refuses unknown keys): `max_sends_per_day` (G14, feature "send-cap") and
  * `from_name`/`signature` in send_as (G13, feature "sender-identity"). The pinned release says which it has.
  */
 export type GatewayFeatures = readonly string[]
@@ -73,7 +73,7 @@ function mailbox(mb: MailboxSettings, tenant: string, features: GatewayFeatures)
     ...(live.length ? { live_aliases: live } : {}),
     ...mb.caps,
     // Gateway G14: the daily send cap
-    ...(mb.maxSendsPerDay > 0 && features.includes('send-cap') ? { limits: { max_sends_per_day: mb.maxSendsPerDay } } : {}),
+    ...(mb.maxSendsPerDay > 0 && features.includes('send-cap') ? { max_sends_per_day: mb.maxSendsPerDay } : {}),
   }
 }
 

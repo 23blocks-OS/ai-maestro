@@ -2851,6 +2851,7 @@
   "Send": "Enviar",
   "Send Message": "Enviar mensaje",
   "Send Messages Between Agents": "Enviar mensajes entre agentes",
+  "Send a test mail from {address} to this mailbox? If it arrives from {address}, {agent} can send mail as it.": "¿Enviar un correo de prueba desde {address} a este buzón? Si llega desde {address}, {agent} podrá enviar correo como esa dirección.",
   "Send as {address}": "Enviar como {address}",
   "Send instructions, approve permissions, or ask questions": "Dé instrucciones, apruebe permisos o haga preguntas",
   "Send is on": "Enviar está activado",
@@ -2861,6 +2862,7 @@
   "Send test webhook": "Enviar webhook de prueba",
   "Send the address settings": "Envíe los ajustes de la dirección",
   "Send the settings": "Envíe los ajustes",
+  "Send the test": "Enviar la prueba",
   "Send the text, delete it, or answer the question.": "Envíe el texto, bórrelo o responda la pregunta.",
   "Send to agent": "Enviar al agente",
   "Send to the agent": "Enviar al agente",
@@ -3255,6 +3257,7 @@
   "The new email service did not answer healthy within 2 minutes": "El nuevo servicio de correo no respondió sano en 2 minutos",
   "The origin guard is not running in this process": "La protección de origen no está activa en este proceso",
   "The origin guard is off (AIMAESTRO_ORIGIN_GUARD=off): any web page in your browser can reach this host": "La protección de origen está desactivada (AIMAESTRO_ORIGIN_GUARD=off): cualquier página web abierta en su navegador puede llegar a esta computadora",
+  "The outgoing server changed: Send turns off for every address until its send test passes again.": "El servidor de salida cambió: Enviar se desactiva en cada dirección hasta que su prueba de envío pase de nuevo.",
   "The page has no surface yet (a createSurface message is missing).": "La página aún no tiene contenido (falta un mensaje createSurface).",
   "The policy file has {n} problem(s)": "El archivo de reglas tiene {n} problema(s)",
   "The policy file loads (version {version}, rules in order, {n} rule(s), {m} test(s) pass)": "El archivo de reglas carga bien (versión {version}, reglas en orden, {n} regla(s), {m} prueba(s) correctas)",
@@ -4319,6 +4322,7 @@
     "other": "{n} requieren su atención"
   },
   "{n} new memories, {again} came up again": "{n} recuerdos nuevos, {again} volvieron a aparecer",
+  "{n} of {cap} recipients": "{n} de {cap} destinatarios",
   "{n} of {total}": "{n} de {total}",
   "{n} of {total} joined": "{n} de {total} en la reunión",
   "{n} offline": {
@@ -4342,6 +4346,7 @@
     "one": "{n} listo",
     "other": "{n} listos"
   },
+  "{n} recipients": "{n} destinatarios",
   "{n} relationships": {
     "one": "{n} relación",
     "other": "{n} relaciones"

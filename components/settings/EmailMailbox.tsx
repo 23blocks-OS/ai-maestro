@@ -18,10 +18,11 @@ type Run = (key: string, job: () => Promise<ApiAnswer | null>) => Promise<ApiAns
 // ---------- pure helpers (tested) ----------
 
 /** The limits line (spec 1.3): each part with its warning at 80 % of a known daily cap */
-export function limitParts(l: MailboxData['limits']): { key: 'sends' | 'read' | 'connections'; n: number; cap: number | null; warn: boolean }[] {
+export function limitParts(l: MailboxData['limits']): { key: 'sends' | 'recipients' | 'read' | 'connections'; n: number; cap: number | null; warn: boolean }[] {
   const out: ReturnType<typeof limitParts> = []
   const at80 = (n: number, cap: number | null) => cap !== null && cap > 0 && n >= cap * 0.8
   if (l.sendsToday !== null) out.push({ key: 'sends', n: l.sendsToday, cap: l.sendCap, warn: at80(l.sendsToday, l.sendCap) })
+  if (l.recipientsToday !== null) out.push({ key: 'recipients', n: l.recipientsToday, cap: l.recipientsCap, warn: at80(l.recipientsToday, l.recipientsCap) })
   if (l.mbReadToday !== null) out.push({ key: 'read', n: l.mbReadToday, cap: l.mbReadCap, warn: at80(l.mbReadToday, l.mbReadCap) })
   out.push({ key: 'connections', n: l.connectionsUsed, cap: l.connectionsCap, warn: false })
   return out
@@ -44,14 +45,13 @@ interface Props {
   agents: AgentOption[]
   busy: string | null
   run: Run
-  reload: () => void
   /** Tests start with a panel open */
   initial?: { open?: string | null; tests?: Record<string, SendTest>; confirm?: Confirm | null; changes?: EmailChange[] | null }
 }
 
 interface Confirm { at: string; text: string; yes: string; danger?: boolean; go: () => void }
 
-export default function MailboxView({ view, mailbox: mb, agents, busy, run, reload, initial }: Props) {
+export default function MailboxView({ view, mailbox: mb, agents, busy, run, initial }: Props) {
   const t = useT()
   const base = `/api/email/mailboxes/${encodeURIComponent(mb.name)}`
   const [open, setOpen] = useState<string | null>(initial?.open ?? null)
@@ -132,7 +132,7 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, relo
   const receiveSwitch = (address: string, agent: string, value: ReceiveMode, label: string) => (
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg overflow-hidden border border-gray-600">
       {(['off', 'trial', 'live'] as const).map(m => (
-        <button key={m} type="button" role="radio" aria-checked={value === m} disabled={busy !== null || (m === 'live' && !agent)}
+        <button key={m} type="button" role="radio" aria-checked={value === m} disabled={busy !== null || (m === 'live' && (!agent || !mb.defaultAgent))}
           onClick={() => value !== m && setReceive(address, agent, m)}
           className={`px-2.5 py-1 text-xs disabled:opacity-50 ${value === m ? (m === 'live' ? 'bg-green-600 text-white' : m === 'trial' ? 'bg-blue-600 text-white' : 'bg-gray-600 text-white') : 'bg-gray-800 text-gray-300 hover:bg-gray-700'}`}>
           {m === 'off' ? t('Off') : m === 'trial' ? t('Trial') : t('Live')}
@@ -147,7 +147,7 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, relo
       <section className={card} aria-labelledby="email-mailbox-title">
         <div className="flex flex-wrap items-center gap-3">
           <h2 id="email-mailbox-title" className="text-lg font-semibold text-gray-100 break-all">{mb.address}</h2>
-          <span role="status" className="flex items-center gap-2 text-sm text-gray-300">
+          <span className="flex items-center gap-2 text-sm text-gray-300">
             <span className={`w-2.5 h-2.5 rounded-full ${dot}`} aria-hidden="true" />
             {serverText(st.text)}
           </span>
@@ -185,6 +185,7 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, relo
               {i > 0 && ' · '}
               <span className={p.warn ? 'text-amber-300 font-medium' : undefined}>
                 {p.key === 'sends' ? (p.cap ? t('Today: {n} of {cap} sends', { n: p.n.toLocaleString(), cap: p.cap.toLocaleString() }) : t('Today: {n} sends', { n: p.n.toLocaleString() }))
+                  : p.key === 'recipients' ? (p.cap ? t('{n} of {cap} recipients', { n: p.n.toLocaleString(), cap: p.cap.toLocaleString() }) : t('{n} recipients', { n: p.n.toLocaleString() }))
                   : p.key === 'read' ? (p.cap ? t('{n} MB of {cap} MB read', { n: p.n.toLocaleString(), cap: p.cap.toLocaleString() }) : t('{n} MB read', { n: p.n.toLocaleString() }))
                     : p.cap ? t('AI Maestro uses {n} of {cap} connections', { n: p.n, cap: p.cap }) : t('AI Maestro uses {n} connections', { n: p.n })}
               </span>
@@ -224,7 +225,7 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, relo
                           className="text-left text-gray-100 hover:text-blue-300 break-all" title={t('Rules of this address')}>
                           {open === a.address ? '▾' : '▸'} {a.address}
                         </button>
-                        {a.urgent && <span className="ml-1 text-amber-300" title={t('Urgent')} aria-label={t('Urgent')}>⚡</span>}
+                        {a.urgent && <span className="ml-1 text-amber-300" title={t('Urgent')}><span aria-hidden="true">⚡</span><span className="sr-only">{t('Urgent')}</span></span>}
                         {a.note && <p className="text-xs text-amber-300 mt-0.5">{serverText(a.note)}</p>}
                       </td>
                       <td className="py-2 pr-3">
@@ -235,17 +236,22 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, relo
                       <td className="py-2 pr-3">
                         {receiveSwitch(a.address, a.agent, a.receive, t('Receive for {address}', { address: a.address }))}
                         {lt && <p className="text-xs text-gray-400 mt-0.5">{lt}</p>}
+                        {!mb.defaultAgent && a.receive !== 'live' && <p className="text-xs text-gray-500 mt-0.5">{t('Pick the agent for all other mail first')}</p>}
                       </td>
                       <td className="py-2 pr-3">
                         <button type="button" role="switch" aria-checked={a.send} aria-label={t('Send as {address}', { address: a.address })}
                           disabled={busy !== null || (!a.send && blocked !== null) || test?.state === 'testing'}
-                          onClick={() => (a.send ? putAddress(a.address, { send: false }) : sendTest(a.address))}
+                          onClick={() => (a.send ? putAddress(a.address, { send: false }) : ask({
+                            at: `row:${a.address}`, yes: t('Send the test'),
+                            text: t('Send a test mail from {address} to this mailbox? If it arrives from {address}, {agent} can send mail as it.', { address: a.address, agent: a.agent }),
+                            go: () => sendTest(a.address),
+                          }))}
                           className={`px-2.5 py-1 text-xs rounded-lg disabled:opacity-50 ${a.send ? 'bg-green-600 text-white' : 'bg-gray-800 border border-gray-600 text-gray-300 hover:bg-gray-700'}`}>
                           {test?.state === 'testing' ? t('Testing…') : a.send ? t('On') : t('Off')}
                         </button>
                         {!a.send && blocked && (
                           <p className="text-xs text-gray-500 mt-0.5 max-w-[12rem]">
-                            {blocked === 'starttls' ? serverText('Your provider sends only on port 587; the email service cannot use it yet') : t('Turn Receive Live first')}
+                            {blocked === 'starttls' ? t('Your provider sends only on port 587; the email service cannot use it yet') : t('Turn Receive Live first')}
                           </p>
                         )}
                       </td>
@@ -261,7 +267,7 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, relo
                     )}
                     {open === a.address && (
                       <tr><td colSpan={5} className="pb-3">
-                        <AddressRules address={a} agents={agents} busy={busy} warnings={warnings[a.address] ?? []} onSave={body => putAddress(a.address, body)}
+                        <AddressRules key={`${a.address}:${a.agent}`} address={a} agents={agents} busy={busy} warnings={warnings[a.address] ?? []} onSave={body => putAddress(a.address, body)}
                           onRemove={() => ask({
                             at: `rules:${a.address}`, yes: t('Remove'), danger: true,
                             text: t('Remove {address}? Its mail goes to All other mail.', { address: a.address }),
@@ -354,7 +360,6 @@ export default function MailboxView({ view, mailbox: mb, agents, busy, run, relo
             )}
         {changes !== null && <button type="button" onClick={loadChanges} className={`${btnPlain} mt-2`}>{t('Refresh')}</button>}
       </details>
-      <button type="button" onClick={reload} className="sr-only">{t('Refresh')}</button>
     </div>
   )
 }
@@ -491,7 +496,8 @@ function MailboxRules({ view, mailbox: mb, agents, busy, onSave }: { view: Email
             e.preventDefault()
             const v = pattern.trim().toLowerCase()
             if (!v) return
-            onSave({ allowedRecipients: [...(list ?? []), v] })
+            // From Anyone, a first entry keeps the team's own domain
+            onSave({ allowedRecipients: [...new Set([...(list ?? [`@${mb.domain}`]), v])] })
             setPattern('')
           }}>
             <input aria-label={t('Address or @domain that may receive mail')} className={`${input} w-56`} placeholder="@partner.example" value={pattern} onChange={e => setPattern(e.target.value)} />
@@ -514,6 +520,7 @@ function PasswordForm({ mailbox: mb, busy, run, base, onDone }: { mailbox: Mailb
   const [imapPort, setImapPort] = useState(String(mb.imap.port))
   const [smtpHost, setSmtpHost] = useState(mb.smtp.host)
   const [smtpPort, setSmtpPort] = useState(String(mb.smtp.port))
+  const smtpChanged = smtpHost.trim().toLowerCase() !== mb.smtp.host || Number(smtpPort) !== mb.smtp.port
   const imapChanged = imapHost.trim().toLowerCase() !== mb.imap.host || Number(imapPort) !== mb.imap.port || username.trim() !== mb.username
   return (
     <form className="mt-4 p-4 rounded-lg bg-gray-900/60 border border-gray-700 space-y-3" aria-label={t('Change password')}
@@ -528,7 +535,7 @@ function PasswordForm({ mailbox: mb, busy, run, base, onDone }: { mailbox: Mailb
       }}>
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor="email-new-password" className="text-sm text-gray-300 w-40">{t('New password')}</label>
-        <input id="email-new-password" type="password" required autoComplete="off" className={`${input} w-64`} value={password} onChange={e => setPassword(e.target.value)} />
+        <input id="email-new-password" type="password" required autoComplete="new-password" className={`${input} w-64`} value={password} onChange={e => setPassword(e.target.value)} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor="email-pw-imap" className="text-sm text-gray-300 w-40">{t('Incoming (IMAP)')}</label>
@@ -544,8 +551,10 @@ function PasswordForm({ mailbox: mb, busy, run, base, onDone }: { mailbox: Mailb
         <label htmlFor="email-pw-user" className="text-sm text-gray-300 w-40">{t('User name')}</label>
         <input id="email-pw-user" autoComplete="off" spellCheck={false} className={`${input} w-64`} value={username} onChange={e => setUsername(e.target.value)} />
       </div>
-      <p className={`text-xs ${imapChanged ? 'text-amber-300' : 'text-gray-500'}`}>
-        {imapChanged ? t('The incoming server or user name changed: every address goes back to Trial, and Send turns off.') : t('A stored password is never sent to a new server: a server change always needs the password typed here.')}
+      <p className={`text-xs ${imapChanged || smtpChanged ? 'text-amber-300' : 'text-gray-500'}`}>
+        {imapChanged ? t('The incoming server or user name changed: every address goes back to Trial, and Send turns off.')
+          : smtpChanged ? t('The outgoing server changed: Send turns off for every address until its send test passes again.')
+            : t('A stored password is never sent to a new server: a server change always needs the password typed here.')}
       </p>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={() => onDone()} className={btnPlain}>{t('Cancel')}</button>

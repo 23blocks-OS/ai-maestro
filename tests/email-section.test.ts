@@ -63,10 +63,10 @@ describe('first visit (spec 1.1)', () => {
 })
 
 describe('the connect form (spec 1.2)', () => {
-  const props = { form, servers: { provider: 'google', microsoft: false, sendNeedsStartTls: false }, needsOrg: false, busy: false, outcome: null, onChange: noop, onAddressDone: noop, onSubmit: noop, onCancel: noop, onFileVault: noop }
-  it('has a masked password field the browser does not fill or keep, and the Google help', () => {
+  const props = { form, servers: { provider: 'google', microsoft: false, sendNeedsStartTls: false }, needsOrg: false, busy: false, outcome: null, onChange: noop, onAddressDone: async () => null, onSubmit: noop, onCancel: noop, onFileVault: noop }
+  it('has a masked password field with the browser fill turned off, and the Google help', () => {
     const out = html(createElement(ConnectView, props))
-    expect(out).toMatch(/<input id="email-password" type="password" required="" autoComplete="off"/)
+    expect(out).toMatch(/<input id="email-password" type="password" required="" autoComplete="new-password"/)
     expect(out).toContain('How to make an app password for Google')
     expect(out).not.toContain('Organization name')
   })
@@ -93,6 +93,8 @@ describe('the connect form (spec 1.2)', () => {
 describe('what the page does with the connect answer', () => {
   it('maps each answer of POST /api/email/mailboxes', () => {
     const check = { inboxCount: 5, spamFolder: null, sentFolder: null, uidNext: 6, authservIds: [], ownDomainAuthenticated: true, addresses: [] }
+    // ignoreUnreachableHosts is never kept in the form: it holds for the one call
+    expect(connectBody(form, false)).not.toHaveProperty('ignoreUnreachableHosts')
     expect(connectOutcome(answer(201, { mailbox: 'm', check }))).toEqual({ kind: 'connected', mailbox: 'm', check })
     expect(connectOutcome(answer(409, { error: 'precondition_failed', field: 'authservId', details: { choices: ['a', 'b'] } }))).toEqual({ kind: 'choose-authserv', choices: ['a', 'b'] })
     expect(connectOutcome(answer(409, { error: 'precondition_failed', field: 'ignoreUnreachableHosts', details: { unreachable: ['laptop'] } }))).toEqual({ kind: 'confirm-unreachable', hosts: ['laptop'] })
@@ -104,7 +106,7 @@ describe('what the page does with the connect answer', () => {
   it('sends the organization only when asked, the user name defaults to the address, ports as numbers', () => {
     const b = connectBody({ ...form, password: 'app-pass', organization: 'acme' }, false)
     expect(b).toEqual({ address: 'desk@acme.example', password: 'app-pass', username: 'desk@acme.example', imap: { host: 'imap.gmail.com', port: 993 }, smtp: { host: 'smtp.gmail.com', port: 465 } })
-    expect(connectBody({ ...form, organization: 'acme', authservId: 'mx.google.com', ignoreUnreachableHosts: true }, true))
+    expect(connectBody({ ...form, organization: 'acme', authservId: 'mx.google.com' }, true, { ignoreUnreachableHosts: true }))
       .toMatchObject({ organization: 'acme', authservId: 'mx.google.com', ignoreUnreachableHosts: true })
   })
 })
@@ -128,13 +130,14 @@ describe('the check result (spec 1.2 step 4)', () => {
 describe('the mailbox page (spec 1.3)', () => {
   const view: EmailStateView = { ...empty, gateway: gateway(), mailboxes: [mailbox()] }
   const render = (initial?: Parameters<typeof MailboxView>[0]['initial'], mb = mailbox()) =>
-    html(createElement(MailboxView, { view: { ...view, mailboxes: [mb] }, mailbox: mb, agents, busy: null, run, reload: noop, initial }))
+    html(createElement(MailboxView, { view: { ...view, mailboxes: [mb] }, mailbox: mb, agents, busy: null, run, initial }))
   const out = render()
 
   it('shows the status in words, the notes and the limits line with the 80 % warning', () => {
     expect(out).toContain('Connected · checked 2 min ago')
     expect(out).toContain('Mail waiting: 3')
     expect(out).toContain('Today: 1,700 of 2,000 sends')
+    expect(out).toContain('3 of 10,000 recipients')
     expect(out).toContain('120 MB of 2,500 MB read')
     expect(out).toContain('AI Maestro uses 2 of 15 connections')
     expect(out).toContain('Near a daily limit of your provider')
@@ -154,6 +157,11 @@ describe('the mailbox page (spec 1.3)', () => {
     expect(out).toContain('Cold outreach: not from this mailbox.')
     expect(out).toContain('transactional service on a subdomain')
     expect(out).toContain('only by Bcc')
+  })
+  it('Live waits for the agent of All other mail', () => {
+    const c = render(undefined, mailbox({ defaultAgent: '' }))
+    expect(c).toContain('Pick the agent for all other mail first')
+    expect(c).toMatch(/aria-checked="false" disabled=""[^>]*>Live</)
   })
   it('asks before a risky change, inline', () => {
     const c = render({ confirm: { at: 'anyone', text: 'Your agents will be able to send mail to anyone', yes: 'Let them write to anyone', go: noop } })

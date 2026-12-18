@@ -58,7 +58,6 @@ export interface ConnectForm {
   smtpPort: string
   organization: string
   authservId?: string
-  ignoreUnreachableHosts?: boolean
 }
 
 export type ConnectOutcome =
@@ -80,13 +79,13 @@ export function connectOutcome(a: ApiAnswer): ConnectOutcome {
   return { kind: 'error', message: errorText(a), field: b.field, code: b.details?.code }
 }
 
-export function connectBody(f: ConnectForm, needsOrg: boolean): Record<string, unknown> {
+export function connectBody(f: ConnectForm, needsOrg: boolean, once: { ignoreUnreachableHosts?: boolean } = {}): Record<string, unknown> {
   return {
     address: f.address.trim(), password: f.password, username: f.username.trim() || f.address.trim(),
     imap: { host: f.imapHost.trim(), port: Number(f.imapPort) }, smtp: { host: f.smtpHost.trim(), port: Number(f.smtpPort) },
     ...(needsOrg ? { organization: f.organization.trim() } : {}),
     ...(f.authservId ? { authservId: f.authservId } : {}),
-    ...(f.ignoreUnreachableHosts ? { ignoreUnreachableHosts: true } : {}),
+    ...(once.ignoreUnreachableHosts ? { ignoreUnreachableHosts: true } : {}),
   }
 }
 
@@ -170,18 +169,19 @@ interface ConnectViewProps {
   busy: boolean
   outcome: ConnectOutcome | null
   onChange: (f: Partial<ConnectForm>) => void
-  onAddressDone: () => void
-  onSubmit: (extra?: Partial<ConnectForm>) => void
+  /** Looks the servers up; answers what it filled in, or null when the address is not one yet */
+  onAddressDone: () => Promise<{ servers: Servers; fill: Partial<ConnectForm> } | null>
+  onSubmit: (extra?: Partial<ConnectForm>, once?: { ignoreUnreachableHosts?: boolean }) => void
   onCancel: () => void
   onFileVault: () => void
 }
 
 export function ConnectView({ form, servers, needsOrg, busy, outcome, onChange, onAddressDone, onSubmit, onCancel, onFileVault }: ConnectViewProps) {
   const t = useT()
-  const [showServers, setShowServers] = useState(false)
+  // null: open by itself for a provider we do not know (the servers are the person's to type)
+  const [showServers, setShowServers] = useState<boolean | null>(null)
   const [missingServers, setMissingServers] = useState(false)
-  // A provider we do not know: the servers are the person's to type
-  const open = showServers || (servers !== null && !servers.provider)
+  const open = showServers ?? (servers !== null && !servers.provider)
   const microsoft = servers?.microsoft === true
   const google = servers?.provider === 'google'
   const askOrg = needsOrg || outcome?.kind === 'needs-org'
@@ -195,12 +195,15 @@ export function ConnectView({ form, servers, needsOrg, busy, outcome, onChange, 
     <form
       className={`${card} space-y-4`}
       aria-labelledby="email-connect-title"
-      onSubmit={e => {
+      onSubmit={async e => {
         e.preventDefault()
-        if (microsoft) return
+        // Enter before the address field lost focus: look the provider up first
+        const looked = servers ? null : await onAddressDone()
+        if ((servers ?? looked?.servers)?.microsoft) return
+        const f = { ...form, ...looked?.fill }
         // An unknown provider: the person fills in the servers first
-        if (!form.imapHost.trim() || !form.smtpHost.trim()) { setShowServers(true); setMissingServers(true); return }
-        onSubmit()
+        if (!f.imapHost.trim() || !f.smtpHost.trim()) { setShowServers(true); setMissingServers(true); return }
+        onSubmit(looked?.fill)
       }}
     >
       <h2 id="email-connect-title" className="text-base font-semibold text-gray-100">{t('Connect a mailbox')}</h2>
@@ -216,7 +219,7 @@ export function ConnectView({ form, servers, needsOrg, busy, outcome, onChange, 
       ) : (
         <>
           {field('email-password', t('Password'), (
-            <input id="email-password" type="password" required autoComplete="off" className={`${input} w-full max-w-sm`}
+            <input id="email-password" type="password" required autoComplete="new-password" className={`${input} w-full max-w-sm`}
               aria-describedby="email-password-hint" value={form.password} onChange={e => onChange({ password: e.target.value })} />
           ), t('An app password for Google, Yahoo, iCloud, Fastmail…'))}
           {google && (
@@ -272,7 +275,7 @@ export function ConnectView({ form, servers, needsOrg, busy, outcome, onChange, 
       )}
       {outcome?.kind === 'choose-authserv' && (
         <fieldset className="p-3 rounded-lg bg-gray-900/60 border border-gray-700 space-y-2">
-          <legend className="text-sm text-gray-200 px-1">{serverText('Which server checks your incoming mail?')}</legend>
+          <legend className="text-sm text-gray-200 px-1">{t('Which server checks your incoming mail?')}</legend>
           {outcome.choices.map(c => (
             <label key={c} className="flex items-center gap-2 text-sm text-gray-300">
               <input type="radio" name="email-authserv" value={c} checked={form.authservId === c} onChange={() => onChange({ authservId: c })} />
@@ -287,7 +290,7 @@ export function ConnectView({ form, servers, needsOrg, busy, outcome, onChange, 
           <p id="email-unreachable" className="text-sm text-amber-200">
             {t('Could not ask {hosts} whether this mailbox is connected there. If it is, every mail would arrive twice.', { hosts: outcome.hosts.join(', ') })}
           </p>
-          <button type="button" disabled={busy} onClick={() => onSubmit({ ignoreUnreachableHosts: true })} className={btnPrimary}>{t('Connect anyway')}</button>
+          <button type="button" autoFocus disabled={busy} onClick={() => onSubmit({}, { ignoreUnreachableHosts: true })} className={btnPrimary}>{t('Connect anyway')}</button>
         </div>
       )}
 
@@ -404,14 +407,25 @@ export default function EmailSection() {
   const [picks, setPicks] = useState<Record<string, string>>({})
   const [defaultAgent, setDefaultAgent] = useState('')
   const seq = useRef(0)
+  // A load error is cleared by the next good load; an action's error stays until dismissed or the next action
+  const loadFailed = useRef(false)
+  // The servers the page filled in, and the address they are for (spec 1.2)
+  const suggested = useRef<{ imapHost: string; smtpHost: string }>({ imapHost: '', smtpHost: '' })
+  const addressNow = useRef('')
 
   const load = useCallback(async () => {
     const mine = ++seq.current
+    setLoading(true)
     const a = await call('/api/email')
     if (mine !== seq.current) return
     setLoading(false)
-    if (a.ok) setView(a.body)
-    else setError(errorText(a))
+    if (a.ok) {
+      setView(a.body)
+      if (loadFailed.current) { loadFailed.current = false; setError(null) }
+    } else {
+      loadFailed.current = true
+      setError(errorText(a))
+    }
   }, [])
 
   useEffect(() => {
@@ -426,6 +440,7 @@ export default function EmailSection() {
     seq.current++
     try {
       const a = await job()
+      loadFailed.current = false
       if (a && !a.ok) setError(errorText(a))
       else setError(null)
       return a
@@ -436,29 +451,36 @@ export default function EmailSection() {
   }
 
   // The servers for the address's domain (spec 1.2): filled in only while the person has not typed their own
-  const lookupServers = async () => {
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.address.trim())) return
-    const a = await call(`/api/email/servers?address=${encodeURIComponent(form.address.trim())}`)
-    if (!a.ok) return
-    setServers({ provider: a.body.provider, microsoft: a.body.microsoft === true, sendNeedsStartTls: a.body.sendNeedsStartTls === true })
-    setForm(f => ({
-      ...f,
-      ...(a.body.imap && !f.imapHost ? { imapHost: a.body.imap.host, imapPort: String(a.body.imap.port) } : {}),
-      ...(a.body.smtp && !f.smtpHost ? { smtpHost: a.body.smtp.host, smtpPort: String(a.body.smtp.port) } : {}),
-    }))
+  // A host the page filled in for an earlier address is replaced, so a password never goes to the old provider
+  const lookupServers = async (): Promise<{ servers: Servers; fill: Partial<ConnectForm> } | null> => {
+    const address = form.address.trim()
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return null
+    const a = await call(`/api/email/servers?address=${encodeURIComponent(address)}`)
+    // An answer for an address that is no longer in the field is dropped
+    if (!a.ok || addressNow.current !== address) return null
+    const sv: Servers = { provider: a.body.provider, microsoft: a.body.microsoft === true, sendNeedsStartTls: a.body.sendNeedsStartTls === true }
+    const ours = (typed: string, was: string) => !typed.trim() || typed === was
+    const fill: Partial<ConnectForm> = {}
+    if (ours(form.imapHost, suggested.current.imapHost)) Object.assign(fill, a.body.imap ? { imapHost: a.body.imap.host, imapPort: String(a.body.imap.port) } : { imapHost: '' })
+    if (ours(form.smtpHost, suggested.current.smtpHost)) Object.assign(fill, a.body.smtp ? { smtpHost: a.body.smtp.host, smtpPort: String(a.body.smtp.port) } : { smtpHost: '' })
+    suggested.current = { imapHost: a.body.imap?.host ?? '', smtpHost: a.body.smtp?.host ?? '' }
+    setServers(sv)
+    setForm(f => ({ ...f, ...fill }))
+    return { servers: sv, fill }
   }
 
-  const connect = async (extra: Partial<ConnectForm> = {}) => {
+  const connect = async (extra: Partial<ConnectForm> = {}, once: { ignoreUnreachableHosts?: boolean } = {}) => {
     const f = { ...form, ...extra }
     setForm(f)
     setBusy('connect')
     seq.current++
-    const a = await call('/api/email/mailboxes', jsonInit('POST', connectBody(f, !view?.organization)))
+    const a = await call('/api/email/mailboxes', jsonInit('POST', connectBody(f, !view?.organization, once)))
     const o = connectOutcome(a)
     setBusy(null)
     if (o.kind === 'connected') {
       // The password is in the vault now: nothing of it stays in the page
       setForm(emptyForm())
+      suggested.current = { imapHost: '', smtpHost: '' }
       setOutcome(null)
       setChecked({ mailbox: o.mailbox, address: f.address.trim().toLowerCase(), check: o.check })
       setPicks(Object.fromEntries(o.check.addresses.map(x => [x.address, ''])))
@@ -479,7 +501,7 @@ export default function EmailSection() {
   const finishCheck = async () => {
     if (!checked) return
     const base = `/api/email/mailboxes/${encodeURIComponent(checked.mailbox)}/addresses`
-    await run('continue', async () => {
+    const a = await run('continue', async () => {
       for (const [address, agent] of Object.entries(picks)) {
         if (!agent) continue
         const a = await call(`${base}/${encodeURIComponent(address)}`, jsonInit('PUT', { agent }))
@@ -488,6 +510,8 @@ export default function EmailSection() {
       // Last: with All other mail set the mailbox is complete and the email service starts once
       return defaultAgent ? call(`${base}/default`, jsonInit('PUT', { agent: defaultAgent })) : null
     })
+    // A refused save keeps the picks on screen, with the error above
+    if (a && !a.ok) return
     setMode('home')
     setChecked(null)
   }
@@ -522,14 +546,21 @@ export default function EmailSection() {
           onContinue={finishCheck}
         />
       ) : mailbox ? (
-        <MailboxView view={view} mailbox={mailbox} agents={agents} busy={busy} run={run} reload={load} />
+        <MailboxView view={view} mailbox={mailbox} agents={agents} busy={busy} run={run} />
       ) : mode === 'connect' ? (
         <ConnectView
           form={form} servers={servers} needsOrg={!view.organization} busy={busy === 'connect' || busy === 'vault'} outcome={outcome}
-          onChange={f => { setForm(x => ({ ...x, ...f })); if (f.address !== undefined) setServers(null) }}
+          onChange={f => {
+            if (f.address === undefined) { setForm(x => ({ ...x, ...f })); return }
+            // Another address: what was found or chosen for the old one does not hold
+            addressNow.current = f.address.trim()
+            setForm(x => ({ ...x, ...f, authservId: undefined }))
+            setServers(null)
+            setOutcome(null)
+          }}
           onAddressDone={lookupServers}
           onSubmit={connect}
-          onCancel={() => { setForm(emptyForm()); setOutcome(null); setServers(null); setMode('home') }}
+          onCancel={() => { setForm(emptyForm()); setOutcome(null); setServers(null); suggested.current = { imapHost: '', smtpHost: '' }; addressNow.current = ''; setMode('home') }}
           onFileVault={fileVault}
         />
       ) : (
@@ -591,7 +622,7 @@ export function GatewayCard({ view, busy, run }: { view: EmailStateView; busy: s
             onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) installFile(f) }} />
         </div>
       </div>
-      {!g.nodeOk && <p className="mt-2 text-sm text-red-300">{serverText(`The email service needs Node 22.23.4 or later (this is ${g.nodeVersion})`)}</p>}
+      {!g.nodeOk && <p className="mt-2 text-sm text-red-300">{t('The email service needs Node 22.23.4 or later (this is {version})', { version: g.nodeVersion })}</p>}
       {g.updateAvailable && g.pinned && (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-gray-300">
           <span>{t('An update for the email service is ready: {version}', { version: g.pinned.version })}</span>

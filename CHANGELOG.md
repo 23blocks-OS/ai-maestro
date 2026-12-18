@@ -3,6 +3,52 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.141] - 2026-12-18
+
+### Added
+- **Design for Settings → Email (F170)** — a proposed design (no code yet) for connecting a mailbox from one page: sign in, pick an agent per address, turn each address Off, Trial or Live. `docs/design/email-page.md`.
+- **Spec: wake a suspended remote agent when a message arrives (F163)** — the approved design (Juan, 2026-12-17), code in its own PR. When a
+  message is queued for a remote agent that asked to be woken by messages and is not live, AI Maestro asks the
+  platform that runs the agents' VMs to wake it. See `docs/design/remote-agent-wake-hook.md`.
+- **A suspended remote agent wakes when a message arrives (F163)** — when a message is queued for a remote agent
+  (its own VM) that has "wake on message" set and is not live, AI Maestro asks the platform that runs the VM to wake
+  it (`POST {url}/internal/v1/runtimes/{runtimeId}/wake-agent`, body `{"agent_id"}` only). The 5-minute inbox poll
+  does the same for mail already in the agent's relay queue. Throttled per message (`handOverDue`) and per agent (one
+  call in flight, 3-minute cooldown); a 429 waits, a 403 reads the vault token again once, a 404 stops for that
+  agent. Messages with injection flags never wake an agent. Off unless `~/.aimaestro/remote-wake.json`
+  (`url`, `runtimeId`) and the vault entry `AIM_REMOTE_WAKE_TOKEN` exist. Doctor check `remote-wake-hook`, log
+  lines `[RemoteWake]`. A remote agent whose VM runs but whose program is hibernated is woken through its agent
+  server instead (this path, too, only on a host where the hook is configured). Spec: `docs/design/remote-agent-wake-hook.md`.
+- **Settings → Email, the backend (F170, phase 1)** — the services and routes the Email page will use
+  (`/api/email/*`, also on headless hosts). AI Maestro keeps the page's settings in `~/.aimaestro/email/settings.json`
+  (no secrets) and writes the email gateway's `routing.yaml` from them (bare agent names, copies as `agents`, every
+  address in Trial at first, Send off until the From test passes, agents write only to the mailbox's own domain until
+  the person chooses Anyone, sender name and AI signature on). The file is checked before it is written. Mailbox
+  passwords, the gateway's AMP key and its admin token go only to the vault; no answer or log carries them, and a
+  change of server needs the password again. The gateway runs as a child of the server (no shell, credentials on an
+  inherited pipe, restart backoff, a 320 MB memory limit, logs in `~/.aimaestro/email-gateway/logs/`), is installed
+  from a pinned release checked by SHA-256 (with rollback and install from a file), registers itself in-process as
+  `email-gateway-<host id>`, and turns addresses Live at the folder's next UID. Every change goes to
+  `~/.aimaestro/email/changes.jsonl` with the browser's address. Doctor check `email`. Nothing runs until a mailbox is
+  connected, and the release pin stays empty until the gateway publishes a single-file release.
+- **Settings → Email (F170, phase 1 page)** — connect one shared mailbox with an app password (servers filled in for known providers; Microsoft mailboxes told to wait for Sign in with Microsoft), then pick an agent for each address the check found. Each address has an agent, Receive Off / Trial / Live (Live asks first), and Send, which turns on only after a test mail arrives from the address itself. Also: the status in plain words, the provider's daily limits, sender name and AI signature, copies, the second-sender warning, who may receive mail (own domain at first, Anyone after a confirm), spam Count only, paused agents, password change, Disconnect, the email service card (update with rollback, restart, install from file), the vault file-store fallback and the change log. In English and Spanish.
+- **Send Trial counts** — the Trial column shows how many mails an address in send Trial would have sent in the last 24 hours (`/api/stats` `shadowSends`). The gateway's SMTP mode stays live while any address is in Trial or Live.
+- **Attachments for agents on other hosts** — the gateway gets the other hosts' mesh URLs in `AMP_ATTACHMENT_ORIGINS`, and the agent picker no longer says "no attachments yet" for them.
+- **A revoked sign-in shows even while IMAP is off** — the mailbox status also reads `/api/stats` `error` (`oauth-revoked`, `first-run-refused`) and asks to sign in again or start from now.
+- **Settings → Email: Sign in with Google and Microsoft (F170, phase 2)** — Google through your own Google Cloud app (a guided 10-minute setup on the page, values pasted in), with the sign-in sent back to AI Maestro on this computer, or the address of that tab pasted into the page when the browser is on another computer. Microsoft with a code typed at microsoft.com/devicelogin, or the same paste-back when the organization blocks codes; through your own Entra app (guided setup) until the project's shared Microsoft app is registered, then one click. The refresh token and a Google client secret go only to the vault and the email service, never to the page or a log; tokens the provider renews are stored again. "Sign in again" when the provider ends a sign-in. The password form stays for every provider.
+- **More than one mailbox per computer** — "Connect another mailbox"; each mailbox has its own sign-in, addresses and connection budget, and an address or mailbox is still in one place across hosts.
+- **Send Trial per address** — with an email service that has it, Send is Off / Trial / Live: Trial records what the agent would send and sends nothing; Live still needs the send test, and no longer needs Receive Live.
+- **Outgoing mail on port 587 (STARTTLS)** — with an email service that has it, providers that send only on 587 (Microsoft 365, iCloud) can send.
+Everything new needs an email service release that offers it; with the current one the page shows the password form and Send Off/On as before.
+
+### Changed
+- **Settings → Email installs email gateway 0.2.21** — the pinned release (tag `email-gateway-v0.2.21`, hashes from its SHA256SUMS) answers `send-mode`, `attachments-amp`, `oauth` and `starttls`, so Sign in with Google and Microsoft, Send Off / Trial / Live and port 587 turn on once it is installed.
+- **SMTP security matches the gateway** — the routing file and the send test say `starttls` for port 587 and `tls` for every other port, as the gateway does by default; an API caller may set `smtp.security` to choose.
+
+### Fixed
+- **Quarantined count** — read from the gateway's per-address counts (it was always 0).
+- **Menus without numbers in the chat** — a Claude Code menu answered with the arrow keys (such as "Claude Code wants to use a worktree of: … ❯ No, don't use it / Yes, trust this repository") had no card in the chat, so the chat showed only the fallback Yes/No, whose Yes pressed "1". The pane parser now reads these menus into a card with the real labels, `answerBy: 'arrows'` and `selectedIndex`. Answering one moves the selector one Up/Down at a time, reading the pane after each press, then presses Enter once and checks the menu is gone; a digit is never typed into such a menu (local and remote agents). Chat text is held back while one is on screen, because Enter would pick its selected option.
+
 ## [0.107.140] - 2026-12-17
 
 ### Changed

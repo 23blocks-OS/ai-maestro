@@ -3,6 +3,18 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.143] - 2026-12-20
+
+### Added
+- **Sign in to Claude Code from the chat** — when an agent's terminal shows the Claude Code sign-in screen (`/login`), the chat shows a card with the sign-in link rebuilt whole (the terminal wraps it, so it could not be copied, least of all from a phone), a Copy link button and a field for the code the browser shows. The server types the code into the pane only while that sign-in screen is still the last thing on it, then reads the pane back. Only an https link on an Anthropic host with an oauth path becomes a card. The login-method menu now shows "Select login method:" as its question. Works for remote agents through their `/api/input`.
+- **Slash commands in the chat** — typing `/` in the chat box of a Claude Code agent opens a menu of the commands that work from a chat (`/compact`, `/context`, `/clear`, `/model`, `/login`). It filters as you type; pick with a tap, a click, or the arrow keys and Enter. A slash command that opens a picker (`/model`) is no longer typed a second time into the picker and reported as not sent, and its "sending" bubble clears once the agent records it.
+
+### Changed
+- **Diagnostics, remote agent wake hook** — after a restart it said "nothing called yet" although the log held earlier calls; it now says "nothing called since the server started (earlier calls are in the log)".
+
+### Fixed
+- **A chat message stuck in the input box was reported as sent** — Claude Code's mode footer (`⏵⏵ auto mode on`, accept edits, bypass) was read as the input line, so the real input box above it counted as already accepted. A message that never submitted then got no retry. Only the footer is excluded; prompts that start with a single `⏵` still count.
+
 ## [0.107.142] - 2026-12-20
 
 ### Fixed

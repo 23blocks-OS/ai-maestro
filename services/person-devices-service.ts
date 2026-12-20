@@ -7,7 +7,7 @@
  */
 
 import { loadDevices, getDevice, upsertDevice, removeDevice, isDeviceId, setKeyStatus, ONLINE_WINDOW_MS } from '@/lib/person-devices-registry'
-import { rawKeyToHex } from '@/lib/person-signing'
+import { rawKeyToHex, keyFingerprint } from '@/lib/person-signing'
 import { isPersonId } from '@/lib/people-registry'
 import { getSelfHostId } from '@/lib/hosts-config'
 import { type ServiceResult, notFound, invalidField, missingField, operationFailed } from '@/services/service-errors'
@@ -26,6 +26,7 @@ const record = (d: PersonDevice, now = Date.now()): PersonDeviceRecord => ({
   ...(d.ring && { ringKind: d.ring.kind }),
   ...(d.widgetPush && { widgetPushEnabled: true }),
   pushEnabled: !!d.pushToken && !!d.pushTypes?.length,
+  ...(d.key && { keyFingerprint: keyFingerprint(d.key.publicKey) ?? undefined }),
   hostId: getSelfHostId(),
   online: now - new Date(d.lastSeenAt).getTime() <= ONLINE_WINDOW_MS,
 })

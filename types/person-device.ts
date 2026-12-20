@@ -63,6 +63,8 @@ export interface PersonDeviceRecord extends Omit<PersonDevice, 'pushToken' | 'ri
   ringKind?: DeviceRing['kind']
   /** A widget push is stored for this device (the token itself is not returned) */
   widgetPushEnabled?: boolean
+  /** The AMP fingerprint of key.publicKey (spec 02), shown in full to whoever approves the key */
+  keyFingerprint?: string
   /** Seen within the last 90 seconds (the app re-sends the pairing as a heartbeat) */
   online: boolean
 }

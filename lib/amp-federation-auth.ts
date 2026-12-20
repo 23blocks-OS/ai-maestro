@@ -58,13 +58,17 @@ export function isPrivateAddress(ip: string): boolean {
 }
 
 /**
- * The 32 raw bytes of an Ed25519 public key, as hex. Accepts a PEM (what the spec's
- * examples show) or the bare 64-character hex (what Crabmail publishes).
+ * The 32 raw bytes of an Ed25519 public key, as hex. Accepts the encodings of AMP 15.3.2
+ * (PEM SPKI, 64-character hex, base64 of the raw 32 bytes) and base64 of the SPKI DER.
  */
 export function publicHexFromPem(key: string): string | null {
   if (typeof key !== 'string') return null
   const trimmed = key.trim()
   if (/^[0-9a-fA-F]{64}$/.test(trimmed)) return trimmed.toLowerCase()
+  if (/^[A-Za-z0-9+/]{43}=$/.test(trimmed)) {
+    const raw = Buffer.from(trimmed, 'base64')
+    if (raw.length === 32) return raw.toString('hex')
+  }
   // Base64 of the key's DER (SPKI) form, which Crabmail also accepts at registration
   if (/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed) && trimmed.length >= 56) {
     try {
@@ -90,11 +94,17 @@ export type WellKnownAnswer = ProviderDocument | null | 'unavailable'
 
 const cache = new Map<string, { doc: WellKnownAnswer; expires: number }>()
 const lastFreshFetch = new Map<string, number>()
-// Both maps grow per X-AMP-Provider value a caller sends; past this size, expired entries are dropped
+// Both maps grow per X-AMP-Provider value a caller sends. Called before an insert: at the cap,
+// expired entries are dropped, then the oldest (Map keeps insertion order), so a map never passes it
 const MAX_ENTRIES = 10_000
 
 function prune<V>(map: Map<string, V>, expired: (v: V) => boolean): void {
-  if (map.size > MAX_ENTRIES) for (const [k, v] of map) if (expired(v)) map.delete(k)
+  if (map.size < MAX_ENTRIES) return
+  for (const [k, v] of map) if (expired(v)) map.delete(k)
+  for (const k of map.keys()) {
+    if (map.size < MAX_ENTRIES) break
+    map.delete(k)
+  }
 }
 
 /** For tests: how many providers the two maps hold. */

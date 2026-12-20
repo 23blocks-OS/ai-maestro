@@ -19,13 +19,14 @@ import { resolveBindHost } from './lib/bind-host.mjs'
 import { compressJson } from './lib/json-compression.mjs'
 // Grok Build / Codex keep approval prompts in the terminal only; parse them from the pane.
 import { approvalKindForProgram, chatCardForState } from './lib/pane-approval.mjs'
-import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText, answerKeyAllowed, PERMISSION_PENDING_MESSAGE, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE, answerArrowMenu } from './lib/chat-verify.mjs'
+import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText, cardFromPaneText, answerKeyAllowed, PERMISSION_PENDING_MESSAGE, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE, answerArrowMenu } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
 import { protocolFrame, chatFrameFailure, addChatClient, sweepChatClients, endTerminal, readWhenReady } from './lib/term-socket.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
 // (argv only, target validated there). tests/no-shell-tmux.test.ts fails if a
 // shell-string or direct child_process call to tmux comes back.
 import * as tmuxRt from './lib/tmux-runtime.mjs'
+import { loginCardFromPane, typeLoginCode } from './lib/pane-login.mjs'
 import {
   resolveJsonlPath,
   searchMessages,
@@ -308,6 +309,10 @@ async function getChatHistory(sessionName, agentId) {
   }
 
   if (hookState?.status === 'permission_request') hookState = { ...hookState, cardId: cardIdentity(rawHookState, hookState) }
+  // Claude Code's sign-in screen (/login) has no hook event: the pane is its only source
+  else if (!approvalKind) {
+    try { hookState = loginCardFromPane(tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 })) || hookState } catch { /* unreadable */ }
+  }
   return {
     messages,
     hookState,
@@ -506,7 +511,10 @@ function chatCardFromHookState(sessionName, state, program, approvalKind = appro
   return chatCardForState(state, {
     approvalKind,
     expiredAt: observedExpired.get(sessionName)?.at,
-    readPane: () => detectPermissionFromPane(sessionName, program),
+    // A menu, else Claude Code's sign-in screen (cardFromPaneText)
+    readPane: () => {
+      try { return cardFromPaneText(tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }), program) } catch { return null }
+    },
   })
 }
 
@@ -1047,6 +1055,15 @@ async function runChatFrame(ws, sessionName, sessionState, parsed) {
         setTimeout(() => broadcastJsonlUpdates(sessionName, sessionState), delay)
       }
     }
+  } else if (parsed.type === 'chat:loginCode') {
+    // The code the browser shows after the Claude Code sign-in (the login card). Never logged.
+    const result = await sendLoginCode(sessionName, parsed.code, typeof parsed.cardId === 'string' ? parsed.cardId : undefined)
+      .catch(() => ({ ok: false, error: 'Failed to send the code.' })) // a tmux error quotes its argv, the code
+    if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat:loginCodeResult', data: { ...result, cardId: parsed.cardId } }))
+    // Push the screen as it is now (card gone, or its error)
+    sessionState._lastHookState = null
+    sessionState._remoteChat?.resendCard?.()
+    setTimeout(() => broadcastHookState(sessionName, sessionState), 300)
   } else if (parsed.type === 'chat:cycleMode') {
     // Shift+Tab, which a phone keyboard can't type: Claude Code cycles its permission mode. Fixed key, nothing from the client
     const noTerminal = await noTerminalReason(sessionName)
@@ -1414,6 +1431,26 @@ async function sendPermissionResponse(sessionName, key, cardId) {
   })
 }
 const ANSWER_SETTLE_MS = 500
+
+/**
+ * Type the code from the Claude Code sign-in page into the pane (the login card, lib/pane-login.mjs): inside the pane
+ * lock, only while the sign-in screen for this card is the last thing on the pane. Remote agents through /api/input.
+ */
+async function sendLoginCode(sessionName, code, cardId) {
+  const { getAgentByName } = await import('./lib/agent-registry.ts')
+  const agent = getAgentByName(sessionName)
+  if (isRemoteDeployment(agent)) return (await import('./lib/remote-agent-chat.ts')).sendRemoteLoginCode(agent, code, cardId)
+  const noTerminal = await noTerminalReason(sessionName)
+  if (noTerminal) return { ok: false, error: noTerminal }
+  return withPaneLock(sessionName, () => {
+    exitCopyMode(sessionName)
+    return typeLoginCode(code, cardId, {
+      capture: () => tmuxRt.capturePaneSync(sessionName, 200, { timeout: 2000 }),
+      type: (text) => tmuxRt.sendLiteralSync(sessionName, text, { timeout: 3000 }),
+      press: (key, repeat) => repeat ? tmuxRt.repeatKeySync(sessionName, key, repeat, { timeout: 3000 }) : tmuxRt.sendKeySync(sessionName, key, { timeout: 3000 }),
+    })
+  })
+}
 
 /**
  * Extract structured activity signals from raw PTY output.

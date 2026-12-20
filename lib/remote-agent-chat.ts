@@ -12,10 +12,11 @@
  * programs keep the pane card and have no history yet. docs/CHAT-ARCHITECTURE.md
  */
 import { Buffer } from 'buffer'
-import { chatPreflight, deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, permissionFromPaneText, answerKeyAllowed, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE, answerArrowMenu } from '@/lib/chat-verify.mjs'
+import { chatPreflight, deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, permissionFromPaneText, cardFromPaneText, answerKeyAllowed, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE, answerArrowMenu } from '@/lib/chat-verify.mjs'
 import { encodeProjectDirName, getAgentWorkingDir, parseJsonlLines, pageOfMessages, searchMessages, freshHookState } from '@/lib/chat-transcript.mjs'
 import { approvalKindForProgram, needsPaneApprovalCard, cardWithPaneMenu } from '@/lib/pane-approval.mjs'
 import { liveRuntime } from '@/lib/agent-runtime-kind.mjs'
+import { typeLoginCode } from '@/lib/pane-login.mjs'
 import { remoteClientFor, remoteSessionExists, remoteProgramName, isRemoteAgent, type RemoteAgentClient, type RemoteAgentError, type RemoteTranscript } from '@/lib/remote-agent-client'
 import { getAgent } from '@/lib/agent-registry'
 import { agentActivity, remoteStates } from '@/services/shared-state'
@@ -93,6 +94,23 @@ export async function sendRemoteKey(agent: Pick<Agent, 'id' | 'name' | 'deployme
   }
 }
 
+/** The code from the Claude Code sign-in page (the login card), typed as locally (typeLoginCode) through /api/input */
+export async function sendRemoteLoginCode(agent: Pick<Agent, 'id' | 'name' | 'deployment' | 'program'>, code: unknown, cardId?: string, client?: RemoteAgentClient): Promise<RemoteChatResult & { signedIn?: boolean }> {
+  const stopped = remoteStoppedReason(agent)
+  if (stopped) return { ok: false, error: stopped }
+  try {
+    const remote = client ?? remoteClientFor(agent)
+    const result = await withPaneLock(`remote:${agent.id}`, () => typeLoginCode(code, cardId, {
+      capture: () => remote.capture(200),
+      type: (text: string) => remote.input(text, { literal: true, enter: false }),
+      press: (key: string, repeat?: number) => remote.input(key, { literal: false, enter: false, ...(repeat && { repeat }) }),
+    }))
+    return result.ok ? { ok: true, signedIn: result.signedIn } : { ok: false, error: result.error ?? '' }
+  } catch (err) {
+    return { ok: false, unreachable: true, error: `The remote agent could not be reached: ${(err as Error).message}` }
+  }
+}
+
 // ---------- reading ----------
 
 const ROTATE_QUIET_MS = 60_000
@@ -163,7 +181,7 @@ async function remoteHookState(agent: ChatAgent, client: RemoteAgentClient, feat
   const asks = state?.status === 'permission_request' || state?.status === 'waiting_for_input'
   if ((!hasState || asks || remoteStates.get(agent.id)?.state === 'waiting') && needsPaneApprovalCard(state, approvalKindForProgram(agent.program))) {
     const pane = await client.capture(200).catch(() => '')
-    const fromPane = pane ? permissionFromPaneText(pane, agent.program) : null
+    const fromPane = pane ? cardFromPaneText(pane, agent.program) : null // a menu, or Claude Code's sign-in screen
     if (fromPane) state = cardWithPaneMenu(state, fromPane)
   }
   return state?.status === 'permission_request' ? { ...state, cardId: cardIdentity(raw, state) } : state

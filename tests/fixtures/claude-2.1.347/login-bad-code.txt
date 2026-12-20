@@ -1,0 +1,40 @@
+Welcome to Claude Code v2.1.347
+..........................................................
+
+     *                                       █████▓▓░
+                                 *         ███▓░     ░░
+            ░░░░░░                        ███▓░
+    ░░░   ░░░░░░░░░░                      ███▓░
+   ░░░░░░░░░░░░░░░░░░░    *                ██▓░░      ▓
+                                             ░▓▓███▓▓░
+ *                                 ░░░░
+                                 ░░░░░░░░
+                               ░░░░░░░░░░░░░░░░
+       █████████                                        *
+      ██▄█████▄██                        *
+       █████████      *
+.......█ █   █ █..........................................
+
+ Browser didn't open? Use the URL below to sign in
+ (Copied to tmux buffer · select the URL manually if paste fails)
+
+https://claude.ai/oauth/authorize?z-EXAMPLEabcdefgEXAMPLE_hijklmnopqrstuvwxyz01
+
+ Paste code here if prompted
+ >
+ ✘ That doesn't look like the full code.
+   Copy all of it, including the # in the middle.
+
+ esc to continue without logging in
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import dns from 'node:dns'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -7,12 +8,14 @@ import { generateKeyPair } from '@/lib/amp-keys'
 import { signingString } from '@/lib/amp-trust'
 import {
   verifyProviderRequest, senderBelongsToProvider, isPlausibleProviderName, publicHexFromPem,
-  PROVIDER_SIGNATURE_WINDOW_SECONDS,
+  PROVIDER_SIGNATURE_WINDOW_SECONDS, clearProviderCache, fetchWellKnown,
 } from '@/lib/amp-federation-auth'
 import { deliverFederated } from '@/services/amp-service'
 
 const sign = (priv: string, text: string) => crypto.sign(null, Buffer.from(text), priv).toString('base64')
 const NOW = 1_800_000_000_000
+
+beforeEach(() => clearProviderCache())
 
 describe('federation: provider authentication', () => {
   it('accepts a request the provider signed, and refuses everything else', async () => {
@@ -118,11 +121,20 @@ describe('federation: POST /api/v1/federation/deliver', () => {
     expect(r.status).toBe(401)
   })
 
-  it('with a forged provider signature: 401', async () => {
+  it('with a forged provider signature: 403 signature_invalid', async () => {
     const { provider, body, auth } = await build()
     const bad = await generateKeyPair()
     const r = await deliverFederated(provider, body, { ...auth, fetchDoc: async () => ({ public_key: bad.publicPem }) })
-    expect(r.status).toBe(401)
+    expect(r.status).toBe(403)
+    expect(r.data.error).toBe('signature_invalid')
+  })
+
+  it('a provider key lookup that cannot complete: 503 provider_key_unavailable with Retry-After', async () => {
+    const { provider, body, auth } = await build()
+    const r = await deliverFederated(provider, body, { ...auth, fetchDoc: async () => 'unavailable' as const })
+    expect(r.status).toBe(503)
+    expect(r.data).toMatchObject({ error: 'provider_key_unavailable', retry_after: 60 })
+    expect(r.headers).toMatchObject({ 'Retry-After': '60' })
   })
 
   it('a sender from a different domain than the provider: 403', async () => {
@@ -136,14 +148,14 @@ describe('federation: POST /api/v1/federation/deliver', () => {
     const { provider, body, auth } = await build({ unsigned: true })
     const r = await deliverFederated(provider, body, auth)
     expect(r.status).toBe(403)
-    expect(r.data.error).toBe('invalid_signature')
+    expect(r.data.error).toBe('signature_invalid')
   })
 
   it('a message changed after signing: 403', async () => {
     const { provider, body, auth } = await build({ tamper: true })
     const r = await deliverFederated(provider, body, auth)
     expect(r.status).toBe(403)
-    expect(r.data.error).toBe('invalid_signature')
+    expect(r.data.error).toBe('signature_invalid')
   })
 
   it('a valid message passes verification (and then fails on the unknown recipient)', async () => {
@@ -166,16 +178,116 @@ describe('federation: POST /api/v1/federation/deliver', () => {
 import { discoveryUrls, documentFor } from '@/lib/amp-federation-auth'
 
 describe('federation: where a provider is discovered', () => {
-  it('tries the bare domain, then the api. host (Crabmail serves its API there)', () => {
-    expect(discoveryUrls('crabmail.ai')).toEqual([
-      'https://crabmail.ai/.well-known/agent-messaging.json',
-      'https://api.crabmail.ai/.well-known/agent-messaging.json',
-    ])
+  it('uses only the domain itself, never api.<domain> (06 Caches and Trust item 2)', () => {
+    expect(discoveryUrls('crabmail.ai')).toEqual(['https://crabmail.ai/.well-known/agent-messaging.json'])
   })
   it('accepts a document only when it names the provider asked for and carries a key', () => {
     expect(documentFor('crabmail.ai', { provider: 'crabmail.ai', public_key: 'PEM' })).toMatchObject({ public_key: 'PEM' })
     expect(documentFor('crabmail.ai', { provider: 'other.example', public_key: 'PEM' })).toBeNull()
     expect(documentFor('crabmail.ai', { provider: 'crabmail.ai' })).toBeNull()
     expect(documentFor('crabmail.ai', '<html>')).toBeNull()
+  })
+})
+
+describe('federation: provider key trust (06 Caches and Trust)', () => {
+  const PROVIDER = 'acme.example'
+  const fp = (hex: string) => 'SHA256:' + crypto.createHash('sha256').update(Buffer.from(hex, 'hex')).digest('base64')
+  const txt = (...pubkeys: string[]) => pubkeys.map(p => [`v=AMP1; endpoint=https://${PROVIDER}/v1; `, `pubkey=${p}`])
+  const dnsError = (code: string) => Object.assign(new Error(code), { code })
+  afterEach(() => vi.restoreAllMocks())
+
+  async function signedBy() {
+    const prov = await generateKeyPair()
+    const ts = String(NOW / 1000)
+    const rawBody = '{"a":1}'
+    const base = { provider: PROVIDER, timestamp: ts, rawBody, nowMs: NOW, signature: sign(prov.privatePem, `${ts}.${rawBody}`) }
+    return { prov, base }
+  }
+
+  it('TXT agrees with the well-known key: verifies', async () => {
+    const { prov, base } = await signedBy()
+    vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue(txt(fp(prov.publicHex)))
+    expect(await verifyProviderRequest({ ...base, fetchDoc: async () => ({ public_key: prov.publicPem }) })).toMatchObject({ ok: true })
+  })
+
+  it('TXT names another key: a disagreement, 503 after the one fresh retry', async () => {
+    const { prov, base } = await signedBy()
+    const other = await generateKeyPair()
+    vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue(txt(fp(other.publicHex)))
+    const fetchDoc = vi.fn(async (_p: string, _fresh?: boolean) => ({ public_key: prov.publicPem }))
+    const r = await verifyProviderRequest({ ...base, fetchDoc })
+    expect(r).toMatchObject({ ok: false, status: 503, error: 'provider_key_unavailable', retryAfter: 60 })
+    expect(fetchDoc.mock.calls.map(c => c[1])).toEqual([false, true])
+  })
+
+  it('no TXT records (NXDOMAIN): the well-known key alone verifies', async () => {
+    const { prov, base } = await signedBy()
+    vi.spyOn(dns.promises, 'resolveTxt').mockRejectedValue(dnsError('ENOTFOUND'))
+    expect(await verifyProviderRequest({ ...base, fetchDoc: async () => ({ public_key: prov.publicHex }) })).toMatchObject({ ok: true })
+  })
+
+  it('a DNS failure (timeout, SERVFAIL) is not an absence: 503', async () => {
+    const { prov, base } = await signedBy()
+    for (const code of ['ETIMEOUT', 'ESERVFAIL']) {
+      clearProviderCache()
+      vi.spyOn(dns.promises, 'resolveTxt').mockRejectedValue(dnsError(code))
+      expect(await verifyProviderRequest({ ...base, fetchDoc: async () => ({ public_key: prov.publicPem }) }))
+        .toMatchObject({ ok: false, status: 503, error: 'provider_key_unavailable' })
+    }
+  })
+
+  it('no well-known document, or a malformed TXT pubkey: 403 signature_invalid', async () => {
+    const { prov, base } = await signedBy()
+    vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue(txt(fp(prov.publicHex)))
+    expect(await verifyProviderRequest({ ...base, fetchDoc: async () => null })).toMatchObject({ ok: false, status: 403, error: 'signature_invalid' })
+    vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue(txt(fp(prov.publicHex).slice(0, -2)))
+    expect(await verifyProviderRequest({ ...base, fetchDoc: async () => ({ public_key: prov.publicPem }) })).toMatchObject({ ok: false, status: 403 })
+  })
+
+  it('a bad signature: one fresh re-fetch, then 403; a second one within the minute: 503', async () => {
+    const { base } = await signedBy()
+    const other = await generateKeyPair()
+    const fetchDoc = vi.fn(async (_p: string, _fresh?: boolean) => ({ public_key: other.publicPem }))
+    expect(await verifyProviderRequest({ ...base, fetchDoc })).toMatchObject({ ok: false, status: 403, error: 'signature_invalid' })
+    expect(fetchDoc.mock.calls.map(c => c[1])).toEqual([false, true])
+    expect(await verifyProviderRequest({ ...base, fetchDoc })).toMatchObject({ ok: false, status: 503, error: 'provider_key_unavailable' })
+  })
+
+  it('the fresh re-fetch picks up a rotated key', async () => {
+    const { prov, base } = await signedBy()
+    const old = await generateKeyPair()
+    const fetchDoc = vi.fn(async (_p: string, fresh?: boolean) => ({ public_key: (fresh ? prov : old).publicPem }))
+    expect(await verifyProviderRequest({ ...base, fetchDoc })).toMatchObject({ ok: true, fingerprintHex: prov.publicHex })
+  })
+
+  it('public_keys during a rotation: any agreed key verifies, PEM or hex', async () => {
+    const { prov, base } = await signedBy()
+    const next = await generateKeyPair()
+    vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue(txt(fp(next.publicHex), fp(prov.publicHex)))
+    const doc = { public_key: next.publicPem, public_keys: [next.publicPem, prov.publicPem] }
+    expect(await verifyProviderRequest({ ...base, fetchDoc: async () => doc })).toMatchObject({ ok: true, fingerprintHex: prov.publicHex, keys: [next.publicHex, prov.publicHex] })
+    // a key the TXT records do not list is a disagreement, not a refusal
+    clearProviderCache()
+    vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue(txt(fp(next.publicHex)))
+    expect(await verifyProviderRequest({ ...base, fetchDoc: async () => doc })).toMatchObject({ status: 503 })
+  })
+
+  it('the default fetcher: PEM well-known document, 404 = no key, 5xx = unavailable, never api.<domain>', async () => {
+    const { prov, base } = await signedBy()
+    vi.spyOn(dns.promises, 'lookup').mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as any)
+    const urls: string[] = []
+    const answer = (status: number, body: unknown) => vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      urls.push(String(url))
+      return new Response(JSON.stringify(body), { status })
+    })
+    answer(200, { provider: PROVIDER, public_key: prov.publicPem })
+    expect(await verifyProviderRequest(base)).toMatchObject({ ok: true })
+    clearProviderCache()
+    answer(404, {})
+    expect(await verifyProviderRequest(base)).toMatchObject({ ok: false, status: 403, error: 'signature_invalid' })
+    clearProviderCache()
+    answer(503, {})
+    expect(await fetchWellKnown(PROVIDER)).toBe('unavailable')
+    expect(urls.every(u => u === `https://${PROVIDER}/.well-known/agent-messaging.json`)).toBe(true)
   })
 })

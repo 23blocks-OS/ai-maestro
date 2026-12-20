@@ -15,24 +15,30 @@
 import crypto from 'crypto'
 import dns from 'dns'
 import net from 'net'
-import { verifySignature } from '@/lib/amp-keys'
+import { calculateFingerprint, verifySignature } from '@/lib/amp-keys'
 
 /** A request older (or newer) than this many seconds is a replay. */
 export const PROVIDER_SIGNATURE_WINDOW_SECONDS = 300
 
-const POSITIVE_TTL_MS = 60 * 60 * 1000 // spec: well-known cached 1 hour
+const POSITIVE_TTL_MS = 60 * 60 * 1000 // spec: well-known cached 1 hour; TXT is not cached
 const NEGATIVE_TTL_MS = 60 * 1000
+
+/** How long a sender waits after 503 provider_key_unavailable (the failed-lookup memory is 60 s). */
+export const PROVIDER_KEY_RETRY_AFTER_SECONDS = 60
 
 export interface ProviderDocument {
   public_key?: string
+  /** Every current key during a rotation (06 Provider Key Rotation) */
+  public_keys?: unknown
   endpoint?: string
 }
 
-export type FetchProviderDocument = (provider: string) => Promise<ProviderDocument | null>
+export type FetchProviderDocument = (provider: string, fresh?: boolean) => Promise<WellKnownAnswer>
 
 export type ProviderAuthResult =
-  | { ok: true; fingerprintHex: string }
-  | { ok: false; status: number; error: string; message: string }
+  /** fingerprintHex: the key that verified; keys: every agreed key (a provider notice may use any) */
+  | { ok: true; fingerprintHex: string; keys: string[] }
+  | { ok: false; status: number; error: string; message: string; retryAfter?: number }
 
 const HOSTNAME_RE = /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
 
@@ -79,19 +85,18 @@ export function publicHexFromPem(key: string): string | null {
   }
 }
 
-const cache = new Map<string, { doc: ProviderDocument | null; expires: number }>()
+/** What the domain's own well-known lookup found: a document, none (404, no address, ...), or a failure. */
+export type WellKnownAnswer = ProviderDocument | null | 'unavailable'
 
-/**
- * Where a provider keeps its discovery document. Providers that serve a website on
- * their bare domain (Crabmail: crabmail.ai is the site, api.crabmail.ai is the API)
- * publish it on the `api.` host, so both are tried, in this order. A document counts
- * only when it names the provider it was asked for: a page served by some other
- * domain cannot vouch for it.
- */
+const cache = new Map<string, { doc: WellKnownAnswer; expires: number }>()
+const lastFreshFetch = new Map<string, number>()
+
+/** The domain's own discovery document (06 Caches and Trust item 2: no `api.<domain>` fallback). */
 export function discoveryUrls(provider: string): string[] {
-  return [`https://${provider}/.well-known/agent-messaging.json`, `https://api.${provider}/.well-known/agent-messaging.json`]
+  return [`https://${provider}/.well-known/agent-messaging.json`]
 }
 
+/** A document counts only when it names the provider it was asked for and carries a key. */
 export function documentFor(provider: string, doc: unknown): ProviderDocument | null {
   if (!doc || typeof doc !== 'object') return null
   const d = doc as ProviderDocument & { provider?: unknown }
@@ -100,35 +105,106 @@ export function documentFor(provider: string, doc: unknown): ProviderDocument | 
   return d
 }
 
-/** Discovery by well-known URL over HTTPS. Never follows redirects, never reaches private addresses. */
-export const fetchProviderDocument: FetchProviderDocument = async (provider) => {
+const DNS_NO_ANSWER = new Set(['ENOTFOUND', 'ENODATA'])
+
+/**
+ * Fetch https://<provider>/.well-known/agent-messaging.json. HTTPS only, follows no redirect (the lookup then
+ * completes with no key), never reaches private addresses. 404 or no address record = null; DNS, TLS and
+ * network failures and 5xx = 'unavailable' (06 Caches and Trust item 6).
+ */
+export async function fetchWellKnown(provider: string, fresh = false): Promise<WellKnownAnswer> {
   if (!isPlausibleProviderName(provider)) return null
   const hit = cache.get(provider)
-  if (hit && hit.expires > Date.now()) return hit.doc
-  let doc: ProviderDocument | null = null
-  for (const url of discoveryUrls(provider)) {
-    try {
-      const host = new URL(url).hostname
-      const addrs = await dns.promises.lookup(host, { all: true })
-      if (addrs.length === 0 || addrs.some(a => isPrivateAddress(a.address))) continue
+  if (!fresh && hit && hit.expires > Date.now()) return hit.doc
+  let doc: WellKnownAnswer = 'unavailable'
+  try {
+    const [url] = discoveryUrls(provider)
+    const addrs = await dns.promises.lookup(provider, { all: true }).catch((e: NodeJS.ErrnoException) => {
+      if (DNS_NO_ANSWER.has(e.code || '')) return []
+      throw e
+    })
+    if (addrs.length === 0 || addrs.some(a => isPrivateAddress(a.address))) {
+      doc = null
+    } else {
       const res = await fetch(url, {
-        redirect: 'error',
+        redirect: 'manual',
         signal: AbortSignal.timeout(5000),
         headers: { Accept: 'application/json' },
       })
-      if (!res.ok) continue
-      doc = documentFor(provider, await res.json())
-      if (doc) break
-    } catch {
-      /* try the next place */
+      if (res.status >= 500) doc = 'unavailable'
+      else doc = res.ok ? documentFor(provider, await res.json().catch(() => null)) : null
     }
+  } catch {
+    doc = 'unavailable'
   }
-  cache.set(provider, { doc, expires: Date.now() + (doc ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS) })
+  cache.set(provider, { doc, expires: Date.now() + (doc && doc !== 'unavailable' ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS) })
   return doc
+}
+
+/** For routing (finding the endpoint): the document or null. Trust decisions use lookupProviderKeys. */
+export const fetchProviderDocument = async (provider: string): Promise<ProviderDocument | null> => {
+  const doc = await fetchWellKnown(provider)
+  return doc === 'unavailable' ? null : doc
 }
 
 export function clearProviderCache(): void {
   cache.clear()
+  lastFreshFetch.clear()
+}
+
+/** 02 Key Fingerprint, canonical form: `SHA256:` + 43 base64 characters + `=`. */
+const FINGERPRINT_RE = /^SHA256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/
+
+/** `pubkey` values of the domain's `v=AMP1` TXT records; [] when there are none, 'unavailable' on a failed lookup. */
+async function txtPubkeys(provider: string): Promise<string[] | 'unavailable'> {
+  try {
+    const records = await dns.promises.resolveTxt(`_amp._tcp.${provider}`)
+    return records
+      .map(chunks => chunks.join('').split(';').map(f => f.trim()))
+      .filter(fields => fields[0] === 'v=AMP1')
+      .map(fields => (fields.find(f => f.startsWith('pubkey=')) || 'pubkey=').slice('pubkey='.length))
+  } catch (e) {
+    return DNS_NO_ANSWER.has((e as NodeJS.ErrnoException).code || '') ? [] : 'unavailable'
+  }
+}
+
+export type ProviderKeyLookup =
+  | { kind: 'keys'; keys: string[] }
+  | { kind: 'none'; reason: string }
+  | { kind: 'unavailable'; reason: string; disagreement?: boolean }
+
+/**
+ * The provider keys that may decide trust (06 Caches and Trust items 2, 3, 6): the well-known document's
+ * `public_key` and `public_keys`, each agreed with the `_amp._tcp` TXT `pubkey` values when the domain has any.
+ */
+export async function lookupProviderKeys(provider: string, fetchDoc: FetchProviderDocument = fetchWellKnown, fresh = false): Promise<ProviderKeyLookup> {
+  const [doc, pubkeys] = await Promise.all([fetchDoc(provider, fresh), txtPubkeys(provider)])
+  if (doc === 'unavailable') return { kind: 'unavailable', reason: 'the well-known document could not be fetched' }
+  if (pubkeys === 'unavailable') return { kind: 'unavailable', reason: 'the _amp._tcp TXT lookup failed' }
+  const listed = doc && Array.isArray(doc.public_keys) ? doc.public_keys : []
+  const raw = doc?.public_key !== undefined ? [doc.public_key, ...listed] : listed
+  const hexes = raw.map(k => (typeof k === 'string' ? publicHexFromPem(k) : null))
+  if (hexes.some(h => !h) || (doc?.public_keys !== undefined && !Array.isArray(doc.public_keys))) {
+    return { kind: 'none', reason: 'the well-known document has a malformed key' }
+  }
+  if (pubkeys.some(p => !FINGERPRINT_RE.test(p))) return { kind: 'none', reason: 'a TXT pubkey is malformed' }
+  const keys = [...new Set(hexes as string[])]
+  if (keys.length === 0) return { kind: 'none', reason: 'the provider publishes no key' }
+  if (pubkeys.length > 0) {
+    const fps = keys.map(calculateFingerprint)
+    if (fps.some(f => !pubkeys.includes(f)) || pubkeys.some(p => !fps.includes(p))) {
+      return { kind: 'unavailable', reason: 'DNS TXT and the well-known document disagree on the key', disagreement: true }
+    }
+  }
+  return { kind: 'keys', keys }
+}
+
+/** 06 Caches and Trust item 7: a fresh re-fetch at most once per domain per minute. */
+function takeFreshFetch(provider: string, nowMs: number): boolean {
+  const last = lastFreshFetch.get(provider)
+  if (last !== undefined && nowMs - last < NEGATIVE_TTL_MS) return false
+  lastFreshFetch.set(provider, nowMs)
+  return true
 }
 
 /**
@@ -145,6 +221,8 @@ export async function verifyProviderRequest(opts: {
 }): Promise<ProviderAuthResult> {
   const { provider, timestamp, signature, rawBody } = opts
   const fail = (status: number, error: string, message: string): ProviderAuthResult => ({ ok: false, status, error, message })
+  const unavailable = (message: string): ProviderAuthResult =>
+    ({ ok: false, status: 503, error: 'provider_key_unavailable', message, retryAfter: PROVIDER_KEY_RETRY_AFTER_SECONDS })
 
   if (!isPlausibleProviderName(provider)) {
     return fail(400, 'invalid_provider', 'X-AMP-Provider must be a DNS name')
@@ -153,19 +231,24 @@ export async function verifyProviderRequest(opts: {
     return fail(401, 'unauthorized', 'X-AMP-Signature and X-AMP-Timestamp are required')
   }
   const ts = Number(timestamp)
-  const nowSeconds = Math.floor((opts.nowMs ?? Date.now()) / 1000)
-  if (!Number.isFinite(ts) || Math.abs(nowSeconds - ts) > PROVIDER_SIGNATURE_WINDOW_SECONDS) {
+  const nowMs = opts.nowMs ?? Date.now()
+  if (!Number.isFinite(ts) || Math.abs(Math.floor(nowMs / 1000) - ts) > PROVIDER_SIGNATURE_WINDOW_SECONDS) {
     return fail(401, 'unauthorized', 'X-AMP-Timestamp is outside the allowed window')
   }
-  const doc = await (opts.fetchDoc || fetchProviderDocument)(provider)
-  const keyHex = doc?.public_key ? publicHexFromPem(doc.public_key) : null
-  if (!keyHex) {
-    return fail(401, 'unauthorized', 'The forwarding provider publishes no public key; cannot authenticate it')
+  const signed = `${timestamp}.${rawBody}`
+  const verifyWith = (l: ProviderKeyLookup) => (l.kind === 'keys' ? l.keys.find(k => verifySignature(signed, signature, k)) : undefined)
+  let lookup = await lookupProviderKeys(provider, opts.fetchDoc)
+  let key = verifyWith(lookup)
+  // Before refusing a signature or reporting a disagreement, look once more without the cache
+  if (!key && (lookup.kind === 'keys' || (lookup.kind === 'unavailable' && lookup.disagreement))) {
+    if (!takeFreshFetch(provider, Date.now())) return unavailable('Provider key re-fetch budget for this domain is used up; retry later')
+    lookup = await lookupProviderKeys(provider, opts.fetchDoc, true)
+    key = verifyWith(lookup)
   }
-  if (!verifySignature(`${timestamp}.${rawBody}`, signature, keyHex)) {
-    return fail(401, 'unauthorized', 'Provider signature failed verification')
-  }
-  return { ok: true, fingerprintHex: keyHex }
+  if (key) return { ok: true, fingerprintHex: key, keys: (lookup as { keys: string[] }).keys }
+  if (lookup.kind === 'unavailable') return unavailable(`Provider key lookup failed: ${lookup.reason}`)
+  if (lookup.kind === 'none') return fail(403, 'signature_invalid', `Cannot authenticate the provider: ${lookup.reason}`)
+  return fail(403, 'signature_invalid', 'Provider signature does not verify with any agreed provider key')
 }
 
 /**

@@ -2725,6 +2725,13 @@ async function deliverFederatedUnrecorded(
     })
     if (!providerAuth.ok) {
       console.warn(`[Federation] REJECTED provider ${providerName}: ${providerAuth.message}`)
+      if (providerAuth.retryAfter) {
+        return {
+          data: { error: providerAuth.error, message: providerAuth.message, retry_after: providerAuth.retryAfter },
+          status: providerAuth.status,
+          headers: { 'Retry-After': String(providerAuth.retryAfter) },
+        }
+      }
       return { data: { error: providerAuth.error, message: providerAuth.message }, status: providerAuth.status }
     }
 
@@ -2777,11 +2784,11 @@ async function deliverFederatedUnrecorded(
     // that just authenticated this request, and only when it names that provider; never with sender_public_key
     const notice = isProviderAddress(envelope.from)
     const fwdKeyHex = notice
-      ? (checkProviderNotice({ from: envelope.from, to: envelope.to, subject: envelope.subject, priority: envelope.priority || 'normal', in_reply_to: envelope.in_reply_to || '', payload }, envelope.signature, providerAuth.fingerprintHex, providerName) === 'verified' ? providerAuth.fingerprintHex : null)
+      ? (providerAuth.keys.find(k => checkProviderNotice({ from: envelope.from, to: envelope.to, subject: envelope.subject, priority: envelope.priority || 'normal', in_reply_to: envelope.in_reply_to || '', payload }, envelope.signature, k, providerName) === 'verified') ?? null)
       : typeof sender_public_key === 'string' ? publicHexFromPem(sender_public_key) : null
     if (!envelope.signature || !fwdKeyHex) {
       return {
-        data: { error: 'invalid_signature', message: 'A signed message and the sender public key are required', details: { from: envelope.from } },
+        data: { error: 'signature_invalid', message: 'A signed message and the sender public key are required', details: { from: envelope.from } },
         status: 403
       }
     }
@@ -2812,7 +2819,7 @@ async function deliverFederatedUnrecorded(
     if (fwdCheck !== 'verified') {
       console.warn(`[Federation] REJECTED — invalid signature from ${envelope.from}`)
       return {
-        data: { error: 'invalid_signature', message: 'Message signature failed verification', details: { from: envelope.from } },
+        data: { error: 'signature_invalid', message: 'Message signature failed verification', details: { from: envelope.from } },
         status: 403
       }
     }

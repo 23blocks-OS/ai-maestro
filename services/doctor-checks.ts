@@ -804,7 +804,7 @@ export function checkRemoteWakeHook(s: ReturnType<typeof remoteWakeStatus> = rem
   const pick = s.results.find(r => r.level === status) ?? s.results[0]
   return {
     name, category: 'host', status,
-    message: pick ? `Remote agent wake hook: last wake: agent ${pick.agentName}, ${pick.outcome}, ${ago(pick.at)}` : 'Remote agent wake hook: on, nothing called yet',
+    message: pick ? `Remote agent wake hook: last wake: agent ${pick.agentName}, ${pick.outcome}, ${ago(pick.at)}` : 'Remote agent wake hook: on, nothing called since the server started (earlier calls are in the log)',
     ...(status === 'fail' ? { hint: 'A 403 means the token is wrong or revoked; a 404 means the agent is not an agent of this runtime' } : {}),
     ...(items.length ? { items } : {}),
   }

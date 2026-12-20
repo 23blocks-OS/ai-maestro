@@ -384,7 +384,7 @@ describe('14. Doctor check remote-wake-hook', () => {
     await configure(undefined, null)
     expect(checkRemoteWakeHook()).toMatchObject({ status: 'warn', message: expect.stringMatching(/AIM_REMOTE_WAKE_TOKEN/) })
     await configure()
-    expect(checkRemoteWakeHook()).toMatchObject({ status: 'pass', message: expect.stringMatching(/nothing called yet/) })
+    expect(checkRemoteWakeHook()).toMatchObject({ status: 'pass', message: expect.stringMatching(/nothing called since the server started/) })
     const p = platform([202])
     const a = remote()
     maybeWakeRemote(a, [msg()], 'message', { fetch: p.fetch, heartbeatOf: noBeat })

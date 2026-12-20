@@ -39,6 +39,21 @@ function Avatar({ person, size = 'sm' }: { person: MeshPerson; size?: 'sm' | 'lg
 }
 
 /**
+ * A key fingerprint in full (AMP spec 02), grouped for reading. The groups are spans with a margin, not
+ * spaces, so selecting and copying gives the exact string.
+ */
+function Fingerprint({ value }: { value: string }) {
+  const t = useT()
+  const [prefix, body] = value.startsWith('SHA256:') ? ['SHA256:', value.slice(7)] : ['', value]
+  return (
+    <span className="font-mono text-[11px] break-all select-text" title={t('Key fingerprint')} data-testid="key-fingerprint">
+      {prefix && <span className="mr-[0.35em]">{prefix}</span>}
+      {body.match(/.{1,4}/g)?.map((g, i) => <span key={i} className="mr-[0.35em] inline-block">{g}</span>)}
+    </span>
+  )
+}
+
+/**
  * People: the humans directory. Each person is stored on the host where the operator added them and
  * shown here by asking every host. No login: the operator is the authority, and per-person permissions
  * are policy in a trusted network, not a security boundary.
@@ -212,11 +227,14 @@ export default function PeoplePage() {
               <div className="font-medium mb-1.5">{t.n(pendingKeys.length, 'A phone is waiting for your approval', '{n} phones are waiting for your approval')}</div>
               <div className="space-y-1.5">
                 {pendingKeys.map(d => (
-                  <div key={`${d.hostName}:${d.deviceId}`} className="flex items-center gap-2">
-                    <Smartphone className="w-3.5 h-3.5 text-violet-300 flex-shrink-0" />
-                    <span className="min-w-0 truncate">{t('{phoneName} for {displayName}', { phoneName: phoneName(d), displayName: people.find(p => p.id === d.personId)?.displayName ?? d.personName ?? d.personId })}</span>
-                    <button onClick={() => setKey(d, 'approve')} className="ml-auto px-2 py-0.5 rounded bg-violet-600 text-white hover:bg-violet-700">{t('Approve')}</button>
-                    <button onClick={() => setKey(d, 'revoke')} className="px-2 py-0.5 rounded bg-gray-800 text-gray-300 hover:bg-gray-700">{t('Reject')}</button>
+                  <div key={`${d.hostName}:${d.deviceId}`}>
+                    <div className="flex items-center gap-2">
+                      <Smartphone className="w-3.5 h-3.5 text-violet-300 flex-shrink-0" />
+                      <span className="min-w-0 truncate">{t('{phoneName} for {displayName}', { phoneName: phoneName(d), displayName: people.find(p => p.id === d.personId)?.displayName ?? d.personName ?? d.personId })}</span>
+                      <button onClick={() => setKey(d, 'approve')} className="ml-auto px-2 py-0.5 rounded bg-violet-600 text-white hover:bg-violet-700">{t('Approve')}</button>
+                      <button onClick={() => setKey(d, 'revoke')} className="px-2 py-0.5 rounded bg-gray-800 text-gray-300 hover:bg-gray-700">{t('Reject')}</button>
+                    </div>
+                    {d.keyFingerprint && <div className="pl-5 mt-0.5 text-violet-200/80"><Fingerprint value={d.keyFingerprint} /></div>}
                   </div>
                 ))}
               </div>
@@ -331,20 +349,23 @@ export default function PeoplePage() {
                       <Block title={t('Phones')}>
                         {theirPhones.length === 0 && <p className="text-xs text-gray-500">{t('No phone is paired. The person pairs one from the AI Maestro app.')}</p>}
                         {theirPhones.map(d => (
-                          <div key={`${d.hostName}:${d.deviceId}`} className="flex items-center gap-2 text-sm">
-                            <Smartphone className="w-3.5 h-3.5 text-gray-500" />
-                            <span className="text-gray-200">{phoneName(d)}</span>
-                            <span className="text-xs text-gray-500">{t('via {hostName}', { hostName: d.hostName })}</span>
-                            {d.key?.status === 'active' && <span className="text-xs text-emerald-400">{t('signs messages')}</span>}
-                            {d.key?.status === 'pending' && (
-                              <>
-                                <button onClick={() => setKey(d, 'approve')} className="ml-auto px-2 py-0.5 rounded bg-violet-600 text-white text-xs hover:bg-violet-700">{t('Approve')}</button>
-                                <button onClick={() => setKey(d, 'revoke')} className="px-2 py-0.5 rounded bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">{t('Reject')}</button>
-                              </>
-                            )}
-                            {d.key?.status === 'active' && (
-                              <button onClick={() => setKey(d, 'revoke')} className="ml-auto text-xs text-gray-500 hover:text-red-300" title={t('For a lost or retired phone')}>{t('Revoke key')}</button>
-                            )}
+                          <div key={`${d.hostName}:${d.deviceId}`}>
+                            <div className="flex items-center gap-2 text-sm">
+                              <Smartphone className="w-3.5 h-3.5 text-gray-500" />
+                              <span className="text-gray-200">{phoneName(d)}</span>
+                              <span className="text-xs text-gray-500">{t('via {hostName}', { hostName: d.hostName })}</span>
+                              {d.key?.status === 'active' && <span className="text-xs text-emerald-400">{t('signs messages')}</span>}
+                              {d.key?.status === 'pending' && (
+                                <>
+                                  <button onClick={() => setKey(d, 'approve')} className="ml-auto px-2 py-0.5 rounded bg-violet-600 text-white text-xs hover:bg-violet-700">{t('Approve')}</button>
+                                  <button onClick={() => setKey(d, 'revoke')} className="px-2 py-0.5 rounded bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">{t('Reject')}</button>
+                                </>
+                              )}
+                              {d.key?.status === 'active' && (
+                                <button onClick={() => setKey(d, 'revoke')} className="ml-auto text-xs text-gray-500 hover:text-red-300" title={t('For a lost or retired phone')}>{t('Revoke key')}</button>
+                              )}
+                            </div>
+                            {d.key?.status === 'pending' && d.keyFingerprint && <div className="pl-5 mt-0.5 text-gray-400"><Fingerprint value={d.keyFingerprint} /></div>}
                           </div>
                         ))}
                       </Block>

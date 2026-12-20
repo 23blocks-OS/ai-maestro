@@ -11,6 +11,7 @@
  */
 
 import { checkSignature, type SignedFields } from '@/lib/amp-trust'
+import { calculateFingerprint } from '@/lib/amp-keys'
 
 export const SEND_WINDOW_MS = 5 * 60 * 1000
 const NONCE_MIN_BYTES = 16
@@ -38,6 +39,12 @@ export function rawKeyToHex(publicKey: string): string | null {
   } catch {
     return null
   }
+}
+
+/** The AMP fingerprint (spec 02) of a raw base64 device key, for whoever approves it; null if it is not 32 bytes */
+export function keyFingerprint(publicKey: string): string | null {
+  const hex = rawKeyToHex(publicKey)
+  return hex ? calculateFingerprint(hex) : null
 }
 
 /** Accepted (keyId, nonce) pairs, kept for the send window. Per host. */

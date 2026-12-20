@@ -1773,6 +1773,7 @@
   "Keep original": "Conservar el original",
   "Keeps running {program}": "Sigue usando {program}",
   "Keeps stopping": "Se detiene una y otra vez",
+  "Key fingerprint": "Huella de la clave",
   "Key fingerprint {fingerprint}": "Huella de la clave {fingerprint}",
   "Keyboard shortcuts:": "Atajos de teclado:",
   "Keyboard: {space}Play/Pause •{prev}{next}Nav •{home}{end}Jump": "Teclado: {space}Reproducir/Pausar •{prev}{next}Mover •{home}{end}Saltar",

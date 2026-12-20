@@ -110,6 +110,7 @@ describe('a device\'s signing key (person messaging)', () => {
   it('starts pending; the heartbeat keeps it; approval makes it active and findable', () => {
     const k = pair({ publicKey: K1 }).key
     expect(k).toMatchObject({ publicKey: K1, status: 'pending' })
+    expect(pair().keyFingerprint).toMatch(/^SHA256:[A-Za-z0-9+/]{43}=$/)
     expect(pair().key).toEqual(k)
     expect(pair({ publicKey: K1 }).key).toEqual(k)
     expect(setDeviceKey('iphone-0001', { keyId: k.keyId }, 'active').status).toBe(200)

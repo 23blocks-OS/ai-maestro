@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import crypto from 'crypto'
 import { payloadHash, signingString } from '@/lib/amp-trust'
-import { checkPersonSend, NonceStore, rawKeyToHex, SEND_WINDOW_MS, type DeviceKey } from '@/lib/person-signing'
+import { checkPersonSend, NonceStore, rawKeyToHex, keyFingerprint, SEND_WINDOW_MS, type DeviceKey } from '@/lib/person-signing'
 
 // The published test vector (docs/PERSON-SIGNING.md). The app checks its own signing against these
 // exact values, so changing any of them breaks every phone: do not edit them to make a test pass.
@@ -68,5 +68,13 @@ describe('checkPersonSend', () => {
   it('takes only 32-byte raw keys', () => {
     expect(rawKeyToHex(VECTOR.publicKey)).toHaveLength(64)
     expect(rawKeyToHex(Buffer.alloc(31).toString('base64'))).toBeNull()
+  })
+
+  it('gives the full spec 02 fingerprint of a device key, and none for a bad key', () => {
+    // RFC 8032 test 1 public key
+    const key = Buffer.from('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a', 'hex').toString('base64')
+    expect(keyFingerprint(key)).toBe('SHA256:If4x36FUomFia/hUBG/SJxt77UtqvkWqWId+9H+XIbk=')
+    expect(keyFingerprint(key)).toHaveLength(51)
+    expect(keyFingerprint(Buffer.alloc(31).toString('base64'))).toBeNull()
   })
 })

@@ -90,6 +90,17 @@ export type WellKnownAnswer = ProviderDocument | null | 'unavailable'
 
 const cache = new Map<string, { doc: WellKnownAnswer; expires: number }>()
 const lastFreshFetch = new Map<string, number>()
+// Both maps grow per X-AMP-Provider value a caller sends; past this size, expired entries are dropped
+const MAX_ENTRIES = 10_000
+
+function prune<V>(map: Map<string, V>, expired: (v: V) => boolean): void {
+  if (map.size > MAX_ENTRIES) for (const [k, v] of map) if (expired(v)) map.delete(k)
+}
+
+/** For tests: how many providers the two maps hold. */
+export function providerCacheSizes(): { documents: number; freshFetches: number } {
+  return { documents: cache.size, freshFetches: lastFreshFetch.size }
+}
 
 /** The domain's own discovery document (06 Caches and Trust item 2: no `api.<domain>` fallback). */
 export function discoveryUrls(provider: string): string[] {
@@ -110,7 +121,7 @@ const DNS_NO_ANSWER = new Set(['ENOTFOUND', 'ENODATA'])
 /**
  * Fetch https://<provider>/.well-known/agent-messaging.json. HTTPS only, follows no redirect (the lookup then
  * completes with no key), never reaches private addresses. 404 or no address record = null; DNS, TLS and
- * network failures and 5xx = 'unavailable' (06 Caches and Trust item 6).
+ * network failures and every other non-2xx status = 'unavailable' (06 Caches and Trust item 6).
  */
 export async function fetchWellKnown(provider: string, fresh = false): Promise<WellKnownAnswer> {
   if (!isPlausibleProviderName(provider)) return null
@@ -131,12 +142,15 @@ export async function fetchWellKnown(provider: string, fresh = false): Promise<W
         signal: AbortSignal.timeout(5000),
         headers: { Accept: 'application/json' },
       })
-      if (res.status >= 500) doc = 'unavailable'
-      else doc = res.ok ? documentFor(provider, await res.json().catch(() => null)) : null
+      // Only a 404 (or a redirect, which is not followed) means no document; any other failure is not an absence
+      if (res.ok) doc = documentFor(provider, await res.json().catch(() => null))
+      else if (res.status === 404 || (res.status >= 300 && res.status < 400)) doc = null
+      else doc = 'unavailable'
     }
   } catch {
     doc = 'unavailable'
   }
+  prune(cache, e => e.expires <= Date.now())
   cache.set(provider, { doc, expires: Date.now() + (doc && doc !== 'unavailable' ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS) })
   return doc
 }
@@ -203,6 +217,7 @@ export async function lookupProviderKeys(provider: string, fetchDoc: FetchProvid
 function takeFreshFetch(provider: string, nowMs: number): boolean {
   const last = lastFreshFetch.get(provider)
   if (last !== undefined && nowMs - last < NEGATIVE_TTL_MS) return false
+  prune(lastFreshFetch, t => nowMs - t >= NEGATIVE_TTL_MS)
   lastFreshFetch.set(provider, nowMs)
   return true
 }

@@ -8,7 +8,7 @@ import { generateKeyPair } from '@/lib/amp-keys'
 import { signingString } from '@/lib/amp-trust'
 import {
   verifyProviderRequest, senderBelongsToProvider, isPlausibleProviderName, publicHexFromPem,
-  PROVIDER_SIGNATURE_WINDOW_SECONDS, clearProviderCache, fetchWellKnown,
+  PROVIDER_SIGNATURE_WINDOW_SECONDS, clearProviderCache, fetchWellKnown, providerCacheSizes,
 } from '@/lib/amp-federation-auth'
 import { deliverFederated } from '@/services/amp-service'
 
@@ -286,8 +286,22 @@ describe('federation: provider key trust (06 Caches and Trust)', () => {
     answer(404, {})
     expect(await verifyProviderRequest(base)).toMatchObject({ ok: false, status: 403, error: 'signature_invalid' })
     clearProviderCache()
-    answer(503, {})
-    expect(await fetchWellKnown(PROVIDER)).toBe('unavailable')
+    for (const status of [503, 429, 403]) {
+      clearProviderCache()
+      answer(status, {})
+      expect(await fetchWellKnown(PROVIDER)).toBe('unavailable')
+      expect(await verifyProviderRequest(base)).toMatchObject({ ok: false, status: 503, error: 'provider_key_unavailable' })
+    }
     expect(urls.every(u => u === `https://${PROVIDER}/.well-known/agent-messaging.json`)).toBe(true)
+  })
+
+  it('the document cache drops expired entries once it passes 10k providers', async () => {
+    vi.spyOn(dns.promises, 'lookup').mockRejectedValue(dnsError('ENOTFOUND'))
+    const now = vi.spyOn(Date, 'now').mockReturnValue(NOW)
+    for (let i = 0; i <= 10_000; i++) await fetchWellKnown(`p${i}.example`)
+    expect(providerCacheSizes().documents).toBe(10_001)
+    now.mockReturnValue(NOW + 61_000) // every "no document" answer (60 s) has expired
+    await fetchWellKnown('late.example')
+    expect(providerCacheSizes().documents).toBe(1)
   })
 })

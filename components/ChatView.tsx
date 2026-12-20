@@ -2,6 +2,7 @@
 
 import { agentRoleLine } from '@/lib/agent-role-line'
 import SecretRequestCard from '@/components/chat/SecretRequestCard'
+import LoginCard, { type LoginCodeResult } from '@/components/chat/LoginCard'
 import { useSecretRequests } from '@/hooks/useSecretRequests'
 import SqlWriteRequestCard from '@/components/chat/SqlWriteRequestCard'
 import ReactionBar from '@/components/chat/ReactionBar'
@@ -297,9 +298,11 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
     answerBy?: 'arrows';
     selectedIndex?: number;
     cardId?: string;
+    login?: { url: string; error?: string };
     notificationType?: string;
     updatedAt?: string;
   } | null>(null)
+  const [loginResult, setLoginResult] = useState<LoginCodeResult | null>(null)
   const [liveActivity, setLiveActivity] = useState<{ label: string; detail?: string } | null>(null)
   const [chatMode, setChatMode] = useState<ChatMode>(() => {
     if (typeof window === 'undefined') return 'assisted'
@@ -566,6 +569,11 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
                 next[idx] = { ...next[idx], status: 'failed' }
                 return next
               })
+              break
+            }
+
+            case 'chat:loginCodeResult': {
+              setLoginResult(data.data || null)
               break
             }
 
@@ -1416,6 +1424,17 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
         {sqlWriteRequests.map((r) => (
           <SqlWriteRequestCard key={r.id} agentId={agent.id} request={r} onDone={refreshSqlWriteRequests} />
         ))}
+
+        {/* CLAUDE CODE SIGN-IN (/login): the screen read from the pane (lib/pane-login.mjs). Its code is typed by the server. */}
+        {(hookState?.status === 'login_required' || loginResult?.ok) && (
+          <LoginCard
+            login={hookState?.status === 'login_required' ? hookState.login ?? null : null}
+            cardId={hookState?.cardId}
+            result={loginResult}
+            onSubmit={(code) => sendChatMessage('chat:loginCode', { code, cardId: hookState?.cardId })}
+            onDismiss={() => setLoginResult(null)}
+          />
+        )}
 
         {/* PERMISSION REQUEST — always from hookState */}
         {/* The id-less pane/hook permission card. Defer to the transcript's

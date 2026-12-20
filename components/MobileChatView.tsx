@@ -1,6 +1,7 @@
 'use client'
 
 import SecretRequestCard from '@/components/chat/SecretRequestCard'
+import LoginCard, { type LoginCodeResult } from '@/components/chat/LoginCard'
 import { useSecretRequests } from '@/hooks/useSecretRequests'
 import SqlWriteRequestCard from '@/components/chat/SqlWriteRequestCard'
 import ReactionBar from '@/components/chat/ReactionBar'
@@ -308,11 +309,13 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
     answerBy?: 'arrows';
     selectedIndex?: number;
     cardId?: string;
+    login?: { url: string; error?: string };
     notificationType?: string
     updatedAt?: string;
     source?: string;
     observed?: boolean;
   } | null>(null)
+  const [loginResult, setLoginResult] = useState<LoginCodeResult | null>(null)
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -522,6 +525,11 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
                 if (idx === -1) return prev
                 return prev.filter((_, i) => i !== idx)
               })
+              break
+            }
+
+            case 'chat:loginCodeResult': {
+              setLoginResult(data.data || null)
               break
             }
 
@@ -1074,6 +1082,17 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
             <SqlWriteRequestCard agentId={agentId} request={r} onDone={refreshSqlWriteRequests} />
           </div>
         ))}
+        {(hookState?.status === 'login_required' || loginResult?.ok) && (
+          <div className="px-3 py-2 border-b border-gray-800">
+            <LoginCard
+              login={hookState?.status === 'login_required' ? hookState.login ?? null : null}
+              cardId={hookState?.cardId}
+              result={loginResult}
+              onSubmit={(code) => sendChatWs('chat:loginCode', { code, cardId: hookState?.cardId })}
+              onDismiss={() => setLoginResult(null)}
+            />
+          </div>
+        )}
         {showPermission && (
           <div className="px-3 py-2 bg-yellow-900/20 border-b border-yellow-800/50">
             <p className="text-xs text-yellow-300 mb-2">

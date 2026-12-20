@@ -172,6 +172,19 @@ the input.
 
 ---
 
+## The Claude Code sign-in card (`/login`)
+
+When a subscription login expires, the operator runs `/login` in the agent's terminal. Claude Code (2.1.347) shows `Select login method:` (a numbered menu: renderer 3 already draws it as a question card, now titled with that line), then `Browser didn't open? Use the URL below to sign in`, the URL, and `Paste code here if prompted` / `>` (another wording: `Paste code here > `). Ink breaks a long URL with **real newlines**, so `capture-pane -J` does not join it, and it cannot be copied from a phone.
+
+- **Reading** (`lib/pane-login.mjs`, `parseLoginScreen`): from the last `Use the URL below to sign in` line, the first `https://` line and the lines below it, trimmed and joined until a blank line or `Paste code here`. The screen must be the last thing on the pane: at most 6 lines below the paste line, and none of `●`, `⎿`, `✻`, a submitted `❯ text`, `Login successful` or `Press Enter to continue`. A `✘` line below it (Claude Code's own "That doesn't look like the full code") is carried as `login.error`.
+- **Trust**: a pane is untrusted text. Only an https URL on claude.ai, claude.com, `*.claude.com`, anthropic.com or `*.anthropic.com`, with no user, password or port and an `oauth` path segment, makes a card (`isAllowedLoginUrl`). Anything else is no card.
+- **The card**: `cardFromPaneText` (`lib/chat-verify.mjs`) is `permissionFromPaneText`, else the login card for Claude Code. `chatCardFromHookState`'s pane read and `getChatHistory` use it, so the card rides `hookState` as `{ status: 'login_required', login: { url, error? }, cardId: url }`. `components/chat/LoginCard.tsx` draws it in both renderers: an "Open sign-in page" link (`target=_blank`, `rel=noopener noreferrer`), Copy link, and a code field. It is not in `answerKeyAllowed`: a digit is never pressed into the sign-in screen.
+- **Sending the code**: the frame `chat:loginCode { code, cardId }` → `sendLoginCode` in `server.mjs` → `typeLoginCode` inside `withPaneLock`. The code must be `[A-Za-z0-9#_\-.~]+`, at most 512 characters (`validLoginCode`). A fresh capture must still show the sign-in screen for that `cardId` (the URL changes per sign-in), or the answer is an error and nothing is typed. A field that holds text is cleared with backspaces; the code goes in with `send-keys -l` (argv), then Enter, then the pane is read again: Claude Code's error comes back as the error, a screen that is gone is `signedIn`. The answer is `chat:loginCodeResult`. The code is never logged.
+- **Remote agents (F160)**: `sendRemoteLoginCode` does the same through `/api/input`. The card shows only when the remote poll reads the pane (`remoteHookState`: the hook asks, the heartbeat says `waiting`, no `chat-state`, or not Claude Code), so on a remote agent it can be late or missing; the terminal still works.
+- Fixtures: `tests/fixtures/claude-2.1.347/login-*.txt`, real captures (the URL's query replaced); tests: `tests/pane-login.test.ts`.
+
+---
+
 ## Programs other than Claude Code
 
 The chat reads a different transcript per program (`lib/chat-transcript.mjs` dispatches by `agent.program`): Claude Code under `~/.claude/projects`, Codex under `~/.codex/sessions` (`lib/transcript-codex.mjs`), Grok Build under `~/.grok/sessions` (`lib/transcript-grok.mjs`). All emit the same message shapes, so the components do not change. Per-line detection lets the incremental watcher parse a delta.
@@ -191,6 +204,7 @@ A remote agent (`deployment.cloud.provider: 'remote'`) has no transcript, hook f
 | `chat:messages`, `chat:hookState` | `startJsonlWatcher` → `startRemoteChatPoll` | one poll per agent every 2 s, only while a chat socket for it is open |
 | the card (renderer 3) | `remoteHookState` | `GET /api/chat-state` (the hook file whose pid is the Claude in the pane), then `capture(200)` through `permissionFromPaneText`, the text form of `detectPermissionFromPane` |
 | `chat:send` | `sendChatMessageNow` → `sendRemoteChat` | `chatPreflight` + `deliverAndVerify` through `/api/input` |
+| `chat:loginCode` | `sendLoginCode` → `sendRemoteLoginCode` | `typeLoginCode` through `/api/input`, inside the pane lock, only while a fresh capture shows the same sign-in screen |
 | `chat:permissionResponse` | `sendPermissionResponse` → `sendRemoteKey` | one key through `/api/input`, inside the pane lock and only while `permissionFromPaneText` finds a menu on a fresh capture (a card that is over gets an error, never a typed key) |
 
 The poll: every tick reads new bytes with `from=<offset>` (`X-File-Size` says the size; a smaller size is a rewrite and sends the history again). The offset never passes the last newline, so a half-written line is read again whole. Every 5th tick it asks `/api/status` for `features` and lists transcripts to find a new conversation (only once the watched one has been quiet for 60 s, like the local rotation). The pane is captured only when the hook asks, the heartbeat report says `waiting`, the agent server has no `chat-state`, or the program is not Claude Code. New messages make the next card push again, so a card the browser dropped comes back. A tick does nothing while `liveRuntime` reads the agent offline or stopped; `handleClientDisconnect` stops the poll with the last chat socket, and a tick with no socket stops it too.

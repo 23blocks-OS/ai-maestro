@@ -1,0 +1,40 @@
+Welcome to Claude Code v2.1.347
+
+ Browser didn't open? Use the URL below to sign in
+ (c to copy)
+
+https://claude.ai/oauth/authorize?z-EXAMPLEabcdefg
+EXAMPLE_hijklmnopqrstuvwxyz01
+
+ Paste code here if prompted
+ >
+
+ esc to go back
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

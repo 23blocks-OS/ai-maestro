@@ -1,0 +1,2 @@
+### Security
+- **Plugin 1.19.75: encrypted mail never trusts a key the message brings** — when an agent decrypted a message from a sender it had no key for, the client fell back to the sender key stored with the message and pinned it. AMP spec 07 (Pins and Caches) forbids that: a first pin comes only from a fresh resolution or a key a person checked. Such a message now stays pending and UNVERIFIED until the sender's key resolves (agentmessaging/claude-plugin#78).

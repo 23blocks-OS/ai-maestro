@@ -1,0 +1,3 @@
+### Fixed
+- **Federation: the provider-key caches have a hard cap** — the well-known document cache and the fresh-fetch record dropped only expired entries past 10,000 providers, so a domain whose many names all serve valid keys (one-hour entries) could still grow them without limit. At the cap they now drop expired entries first, then the oldest, and never pass 10,000.
+- **Federation: a provider key given as base64 of the raw 32 bytes is accepted** — AMP 15.3.2 lists three Ed25519 encodings (PEM SPKI, 64-character hex, base64 of the raw key); the last one was rejected. Base64 of the SPKI DER is still accepted, and non-Ed25519 keys are still rejected.

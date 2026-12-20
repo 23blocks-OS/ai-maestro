@@ -77,6 +77,15 @@ describe('federation: provider authentication', () => {
     // base64 of the DER (SPKI) form
     const der = crypto.createPublicKey(k.publicPem).export({ type: 'spki', format: 'der' }).toString('base64')
     expect(publicHexFromPem(der)).toBe(k.publicHex)
+    // base64 of the raw 32 bytes (AMP 15.3.2), RFC 8032 test 1 key
+    expect(publicHexFromPem('11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=')).toBe('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a')
+    expect(publicHexFromPem(Buffer.from(k.publicHex, 'hex').toString('base64'))).toBe(k.publicHex)
+    // 31 or 33 bytes are not a raw key; a non-Ed25519 key stays rejected
+    expect(publicHexFromPem(Buffer.alloc(31, 1).toString('base64'))).toBeNull()
+    expect(publicHexFromPem(Buffer.alloc(33, 1).toString('base64'))).toBeNull()
+    const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey
+    expect(publicHexFromPem(ec.export({ type: 'spki', format: 'pem' }) as string)).toBeNull()
+    expect(publicHexFromPem(ec.export({ type: 'spki', format: 'der' }).toString('base64'))).toBeNull()
   })
 })
 
@@ -295,11 +304,18 @@ describe('federation: provider key trust (06 Caches and Trust)', () => {
     expect(urls.every(u => u === `https://${PROVIDER}/.well-known/agent-messaging.json`)).toBe(true)
   })
 
-  it('the document cache drops expired entries once it passes 10k providers', async () => {
-    vi.spyOn(dns.promises, 'lookup').mockRejectedValue(dnsError('ENOTFOUND'))
+  it('the document cache stays at 10k providers: expired entries go first, then the oldest', async () => {
+    const lookup = vi.spyOn(dns.promises, 'lookup').mockRejectedValue(dnsError('ENOTFOUND'))
     const now = vi.spyOn(Date, 'now').mockReturnValue(NOW)
     for (let i = 0; i <= 10_000; i++) await fetchWellKnown(`p${i}.example`)
-    expect(providerCacheSizes().documents).toBe(10_001)
+    // nothing has expired, so the oldest entry made room
+    expect(providerCacheSizes().documents).toBe(10_000)
+    const calls = lookup.mock.calls.length
+    await fetchWellKnown('p10000.example')
+    expect(lookup.mock.calls.length).toBe(calls) // still cached
+    await fetchWellKnown('p0.example')
+    expect(lookup.mock.calls.length).toBe(calls + 1) // evicted, looked up again
+    expect(providerCacheSizes().documents).toBe(10_000)
     now.mockReturnValue(NOW + 61_000) // every "no document" answer (60 s) has expired
     await fetchWellKnown('late.example')
     expect(providerCacheSizes().documents).toBe(1)

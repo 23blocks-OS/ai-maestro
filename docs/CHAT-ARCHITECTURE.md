@@ -92,6 +92,23 @@ so the file that needed it most was the only file without it.
   agent: a staged line survived two `C-u` and an `Escape`; only backspace removed
   characters.
 
+### Slash commands
+
+Typing `/` first in either composer opens a menu (`components/chat/SlashCommandMenu.tsx`, list in
+`lib/chat-slash-commands.ts`), only for Claude Code agents. Picking one puts it in the box; it is sent by the
+normal `chat:send`. Checked in a real pane on Claude Code 2.1.347:
+
+- While `/…` is typed, an autocomplete list sits above the input box; Enter runs its top entry, which for an exact
+  name is that command (`/cost` is now an alias that runs `/usage`).
+- `/context`, `/compact`, `/clear` echo `❯ /context` above the box like any prompt, then their output.
+- `/model` opens a numbered picker with no input box and no echo until it closes. The pane parser shows it as a card
+  (renderer 3). `deliverAndVerify` used to retry here and type the command into the picker; now a slash command
+  that is neither echoed nor staged counts as submitted (`inferred`).
+- `/cost` (`/usage`), `/status` and `/resume` open a panel or picker that holds the keyboard until Esc in the
+  terminal, and every chat message after them is lost. They are not in the menu.
+- The transcript records a command as `<command-name>/x</command-name>…<command-args>…</command-args>`;
+  `transcriptText` turns that back into `/x args` so the bubble clears.
+
 ---
 
 ## Where a question panel comes from — THREE places

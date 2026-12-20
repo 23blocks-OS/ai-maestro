@@ -34,6 +34,7 @@ import { groupMessages, getToolPreviewText, messageTime, withDividers, type Tool
 import { useChatFind } from '@/hooks/useChatFind'
 import { ChatFind, ChatDividerLine } from '@/components/chat/ChatFind'
 import { getT, useT } from '@/lib/i18n'
+import SlashCommandMenu, { useSlashMenu } from '@/components/chat/SlashCommandMenu'
 import { serverText } from '@/lib/server-text'
 
 interface MobileChatViewProps {
@@ -46,6 +47,7 @@ interface MobileChatViewProps {
   address?: string | null           // the agent's AMP address
   account?: ReturnType<typeof accountOf> // the account it is set to use (#65 part 2)
   activeDevice?: AgentView['activeDevice'] // F083: its active ADP device
+  program?: string // its program: the slash menu is for Claude Code only
 }
 
 interface ChatMessage {
@@ -280,7 +282,7 @@ function ThinkingBlock({ text }: { text: string }) {
   )
 }
 
-export default function MobileChatView({ agentId, agentName, sessionName: sessionNameProp, hostId, baseUrl = '', workingDirectory, address, account, activeDevice }: MobileChatViewProps) {
+export default function MobileChatView({ agentId, agentName, sessionName: sessionNameProp, hostId, baseUrl = '', workingDirectory, address, account, activeDevice, program }: MobileChatViewProps) {
   const t = useT()
   const { requests: secretRequests, refresh: refreshSecretRequests } = useSecretRequests(agentId)
   const { requests: sqlWriteRequests, refresh: refreshSqlWriteRequests } = useSqlWriteRequests(agentId)
@@ -703,8 +705,11 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
     el.style.height = Math.min(el.scrollHeight, 96) + 'px' // max ~4 lines
   }
 
+  const slash = useSlashMenu(input, setInput, program)
+
   // Enter to send, Shift+Enter for newline
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slash.onKeyDown(e)) return
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       sendMessage()
@@ -1170,6 +1175,7 @@ export default function MobileChatView({ agentId, agentName, sessionName: sessio
             {t('Reconnecting...')}
           </div>
         )}
+        <SlashCommandMenu items={slash.items} index={slash.index} onPick={slash.pick} />
         <div className="flex items-end gap-2">
           <AttachButton onFiles={attach.uploadFiles} busy={attach.isUploading} className="p-2" />
           {/* Shift+Tab, which a phone keyboard can't type: Claude Code changes mode (manual, accept edits, plan, auto) */}

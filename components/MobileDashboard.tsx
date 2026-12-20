@@ -285,6 +285,7 @@ export default function MobileDashboard({
                           address={primaryAmpAddress(agent as any)}
                           account={accountOf(agent)}
                           activeDevice={agent.activeDevice}
+                          program={agent.program}
                         />
                       </div>
                     )}

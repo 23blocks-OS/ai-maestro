@@ -281,6 +281,7 @@ export default function TabletDashboard({
                           address={primaryAmpAddress(agent as any)}
                           account={accountOf(agent)}
                           activeDevice={agent.activeDevice}
+                          program={agent.program}
                     />
                   </div>
                 )}

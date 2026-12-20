@@ -1,2 +1,0 @@
-### Fixed
-- **People: a phone key waiting for approval shows its fingerprint** — the approval showed only the phone's name and an Approve button. It now shows the full AMP fingerprint of the pending key (spec 02: `SHA256:` + base64 of SHA-256 over the raw key, 51 characters), in monospace, grouped for reading; selecting and copying it gives the exact string. Each host computes it when it lists its devices (`keyFingerprint`); a host not yet updated shows no fingerprint.

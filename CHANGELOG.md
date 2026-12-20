@@ -3,6 +3,30 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.144] - 2026-12-20
+
+### Changed
+- **Federation deliver answers** — a key lookup that cannot complete (DNS timeout or SERVFAIL, a well-known answer other
+  than 2xx, 404 or a redirect, network or TLS error), a TXT/well-known disagreement or a used-up re-fetch budget answers `503 provider_key_unavailable` with
+  `Retry-After`, so the sending provider retries. A completed lookup with no key, a malformed value or a provider
+  signature that no agreed key verifies answers `403 signature_invalid` (was `401 unauthorized`). A federated message
+  whose own signature fails is refused as `signature_invalid` (was `invalid_signature`), the AMP 08 code.
+
+### Fixed
+- **Plugin 1.19.76: the AID key fingerprint follows AMP spec 02** — `aid-helper.sh` hashed the whole DER SPKI and preferred a stored config value. It now computes `SHA256:` + base64 of SHA-256 over the raw 32-byte Ed25519 key, always from the agent's public key (agentmessaging/agent-identity#37). Agents registered with an AID auth server under the old fingerprint must register again.
+- **People: a phone key waiting for approval shows its fingerprint** — the approval showed only the phone's name and an Approve button. It now shows the full AMP fingerprint of the pending key (spec 02: `SHA256:` + base64 of SHA-256 over the raw key, 51 characters), in monospace, grouped for reading; selecting and copying it gives the exact string. Each host computes it when it lists its devices (`keyFingerprint`); a host not yet updated shows no fingerprint.
+
+### Security
+- **Plugin 1.19.75: encrypted mail never trusts a key the message brings** — when an agent decrypted a message from a sender it had no key for, the client fell back to the sender key stored with the message and pinned it. AMP spec 07 (Pins and Caches) forbids that: a first pin comes only from a fresh resolution or a key a person checked. Such a message now stays pending and UNVERIFIED until the sender's key resolves (agentmessaging/claude-plugin#78).
+- **Federation provider keys follow AMP 06 "Caches and Trust"** — the key that authenticates a federated deliver now
+  comes only from `https://<domain>/.well-known/agent-messaging.json` (no more `api.<domain>` fallback) and must agree
+  with the domain's `_amp._tcp` TXT `pubkey` fingerprints when it has any. `public_keys` (key rotation) is accepted, as
+  hex or PEM. A signature that fails gets one fresh re-fetch (at most once per domain per minute) before it is refused.
+  Only a 404 (or a redirect, which is not followed) means "no document"; any other non-2xx answer is a lookup failure.
+  Not done here: following the one redirect the spec allows (to a document that lists the domain in `hosted_domains`),
+  configured `provider_keys` pins (no such setting exists yet), and the federation rate limit, which still runs before
+  authentication, so anyone can spend a provider's quota by sending its name in `X-AMP-Provider`.
+
 ## [0.107.143] - 2026-12-20
 
 ### Added

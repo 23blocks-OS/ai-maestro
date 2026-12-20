@@ -36,6 +36,7 @@ import {
 } from '@/lib/question-state.mjs'
 import type { Agent, AgentView } from '@/types/agent'
 import { useT, getT } from '@/lib/i18n'
+import SlashCommandMenu, { useSlashMenu } from '@/components/chat/SlashCommandMenu'
 import { serverText } from '@/lib/server-text'
 
 // Collapsible thinking block
@@ -852,7 +853,10 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
     inputRef.current?.focus()
   }
 
+  const slash = useSlashMenu(input, setInput, agent.program)
+
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slash.onKeyDown(e)) return
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       handleSend()
@@ -1564,6 +1568,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
           </div>
         )}
 
+        <SlashCommandMenu items={slash.items} index={slash.index} onPick={slash.pick} />
         <div className="flex items-end gap-3">
           <AttachButton onFiles={attach.uploadFiles} busy={attach.isUploading} className="py-3" />
           <textarea

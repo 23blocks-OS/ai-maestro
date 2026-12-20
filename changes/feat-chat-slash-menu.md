@@ -1,2 +1,0 @@
-### Added
-- **Slash commands in the chat** — typing `/` in the chat box of a Claude Code agent opens a menu of the commands that work from a chat (`/compact`, `/context`, `/clear`, `/model`, `/login`). It filters as you type; pick with a tap, a click, or the arrow keys and Enter. A slash command that opens a picker (`/model`) is no longer typed a second time into the picker and reported as not sent, and its "sending" bubble clears once the agent records it.

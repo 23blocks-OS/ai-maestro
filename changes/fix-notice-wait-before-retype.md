@@ -1,2 +1,0 @@
-### Fixed
-- **A message notice is no longer typed twice into an agent whose screen lags.** The notice and the 5-minute inbox check cleared and retyped the text the first time they saw it still in the input box, 250 ms after Enter. An agent under load had not read the Enter yet: the first copy was sent, and the retype stayed in the box. Both now decide only after the whole check window, as the chat does since 0.107.146. The notice's window is 2 s (was 1 s).

@@ -3,6 +3,21 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.147] - 2026-12-21
+
+### Changed
+- **AMP message ids must have the protocol's format (protocol#63).** `msg_<timestamp>_<letters and digits>`, with `-` also accepted for older ids, for `id`, `in_reply_to` and `thread_id` from agents, other providers, mesh hosts and pulled mail; anything else is refused with `400 invalid_field`. Every id AI Maestro makes, and every stored message checked, already fits.
+- A message id from an API request is checked before it becomes a file path (`findMessageInAMPDir`), and remote-host inbox views accept the same ids.
+
+### Fixed
+- **Text stuck in a Claude Code input box is cleared and retyped again.** The line under the box (the `⏵⏵` mode footer, a status line) counted as a person's text next to ours. A stuck message of more than one line was then left in the box and never sent again; a stuck single line lost its clearing margin. `clearInputPlan` now looks only at the box.
+- **A message notice is no longer typed twice into an agent whose screen lags.** The notice and the 5-minute inbox check cleared and retyped the text the first time they saw it still in the input box, 250 ms after Enter. An agent under load had not read the Enter yet: the first copy was sent, and the retype stayed in the box. Both now decide only after the whole check window, as the chat does since 0.107.146. The notice's window is 2 s (was 1 s).
+- **Agents get their messages again with Claude Code 2.1.354.** It draws the suggestion in an empty input box in grey instead of dim, so AI Maestro read it as text a person had not sent yet and held every message notice, inbox check and schedule for that agent. A grey suggestion now counts as an empty box; text a person typed still holds.
+- **A message for an agent that is being woken reaches it in seconds, not after 30 s or more.** A message that found no session counted as a failed first try and waited for the fixed 30 s retry, also when the agent was woken a second later. It now waits in the wake queue as `asleep`: the queue looks for the session every second (for 3 minutes, then the usual retries) and types the notice when the agent can read it.
+- **Nothing is typed into a new session before its input box is drawn.** For the first 2 minutes of a session (Claude Code, or a wrapper path), the notice waits as `starting` until the box is there. Text typed earlier could be lost. The box is drawn a moment before the program reads Enter as "send", so the notice waits 2.5 s more after the box is first seen. This also covers "Wake for messages", which typed right after the program started.
+- `GET /api/messages/pending-wakes` counts these wakes as `starting`.
+- **A scheduled prompt, or a notice about a secret or SQL-write request, is no longer lost when the agent is busy.** It waited in the wake queue, which then looked for it in the inbox, did not find it and dropped it as already read. The queue now asks the inbox only about real messages.
+
 ## [0.107.146] - 2026-12-21
 
 ### Fixed

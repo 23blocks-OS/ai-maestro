@@ -1,0 +1,1 @@
+- **AMP message ids follow protocol#61.** Ids from other providers may now use `.` and `:` (1-128 ASCII letters, digits, `_ - . :`; an all-dots id is still refused). `in_reply_to` and `thread_id` get the same rule on `/v1/route` and federation, refused with `400 invalid_field`. A mesh-forwarded id that is not `msg_…` keeps its id instead of getting a new one.

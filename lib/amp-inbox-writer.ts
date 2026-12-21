@@ -143,7 +143,8 @@ function resolveAgentAMPHome(agentName: string, agentId?: string): string {
  * directory (B010).
  */
 export function isSafeMessageId(id: unknown): id is string {
-  return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)
+  // AMP 04 (protocol#61): 1-128 of ASCII letters, digits, _ - . : ; an all-dots id is refused (`..` is a directory)
+  return typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(id) && !/^\.+$/.test(id)
 }
 
 function sanitizeAddressForPath(address: string): string {

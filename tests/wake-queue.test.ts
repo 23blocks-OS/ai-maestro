@@ -32,6 +32,9 @@ import {
   __resetWakeQueue,
   pendingWakes,
   wakesHeldSince,
+  hasStartingWakes,
+  STARTING_POLL_MS,
+  STARTING_WINDOW_MS,
 } from '@/lib/wake-queue'
 import { getWakeRecord, __resetWakeState } from '@/lib/wake-state'
 
@@ -435,5 +438,110 @@ describe('a wake the typing guard holds (B055)', () => {
     enqueueWake(wake())
     await flushDueWakes()
     expect(wakesHeldSince('agent-1')).toBeDefined()
+  })
+})
+
+/**
+ * A wake for a sleeping agent often arrives just before someone wakes the agent. It typed nothing, so it is not a
+ * failed attempt: the queue looks again every second until the input box is there, not after a 30 s backoff.
+ */
+describe('asleep and starting wakes', () => {
+  beforeEach(() => {
+    mockIdle.isSessionIdle.mockReturnValue(true)
+    // Fake timers: the queue's own ticker must not flush behind the test's back
+    vi.useFakeTimers()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  const later = (ms = STARTING_POLL_MS + 20) => vi.setSystemTime(Date.now() + ms)
+  const row = (messageId = 'msg-1') => pendingWakes().find((r) => r.messageId === messageId)!
+
+  it('is not held back by a retry backoff', () => {
+    enqueueWake(wake({ reason: 'asleep' }))
+    expect(row().retryInMs).toBe(0)
+    expect(hasStartingWakes('agent-1')).toBe(true)
+    expect(hasStartingWakes('agent-2')).toBe(false)
+  })
+
+  it('stays at the head, uncounted, while the session is missing, then lands as attempt 1', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    enqueueWake(wake({ reason: 'asleep' }))
+    enqueueWake(wake({ messageId: 'msg-2', reason: 'starting' }))
+
+    mockNotify.notifyAgent.mockResolvedValueOnce({ success: true, notified: false, pending: 'no-session' })
+    await flushDueWakes()
+    expect(pendingWakes().map((r) => r.messageId).sort()).toEqual(['msg-1', 'msg-2'])
+    expect(row()).toMatchObject({ attempts: 0, reason: 'asleep' })
+    expect(row().retryInMs).toBeLessThanOrEqual(STARTING_POLL_MS)
+
+    // Not due yet: nothing is asked of the pane before the poll interval has passed
+    await flushDueWakes()
+    expect(mockNotify.notifyAgent).toHaveBeenCalledTimes(1)
+
+    // Session up, input box not drawn yet: still nothing typed, now 'starting'
+    later()
+    mockNotify.notifyAgent.mockResolvedValueOnce({ success: true, notified: false, pending: 'starting' })
+    await flushDueWakes()
+    expect(row()).toMatchObject({ attempts: 0, reason: 'starting' })
+
+    // Input box ready: the FIRST message goes first, on attempt 1
+    later()
+    await flushDueWakes()
+    expect(mockNotify.notifyAgent).toHaveBeenLastCalledWith(expect.objectContaining({ messageId: 'msg-1' }))
+    expect(log.mock.calls.some((c) => String(c[0]).includes('msg-1 confirmed on attempt 1'))).toBe(true)
+    expect(pendingWakes().map((r) => r.messageId)).toEqual(['msg-2'])
+    log.mockRestore()
+  })
+
+  it('falls back to the normal unconfirmed retries when no session comes up in time', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    enqueueWake(wake({ reason: 'asleep' }))
+    later(STARTING_WINDOW_MS + 1_000)
+    await flushDueWakes()
+    expect(row()).toMatchObject({ reason: 'unconfirmed', attempts: 1 })
+    expect(row().retryInMs).toBeGreaterThan(20_000)
+    expect(mockNotify.notifyAgent).not.toHaveBeenCalled()
+    expect(hasStartingWakes('agent-1')).toBe(false)
+    warn.mockRestore()
+  })
+
+  it('a retry that finds no session still counts as a failed attempt', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    enqueueWake(wake({ reason: 'unconfirmed', attempts: 0 }))
+    mockNotify.notifyAgent.mockResolvedValueOnce({ success: true, notified: false, pending: 'no-session' })
+    await flushDueWakes()
+    expect(row()).toMatchObject({ reason: 'unconfirmed', attempts: 1 })
+    warn.mockRestore()
+  })
+
+  it('a retry that finds the session still starting costs no attempt', async () => {
+    enqueueWake(wake({ reason: 'unconfirmed', attempts: 0 }))
+    mockNotify.notifyAgent.mockResolvedValueOnce({ success: true, notified: false, pending: 'starting' })
+    await flushDueWakes()
+    expect(row()).toMatchObject({ reason: 'starting', attempts: 0 })
+  })
+
+  it("the ticker's fast ticks touch only agents that wait for a session", async () => {
+    enqueueWake(wake({ reason: 'asleep' }))
+    enqueueWake(wake({ agentId: 'agent-2', agentName: 'other', sessionName: 'other', messageId: 'msg-9' }))
+    mockNotify.notifyAgent.mockResolvedValue({ success: true, notified: false, pending: 'no-session' })
+    await flushDueWakes('starting')
+    expect(mockNotify.notifyAgent).toHaveBeenCalledTimes(1)
+    expect(mockNotify.notifyAgent).toHaveBeenCalledWith(expect.objectContaining({ messageId: 'msg-1' }))
+    expect(row('msg-9')).toMatchObject({ reason: 'busy', attempts: 0 })
+  })
+
+  it('the ticker polls every second while a wake waits for a session, and one flush at a time', async () => {
+    let release: (v: unknown) => void = () => {}
+    mockNotify.notifyAgent.mockImplementationOnce(() => new Promise((res) => { release = res }))
+    enqueueWake(wake({ reason: 'asleep' }))
+    await vi.advanceTimersByTimeAsync(STARTING_POLL_MS)
+    expect(mockNotify.notifyAgent).toHaveBeenCalledTimes(1)
+    // The first flush has not finished: the next ticks skip
+    await vi.advanceTimersByTimeAsync(3 * STARTING_POLL_MS)
+    expect(mockNotify.notifyAgent).toHaveBeenCalledTimes(1)
+    release({ success: true, notified: true, verified: true })
+    await vi.advanceTimersByTimeAsync(STARTING_POLL_MS)
+    expect(totalPendingWakes()).toBe(0)
   })
 })

@@ -21,6 +21,7 @@ vi.mock('@/lib/wake-queue', () => ({ enqueueWake: vi.fn() }))
 vi.mock('@/lib/wake-state', () => ({ recordWake: vi.fn() }))
 
 import { deliver } from '@/lib/message-delivery'
+import { enqueueWake } from '@/lib/wake-queue'
 
 const input = () => ({
   envelope: { id: 'msg_1', from: 'alice@acme.aimaestro.local', to: 'bob@acme.aimaestro.local' },
@@ -61,5 +62,36 @@ describe('wake on message', () => {
     const r = await deliver(input())
     expect(r.delivered).toBe(true)
     expect(runWakeChain).toHaveBeenCalled()
+  })
+})
+
+describe('a message for an agent with no session', () => {
+  it('is held for the session as asleep, not counted as a failed first attempt', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    agent.current = { id: 'bob-id', name: 'bob' }
+    sessionExists.mockResolvedValue(false)
+    runWakeChain.mockResolvedValue({
+      notified: false, confirmed: false, deferred: false,
+      attempts: [{ adapter: 'pane', status: 'unavailable', pending: 'no-session' }],
+    })
+    const r = await deliver(input())
+    expect(r).toMatchObject({ delivered: true, notified: false })
+    expect(enqueueWake).toHaveBeenCalledTimes(1)
+    const queued = vi.mocked(enqueueWake).mock.calls[0][0]
+    expect(queued).toMatchObject({ agentId: 'bob-id', messageId: 'msg_1', reason: 'asleep' })
+    expect(queued.attempts).toBeUndefined()
+    log.mockRestore()
+  })
+
+  it('stays an unconfirmed first attempt when the pane route failed for another reason', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    agent.current = { id: 'bob-id', name: 'bob' }
+    runWakeChain.mockResolvedValue({
+      notified: false, confirmed: false, deferred: false,
+      attempts: [{ adapter: 'pane', status: 'failed', detail: 'Not seen in pane after retries' }],
+    })
+    await deliver(input())
+    expect(enqueueWake).toHaveBeenCalledWith(expect.objectContaining({ reason: 'unconfirmed', attempts: 1 }))
+    warn.mockRestore()
   })
 })

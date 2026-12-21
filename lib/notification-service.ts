@@ -17,6 +17,7 @@ import { senderLabel } from '@/lib/sender-label'
 import { withPaneLock } from '@/lib/chat-verify.mjs'
 import { paneSafeLine } from '@/lib/pane-text.mjs'
 import { typingHoldFor } from '@/lib/typing-guard'
+import { isNoProgramName, matchProgramName } from '@/lib/program-names'
 
 // Configuration (can be overridden via environment variables)
 const NOTIFICATIONS_ENABLED = process.env.NOTIFICATIONS_ENABLED !== 'false'
@@ -58,6 +59,11 @@ export interface NotificationResult {
   attempted?: boolean
   /** Nothing was typed: a person's text or an open question is in the terminal. Try again later. */
   held?: boolean
+  /**
+   * Nothing was typed because the agent cannot take it yet: it has no session (asleep, maybe being woken right
+   * now), or the session is new and its input box is not drawn. The wake queue looks again every second.
+   */
+  pending?: 'no-session' | 'starting'
   error?: string          // Error message (if success=false)
 }
 
@@ -133,6 +139,59 @@ function wasJustDelivered(key: string, now: number): boolean {
 /** Test-only: clear the duplicate-delivery window between cases. */
 export function __resetDeliveryGuard(): void {
   recentDeliveries.clear()
+  boxFirstSeen.clear()
+}
+
+/**
+ * A session this young may still be starting its program. After a wake the pane holds a shell, then the program's
+ * startup output, and only then the input box. Text typed before the box is drawn can be lost. Past this age the
+ * text is typed whatever the pane shows, as before.
+ */
+export const STARTUP_WINDOW_MS = 120_000
+
+/**
+ * A new session's input box is drawn before the program has finished starting. An Enter sent about a second
+ * after the box first appeared was read as a line break, and the text stayed in the box (seen with a dozen
+ * agents starting at once). So after the box is first seen, the session counts as starting this much longer.
+ */
+export const STARTUP_SETTLE_MS = 2_500
+/** `<session>@<created>` -> when its input box was first seen. Entries are for sessions under STARTUP_WINDOW_MS old. */
+const boxFirstSeen = new Map<string, number>()
+
+/**
+ * True while a new session's program has not drawn its input box. Only for Claude Code, and for a wrapper path
+ * (which may start it): the box of the other tools has a different shape and is not measured yet.
+ * When it cannot tell (no creation time, no capture) the answer is false: a reader that fails must not hold a wake.
+ * A hook report means the program is up and talking, so the pane is not probed at all.
+ * The first look at a drawn box always answers true (see STARTUP_SETTLE_MS): the caller asks again, as the wake
+ * queue does every second.
+ */
+export async function sessionStillStarting(sessionName: string, program?: string | null, now: number = Date.now()): Promise<boolean> {
+  if (isNoProgramName(program)) return false
+  const kind = program ? matchProgramName(program)?.kind : 'claude'
+  if (kind && kind !== 'claude') return false
+  if (hasHookReport(sessionName)) return false
+  const runtime = getRuntime()
+  if (!runtime.describePane) return false
+  const target = `${sessionName}:0.0`
+  const info = await runtime.describePane(target).catch(() => ({} as Record<string, string>))
+  const created = Number(info?.session_created) * 1000
+  if (!Number.isFinite(created) || created <= 0 || now - created > STARTUP_WINDOW_MS) return false
+  const pane = await runtime.capturePane(target, 60).catch(() => '')
+  if (!pane) return false
+  const key = `${sessionName}@${created}`
+  if (!paneTuiReady(pane)) {
+    boxFirstSeen.delete(key)
+    return true
+  }
+  // The box is drawn: wait STARTUP_SETTLE_MS from the first time it was seen. Old entries go as new ones come.
+  const first = boxFirstSeen.get(key)
+  if (first === undefined) {
+    for (const [k, at] of boxFirstSeen) if (now - at > STARTUP_WINDOW_MS) boxFirstSeen.delete(k)
+    boxFirstSeen.set(key, now)
+    return true
+  }
+  return now - first < STARTUP_SETTLE_MS
 }
 
 interface PaneDeliveryResult {
@@ -192,6 +251,7 @@ import {
   splitPaneAtInput,
   paneSubmitted,
   paneStaged,
+  paneTuiReady,
   stripDimPlaceholder,
   clearInputKeys,
   clearInputPlan,
@@ -219,8 +279,9 @@ export {
  * running in the pane, so it works for Claude Code, Codex, Gemini CLI, Aider,
  * or a bare shell alike.
  */
-function sendTmuxNotification(sessionName: string, message: string, needle: string, program?: string): Promise<PaneDeliveryResult | { held: string }> {
+function sendTmuxNotification(sessionName: string, message: string, needle: string, program?: string): Promise<PaneDeliveryResult | { held: string } | { starting: true }> {
   return withPaneLock(sessionName, async () => {
+    if (await sessionStillStarting(sessionName, program)) return { starting: true }
     const held = await typingHoldFor(`${sessionName}:0.0`, program)
     return held ? { held } : sendTmuxNotificationNow(sessionName, message, needle)
   })
@@ -404,13 +465,21 @@ export async function notifyAgent(options: NotificationOptions): Promise<Notific
     const sessionExists = await runtime.sessionExists(sessionName)
     if (!sessionExists) {
       console.log(`[Notify] tmux session ${sessionName} not found`)
-      return { success: true, notified: false, reason: 'Session not active' }
+      // Nothing was typed, so a retry a second later is not a duplicate
+      if (options.messageId) recentDeliveries.delete(deliveryKey(agentId, agentName, options.messageId))
+      return { success: true, notified: false, reason: 'Session not active', pending: 'no-session' }
     }
 
     // Format, send, and confirm the notification actually landed in the pane.
     const notification = formatNotification(options)
     const ref = `[#${messageRef(options.messageId)}]`
     const result = await sendTmuxNotification(sessionName, notification, ref, agent.program)
+
+    if ('starting' in result) {
+      // Nothing was typed, so the retry is not a duplicate
+      if (options.messageId) recentDeliveries.delete(deliveryKey(agentId, agentName, options.messageId))
+      return { success: true, notified: false, pending: 'starting', reason: 'Agent starting' }
+    }
 
     if ('held' in result) {
       // Nothing was typed, so the retry is not a duplicate

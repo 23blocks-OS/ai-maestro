@@ -5,7 +5,8 @@
  *
  * Every pending row is a message that IS on disk in the recipient's inbox but
  * that no wake route has proved the agent saw. `reason` is `busy` (never
- * attempted; pane mid-render) or `unconfirmed` (attempted, nothing proved it landed).
+ * attempted; pane mid-render), `unconfirmed` (attempted, nothing proved it landed),
+ * or `asleep` / `starting` (never attempted; waiting for the agent's session or its input box).
  */
 
 import { pendingWakes, totalPendingWakes } from '@/lib/wake-queue'
@@ -52,6 +53,7 @@ export async function getPendingWakesReport(caller?: Caller): Promise<ServiceRes
       total: totalPendingWakes(),
       busy: pending.filter((p) => p.reason === 'busy').length,
       unconfirmed: pending.filter((p) => p.reason === 'unconfirmed').length,
+      starting: pending.filter((p) => p.reason === 'asleep' || p.reason === 'starting').length,
       pending,
       idleSignals,
     },

@@ -304,7 +304,7 @@ describe('delivery', () => {
   it('the same id pulled for two agents is delivered to both', async () => {
     addAgent('x', {}, [{ p: alpha, address: 'x@acme.alpha.example' }])
     addAgent('y', {}, [{ p: alpha, address: 'y@acme.alpha.example' }])
-    const id = 'msg_shared_1'
+    const id = 'msg_1_shared1'
     queue(alpha, 'x', msg('x@acme.alpha.example', { id, from: 'eve@t.alpha.example', sign: null }))
     queue(alpha, 'y', msg('y@acme.alpha.example', { id, from: 'eve@t.alpha.example', sign: null }))
     await pull.pullAgent('x'); await pull.pullAgent('y')

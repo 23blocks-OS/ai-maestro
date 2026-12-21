@@ -1288,7 +1288,7 @@ async function routeMessageUnrecorded(
     }
     // AMP 04: in_reply_to holds a message id: 1-128 of letters, digits, _ - . :
     if (body.in_reply_to != null && body.in_reply_to !== '' && !isSafeMessageId(body.in_reply_to)) {
-      return { data: { error: 'invalid_field', message: 'in_reply_to must be 1-128 characters: letters, digits, _ - . :', field: 'in_reply_to' }, status: 400 }
+      return { data: { error: 'invalid_field', message: 'in_reply_to must be msg_<timestamp>_<letters and digits> (AMP 04)', field: 'in_reply_to' }, status: 400 }
     }
 
     // Strict identity mode: require a valid signature and reject mesh address
@@ -2752,14 +2752,14 @@ async function deliverFederatedUnrecorded(
     // The id becomes a file name in the recipient's inbox: plain tokens only (B010).
     if (!isSafeMessageId(envelope.id)) {
       return {
-        data: { error: 'invalid_field', message: 'envelope.id must be 1-128 characters: letters, digits, _ - . :', field: 'envelope.id' },
+        data: { error: 'invalid_field', message: 'envelope.id must be msg_<timestamp>_<letters and digits> (AMP 04)', field: 'envelope.id' },
         status: 400
       }
     }
     // AMP 04: in_reply_to and thread_id hold message ids, under the same rule
     for (const f of ['in_reply_to', 'thread_id'] as const) {
       if (envelope[f] != null && envelope[f] !== '' && !isSafeMessageId(envelope[f])) {
-        return { data: { error: 'invalid_field', message: `envelope.${f} must be 1-128 characters: letters, digits, _ - . :`, field: `envelope.${f}` }, status: 400 }
+        return { data: { error: 'invalid_field', message: `envelope.${f} must be msg_<timestamp>_<letters and digits> (AMP 04)`, field: `envelope.${f}` }, status: 400 }
       }
     }
     if (typeof envelope.to !== 'string' || typeof envelope.from !== 'string') {
@@ -3058,7 +3058,7 @@ export async function intakePulledMessage(
   const payload = m && typeof m === 'object' ? m.payload : undefined
   // 1. Shape
   if (!envelope || typeof envelope !== 'object' || !payload || typeof payload !== 'object') return refuse('invalid_request', 'envelope and payload are required', 400)
-  if (!isSafeMessageId(envelope.id)) return refuse('invalid_field', 'envelope.id must be 1-128 characters: letters, digits, _ - . :', 400)
+  if (!isSafeMessageId(envelope.id)) return refuse('invalid_field', 'envelope.id must be msg_<timestamp>_<letters and digits> (AMP 04)', 400)
   if (typeof envelope.to !== 'string' || typeof envelope.from !== 'string') return refuse('invalid_field', 'envelope.from and envelope.to must be strings', 400)
   // 2. This registration's mail only: another of the agent's addresses would let provider A hand in mail for provider B
   if (envelope.to.toLowerCase() !== String(reg.address || '').toLowerCase()) {

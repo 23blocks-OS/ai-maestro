@@ -1701,10 +1701,11 @@ async function typeCommand(
         await new Promise(resolve => setTimeout(resolve, COMMAND_VERIFY_DELAY_MS))
         const pane = await runtime.capturePane(sessionName, 120).catch(() => '')
         if (!pane) continue
-        if (paneSubmitted(pane, command)) { submitted = true; break }
-        // In the box = the Enter did not take. Stop polling; more waiting will
-        // not submit it, and the next attempt needs to clear first.
-        if (paneStaged(pane, command)) { staged = true; stagedPane = pane; break }
+        if (paneSubmitted(pane, command)) { submitted = true; staged = false; break }
+        // Still in the box is not yet stuck: a TUI under load has not read the Enter yet. Decide only when the
+        // whole window has passed (as deliverAndVerify in lib/chat-verify.mjs); the next attempt clears first.
+        staged = paneStaged(pane, command)
+        if (staged) stagedPane = pane
       }
       if (submitted || !staged) break
     }

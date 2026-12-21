@@ -15,7 +15,7 @@ let outer: string
 let writer: typeof import('@/lib/amp-inbox-writer')
 let svc: typeof import('@/services/amp-service')
 
-const HOSTILE = ['...', '.x', '.hidden', 'x'.repeat(129), '..', '../../x', '../../../../x', '/etc/evil', 'a\u0000b', 'x'.repeat(200), '%2e%2e', '..\\..\\x', 'a\\b', '․․', '．．/x', '', 'a/b']
+const HOSTILE = ['...', '.x', '.hidden', 'abc-DEF_123', 'urn:uuid:0f8fad5b', 'msg_1_' + 'a'.repeat(65), 'msg_x_abc', 'msg_1_a.b', 'x'.repeat(129), '..', '../../x', '../../../../x', '/etc/evil', 'a\u0000b', 'x'.repeat(200), '%2e%2e', '..\\..\\x', 'a\\b', '․․', '．．/x', '', 'a/b']
 
 const env = (id: any): any => ({
   version: 'amp/0.1', id, from: 'a@x.aimaestro.local', to: 'b@x.aimaestro.local',
@@ -45,7 +45,7 @@ afterAll(() => {
 
 describe('isSafeMessageId', () => {
   it('accepts real AMP ids', () => {
-    for (const id of ['msg_1759708800_a1b2c3', 'msg_1_test', 'abc-DEF_123', 'urn:uuid:0f8fad5b-d9cb-469f-a165-70867728950e', 'msg.v2:1', 'x'.repeat(128)]) expect(writer.isSafeMessageId(id)).toBe(true)
+    for (const id of ['msg_1759708800_a1b2c3', 'msg_1_test', 'msg-1769011234934-9b3cldm', 'msg_1_' + 'a'.repeat(64)]) expect(writer.isSafeMessageId(id)).toBe(true)
   })
   it('rejects hostile ids', () => {
     for (const id of HOSTILE) expect(writer.isSafeMessageId(id)).toBe(false)

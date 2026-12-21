@@ -22,25 +22,25 @@ describe('writeInboxMessage (real files, temp HOME)', () => {
   const env = (id: string) => ({ version: 'amp/0.1', id, from: 'bob@contractor.provider.example', to: 'support@acme.provider.example', subject: 's', priority: 'normal', timestamp: '2026-12-13T00:00:00Z' }) as any
 
   it('writes once; a second write keeps the first file, read state included, and says it existed', async () => {
-    const first = await writer.writeInboxMessage(env('msg_c1'), { type: 'notification', message: 'one' } as any, 'support', undefined, 'uuid-support')
+    const first = await writer.writeInboxMessage(env('msg_1_c1'), { type: 'notification', message: 'one' } as any, 'support', undefined, 'uuid-support')
     expect(first.existed).toBe(false)
     expect(first.path).toBeTruthy()
     // The agent read it
     const read = JSON.parse(fs.readFileSync(first.path!, 'utf8'))
     read.metadata.status = 'read'
     fs.writeFileSync(first.path!, JSON.stringify(read))
-    const again = await writer.writeInboxMessage(env('msg_c1'), { type: 'notification', message: 'two' } as any, 'support', undefined, 'uuid-support')
+    const again = await writer.writeInboxMessage(env('msg_1_c1'), { type: 'notification', message: 'two' } as any, 'support', undefined, 'uuid-support')
     expect(again).toEqual({ path: first.path, existed: true })
     const kept = JSON.parse(fs.readFileSync(first.path!, 'utf8'))
     expect(kept.metadata.status).toBe('read')
     expect(kept.payload.message).toBe('one')
     expect(fs.readdirSync(path.dirname(first.path!)).filter((f) => f.endsWith('.tmp'))).toEqual([])
     // writeToAMPInbox keeps its old contract: a path for a message that is there
-    expect(await writer.writeToAMPInbox(env('msg_c1'), { type: 'notification', message: 'x' } as any, 'support', undefined, 'uuid-support')).toBe(first.path)
+    expect(await writer.writeToAMPInbox(env('msg_1_c1'), { type: 'notification', message: 'x' } as any, 'support', undefined, 'uuid-support')).toBe(first.path)
   })
 
   it('two writers at once: one writes, the other finds it', async () => {
-    const r = await Promise.all([1, 2, 3].map((n) => writer.writeInboxMessage(env('msg_race'), { type: 'notification', message: `w${n}` } as any, 'support', undefined, 'uuid-support')))
+    const r = await Promise.all([1, 2, 3].map((n) => writer.writeInboxMessage(env('msg_1_race'), { type: 'notification', message: `w${n}` } as any, 'support', undefined, 'uuid-support')))
     expect(r.filter((x) => !x.existed).length).toBe(1)
     expect(r.every((x) => x.path === r[0].path)).toBe(true)
   })
@@ -84,7 +84,7 @@ describe('deliver() and a message already in the inbox', () => {
   })
 
   const input = () => ({
-    envelope: { id: 'msg_dup', from: 'bob@contractor.provider.example', to: 'support@acme.provider.example' },
+    envelope: { id: 'msg_1_dup', from: 'bob@contractor.provider.example', to: 'support@acme.provider.example' },
     payload: { type: 'notification', message: 'hello' },
     recipientAgentName: 'support', recipientAgentId: 'support-id', senderName: 'bob', subject: 'hi',
   } as any)
@@ -104,7 +104,7 @@ describe('deliver() and a message already in the inbox', () => {
     expect(r.delivered).toBe(true)
     expect(r.existed).toBeUndefined()
     expect(m.runWakeChain).toHaveBeenCalledTimes(1)
-    expect(m.recordWake).toHaveBeenCalledWith('support-id', 'msg_dup')
+    expect(m.recordWake).toHaveBeenCalledWith('support-id', 'msg_1_dup')
     expect(m.deliverViaWebSocket).toHaveBeenCalledTimes(1)
   })
 })

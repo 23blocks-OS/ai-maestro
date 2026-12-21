@@ -1,0 +1,1 @@
+- **AMP message ids must have the protocol's format (protocol#63).** `msg_<timestamp>_<letters and digits>`, with `-` also accepted for older ids, for `id`, `in_reply_to` and `thread_id` from agents, other providers, mesh hosts and pulled mail; anything else is refused with `400 invalid_field`. Every id AI Maestro makes, and every stored message checked, already fits.

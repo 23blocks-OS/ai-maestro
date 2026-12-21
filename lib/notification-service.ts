@@ -81,7 +81,7 @@ const NOTIFICATION_SUBMIT_DELAY_MS = 150
 // submitting we capture the pane and look for the message back. Poll first
 // (render lag is common), and only re-send if it never appears, so a slow
 // render doesn't produce a duplicate notification.
-const NOTIFICATION_VERIFY_POLLS = 4          // x delay below = ~1s per send
+const NOTIFICATION_VERIFY_POLLS = 8          // x delay below = ~2s per send
 const NOTIFICATION_VERIFY_DELAY_MS = 250
 const NOTIFICATION_MAX_SENDS = 2             // initial + one resend
 const NOTIFICATION_CAPTURE_LINES = 120
@@ -348,13 +348,11 @@ async function sendTmuxNotificationNow(
         return { sent: true, verified: true, unverifiable: false, staged: false }
       }
 
-      // In the input box = the Enter did not take. Stop polling; more waiting
-      // will not submit it, and the next send needs to clear first.
-      if (paneStaged(pane, needle)) {
-        staged = true
-        stagedPane = pane
-        break
-      }
+      // Still in the box is not yet stuck: a TUI under load has not read the Enter yet, or has not repainted.
+      // Clearing and retyping now lands behind that Enter: the first copy is submitted and the retype stays in
+      // the box. Decide only when the whole window has passed (as deliverAndVerify in lib/chat-verify.mjs).
+      staged = paneStaged(pane, needle)
+      if (staged) stagedPane = pane
     }
 
     // Never captured anything at all: this runtime doesn't support readback, so

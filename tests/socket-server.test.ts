@@ -115,7 +115,7 @@ describe.skipIf(skip)('WebSockets of the real server', () => {
 
   it('hears a frame sent the moment /v1/ws opens', async () => {
     const { frames, code } = await talk('/v1/ws', { type: 'auth', token: 'amp_live_sk_wrong' }, () => false)
-    expect(frames).toEqual([{ type: 'error', error: 'invalid_token' }])
+    expect(frames).toEqual([{ type: 'error', error: 'unauthorized', message: 'Invalid API key' }])
     expect(code).toBe(4003)
   }, 15_000)
 

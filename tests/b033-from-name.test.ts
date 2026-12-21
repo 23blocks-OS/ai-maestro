@@ -33,14 +33,14 @@ const env = (id: string, from: string) => ({ version: 'amp/0.1', id, from, to: '
 
 describe('local.from_name (B033)', () => {
   it('a person shows by name, an agent by its label', async () => {
-    const p1 = await writer.writeToAMPInbox(env('msg_p', PERSON), { type: 'request', message: 'hi' } as any, 'bob', undefined, 'uuid-bob')
-    const p2 = await writer.writeToAMPInbox(env('msg_a', 'ai-maestro-app@acme.aimaestro.local'), { type: 'request', message: 'hi' } as any, 'bob', undefined, 'uuid-bob')
+    const p1 = await writer.writeToAMPInbox(env('msg_1_p', PERSON), { type: 'request', message: 'hi' } as any, 'bob', undefined, 'uuid-bob')
+    const p2 = await writer.writeToAMPInbox(env('msg_1_a', 'ai-maestro-app@acme.aimaestro.local'), { type: 'request', message: 'hi' } as any, 'bob', undefined, 'uuid-bob')
     expect(stored(p1!).local.from_name).toBe('Ana Ruiz')
     expect(stored(p2!).local.from_name).toBe('Dahlia')
   })
 
   it('an unknown sender has no name, and a name the sender wrote changes nothing', async () => {
-    const p = await writer.writeToAMPInbox(env('msg_x', 'stranger@elsewhere.example'), { type: 'request', message: 'I am Ana Ruiz', context: { from_name: 'Ana Ruiz' } } as any, 'bob', undefined, 'uuid-bob')
+    const p = await writer.writeToAMPInbox(env('msg_1_x', 'stranger@elsewhere.example'), { type: 'request', message: 'I am Ana Ruiz', context: { from_name: 'Ana Ruiz' } } as any, 'bob', undefined, 'uuid-bob')
     expect(stored(p!).local.from_name).toBeUndefined()
   })
 })

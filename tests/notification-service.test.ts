@@ -344,7 +344,8 @@ describe('notifyAgent — pane readback', () => {
  * pane adapter returned `confirmed`, which additionally suppressed the retry
  * that would have rescued it.
  */
-describe('notifyAgent — text staged in the input box', () => {
+// Real timers: text that stays staged takes two whole verify windows (2 x 8 x 250 ms)
+describe('notifyAgent — text staged in the input box', { timeout: 15_000 }, () => {
   /** The ref is sitting in the input box, never accepted. */
   function stagedPane(messageId: string) {
     return `  earlier output\n╭────────╮\n│ > [#${messageRef(messageId)}] [MESSAGE] From: sender - deploy failed\n╰────────╯`
@@ -497,5 +498,38 @@ describe('typing guard (B055)', () => {
     mockRuntime.capturePane.mockResolvedValue(paneWith(BASE.messageId))
     expect((await notifyAgent(BASE)).held).toBeUndefined()
     expect(mockRuntime.sendKeys).toHaveBeenCalled()
+  })
+})
+
+// A TUI under load still shows the text in its box for a moment after Enter. Clearing and retyping at the first
+// sighting landed behind that Enter: the notice was submitted, and a second copy stayed in the box.
+describe('notifyAgent — a lagging pane is not retyped', () => {
+  const rule = '─'.repeat(40)
+  const footer = '  ⏵⏵ auto mode on (shift+tab to cycle)'
+  const ref = messageRef(BASE.messageId)
+  const inBox = `● Ready.\n${rule}\n❯ [#${ref}] [MESSAGE] deploy failed\n${rule}\n${footer}`
+  const echoed = `❯ [#${ref}] [MESSAGE] deploy failed\n\n✻ Thinking…\n${rule}\n❯ \n${rule}\n${footer}`
+
+  it('waits for the echo while the text still shows in the box: no clear, no retype', async () => {
+    mockIdle.hasHookReport.mockReturnValue(true)
+    mockRuntime.capturePane
+      .mockResolvedValueOnce(inBox)
+      .mockResolvedValueOnce(inBox)
+      .mockResolvedValueOnce(inBox)
+      .mockResolvedValue(echoed)
+    const res = await notifyAgent(BASE)
+    expect(res).toMatchObject({ notified: true, verified: true })
+    expect(mockRuntime.sendKeys).toHaveBeenCalledTimes(2) // the text and Enter, once
+    expect(mockRuntime.repeatKey).not.toHaveBeenCalled()
+  })
+
+  it('a box that shows the text again at the end of the window is cleared before the retype', { timeout: 15_000 }, async () => {
+    mockIdle.hasHookReport.mockReturnValue(true)
+    const other = `● Ready.\n${rule}\n❯ \n${rule}\n${footer}`
+    // Seen, gone for one poll (a repaint), then there until the window ends
+    mockRuntime.capturePane.mockResolvedValueOnce(inBox).mockResolvedValueOnce(other).mockResolvedValue(inBox)
+    const res = await notifyAgent(BASE)
+    expect(res).toMatchObject({ notified: false, attempted: true })
+    expect(mockRuntime.repeatKey).toHaveBeenCalledTimes(1)
   })
 })

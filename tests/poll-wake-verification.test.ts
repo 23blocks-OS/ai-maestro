@@ -67,7 +67,8 @@ describe('sendCommand — unverified by default', () => {
   })
 })
 
-describe('sendCommand — verify: true', () => {
+// Real timers: text that stays staged takes two whole verify windows (2 x 12 x 250 ms)
+describe('sendCommand — verify: true', { timeout: 15_000 }, () => {
   it('confirms submission when the prompt lands above the input box', async () => {
     mockRuntime.capturePane.mockResolvedValue(SUBMITTED)
     const res = await sendCommand(SESSION, PROMPT, { requireIdle: false, verify: true })
@@ -129,7 +130,7 @@ describe('sendCommand — verify: true', () => {
  * 0.37.10 gave this path VERIFICATION. It did not give it RECOVERY, so it could
  * see the failure and did nothing about it.
  */
-describe('sendCommand — recovery when the text stages', () => {
+describe('sendCommand — recovery when the text stages', { timeout: 15_000 }, () => {
   it('clears the input box before retyping, rather than typing on top', () => {
     // A hundred nudges typed on top of one another is what the field data
     // actually showed. Clear first, then retype.
@@ -191,5 +192,21 @@ describe('sendCommand — automatic text and the typing guard (B055)', () => {
   })
   it('still types what someone asked for', async () => {
     expect((await sendCommand(SESSION, PROMPT, { requireIdle: false })).status).toBe(200)
+  })
+})
+
+// A TUI under load still shows the text in its box for a moment after Enter. Clearing and retyping at the first
+// sighting landed behind that Enter: the prompt was submitted, and a second copy stayed in the box.
+describe('sendCommand — a lagging pane is not retyped', () => {
+  it('waits for the echo while the text still shows in the box', async () => {
+    mockRuntime.capturePane
+      .mockResolvedValueOnce(STAGED)
+      .mockResolvedValueOnce(STAGED)
+      .mockResolvedValueOnce(STAGED)
+      .mockResolvedValue(SUBMITTED)
+    const res = await sendCommand(SESSION, PROMPT, { requireIdle: false, verify: true })
+    expect(res.data).toMatchObject({ submitted: true, staged: false })
+    expect(mockRuntime.repeatKey).not.toHaveBeenCalled()
+    expect(mockRuntime.sendKeys).toHaveBeenCalledTimes(1)
   })
 })

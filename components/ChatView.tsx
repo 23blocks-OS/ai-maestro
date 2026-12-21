@@ -1,6 +1,7 @@
 'use client'
 
 import { agentRoleLine } from '@/lib/agent-role-line'
+import { copyText } from '@/lib/copy-text'
 import SecretRequestCard from '@/components/chat/SecretRequestCard'
 import LoginCard, { type LoginCodeResult } from '@/components/chat/LoginCard'
 import { useSecretRequests } from '@/hooks/useSecretRequests'
@@ -893,7 +894,7 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
 
   const copyToClipboard = async (text: string, index: number) => {
     try {
-      await navigator.clipboard.writeText(text)
+      await copyText(text)
       setCopiedIndex(index)
       setTimeout(() => setCopiedIndex(null), 2000)
     } catch (err) {

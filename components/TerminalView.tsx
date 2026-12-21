@@ -1,6 +1,7 @@
 'use client'
 
 import { useSessionActivity } from '@/hooks/useSessionActivity'
+import { copyText } from '@/lib/copy-text'
 import { avatarStateForPresence } from './LiveAvatar'
 import AgentHeaderBar from './AgentHeaderBar'
 import { agentRoleLine } from '@/lib/agent-role-line'
@@ -438,7 +439,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
     if (!terminal) return
     const selection = terminal.getSelection()
     if (selection) {
-      navigator.clipboard.writeText(selection)
+      copyText(selection)
         .then(() => {
           // Optionally show feedback
           console.log('[Terminal] Copied selection to clipboard')

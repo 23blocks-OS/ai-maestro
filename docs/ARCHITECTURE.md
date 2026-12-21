@@ -525,7 +525,8 @@ because each one was broken in the field.
    session types nothing, so it is not a failed attempt: the wake queue holds it
    as `asleep` and looks for the session every second for three minutes, then
    falls back to the normal retries. A new session (under two minutes old, Claude
-   Code) gets nothing typed until its input box is drawn (`starting`).
+   Code) gets nothing typed until its input box is drawn and has been there for
+   2.5 s (`starting`).
 
 | Route | Reaches | Needs | Limit |
 |---|---|---|---|

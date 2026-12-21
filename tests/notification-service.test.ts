@@ -52,7 +52,7 @@ vi.mock('@/types/agent', () => ({
 const mockIdle = vi.hoisted(() => ({ hasHookReport: vi.fn(() => false) }))
 vi.mock('@/lib/session-idle', () => mockIdle)
 
-import { notifyAgent, messageRef, toSingleLine, sessionStillStarting, __resetDeliveryGuard } from '@/lib/notification-service'
+import { notifyAgent, messageRef, toSingleLine, sessionStillStarting, STARTUP_SETTLE_MS, __resetDeliveryGuard } from '@/lib/notification-service'
 
 const BASE = {
   agentId: 'agent-uuid-1',
@@ -529,14 +529,32 @@ describe('notifyAgent — asleep or still starting', () => {
     expect(res).toMatchObject({ notified: false, pending: 'starting' })
     expect(mockRuntime.sendKeys).not.toHaveBeenCalled()
 
-    // The box is drawn: the same message is typed, not suppressed as a duplicate
+    // The box is drawn and has settled: the same message is typed, not suppressed as a duplicate
     const ref = messageRef(BASE.messageId)
+    mockRuntime.capturePane.mockResolvedValueOnce(BOX)
+    expect(await sessionStillStarting('receiver', 'claude-code', Date.now() - STARTUP_SETTLE_MS - 500)).toBe(true)
     mockRuntime.capturePane
       .mockResolvedValueOnce(BOX)
       .mockResolvedValue(`❯ [#${ref}] [MESSAGE] deploy failed\n${BOX}`)
     const again = await notifyAgent(BASE)
     expect(again).toMatchObject({ notified: true, verified: true })
     expect(mockRuntime.sendKeys).toHaveBeenCalled()
+  })
+
+  it('a box that was just drawn is still starting until it has settled', async () => {
+    mockRuntime.describePane.mockResolvedValue({ session_created: String(nowSec() - 4) })
+    mockRuntime.capturePane.mockResolvedValue(BOX)
+    const t = Date.now()
+    expect(await sessionStillStarting('receiver', 'claude-code', t)).toBe(true)
+    expect(await sessionStillStarting('receiver', 'claude-code', t + STARTUP_SETTLE_MS - 100)).toBe(true)
+    expect(await sessionStillStarting('receiver', 'claude-code', t + STARTUP_SETTLE_MS + 100)).toBe(false)
+    // The box goes away again (the program redraws while it starts): the wait starts over
+    mockRuntime.capturePane.mockResolvedValueOnce(BOOTING)
+    expect(await sessionStillStarting('receiver', 'claude-code', t + STARTUP_SETTLE_MS + 200)).toBe(true)
+    expect(await sessionStillStarting('receiver', 'claude-code', t + STARTUP_SETTLE_MS + 300)).toBe(true)
+    // A new session of the same name does not inherit the old one's wait
+    mockRuntime.describePane.mockResolvedValue({ session_created: String(nowSec() - 1) })
+    expect(await sessionStillStarting('receiver', 'claude-code', t + 2 * STARTUP_SETTLE_MS + 1000)).toBe(true)
   })
 
   it('an old session is never held, input box or not', async () => {

@@ -139,6 +139,7 @@ function wasJustDelivered(key: string, now: number): boolean {
 /** Test-only: clear the duplicate-delivery window between cases. */
 export function __resetDeliveryGuard(): void {
   recentDeliveries.clear()
+  boxFirstSeen.clear()
 }
 
 /**
@@ -149,10 +150,21 @@ export function __resetDeliveryGuard(): void {
 export const STARTUP_WINDOW_MS = 120_000
 
 /**
+ * A new session's input box is drawn before the program has finished starting. An Enter sent about a second
+ * after the box first appeared was read as a line break, and the text stayed in the box (seen with a dozen
+ * agents starting at once). So after the box is first seen, the session counts as starting this much longer.
+ */
+export const STARTUP_SETTLE_MS = 2_500
+/** `<session>@<created>` -> when its input box was first seen. Entries are for sessions under STARTUP_WINDOW_MS old. */
+const boxFirstSeen = new Map<string, number>()
+
+/**
  * True while a new session's program has not drawn its input box. Only for Claude Code, and for a wrapper path
  * (which may start it): the box of the other tools has a different shape and is not measured yet.
  * When it cannot tell (no creation time, no capture) the answer is false: a reader that fails must not hold a wake.
  * A hook report means the program is up and talking, so the pane is not probed at all.
+ * The first look at a drawn box always answers true (see STARTUP_SETTLE_MS): the caller asks again, as the wake
+ * queue does every second.
  */
 export async function sessionStillStarting(sessionName: string, program?: string | null, now: number = Date.now()): Promise<boolean> {
   if (isNoProgramName(program)) return false
@@ -166,7 +178,20 @@ export async function sessionStillStarting(sessionName: string, program?: string
   const created = Number(info?.session_created) * 1000
   if (!Number.isFinite(created) || created <= 0 || now - created > STARTUP_WINDOW_MS) return false
   const pane = await runtime.capturePane(target, 60).catch(() => '')
-  return !!pane && !paneTuiReady(pane)
+  if (!pane) return false
+  const key = `${sessionName}@${created}`
+  if (!paneTuiReady(pane)) {
+    boxFirstSeen.delete(key)
+    return true
+  }
+  // The box is drawn: wait STARTUP_SETTLE_MS from the first time it was seen. Old entries go as new ones come.
+  const first = boxFirstSeen.get(key)
+  if (first === undefined) {
+    for (const [k, at] of boxFirstSeen) if (now - at > STARTUP_WINDOW_MS) boxFirstSeen.delete(k)
+    boxFirstSeen.set(key, now)
+    return true
+  }
+  return now - first < STARTUP_SETTLE_MS
 }
 
 interface PaneDeliveryResult {

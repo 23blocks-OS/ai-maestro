@@ -15,7 +15,7 @@ let outer: string
 let writer: typeof import('@/lib/amp-inbox-writer')
 let svc: typeof import('@/services/amp-service')
 
-const HOSTILE = ['..', '../../x', '../../../../x', '/etc/evil', 'a\u0000b', 'x'.repeat(200), '%2e%2e', '..\\..\\x', 'a\\b', '․․', '．．/x', '', 'a/b', 'a.json']
+const HOSTILE = ['...', '.x', '.hidden', 'x'.repeat(129), '..', '../../x', '../../../../x', '/etc/evil', 'a\u0000b', 'x'.repeat(200), '%2e%2e', '..\\..\\x', 'a\\b', '․․', '．．/x', '', 'a/b']
 
 const env = (id: any): any => ({
   version: 'amp/0.1', id, from: 'a@x.aimaestro.local', to: 'b@x.aimaestro.local',
@@ -45,7 +45,7 @@ afterAll(() => {
 
 describe('isSafeMessageId', () => {
   it('accepts real AMP ids', () => {
-    for (const id of ['msg_1759708800_a1b2c3', 'msg_1_test', 'abc-DEF_123']) expect(writer.isSafeMessageId(id)).toBe(true)
+    for (const id of ['msg_1759708800_a1b2c3', 'msg_1_test', 'abc-DEF_123', 'urn:uuid:0f8fad5b-d9cb-469f-a165-70867728950e', 'msg.v2:1', 'x'.repeat(128)]) expect(writer.isSafeMessageId(id)).toBe(true)
   })
   it('rejects hostile ids', () => {
     for (const id of HOSTILE) expect(writer.isSafeMessageId(id)).toBe(false)
@@ -89,5 +89,20 @@ describe('deliverFederated', () => {
     expect(walk(outer).length).toBe(before)
     expect(fs.existsSync(path.join(outer, 'x.json'))).toBe(false)
     expect(fs.existsSync(path.join(tmp, 'x.json'))).toBe(false)
+  })
+  it('AMP 04: refuses an in_reply_to or thread_id that breaks the id rule', async () => {
+    for (const field of ['in_reply_to', 'thread_id']) {
+      const body = { envelope: { ...env('msg_1_ok'), [field]: 'x'.repeat(129) }, payload: { type: 'notification', message: 'm' } as any }
+      const rawBody = JSON.stringify(body)
+      const ts = String(Math.floor(Date.now() / 1000))
+      const provider = await generateKeyPair()
+      const r = await svc.deliverFederated('peer.example', body as any, {
+        rawBody, timestamp: ts,
+        signature: crypto.sign(null, Buffer.from(`${ts}.${rawBody}`), provider.privatePem).toString('base64'),
+        fetchDoc: async () => ({ public_key: provider.publicPem }),
+      })
+      expect(r.status).toBe(400)
+      expect((r.data as any).field).toBe(`envelope.${field}`)
+    }
   })
 })

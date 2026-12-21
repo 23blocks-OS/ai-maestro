@@ -8,6 +8,7 @@ import { getSelfHost, getSelfHostId, isSelf } from './hosts-config-server.mjs'
 import { getAgentBySession, getAgentByName, getAgentByNameAnyHost, getAgentByAlias, getAgentByAliasAnyHost, getAgent } from './agent-registry'
 import { parseSessionName, computeSessionName } from '@/types/agent'
 import type { Agent } from '@/types/agent'
+import { isSafeMessageId } from '@/lib/amp-inbox-writer'
 
 /**
  * Get this host's name for messages
@@ -292,7 +293,7 @@ export function messageFromRemoteStore(raw: any): Message | null {
   const p = raw?.payload
   if (!e || typeof e !== 'object' || !p || typeof p !== 'object') return null
   const id = str(e.id, 128)
-  if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) return null
+  if (!id || !isSafeMessageId(id)) return null
   const from = str(e.from, 256), to = str(e.to, 256), subject = str(e.subject, 1000)
   if (!from || !to || !subject) return null
   const status = raw.metadata?.status ?? raw.local?.status
@@ -481,6 +482,7 @@ async function findMessageInAMPDir(
   ampDir: string,
   messageId: string,
 ): Promise<{ path: string; isAMP: boolean } | null> {
+  if (!isSafeMessageId(messageId)) return null // the id becomes a file name below
   const normalizedId = normalizeMessageId(messageId)
   const ampId = messageId.replace(/-/g, '_')
   const possibleFilenames = [`${normalizedId}.json`, `${ampId}.json`]

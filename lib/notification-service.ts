@@ -16,7 +16,7 @@ import { paneHoldsProgram } from '@/lib/pane-occupant'
 import { senderLabel } from '@/lib/sender-label'
 import { withPaneLock } from '@/lib/chat-verify.mjs'
 import { paneSafeLine } from '@/lib/pane-text.mjs'
-import { typingHoldFor } from '@/lib/typing-guard'
+import { DRAFT_REASON, typingHoldFor } from '@/lib/typing-guard'
 import { isNoProgramName, matchProgramName } from '@/lib/program-names'
 
 // Configuration (can be overridden via environment variables)
@@ -252,6 +252,7 @@ import {
   paneSubmitted,
   paneStaged,
   paneTuiReady,
+  boxHoldsOnly,
   stripDimPlaceholder,
   clearInputKeys,
   clearInputPlan,
@@ -283,6 +284,12 @@ function sendTmuxNotification(sessionName: string, message: string, needle: stri
   return withPaneLock(sessionName, async () => {
     if (await sessionStillStarting(sessionName, program)) return { starting: true }
     const held = await typingHoldFor(`${sessionName}:0.0`, program)
+    if (held === DRAFT_REASON) {
+      // An Enter that did not take leaves this same notice in the box. It is ours, not a person's draft: clear it
+      // and send it again, or it holds every later message too.
+      const pane = await getRuntime().capturePane(`${sessionName}:0.0`, 60).catch(() => '')
+      if (boxHoldsOnly(pane, message)) return sendTmuxNotificationNow(sessionName, message, needle, pane)
+    }
     return held ? { held } : sendTmuxNotificationNow(sessionName, message, needle)
   })
 }
@@ -290,7 +297,9 @@ function sendTmuxNotification(sessionName: string, message: string, needle: stri
 async function sendTmuxNotificationNow(
   sessionName: string,
   message: string,
-  needle: string
+  needle: string,
+  /** A capture showing this same notice left in the box by an earlier try */
+  stagedPane = ''
 ): Promise<PaneDeliveryResult> {
   const runtime = getRuntime()
   // Target the first pane of the first window
@@ -313,8 +322,7 @@ async function sendTmuxNotificationNow(
   const isTui = hasHookReport(sessionName) || (await paneHoldsProgram(sessionName))
   const payload = isTui ? message : `echo '${message.replace(/'/g, "'\\''")}'`
   let sawPane = false
-  let staged = false
-  let stagedPane = ''
+  let staged = stagedPane !== ''
 
   for (let send = 1; send <= NOTIFICATION_MAX_SENDS; send++) {
     // A resend after staged text must CLEAR the input box first. Typing again

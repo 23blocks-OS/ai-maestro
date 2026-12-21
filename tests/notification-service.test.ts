@@ -14,7 +14,7 @@
  *   notified: false  — pane readable and the message never appeared
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const mockRuntime = {
   sendKeys: vi.fn().mockResolvedValue(undefined),
@@ -506,6 +506,39 @@ describe('typing guard (B055)', () => {
  * not drawn its input box. Both say so with `pending`, and neither arms the duplicate guard, so the wake queue
  * can try the same message again a second later.
  */
+describe('our own notice left in the box by a lost Enter', () => {
+  const rule = '─'.repeat(40)
+  const notice = `[#${messageRef(BASE.messageId)}] [MESSAGE] deploy failed — from sender`
+  const box = (text: string) => `${rule}\n❯ ${text}\n${rule}\n  ⏵⏵ auto mode on`
+  /** The text is in the box until Enter is pressed again. */
+  function paneHolding(text: string) {
+    mockRuntime.capturePaneRaw.mockResolvedValue(box(text))
+    mockRuntime.capturePane.mockImplementation(async () =>
+      mockRuntime.sendKeys.mock.calls.some((c) => c[1] === 'Enter') ? `❯ ${notice}\n${box('')}` : box(text))
+  }
+
+  afterEach(() => {
+    mockRuntime.capturePane.mockReset().mockResolvedValue('')
+    mockRuntime.capturePaneRaw.mockReset().mockResolvedValue('')
+  })
+
+  it('is cleared and sent again, not held as a draft', async () => {
+    paneHolding(notice.replace('deploy failed', 'deploy\n  failed'))
+    expect(await notifyAgent(BASE)).toMatchObject({ notified: true, verified: true })
+    expect(mockRuntime.repeatKey).toHaveBeenCalledTimes(1)
+  })
+
+  it('with a person\'s text next to it, or another notice, nothing is touched', async () => {
+    for (const text of [`${notice} wait`, `do not ${notice}`, notice.replace('deploy failed', 'other')]) {
+      __resetDeliveryGuard()
+      paneHolding(text)
+      expect(await notifyAgent(BASE)).toMatchObject({ notified: false, held: true })
+    }
+    expect(mockRuntime.repeatKey).not.toHaveBeenCalled()
+    expect(mockRuntime.sendKeys).not.toHaveBeenCalled()
+  })
+})
+
 describe('notifyAgent — asleep or still starting', () => {
   const nowSec = () => Math.floor(Date.now() / 1000)
   const RULE = '─'.repeat(40)

@@ -1,0 +1,3 @@
+### Fixed
+- **A message notice whose Enter was lost no longer blocks the agent.** The notice stayed in the input box, the typing guard took it for a person's unfinished text, and every later message waited behind it. When the box holds exactly that notice, it is now cleared and sent again. A box with anything else in it is not touched.
+- **An agent registered from a tmux session no longer gets a retired model.** It was saved with `claude-sonnet-4-5`; where that model is gone, Claude Code answers every message with a model error. It now gets `sonnet`, which is always the current one. Agents saved with the old name need their model changed once.

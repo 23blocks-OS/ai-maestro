@@ -18,6 +18,8 @@
  * inbox as lib/amp-inbox-writer.ts lays it out, notifies the session with the line lib/notification-service.ts types
  * for a local agent, and only then acknowledges (POST /api/v1/messages/pending/ack). A message that was written but
  * not acknowledged comes back on the next pull and is recognised by its file, so it is neither lost nor notified twice.
+ * The same cycle then pulls the agent's outside registrations (Crabmail...) from their own apiUrl with their own key,
+ * acknowledges each id with DELETE (AMP 08), and stores that mail untrusted: no host intake checked it (F169).
  *
  * Access (the F058 model, lib/access-token.mjs): the network is the trust boundary, so a request from loopback needs
  * no token. Every other request needs `Authorization: Bearer <AGENT_TOKEN>`, compared in constant time
@@ -34,6 +36,7 @@
 'use strict'
 
 const http = require('http')
+const net = require('net')
 const fs = require('fs')
 const fsp = require('fs/promises')
 const os = require('os')
@@ -789,25 +792,28 @@ async function createAgentServer(cfg) {
   const PULL_LIMIT = 100
   const PULL_ROUNDS = 10
 
+  const originOf = (u) => { try { return new URL(u).origin } catch { return '' } }
+  // Only a registration with this host: on the host's origin, or AI Maestro's provider. Another provider's key
+  // (Crabmail...) is never sent to AIMAESTRO_HOST_URL.
+  const isHosts = (r) => (cfg.hostUrl && originOf(r.apiUrl) === originOf(cfg.hostUrl)) || /\.aimaestro\.local$/.test(r.provider)
+  /** Every registration with a key, read fresh (a re-registration counts on the next pull) */
+  function readRegistrations() {
+    if (!cfg.ampDir) return []
+    const dir = path.join(cfg.ampDir, 'registrations')
+    try {
+      return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => {
+        try { return { provider: f.slice(0, -5), ...JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) } } catch { return null }
+      }).filter((r) => r && typeof r.apiKey === 'string' && r.apiKey)
+    } catch { return [] }
+  }
+
   /**
    * The agent's AMP registration with its host, among those on the host's origin or of AI Maestro's provider
    * (*.aimaestro.local): AMP_PROVIDER when it names one of them, else the one on the host's origin, else the first.
    * Null when there is none.
    */
   function ampRegistration() {
-    if (!cfg.ampDir) return null
-    const dir = path.join(cfg.ampDir, 'registrations')
-    let regs = []
-    try {
-      regs = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => {
-        try { return { provider: f.slice(0, -5), ...JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) } } catch { return null }
-      }).filter((r) => r && typeof r.apiKey === 'string' && r.apiKey)
-    } catch { return null }
-    const originOf = (u) => { try { return new URL(u).origin } catch { return '' } }
-    // Only a registration with this host: on the host's origin, or AI Maestro's provider. Another provider's key
-    // (Crabmail...) is never sent to AIMAESTRO_HOST_URL.
-    const isHosts = (r) => (cfg.hostUrl && originOf(r.apiUrl) === originOf(cfg.hostUrl)) || /\.aimaestro\.local$/.test(r.provider)
-    const candidates = regs.filter(isHosts)
+    const candidates = readRegistrations().filter(isHosts)
     const reg = (cfg.ampProvider && candidates.find((r) => r.provider === cfg.ampProvider)) ||
       (cfg.hostUrl && candidates.find((r) => originOf(r.apiUrl) === originOf(cfg.hostUrl))) ||
       candidates[0] || null
@@ -815,6 +821,41 @@ async function createAgentServer(cfg) {
     // The agent reaches its host at AIMAESTRO_HOST_URL; the registration's apiUrl may name the host differently.
     const base = cfg.hostUrl ? `${cfg.hostUrl.replace(/\/$/, '')}/api/v1` : String(reg.apiUrl || '').replace(/\/$/, '')
     return base ? { provider: reg.provider, apiKey: reg.apiKey, base } : null
+  }
+
+  // http only to loopback and private-network addresses, as lib/external-pull.ts (isPrivateAddress)
+  function plainHttpOk(hostname) {
+    const h = hostname.replace(/^\[|\]$/g, '').toLowerCase()
+    if (h === 'localhost') return true
+    if (net.isIPv4(h)) {
+      const [a, b] = h.split('.').map(Number)
+      return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)
+    }
+    return net.isIPv6(h) && (h === '::1' || h === '::' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80') || h.startsWith('::ffff:'))
+  }
+
+  /**
+   * The agent's OUTSIDE registrations (Crabmail...): every one that is not the host's (F169 open question 6). The base
+   * is lib/external-pull.ts readRegistrations' rule: apiUrl (with /v1 when it lacks it), or a routeUrl on its origin.
+   * Each key goes only to its own apiUrl origin. Unusable ones come back as { provider, skipped }.
+   */
+  function outsideRegistrations() {
+    const trim = (u) => String(u).replace(/\/+$/, '')
+    return readRegistrations().filter((r) => !isHosts(r)).map((r) => {
+      let api
+      try { api = new URL(r.apiUrl) } catch { return { provider: r.provider, skipped: 'apiUrl is not a URL' } }
+      if (api.protocol !== 'https:' && !(api.protocol === 'http:' && plainHttpOk(api.hostname))) return { provider: r.provider, skipped: 'apiUrl must be https' }
+      let base = /\/v1$/.test(trim(r.apiUrl)) ? trim(r.apiUrl) : `${trim(r.apiUrl)}/v1`
+      const sameOrigin = (u) => originOf(u) === api.origin
+      if (typeof r.routeUrl === 'string' && r.routeUrl) {
+        if (!sameOrigin(r.routeUrl)) return { provider: r.provider, skipped: 'routeUrl on another origin' }
+        base = trim(r.routeUrl).replace(/\/route$/, '')
+      }
+      if (typeof r.fetchUrl === 'string' && r.fetchUrl && (!sameOrigin(r.fetchUrl) || trim(r.fetchUrl) !== `${base}/messages/pending`)) {
+        return { provider: r.provider, skipped: 'fetchUrl is not <api>/messages/pending' }
+      }
+      return { provider: r.provider, address: typeof r.address === 'string' ? r.address : '', apiKey: r.apiKey, base }
+    })
   }
 
   function inboxHas(inbox, id) {
@@ -841,9 +882,14 @@ async function createAgentServer(cfg) {
     return { trust, verification, operator: m.operator === true }
   }
 
-  function storedMessage(m, provider) {
+  /**
+   * `outside`: pulled straight from an outside provider, which ran none of the host's federation intake (signature,
+   * pins, policy). Untrusted, whatever trust, verification, operator or sender key the provider's entry carries; the
+   * envelope's signature stays for a check on read.
+   */
+  function storedMessage(m, provider, outside = false) {
     const e = m.envelope
-    const { trust, verification } = entryTrust(m)
+    const { trust, verification } = entryTrust(outside ? {} : m)
     return {
       envelope: {
         version: e.version || 'amp/0.1',
@@ -876,7 +922,7 @@ async function createAgentServer(cfg) {
         ...(verification && verification.state === 'verified'
           ? { payload_hash: verification.payload_sha256, verified_at: verification.checked_at } : {}),
       },
-      ...(m.sender_public_key ? { sender_public_key: m.sender_public_key } : {}),
+      ...(m.sender_public_key && !outside ? { sender_public_key: m.sender_public_key } : {}),
     }
   }
   function isObject(v) { return !!v && typeof v === 'object' && !Array.isArray(v) }
@@ -1048,54 +1094,141 @@ async function createAgentServer(cfg) {
   const pulls = new Map()
   let lastRetryCount = 0
   let firstWriteError = null
+
+  /** One relay entry into the inbox: 'written' | 'present' | 'refused' | 'retry', for lib/amp-pending-pull.mjs */
+  function intakeFor(provider, outside, result) {
+    const inbox = path.join(cfg.ampDir, 'messages', 'inbox')
+    return async (m) => {
+      const id = m && m.envelope && m.envelope.id
+      const senderDir = senderDirOf(m && m.envelope && m.envelope.from)
+      // Not written (an unsafe id or sender): acknowledged anyway, so a page of them cannot stall the queue
+      if (typeof id !== 'string' || !SAFE_MESSAGE_ID.test(id) || !senderDir) { result.skipped++; return 'refused' }
+      if (inboxHas(inbox, id)) return 'present'
+      const stored = storedMessage(m, provider, outside)
+      const dir = path.join(inbox, senderDir)
+      try { await fsp.mkdir(dir, { recursive: true }) } catch (err) { if (!firstWriteError) firstWriteError = err.code || 'mkdir failed'; return 'retry' }
+      // Create-only: a file amp-fetch wrote first is never replaced, and is not announced again
+      let fresh
+      try { fresh = await pendingPull.writeNewFile(path.join(dir, `${id}.json`), JSON.stringify(stored, null, 2)) } catch (err) {
+        if (!firstWriteError) firstWriteError = err.code || 'write failed'
+        return 'retry'
+      }
+      if (!fresh) return 'present'
+      result.written++
+      await notifyOrDefer(id, stored, result)
+      return 'written'
+    }
+  }
+
+  /** The host registration's queue; rejects on a network, HTTP or ack error */
+  async function pullHost(reg, result) {
+    const ack = async (ids) => {
+      const r = await fetch(`${reg.base}/messages/pending/ack`, {
+        method: 'POST', headers: { Authorization: `Bearer ${reg.apiKey}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }), redirect: 'error', signal: AbortSignal.timeout(10_000),
+      })
+      if (!r.ok) throw Object.assign(new Error(`ack: HTTP ${r.status}`), { status: r.status })
+    }
+    const r = await pendingPull.pullPending({ base: reg.base, apiKey: reg.apiKey, intake: intakeFor(reg.provider, false, result), ack, limit: PULL_LIMIT, rounds: PULL_ROUNDS })
+    result.acknowledged += r.acknowledged
+    result.retry += r.retry
+  }
+
+  // ── Outside providers (F169 open question 6): lib/external-pull.ts's limits and backoff, on this machine ──
+  const OUTSIDE_LIMIT = 50
+  const OUTSIDE_ROUNDS = 4
+  const OUTSIDE_MAX_BYTES = 5 * 1024 * 1024
+  const PROVIDER_BACKOFF = { first: 60_000, max: 30 * 60_000 }
+  const REGISTRATION_BACKOFF = { first: 5 * 60_000, max: 6 * 60 * 60_000 }
+  const providerBackoff = new Map() // apiUrl origin -> { until, stepMs }
+  const regBackoff = new Map()      // provider|sha256(key) -> { until, stepMs }: a new key starts without the old one's
+  const outsideStatus = new Map()   // provider -> { provider, address, result, lastPullAt, until?, detail? }, never a key
+  function enterBackoff(map, key, steps, now, retryAfter) {
+    const prev = map.get(key)
+    if (prev && prev.until > now) return prev
+    const stepMs = prev ? Math.min(prev.stepMs * 2, steps.max) : steps.first
+    const b = { stepMs, until: now + Math.max(stepMs, Math.min(retryAfter || 0, steps.max)) }
+    map.set(key, b)
+    return b
+  }
+  // One log line per change of a provider's state
+  function setOutside(reg, s) {
+    const prev = outsideStatus.get(reg.provider)
+    const line = { provider: reg.provider, address: reg.address || '', lastPullAt: new Date().toISOString(), ...s }
+    outsideStatus.set(reg.provider, line)
+    if (prev && prev.result === s.result && prev.detail === s.detail) return
+    if (s.result === 'ok') { if (prev) console.log(`✓ AMP: outside provider ${reg.provider} answers again`) }
+    else console.error(`✗ AMP: outside provider ${reg.provider}: ${s.result}${s.detail ? ` (${s.detail})` : ''}${s.until ? `, next try after ${s.until}` : ''}`)
+  }
+
+  /** Every outside registration in turn; a failing one is recorded and backed off, never thrown */
+  async function pullOutside(result) {
+    const regs = outsideRegistrations()
+    for (const p of [...outsideStatus.keys()]) if (!regs.some((r) => r.provider === p)) outsideStatus.delete(p)
+    for (const reg of regs) {
+      if (reg.skipped) { setOutside(reg, { result: 'skipped', detail: reg.skipped }); continue }
+      const now = Date.now()
+      const origin = originOf(reg.base)
+      const rk = `${reg.provider}|${crypto.createHash('sha256').update(reg.apiKey).digest('hex').slice(0, 16)}`
+      if ([providerBackoff.get(origin), regBackoff.get(rk)].some((b) => b && b.until > now)) continue
+      // AMP 08: one DELETE per id, after its file is on disk; 404 means someone else acknowledged it
+      const ack = async (ids) => {
+        for (const id of ids) {
+          const res = await fetch(`${reg.base}/messages/pending/${encodeURIComponent(id)}`, {
+            method: 'DELETE', headers: { Authorization: `Bearer ${reg.apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(10_000),
+          })
+          await res.body?.cancel().catch(() => {})
+          if (!res.ok && res.status !== 404) throw Object.assign(new Error('ack'), { status: res.status })
+        }
+      }
+      try {
+        const r = await pendingPull.pullPending({ base: reg.base, apiKey: reg.apiKey, intake: intakeFor(reg.provider, true, result), ack, limit: OUTSIDE_LIMIT, rounds: OUTSIDE_ROUNDS, maxBytes: OUTSIDE_MAX_BYTES })
+        result.acknowledged += r.acknowledged
+        result.retry += r.retry
+        providerBackoff.delete(origin)
+        regBackoff.delete(rk)
+        setOutside(reg, { result: 'ok' })
+      } catch (err) {
+        const status = Number.isInteger(err.status) ? err.status : undefined
+        const t = Date.now()
+        if (status === 401 || status === 403) {
+          const b = enterBackoff(regBackoff, rk, REGISTRATION_BACKOFF, t)
+          setOutside(reg, { result: 'key_refused', until: new Date(b.until).toISOString(), detail: `HTTP ${status}; re-register with amp-register --force` })
+        } else if (status === undefined || status >= 500 || status === 429) {
+          const b = enterBackoff(providerBackoff, origin, PROVIDER_BACKOFF, t, err.retryAfterMs)
+          setOutside(reg, { result: 'backoff', until: new Date(b.until).toISOString(), detail: status ? `HTTP ${status}` : 'unreachable' })
+        } else {
+          const b = enterBackoff(regBackoff, rk, REGISTRATION_BACKOFF, t)
+          setOutside(reg, { result: 'error', until: new Date(b.until).toISOString(), detail: `HTTP ${status}` })
+        }
+      }
+    }
+    return [...outsideStatus.values()]
+  }
+
   /**
-   * One pull cycle, on the shared cycle (lib/amp-pending-pull.mjs). Resolves { written, notified, acknowledged,
-   * skipped } or rejects on a network or HTTP error; whatever was written before the error stays written and
-   * unacknowledged, and the next pull finishes it. A pull in flight is joined, never doubled.
+   * One pull cycle, on the shared cycle (lib/amp-pending-pull.mjs): the host registration's queue, then each outside
+   * registration's. Resolves { written, notified, acknowledged, skipped, retry, outside } or rejects on a network or
+   * HTTP error of the host's queue (after the outside pulls ran); an outside provider's failure is only in `outside`.
+   * Whatever was written before an error stays written and unacknowledged, and the next pull finishes it. A pull in
+   * flight is joined, never doubled.
    */
   function pullMessages() {
     return pendingPull.joinInFlight(pulls, 'pull', async () => {
-      const result = { written: 0, notified: 0, deferred: 0, acknowledged: 0, skipped: 0 }
+      const result = { written: 0, notified: 0, deferred: 0, acknowledged: 0, skipped: 0, retry: 0 }
       for (const [id, stored] of [...deferredNotices]) {
         deferredNotices.delete(id)
         await notifyOrDefer(id, stored, result)
       }
       const reg = ampRegistration()
-      if (!reg) return { ...result, reason: 'no AMP registration' }
-      const inbox = path.join(cfg.ampDir, 'messages', 'inbox')
-      const intake = async (m) => {
-        const id = m && m.envelope && m.envelope.id
-        const senderDir = senderDirOf(m && m.envelope && m.envelope.from)
-        // Not written (an unsafe id or sender): acknowledged anyway, so a page of them cannot stall the queue
-        if (typeof id !== 'string' || !SAFE_MESSAGE_ID.test(id) || !senderDir) { result.skipped++; return 'refused' }
-        if (inboxHas(inbox, id)) return 'present'
-        const stored = storedMessage(m, reg.provider)
-        const dir = path.join(inbox, senderDir)
-        try { await fsp.mkdir(dir, { recursive: true }) } catch (err) { if (!firstWriteError) firstWriteError = err.code || 'mkdir failed'; return 'retry' }
-        // Create-only: a file amp-fetch wrote first is never replaced, and is not announced again
-        let fresh
-        try { fresh = await pendingPull.writeNewFile(path.join(dir, `${id}.json`), JSON.stringify(stored, null, 2)) } catch (err) {
-          if (!firstWriteError) firstWriteError = err.code || 'write failed'
-          return 'retry'
-        }
-        if (!fresh) return 'present'
-        result.written++
-        await notifyOrDefer(id, stored, result)
-        return 'written'
-      }
-      const ack = async (ids) => {
-        const r = await fetch(`${reg.base}/messages/pending/ack`, {
-          method: 'POST', headers: { Authorization: `Bearer ${reg.apiKey}`, Accept: 'application/json', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids }), redirect: 'error', signal: AbortSignal.timeout(10_000),
-        })
-        if (!r.ok) throw Object.assign(new Error(`ack: HTTP ${r.status}`), { status: r.status })
-      }
-      const r = await pendingPull.pullPending({ base: reg.base, apiKey: reg.apiKey, intake, ack, limit: PULL_LIMIT, rounds: PULL_ROUNDS })
-      result.acknowledged = r.acknowledged
-      result.retry = r.retry
-      // A message that could not be written stays at the host; said once per count, not on every heartbeat
-      if (r.retry && r.retry !== lastRetryCount) console.error(`✗ AMP: ${r.retry} pending message(s) could not be written to the inbox${firstWriteError ? ` (${firstWriteError})` : ''}; they stay at the host for the next pull`)
-      lastRetryCount = r.retry
+      let hostError = null
+      if (!reg) result.reason = 'no AMP registration'
+      else { try { await pullHost(reg, result) } catch (err) { hostError = err } }
+      result.outside = await pullOutside(result)
+      if (hostError) throw hostError
+      // A message that could not be written stays at its provider; said once per count, not on every heartbeat
+      if (result.retry && result.retry !== lastRetryCount) console.error(`✗ AMP: ${result.retry} pending message(s) could not be written to the inbox${firstWriteError ? ` (${firstWriteError})` : ''}; they stay at the provider for the next pull`)
+      lastRetryCount = result.retry
       firstWriteError = null
       if (result.skipped) console.warn(`⚠ AMP: ${result.skipped} pending message(s) with an unsafe id or sender were acknowledged without being written`)
       return result

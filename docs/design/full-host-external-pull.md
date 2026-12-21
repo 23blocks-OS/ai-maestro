@@ -35,7 +35,8 @@ Goals:
 
 Non-goals:
 
-1. Remote agents (an agent in its own machine). Their registrations live on their machine; see open question 6.
+1. Remote agents (an agent in its own machine). Their registrations live on their machine; their agent server
+   pulls them itself (decision 6).
 2. Isolation between agents. Agents on one host run as one OS user (B021); the server already owns their AMP
    folders. This spec does not move keys anywhere they are not already readable.
 3. Changes to the AMP protocol. The pickup and ack calls are used as AMP 05 and 08 define them.
@@ -332,6 +333,17 @@ protocol spec.
 4. **An agent registered on two hosts:** a Doctor warning only.
 5. **amp-fetch.sh:** once this ships, the agent-messaging skill says the host fetches for the agent (upstream change
    in the skill's repo).
-6. **Remote agents:** extending the agent server to pull their outside registrations is a follow-up.
+6. **Remote agents (answered):** the agent server (`agent-container/agent-server.js`) pulls them itself, in the
+   same 60 s cycle as its host registration (so also after a wake). After the host registration's queue it pulls
+   each outside registration (every one that is not the host's) from its own apiUrl (`/v1` added when missing, or a
+   routeUrl on its origin), with its own key, which goes to no other origin. The rules are this spec's: https except
+   loopback and private-network addresses, `redirect: 'error'`, a bounded answer (5 MB), limit 50, 4 rounds, a
+   create-only write, then `DELETE <base>/messages/pending/<id>` per id (404 = already acknowledged), provider
+   backoff (60 s to 30 min, Retry-After honoured) and registration backoff on 401/403 (5 min to 6 h). A failing
+   provider never blocks the host registration or another provider; its state (ok, backoff, key_refused, error,
+   skipped) is in the pull's result and logged once per change, never with a key. **Trust:** the agent server cannot
+   run the host's federation intake (signature, pins, policy), so this mail is stored `untrusted`: any
+   `verification`, `operator`, `security` or `sender_public_key` the provider sends is ignored, and the notice is
+   wrapped as external content. The envelope keeps its signature, `fetched_from` and `delivery_method: 'fetch'`.
 7. **F164:** this spec is F164's "host fetches" path; F164's non-goal "no server-side fetch" is dropped when F164
    is next revised.

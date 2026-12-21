@@ -11,7 +11,7 @@
     "node-pty": "^1.0.0"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.3.0"
   },
   "author": "23blocks",
   "license": "MIT"

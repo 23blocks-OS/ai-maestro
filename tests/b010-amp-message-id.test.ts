@@ -15,7 +15,7 @@ let outer: string
 let writer: typeof import('@/lib/amp-inbox-writer')
 let svc: typeof import('@/services/amp-service')
 
-const HOSTILE = ['...', 'x'.repeat(129), '..', '../../x', '../../../../x', '/etc/evil', 'a\u0000b', 'x'.repeat(200), '%2e%2e', '..\\..\\x', 'a\\b', '․․', '．．/x', '', 'a/b']
+const HOSTILE = ['...', '.x', '.hidden', 'x'.repeat(129), '..', '../../x', '../../../../x', '/etc/evil', 'a\u0000b', 'x'.repeat(200), '%2e%2e', '..\\..\\x', 'a\\b', '․․', '．．/x', '', 'a/b']
 
 const env = (id: any): any => ({
   version: 'amp/0.1', id, from: 'a@x.aimaestro.local', to: 'b@x.aimaestro.local',

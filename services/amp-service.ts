@@ -3058,7 +3058,7 @@ export async function intakePulledMessage(
   const payload = m && typeof m === 'object' ? m.payload : undefined
   // 1. Shape
   if (!envelope || typeof envelope !== 'object' || !payload || typeof payload !== 'object') return refuse('invalid_request', 'envelope and payload are required', 400)
-  if (!isSafeMessageId(envelope.id)) return refuse('invalid_field', 'envelope.id must be 1-128 characters: letters, digits, underscore, hyphen', 400)
+  if (!isSafeMessageId(envelope.id)) return refuse('invalid_field', 'envelope.id must be 1-128 characters: letters, digits, _ - . :', 400)
   if (typeof envelope.to !== 'string' || typeof envelope.from !== 'string') return refuse('invalid_field', 'envelope.from and envelope.to must be strings', 400)
   // 2. This registration's mail only: another of the agent's addresses would let provider A hand in mail for provider B
   if (envelope.to.toLowerCase() !== String(reg.address || '').toLowerCase()) {

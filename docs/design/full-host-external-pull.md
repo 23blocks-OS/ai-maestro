@@ -334,14 +334,18 @@ protocol spec.
 5. **amp-fetch.sh:** once this ships, the agent-messaging skill says the host fetches for the agent (upstream change
    in the skill's repo).
 6. **Remote agents (answered):** the agent server (`agent-container/agent-server.js`) pulls them itself, in the
-   same 60 s cycle as its host registration (so also after a wake). After the host registration's queue it pulls
-   each outside registration (every one that is not the host's) from its own apiUrl (`/v1` added when missing, or a
-   routeUrl on its origin), with its own key, which goes to no other origin. The rules are this spec's: https except
+   same 60 s cycle as its host registration (so also after a wake). Each outside registration (every one that is
+   not the host's, with an address) is pulled in its own run, which the host queue never waits for, and stops after
+   60 s (the rest waits for the next cycle). It goes to its own apiUrl (`/v1` added when missing, or a routeUrl on
+   its origin), with its own key, which goes to no other origin. The rules are this spec's: https except
    loopback and private-network addresses, `redirect: 'error'`, a bounded answer (5 MB), limit 50, 4 rounds, a
    create-only write, then `DELETE <base>/messages/pending/<id>` per id (404 = already acknowledged), provider
    backoff (60 s to 30 min, Retry-After honoured) and registration backoff on 401/403 (5 min to 6 h). A failing
    provider never blocks the host registration or another provider; its state (ok, backoff, key_refused, error,
-   skipped) is in the pull's result and logged once per change, never with a key. **Trust:** the agent server cannot
+   skipped) is logged once per change, never with a key. Mail for another address (wrong_recipient), an unsafe id
+   (never put in an ack URL) and an id already in the inbox from another provider are refused; host mail whose id an
+   outside provider's file already holds stays at the host. One notice per provider and cycle: the newest message,
+   with the count of the others. **Trust:** the agent server cannot
    run the host's federation intake (signature, pins, policy), so this mail is stored `untrusted`: any
    `verification`, `operator`, `security` or `sender_public_key` the provider sends is ignored, and the notice is
    wrapped as external content. The envelope keeps its signature, `fetched_from` and `delivery_method: 'fetch'`.

@@ -187,14 +187,21 @@ export function clearProviderCache(): void {
 /** 02 Key Fingerprint, canonical form: `SHA256:` + 43 base64 characters + `=`. */
 const FINGERPRINT_RE = /^SHA256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/
 
-/** `pubkey` values of the domain's `v=AMP1` TXT records; [] when there are none, 'unavailable' on a failed lookup. */
+/**
+ * `pubkey` values of the domain's `v=AMP1` TXT records; [] when there are none, 'unavailable' on a failed lookup.
+ * A record without a `pubkey` field takes no part in key agreement (06 Caches and Trust item 3); an empty or other
+ * malformed value is kept, so the caller refuses it.
+ */
 async function txtPubkeys(provider: string): Promise<string[] | 'unavailable'> {
   try {
     const records = await dns.promises.resolveTxt(`_amp._tcp.${provider}`)
     return records
       .map(chunks => chunks.join('').split(';').map(f => f.trim()))
       .filter(fields => fields[0] === 'v=AMP1')
-      .map(fields => (fields.find(f => f.startsWith('pubkey=')) || 'pubkey=').slice('pubkey='.length))
+      .flatMap(fields => {
+        const field = fields.find(f => f.startsWith('pubkey='))
+        return field === undefined ? [] : [field.slice('pubkey='.length)]
+      })
   } catch (e) {
     return DNS_NO_ANSWER.has((e as NodeJS.ErrnoException).code || '') ? [] : 'unavailable'
   }
@@ -221,7 +228,11 @@ export async function lookupProviderKeys(provider: string, fetchDoc: FetchProvid
   }
   if (pubkeys.some(p => !FINGERPRINT_RE.test(p))) return { kind: 'none', reason: 'a TXT pubkey is malformed' }
   const keys = [...new Set(hexes as string[])]
-  if (keys.length === 0) return { kind: 'none', reason: 'the provider publishes no key' }
+  if (keys.length === 0) {
+    // A document that answers with no key while TXT names one is a disagreement (item 3), not a refusal
+    if (doc && pubkeys.length > 0) return { kind: 'unavailable', reason: 'DNS TXT names a key the well-known document does not list', disagreement: true }
+    return { kind: 'none', reason: 'the provider publishes no key' }
+  }
   if (pubkeys.length > 0) {
     const fps = keys.map(calculateFingerprint)
     if (fps.some(f => !pubkeys.includes(f)) || pubkeys.some(p => !fps.includes(p))) {

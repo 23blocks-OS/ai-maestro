@@ -52,6 +52,29 @@ describe('pullPending', () => {
     expect(acked).toEqual(['ok'])
   })
 
+  it('ids that cannot be acked are stuck; a whole stuck page ends the pull and logs once', async () => {
+    const acked: string[] = []
+    const logs: string[] = []
+    const ack = async (ids: string[]) => { acked.push(...ids) }
+    const intake = async () => 'refused'
+    const mixed = provider([msg('.'), msg('..'), msg(''), msg(null), msg('y'.repeat(257)), msg('z'.repeat(256)), msg('a.b')])
+    const r = await pullPending({ base: 'https://mixed.example/v1', apiKey: KEY, fetchImpl: mixed.fetchImpl, intake, ack, log: (l: string) => logs.push(l) })
+    expect(acked).toEqual(['z'.repeat(256), 'a.b'])
+    expect(r.stuck).toBe(5)
+    expect(logs).toEqual([])
+
+    const head = Array.from({ length: 5 }, () => msg('x'.repeat(300)))
+    const stalled = provider([...head, msg('later')])
+    for (let i = 0; i < 2; i++) {
+      const s = await pullPending({ base: `https://u:${KEY}@stuck.example/v1`, apiKey: KEY, fetchImpl: stalled.fetchImpl, limit: 5, rounds: 4, intake, ack, log: (l: string) => logs.push(l) })
+      expect(s).toMatchObject({ stuck: 5, acknowledged: 0 })
+    }
+    expect(stalled.calls.length).toBe(2) // one GET per pull, not one per round
+    expect(logs.length).toBe(1)
+    expect(logs[0]).toContain('https://stuck.example')
+    expect(logs[0]).not.toContain(KEY)
+  })
+
   it('rounds stop on remaining 0, on an empty ack, and at the round cap', async () => {
     const queue = Array.from({ length: 12 }, (_, i) => msg(`m${i}`))
     const live = [...queue]

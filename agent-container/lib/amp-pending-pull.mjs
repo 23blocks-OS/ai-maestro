@@ -63,9 +63,13 @@ export async function readBounded(res, maxBytes) {
  * and `acknowledged`; rejects with a PullError on a network, HTTP or ack error. Whatever was taken in before the
  * error stays taken in and unacknowledged, and the next pull finds it again (the intake answers 'present').
  * An `ack` that throws becomes PullError({ phase: 'ack', status }) when it carries a numeric `status`.
+ *
+ * `stuck` counts taken-in messages whose id cannot be acknowledged (not a string, empty, longer than 256
+ * characters, '.' or '..'): they stay at the provider. A page of only such messages ends the pull (logged once per
+ * base), as re-reading it would return the same page; mail behind it waits until the provider drops them.
  */
-export async function pullPending({ base, apiKey, intake, ack, limit = 50, rounds = 4, maxBytes = Infinity, timeoutMs = 10_000, fetchImpl = fetch }) {
-  const result = { written: 0, present: 0, refused: 0, retry: 0, acknowledged: 0 }
+export async function pullPending({ base, apiKey, intake, ack, limit = 50, rounds = 4, maxBytes = Infinity, timeoutMs = 10_000, fetchImpl = fetch, log = console.warn }) {
+  const result = { written: 0, present: 0, refused: 0, retry: 0, acknowledged: 0, stuck: 0 }
   const headers = { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' }
   for (let round = 0; round < rounds; round++) {
     let res
@@ -87,13 +91,24 @@ export async function pullPending({ base, apiKey, intake, ack, limit = 50, round
     const messages = Array.isArray(data && data.messages) ? data.messages : []
     const remaining = Number(data && data.remaining) || 0
     const ids = []
+    let stuck = 0
     for (const m of messages) {
       let outcome
       try { outcome = await intake(m) } catch { outcome = 'retry' }
       if (!OUTCOMES.includes(outcome)) outcome = 'retry'
       result[outcome]++
       const id = m && m.envelope && m.envelope.id
-      if (outcome !== 'retry' && typeof id === 'string' && id && id.length <= 256) ids.push(id)
+      if (outcome === 'retry') continue
+      if (ackableId(id)) ids.push(id)
+      else stuck++
+    }
+    result.stuck += stuck
+    if (messages.length && stuck === messages.length) {
+      if (!stuckLogged.has(base)) {
+        stuckLogged.add(base)
+        log(`[AMP pull] ${originOf(base)}: ${stuck} messages at the head of the queue have ids that cannot be acknowledged (empty, not a string, longer than 256 characters, '.' or '..'); later mail waits until the provider drops them`)
+      }
+      break
     }
     if (ids.length) {
       try { await ack(ids) } catch (err) {
@@ -107,6 +122,18 @@ export async function pullPending({ base, apiKey, intake, ack, limit = 50, round
     if (!remaining || !ids.length) break
   }
   return result
+}
+
+const stuckLogged = new Set()
+
+/** A string id an ack can name: up to 256 characters, and not '.' or '..' (in a URL path those name another path) */
+export function ackableId(id) {
+  return typeof id === 'string' && id.length > 0 && id.length <= 256 && id !== '.' && id !== '..'
+}
+
+/** Only the origin, never a path, query or key */
+function originOf(base) {
+  try { return new URL(base).origin } catch { return 'provider' }
 }
 
 /** One run per key at a time: a call while one runs gets the same promise (the agent server's `pulling`) */

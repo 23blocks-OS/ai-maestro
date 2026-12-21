@@ -864,6 +864,9 @@ export default function ChatView({ agent, isActive = false }: ChatViewProps) {
   const slash = useSlashMenu(input, setInput, agent.program)
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Dictation or an IME still holds marked text: this Enter commits it. Sending now clears the box, then the
+    // browser puts the committed phrase back, and it rides along with the next message.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
     if (slash.onKeyDown(e)) return
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()

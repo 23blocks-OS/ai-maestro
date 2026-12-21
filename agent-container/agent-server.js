@@ -1204,6 +1204,7 @@ async function createAgentServer(cfg) {
     const r = await pendingPull.pullPending({ base: reg.base, apiKey: reg.apiKey, intake: intakeFor(reg, result, { outsideNames }), ack, limit: PULL_LIMIT, rounds: PULL_ROUNDS })
     result.acknowledged += r.acknowledged
     result.retry += r.retry
+    result.stuck += r.stuck
   }
 
   // ── Outside providers (F169 open question 6): lib/external-pull.ts's limits and backoff, on this machine ──
@@ -1322,7 +1323,7 @@ async function createAgentServer(cfg) {
    */
   function pullMessages() {
     return pendingPull.joinInFlight(pulls, 'pull', async () => {
-      const result = { written: 0, notified: 0, deferred: 0, acknowledged: 0, skipped: 0, retry: 0 }
+      const result = { written: 0, notified: 0, deferred: 0, acknowledged: 0, skipped: 0, retry: 0, stuck: 0 }
       for (const [id, stored] of [...deferredNotices]) {
         deferredNotices.delete(id)
         await notifyOrDefer(id, stored, result)

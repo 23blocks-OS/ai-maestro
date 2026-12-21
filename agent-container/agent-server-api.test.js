@@ -341,6 +341,18 @@ test('an unsafe id is not written, but it is acknowledged so it cannot stall the
   assert.ok(!fs.existsSync(path.join(ampDir, 'messages', 'x.json')))
 })
 
+test('an id that cannot be acknowledged is counted stuck; a page of only those ends the pull', async () => {
+  host.queue = [pending('.'), pending('..'), pending(''), pending('x'.repeat(257)), pending('ok_s1')]
+  const r = await server.pullMessages()
+  assert.deepEqual(host.acks, ['ok_s1'])
+  assert.equal(r.stuck, 4)
+  host.acks = []
+  const gets = host.pendingGets
+  const again = await server.pullMessages()
+  assert.equal(host.pendingGets - gets, 1, 'the same stuck page is not read again in one pull')
+  assert.deepEqual([again.stuck, host.acks.length], [4, 0])
+})
+
 test('without an AMP registration nothing is pulled', async () => {
   const s = await createAgentServer({ port: 0, agentId: 'n', sessionName: 'n', workspace: tmp, token: TOKEN, hostUrl: host.url, ampDir: path.join(tmp, 'none'), home, tmuxSocket: SOCKET })
   host.queue = [pending('msg_e1')]

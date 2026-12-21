@@ -349,7 +349,7 @@ async function runCycle(agentId: string, onlyProvider: string | null): Promise<v
       flushLedger()
       for (const id of ids) {
         // Never an unsafe id in a URL ('.' and '..' survive encodeURIComponent and name another path): it stays there
-        if (!isSafeMessageId(id)) { logOnce(`ack|${agentId}|${reg.provider}|${id.slice(0, 128)}`, `[ExternalPull] ${agent.name}: ${reg.provider} served a message with an unsafe id; kept in refused/, not acknowledged`); continue }
+        if (!isSafeMessageId(id)) { logOnce(`ack|${agentId}|${reg.provider}|${String(id).slice(0, 128)}`, `[ExternalPull] ${agent.name}: ${reg.provider} served a message with an unsafe id; kept in refused/, not acknowledged`); continue }
         const res = await io.fetch(`${reg.base}/messages/pending/${encodeURIComponent(id)}`, {
           method: 'DELETE', headers: { Authorization: `Bearer ${reg.apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         })

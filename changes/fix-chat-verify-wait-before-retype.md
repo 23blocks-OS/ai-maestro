@@ -1,0 +1,2 @@
+### Fixed
+- **Chat: a message no longer comes back at the start of the next one** — after typing a message the check looked at the agent's box every 250 ms and, the first time the text was still there, cleared it and typed it again. An agent whose screen lags had not read the Enter yet, so the first copy was submitted, the retype stayed in the box, the chat showed a red Retry for a message that had arrived, and the leftover went out with the person's next message. The check now waits its whole window (3 s) for the echo before it decides the text is stuck.

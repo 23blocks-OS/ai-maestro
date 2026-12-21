@@ -376,20 +376,27 @@ describe('a retry must not re-fire a message the agent already read', () => {
 })
 
 describe('stillNeedsDelivery (unit)', () => {
+  it.each(['sched-daily-1', 'secret-r1', 'sqlwrite-r1', 'meeting-1'])('a wake that is no inbox message (%s) is typed, not dropped as read', async (messageId) => {
+    mockQueue.getMessage.mockResolvedValue(null)
+    enqueueWake(wake({ messageId }))
+    await flushDueWakes()
+    expect(mockNotify.notifyAgent).toHaveBeenCalledTimes(1)
+  })
+
   it('checks a first attempt too: true while unread, false once read', async () => {
     const { stillNeedsDelivery } = await import('@/lib/wake-queue')
     mockQueue.getMessage.mockResolvedValueOnce({ id: 'm', status: 'unread' })
-    expect(await stillNeedsDelivery({ agentId: 'a', messageId: 'm', attempts: 0 } as any)).toBe(true)
+    expect(await stillNeedsDelivery({ agentId: 'a', messageId: 'msg-1', attempts: 0 } as any)).toBe(true)
     mockQueue.getMessage.mockResolvedValueOnce({ id: 'm', status: 'read' })
-    expect(await stillNeedsDelivery({ agentId: 'a', messageId: 'm', attempts: 0 } as any)).toBe(false)
+    expect(await stillNeedsDelivery({ agentId: 'a', messageId: 'msg-1', attempts: 0 } as any)).toBe(false)
   })
 
   it('true for an unread retry, false for a read one', async () => {
     const { stillNeedsDelivery } = await import('@/lib/wake-queue')
     mockQueue.getMessage.mockResolvedValueOnce({ id: 'm', status: 'unread' })
-    expect(await stillNeedsDelivery({ agentId: 'a', messageId: 'm', attempts: 1 } as any)).toBe(true)
+    expect(await stillNeedsDelivery({ agentId: 'a', messageId: 'msg-1', attempts: 1 } as any)).toBe(true)
     mockQueue.getMessage.mockResolvedValueOnce({ id: 'm', status: 'read' })
-    expect(await stillNeedsDelivery({ agentId: 'a', messageId: 'm', attempts: 1 } as any)).toBe(false)
+    expect(await stillNeedsDelivery({ agentId: 'a', messageId: 'msg-1', attempts: 1 } as any)).toBe(false)
   })
 })
 

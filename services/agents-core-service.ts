@@ -1822,7 +1822,7 @@ export function registerAgent(body: RegisterAgentParams): ServiceResult<{
             name: sessionName,
             label: shortName !== sessionName ? shortName : undefined,
             program: 'claude-code',
-            model: 'claude-sonnet-4-5',
+            model: 'sonnet', // the alias: a full model id stops working when that model is retired
             taskDescription: `Agent for ${sessionName}`,
             tags,
             owner: os.userInfo().username,

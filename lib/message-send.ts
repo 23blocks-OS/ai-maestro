@@ -293,9 +293,10 @@ export async function sendFromUI(options: SendFromUIOptions): Promise<SendOutcom
     } : undefined,
   }
 
-  // Content security
+  // Content security: the flags only. The message keeps the sender's text; deliver(), the relay's reader and the
+  // receiving host wrap it as they present it (wrapping here made them wrap it a second time).
   const { flags: securityFlags } = applyContentSecurity(
-    message.content,
+    { ...message.content },
     isFromVerified,
     message.fromAlias || from,
     fromHostId

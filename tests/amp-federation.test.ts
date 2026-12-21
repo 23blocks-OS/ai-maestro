@@ -253,6 +253,45 @@ describe('federation: provider key trust (06 Caches and Trust)', () => {
     expect(await verifyProviderRequest({ ...base, fetchDoc: async () => ({ public_key: prov.publicPem }) })).toMatchObject({ ok: false, status: 403 })
   })
 
+  it('v=AMP1 records without a pubkey are ignored; none with one = no TXT records (protocol#58)', async () => {
+    clearProviderCache()
+    const { prov, base } = await signedBy()
+    const other = await generateKeyPair()
+    vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue([[`v=AMP1; endpoint=https://${PROVIDER}/v1`]])
+    expect(await verifyProviderRequest({ ...base, fetchDoc: async () => ({ public_key: prov.publicPem }) })).toMatchObject({ ok: true })
+    // a pubkey-less record beside one with a pubkey: only the pubkey decides
+    vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue([[`v=AMP1; endpoint=https://${PROVIDER}/v1`], ...txt(fp(prov.publicHex))])
+    expect(await verifyProviderRequest({ ...base, fetchDoc: async () => ({ public_key: prov.publicPem }) })).toMatchObject({ ok: true })
+    vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue([[`v=AMP1; endpoint=https://${PROVIDER}/v1`], ...txt(fp(other.publicHex))])
+    expect(await verifyProviderRequest({ ...base, fetchDoc: async () => ({ public_key: prov.publicPem }) })).toMatchObject({ ok: false, status: 503 })
+  })
+
+  it('a present but empty or malformed pubkey stays 403', async () => {
+    const { prov, base } = await signedBy()
+    for (const value of ['', 'not-a-fingerprint']) {
+      clearProviderCache()
+      vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue(txt(value))
+      expect(await verifyProviderRequest({ ...base, fetchDoc: async () => ({ public_key: prov.publicPem }) })).toMatchObject({ ok: false, status: 403, error: 'signature_invalid' })
+    }
+  })
+
+  it('a well-known document with no key while TXT names one: 503 after the one fresh re-fetch', async () => {
+    clearProviderCache()
+    const { prov, base } = await signedBy()
+    vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue(txt(fp(prov.publicHex)))
+    const fetchDoc = vi.fn(async (_p: string, _fresh?: boolean) => ({ public_keys: [] as string[] }))
+    expect(await verifyProviderRequest({ ...base, fetchDoc })).toMatchObject({ ok: false, status: 503, error: 'provider_key_unavailable' })
+    expect(fetchDoc.mock.calls.map(c => c[1])).toEqual([false, true])
+  })
+
+  it('only v=AMP1 exactly: a v=AMP10 record is not an AMP1 record', async () => {
+    clearProviderCache()
+    const { prov, base } = await signedBy()
+    const other = await generateKeyPair()
+    vi.spyOn(dns.promises, 'resolveTxt').mockResolvedValue([[`v=AMP10; endpoint=https://${PROVIDER}/v1; pubkey=${fp(other.publicHex)}`]])
+    expect(await verifyProviderRequest({ ...base, fetchDoc: async () => ({ public_key: prov.publicPem }) })).toMatchObject({ ok: true })
+  })
+
   it('a bad signature: one fresh re-fetch, then 403; a second one within the minute: 503', async () => {
     const { base } = await signedBy()
     const other = await generateKeyPair()

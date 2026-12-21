@@ -21,6 +21,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { splitPaneAtInput, paneSubmitted, paneStaged } from '@/lib/notification-service'
+import { paneTuiReady } from '@/lib/pane-readback.mjs'
 
 const REF = '[#3bk2096t]'
 
@@ -231,5 +232,28 @@ describe('a Copilot-style prompt echo (right border on every line, right-aligned
     const staged = ['some old output', '', ' ❯ Test B: reply OK', '   - point one -> arrow'].join('\n')
     expect(paneSubmitted(staged, 'Test B: reply OK - point one -> arrow')).toBe(false)
     expect(paneStaged(staged, 'Test B: reply OK - point one -> arrow')).toBe(true)
+  })
+})
+
+/** Is the agent's input box drawn yet? Until it is, a new session gets nothing typed into it. */
+describe('paneTuiReady', () => {
+  const rule = '─'.repeat(60)
+  it("is true for Claude Code's box: a rule, then the prompt line", () => {
+    expect(paneTuiReady(`● done\n${rule}\n❯ \n${rule}\n  ⏵⏵ auto mode on (shift+tab to cycle)`)).toBe(true)
+  })
+  it('is true for the older boxed input', () => {
+    expect(paneTuiReady(`╭${rule}╮\n│ > \n╰${rule}╯\n  ? for shortcuts`)).toBe(true)
+  })
+  it('is false while the shell is still launching the program', () => {
+    expect(paneTuiReady("user@host:~$ export AMP_DIR='/x'; claude --permission-mode auto")).toBe(false)
+    expect(paneTuiReady('user@host:~$ claude\nLoading...')).toBe(false)
+    expect(paneTuiReady('')).toBe(false)
+  })
+  it('is false for a bare shell prompt, even under a rule', () => {
+    expect(paneTuiReady(`${rule}\n$ `)).toBe(false)
+  })
+  it('ignores a quoted > line far up in the transcript', () => {
+    const body = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n')
+    expect(paneTuiReady(`${rule}\n> quoted\n${body}`)).toBe(false)
   })
 })

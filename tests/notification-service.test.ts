@@ -52,7 +52,7 @@ vi.mock('@/types/agent', () => ({
 const mockIdle = vi.hoisted(() => ({ hasHookReport: vi.fn(() => false) }))
 vi.mock('@/lib/session-idle', () => mockIdle)
 
-import { notifyAgent, messageRef, toSingleLine, __resetDeliveryGuard } from '@/lib/notification-service'
+import { notifyAgent, messageRef, toSingleLine, sessionStillStarting, __resetDeliveryGuard } from '@/lib/notification-service'
 
 const BASE = {
   agentId: 'agent-uuid-1',
@@ -497,5 +497,77 @@ describe('typing guard (B055)', () => {
     mockRuntime.capturePane.mockResolvedValue(paneWith(BASE.messageId))
     expect((await notifyAgent(BASE)).held).toBeUndefined()
     expect(mockRuntime.sendKeys).toHaveBeenCalled()
+  })
+})
+
+/**
+ * Nothing is typed for an agent that cannot take it yet: no session (asleep), or a new session whose program has
+ * not drawn its input box. Both say so with `pending`, and neither arms the duplicate guard, so the wake queue
+ * can try the same message again a second later.
+ */
+describe('notifyAgent — asleep or still starting', () => {
+  const nowSec = () => Math.floor(Date.now() / 1000)
+  const RULE = '─'.repeat(40)
+  const BOX = `● Ready.\n${RULE}\n❯ \n${RULE}\n  ⏵⏵ auto mode on`
+  const BOOTING = "user@host:~$ export AMP_DIR='/x'; claude --permission-mode auto\nLoading..."
+
+  it('a missing session is pending no-session, and the same message goes out a second later', async () => {
+    mockRuntime.sessionExists.mockResolvedValueOnce(false)
+    const first = await notifyAgent(BASE)
+    expect(first).toMatchObject({ notified: false, pending: 'no-session' })
+    expect(mockRuntime.sendKeys).not.toHaveBeenCalled()
+
+    mockRuntime.capturePane.mockResolvedValue(paneWith(BASE.messageId))
+    const second = await notifyAgent(BASE)
+    expect(second).toMatchObject({ notified: true, verified: true })
+  })
+
+  it('a new session with no input box yet is pending starting: nothing typed, and no duplicate later', async () => {
+    mockRuntime.describePane.mockResolvedValue({ session_created: String(nowSec() - 3), command: 'node' })
+    mockRuntime.capturePane.mockResolvedValue(BOOTING)
+    const res = await notifyAgent(BASE)
+    expect(res).toMatchObject({ notified: false, pending: 'starting' })
+    expect(mockRuntime.sendKeys).not.toHaveBeenCalled()
+
+    // The box is drawn: the same message is typed, not suppressed as a duplicate
+    const ref = messageRef(BASE.messageId)
+    mockRuntime.capturePane
+      .mockResolvedValueOnce(BOX)
+      .mockResolvedValue(`❯ [#${ref}] [MESSAGE] deploy failed\n${BOX}`)
+    const again = await notifyAgent(BASE)
+    expect(again).toMatchObject({ notified: true, verified: true })
+    expect(mockRuntime.sendKeys).toHaveBeenCalled()
+  })
+
+  it('an old session is never held, input box or not', async () => {
+    mockRuntime.describePane.mockResolvedValue({ session_created: String(nowSec() - 600), command: 'node' })
+    mockRuntime.capturePane.mockResolvedValue(paneWith(BASE.messageId))
+    const res = await notifyAgent(BASE)
+    expect(res).toMatchObject({ notified: true, verified: true })
+  })
+
+  it('a session with no known age, or a pane that cannot be read, is not held', async () => {
+    expect(await sessionStillStarting('receiver', 'claude-code')).toBe(false)
+    mockRuntime.describePane.mockResolvedValue({ session_created: String(nowSec() - 3) })
+    mockRuntime.capturePane.mockRejectedValueOnce(new Error('no pane'))
+    expect(await sessionStillStarting('receiver', 'claude-code')).toBe(false)
+  })
+
+  it('only Claude Code (or a wrapper path) is held: other tools draw another box, a shell has none', async () => {
+    mockRuntime.describePane.mockResolvedValue({ session_created: String(nowSec() - 3) })
+    mockRuntime.capturePane.mockResolvedValue(BOOTING)
+    expect(await sessionStillStarting('receiver', 'claude-code')).toBe(true)
+    expect(await sessionStillStarting('receiver', undefined)).toBe(true)
+    expect(await sessionStillStarting('receiver', '/opt/tools/my-agent.sh')).toBe(true)
+    expect(await sessionStillStarting('receiver', 'codex')).toBe(false)
+    expect(await sessionStillStarting('receiver', 'none')).toBe(false)
+  })
+
+  it('a hook report means the program is up: not held, and the pane is not probed', async () => {
+    mockIdle.hasHookReport.mockReturnValue(true)
+    mockRuntime.describePane.mockResolvedValue({ session_created: String(nowSec() - 3) })
+    mockRuntime.capturePane.mockResolvedValue(BOOTING)
+    expect(await sessionStillStarting('receiver', 'claude-code')).toBe(false)
+    expect(mockRuntime.describePane).not.toHaveBeenCalled()
   })
 })

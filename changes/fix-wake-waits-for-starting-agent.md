@@ -1,0 +1,4 @@
+### Fixed
+- **A message for an agent that is being woken reaches it in seconds, not after 30 s or more.** A message that found no session counted as a failed first try and waited for the fixed 30 s retry, also when the agent was woken a second later. It now waits in the wake queue as `asleep`: the queue looks for the session every second (for 3 minutes, then the usual retries) and types the notice when the agent can read it.
+- **Nothing is typed into a new session before its input box is drawn.** For the first 2 minutes of a session (Claude Code, or a wrapper path), the notice waits as `starting` until the box is there. Text typed earlier could be lost. This also covers "Wake for messages", which typed right after the program started.
+- `GET /api/messages/pending-wakes` counts these wakes as `starting`.

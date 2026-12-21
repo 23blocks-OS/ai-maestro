@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // hoisted too or the factories close over an uninitialised binding.
 const { mockChannel, mockStream, mockNotify, mockIdle, mockQueue } = vi.hoisted(() => ({
   mockIdle: { isSessionIdle: vi.fn(), msSinceActivity: vi.fn(), IDLE_THRESHOLD_MS: 30000 },
-  mockQueue: { enqueueWake: vi.fn(() => 1) },
+  mockQueue: { enqueueWake: vi.fn(() => 1), hasStartingWakes: vi.fn(() => false) },
   mockChannel: {
     pushToChannel: vi.fn(),
     isChannelVerified: vi.fn(),
@@ -75,6 +75,7 @@ beforeEach(() => {
   mockNotify.notifyAgent.mockResolvedValue({ success: true, notified: false, reason: 'No sessions' })
   mockIdle.isSessionIdle.mockReturnValue(true)
   mockQueue.enqueueWake.mockReturnValue(1)
+  mockQueue.hasStartingWakes.mockReturnValue(false)
 })
 
 describe('runWakeChain — stopping rules', () => {
@@ -312,5 +313,33 @@ describe('a pane the typing guard holds (B055)', () => {
     const res = await runWakeChain(CTX as never, [paneAdapter])
     expect(res).toMatchObject({ confirmed: false, deferred: true, held: true })
     expect(mockQueue.enqueueWake).toHaveBeenCalledWith(expect.objectContaining({ heldSince: expect.any(Number) }))
+  })
+})
+
+/**
+ * An agent that is asleep or still starting gets nothing typed into its pane. The pane route says so (`pending`),
+ * so the caller can hold the wake for the session, and a later message queues behind the waiting one.
+ */
+describe('paneAdapter — asleep or starting', () => {
+  it('reports a missing session as pending no-session, and queues nothing itself', async () => {
+    mockNotify.notifyAgent.mockResolvedValue({ success: true, notified: false, reason: 'Session not active', pending: 'no-session' })
+    const out = await paneAdapter.deliver(CTX)
+    expect(out).toMatchObject({ status: 'unavailable', pending: 'no-session' })
+    expect(mockQueue.enqueueWake).not.toHaveBeenCalled()
+  })
+
+  it('defers a session whose input box is not drawn yet to the queue as starting', async () => {
+    mockNotify.notifyAgent.mockResolvedValue({ success: true, notified: false, reason: 'Agent starting', pending: 'starting' })
+    const out = await paneAdapter.deliver(CTX)
+    expect(out).toMatchObject({ status: 'deferred', pending: 'starting' })
+    expect(mockQueue.enqueueWake).toHaveBeenCalledWith(expect.objectContaining({ messageId: CTX.messageId, reason: 'starting' }))
+  })
+
+  it('queues behind an earlier wake that still waits for the session, without typing', async () => {
+    mockQueue.hasStartingWakes.mockReturnValue(true)
+    const out = await paneAdapter.deliver(CTX)
+    expect(out).toMatchObject({ status: 'deferred', pending: 'starting' })
+    expect(mockNotify.notifyAgent).not.toHaveBeenCalled()
+    expect(mockQueue.enqueueWake).toHaveBeenCalledWith(expect.objectContaining({ messageId: CTX.messageId, reason: 'starting' }))
   })
 })

@@ -161,7 +161,7 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
   }
 
   // F073: an agent that asked for it is started when a message finds it asleep. The chain below then hands it the
-  // message; the wake queue waits for the program to settle before typing.
+  // message; the wake queue waits for the program to draw its input box before typing.
   if (recipient?.preferences?.wakeOnMessage) await wakeIfAsleep(recipient)
 
   // The wake text. Every route in the chain carries the same sender/subject/
@@ -215,6 +215,27 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
     console.log(
       `[Delivery] ${envelope.id} → ${recipientAgentName} deferred to idle (${describeWakeResult(wake)})`
     )
+  } else if (wake.attempts.some((a) => a.adapter === 'pane' && a.pending === 'no-session')) {
+    // The agent has no session: it is asleep. Nothing was typed, so this is not a failed attempt. When someone
+    // wakes it (a person, a schedule, another program) the session is seconds away, so the queue looks for it
+    // every second for a few minutes before it falls back to the retries below.
+    console.log(
+      `[Delivery] ${envelope.id} → ${recipientAgentName} ASLEEP (${describeWakeResult(wake)}) — held until its session is ready`
+    )
+    enqueueWake({
+      agentId: recipientAgentId,
+      agentName: recipientAgentName,
+      sessionName: computeSessionName(recipientAgentName, 0),
+      injectBody,
+      senderName,
+      senderHost,
+      senderAddress,
+      subject,
+      messageId: envelope.id,
+      priority,
+      messageType,
+      reason: 'asleep',
+    })
   } else {
     // Nothing could prove it landed. The message is safely on disk, but no
     // agent is known to have seen it — so hand it to the wake queue, which

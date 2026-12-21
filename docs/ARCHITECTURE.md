@@ -521,6 +521,11 @@ because each one was broken in the field.
 5. **No route is required.** Any one of them can be absent, so none may be the
    only way a message is found. The mailbox plus a client on the recipient's side
    is the floor; every route above it is an upgrade.
+6. **Do not type before the agent can read.** A message for an agent with no
+   session types nothing, so it is not a failed attempt: the wake queue holds it
+   as `asleep` and looks for the session every second for three minutes, then
+   falls back to the normal retries. A new session (under two minutes old, Claude
+   Code) gets nothing typed until its input box is drawn (`starting`).
 
 | Route | Reaches | Needs | Limit |
 |---|---|---|---|

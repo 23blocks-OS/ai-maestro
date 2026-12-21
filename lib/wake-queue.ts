@@ -19,12 +19,17 @@
  * into queues their runtimes drain safely at a turn boundary, so they are
  * unaffected by TUI render state and are never deferred.
  *
- * The queue does double duty. It holds two kinds of pending wake:
+ * The queue does double duty. It holds these kinds of pending wake:
  *
  *   'busy'        — never attempted; the pane was mid-render
  *   'unconfirmed' — attempted, and nothing could prove it landed
+ *   'asleep'      — never attempted; the agent has no session yet
+ *   'starting'    — never attempted; the session is new and its input box is not drawn
  *
- * Both want the same thing: try again when the agent is quiet. So rather than
+ * The last two wait for a session that is usually seconds away (someone is waking
+ * the agent), so they are looked at every second, not after a retry backoff.
+ *
+ * The first two want the same thing: try again when the agent is quiet. So rather than
  * a second retry subsystem, an unconfirmed wake re-enters this queue with a
  * backoff. Retries are bounded — after the last attempt we stop and say so,
  * because a notification that has failed four times is not going to start
@@ -48,6 +53,20 @@ import { recordWake } from '@/lib/wake-state'
 
 /** How often to re-check queued agents for idleness. */
 const FLUSH_INTERVAL_MS = 5_000
+
+/**
+ * How often to look again for an agent that is asleep or still starting. Such a
+ * wake typed nothing, so there is no retype to space out: it only waits for the
+ * session and its input box.
+ */
+export const STARTING_POLL_MS = 1_000
+
+/**
+ * How long a wake waits for a session to appear and draw its input box. After
+ * this nobody is waking the agent: the wake becomes an ordinary unconfirmed one
+ * and gets the retries below.
+ */
+export const STARTING_WINDOW_MS = 3 * 60 * 1000
 
 /**
  * Give up on a queued wake after this long. The message is safe on disk and the
@@ -80,7 +99,10 @@ const MAX_ATTEMPTS = RETRY_BACKOFF_MS.length
 const HELD_RETRY_MS = 10_000
 
 /** Why a wake is sitting in the queue. */
-export type WakeQueueReason = 'busy' | 'unconfirmed'
+export type WakeQueueReason = 'busy' | 'unconfirmed' | 'asleep' | 'starting'
+
+/** Waiting for a session to come up: nothing typed yet, polled every STARTING_POLL_MS. */
+const isStarting = (reason: WakeQueueReason) => reason === 'asleep' || reason === 'starting'
 
 export interface QueuedWake {
   agentId: string
@@ -96,7 +118,7 @@ export interface QueuedWake {
   priority?: string
   messageType?: string
   queuedAt: number
-  /** Why it is queued: never attempted (busy) or attempted without proof. */
+  /** Why it is queued: never attempted (busy, asleep, starting) or attempted without proof. */
   reason: WakeQueueReason
   /** Delivery attempts made so far. */
   attempts: number
@@ -108,24 +130,66 @@ export interface QueuedWake {
 
 /** agentId -> FIFO of pending wakes. */
 // One queue per process: server.mjs (tsx) fills it and the Next routes read it, and each loads its own copy of this module
-const g = globalThis as typeof globalThis & { __aimWakeQueue?: { queues: Map<string, QueuedWake[]>; ticker: ReturnType<typeof setInterval> | null } }
-const wq = (g.__aimWakeQueue ??= { queues: new Map<string, QueuedWake[]>(), ticker: null })
+interface WakeQueueState {
+  queues: Map<string, QueuedWake[]>
+  ticker: ReturnType<typeof setInterval> | null
+  /** The interval the ticker runs at now (0: stopped). */
+  tickerMs: number
+  /** A ticker flush is running: the next tick skips. */
+  flushing: boolean
+  /** When the ticker last flushed every agent, not only the ones waiting for a session. */
+  lastFullFlushAt: number
+}
+const g = globalThis as typeof globalThis & { __aimWakeQueue?: WakeQueueState }
+const wq = (g.__aimWakeQueue ??= { queues: new Map<string, QueuedWake[]>(), ticker: null, tickerMs: 0, flushing: false, lastFullFlushAt: 0 })
 const queues = wq.queues
 
+/** True when any agent has a wake waiting for its session (asleep or starting). */
+function anyStarting(): boolean {
+  for (const queue of Array.from(queues.values())) {
+    if (queue.some((w) => isStarting(w.reason))) return true
+  }
+  return false
+}
+
+/** Start the ticker, or change its pace: fast while a wake waits for a session, the usual pace otherwise. */
 function startTicker() {
-  if (wq.ticker) return
+  const want = anyStarting() ? STARTING_POLL_MS : FLUSH_INTERVAL_MS
+  if (wq.ticker && wq.tickerMs === want) return
+  if (wq.ticker) clearInterval(wq.ticker)
+  wq.tickerMs = want
   wq.ticker = setInterval(() => {
-    void flushDueWakes()
-  }, FLUSH_INTERVAL_MS)
+    // A flush can outlast a fast tick (each pane send reads back for about a second). Two at once could put a
+    // waiting wake back in front of one the other flush just took, so the next tick waits for this one.
+    if (wq.flushing) return
+    wq.flushing = true
+    // The fast ticks are only for wakes that wait for a session. Every other agent keeps its one wake per
+    // FLUSH_INTERVAL_MS, whatever the pace of the ticker.
+    const full = want === FLUSH_INTERVAL_MS || Date.now() - wq.lastFullFlushAt >= FLUSH_INTERVAL_MS
+    if (full) wq.lastFullFlushAt = Date.now()
+    void flushDueWakes(full ? 'all' : 'starting').finally(() => {
+      wq.flushing = false
+    })
+  }, want)
   // Never hold the process open for a queue that is only best-effort.
   wq.ticker.unref?.()
 }
 
+function stopTicker() {
+  if (wq.ticker) clearInterval(wq.ticker)
+  wq.ticker = null
+  wq.tickerMs = 0
+}
+
 function stopTickerIfEmpty() {
-  if (queues.size === 0 && wq.ticker) {
-    clearInterval(wq.ticker)
-    wq.ticker = null
-  }
+  if (queues.size === 0) stopTicker()
+  // No wake waits for a session any more: back to the usual pace
+  else if (wq.ticker && wq.tickerMs !== FLUSH_INTERVAL_MS && !anyStarting()) startTicker()
+}
+
+/** True when this agent has a wake waiting for its session to come up. */
+export function hasStartingWakes(agentId: string): boolean {
+  return (queues.get(agentId) || []).some((w) => isStarting(w.reason))
 }
 
 /**
@@ -165,6 +229,9 @@ export function enqueueWake(
  * One per tick on purpose: each pane send costs a readback, and firing a burst
  * into a pane that just went idle is its own kind of mistimed interruption. The
  * next tick picks up the rest.
+ *
+ * `scope: 'starting'` (the ticker's fast ticks) looks only at agents whose first
+ * wake waits for a session.
  */
 /**
  * A retry must not re-deliver a message the agent has already read.
@@ -210,7 +277,7 @@ export async function stillNeedsDelivery(item: QueuedWake): Promise<boolean> {
   }
 }
 
-export async function flushDueWakes(): Promise<void> {
+export async function flushDueWakes(scope: 'all' | 'starting' = 'all'): Promise<void> {
   for (const [agentId, queue] of Array.from(queues.entries())) {
     // Expire stale entries first, regardless of idleness.
     // Behind a held wake nothing can go out, so nothing expires
@@ -235,6 +302,21 @@ export async function flushDueWakes(): Promise<void> {
     queues.set(agentId, fresh)
 
     const next = fresh[0]
+    if (scope === 'starting' && !isStarting(next.reason)) continue
+
+    // Waited long enough for a session: nobody is waking this agent. From here it is an unconfirmed wake like any
+    // other (it counts as the first attempt, as it did before the queue waited for sessions).
+    if (isStarting(next.reason) && Date.now() - next.queuedAt > STARTING_WINDOW_MS) {
+      next.reason = 'unconfirmed'
+      next.attempts = Math.max(1, next.attempts)
+      next.notBefore = Date.now() + RETRY_BACKOFF_MS[Math.min(next.attempts, MAX_ATTEMPTS - 1)]
+      console.warn(
+        `[WakeQueue] ${next.agentName}: no ready session for ${next.messageId} after ` +
+          `${Math.round((Date.now() - next.queuedAt) / 1000)}s — back to the normal retries`
+      )
+      continue
+    }
+
     // F116: no retries into an agent in a meeting; what it missed is in the notice when it leaves
     if (meetingOf(agentId) && !next.messageId.startsWith('meeting-')) continue
     // Two gates: the agent must be quiet, and a retry must have served its
@@ -289,6 +371,16 @@ export async function flushDueWakes(): Promise<void> {
         console.log(
           `[WakeQueue] ${next.agentName}: ${next.messageId} confirmed on attempt ${attempt} after ${waited}s`
         )
+        continue
+      }
+
+      // Nothing was typed: the session is new and its input box is not drawn, or (for a wake that waits for a
+      // session) there is still none. Not an attempt. Back to the head of this agent's queue, so its messages keep
+      // their order, and look again shortly. A retry that finds no session is still a failed attempt, as before.
+      if (res.pending === 'starting' || (res.pending === 'no-session' && isStarting(next.reason))) {
+        const reason: WakeQueueReason = res.pending === 'no-session' ? 'asleep' : 'starting'
+        queues.set(agentId, [{ ...next, reason, notBefore: Date.now() + STARTING_POLL_MS }, ...(queues.get(agentId) || [])])
+        startTicker()
         continue
       }
 
@@ -384,8 +476,7 @@ export function pendingWakes(): PendingWakeView[] {
 /** Test seam: drop all queued state and stop the ticker. */
 export function __resetWakeQueue(): void {
   queues.clear()
-  if (wq.ticker) {
-    clearInterval(wq.ticker)
-    wq.ticker = null
-  }
+  stopTicker()
+  wq.flushing = false
+  wq.lastFullFlushAt = 0
 }

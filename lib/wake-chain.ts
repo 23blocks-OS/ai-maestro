@@ -38,7 +38,7 @@ import { pushToChannel, isChannelVerified } from '@/lib/channel-bridge.mjs'
 import { pushToStreamSession, hasStreamSession } from '@/lib/streaming-bridge.mjs'
 import { notifyAgent } from '@/lib/notification-service'
 import { isSessionIdle } from '@/lib/session-idle'
-import { enqueueWake } from '@/lib/wake-queue'
+import { enqueueWake, hasStartingWakes } from '@/lib/wake-queue'
 import { computeSessionName } from '@/types/agent'
 import { holdWake } from '@/lib/agent-holds'
 
@@ -69,6 +69,8 @@ export interface WakeOutcome {
   detail?: string
   /** Deferred because a person's text or a question is in the terminal (lib/typing-guard.ts): not a hand-off */
   held?: boolean
+  /** The pane route typed nothing because the agent has no session, or its new session has no input box yet */
+  pending?: 'no-session' | 'starting'
 }
 
 export interface WakeAdapter {
@@ -180,6 +182,12 @@ export const paneAdapter: WakeAdapter = {
       priority: ctx.priority,
       messageType: ctx.messageType,
     }
+    // An earlier wake still waits for this agent's session: queue behind it, so the agent gets its messages in
+    // the order they were sent
+    if (hasStartingWakes(ctx.agentId)) {
+      const depth = enqueueWake({ ...later, reason: 'starting' })
+      return { adapter: 'pane', status: 'deferred', pending: 'starting', detail: `agent starting — queued behind an earlier wake (depth ${depth})` }
+    }
     if (!isSessionIdle(sessionName)) {
       const depth = enqueueWake(later)
       return {
@@ -206,6 +214,10 @@ export const paneAdapter: WakeAdapter = {
       return { adapter: 'pane', status: 'deferred', held: true, detail: res.reason }
     }
     if (res.verified) return { adapter: 'pane', status: 'confirmed' }
+    if (res.pending === 'starting') {
+      const depth = enqueueWake({ ...later, reason: 'starting' })
+      return { adapter: 'pane', status: 'deferred', pending: 'starting', detail: `agent starting — queued until its input box is drawn (depth ${depth})` }
+    }
     if (res.notified) return { adapter: 'pane', status: 'sent', detail: res.reason }
     // We typed into the pane and it did not take — most sharply when the text
     // is still sitting in the input box. That is the route failing, not the
@@ -213,7 +225,12 @@ export const paneAdapter: WakeAdapter = {
     // fault behind a word that means "nothing to see here".
     if (res.attempted) return { adapter: 'pane', status: 'failed', detail: res.reason || res.error }
     // notifyAgent never throws for an absent agent/session; it reports why.
-    return { adapter: 'pane', status: 'unavailable', detail: res.reason || res.error }
+    return {
+      adapter: 'pane',
+      status: 'unavailable',
+      detail: res.reason || res.error,
+      ...(res.pending === 'no-session' ? { pending: 'no-session' as const } : {}),
+    }
   },
 }
 

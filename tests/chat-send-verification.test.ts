@@ -28,6 +28,8 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+// A stuck message is now decided after the whole verify window (3 s per send, 2 sends): more than the 5 s default
+vi.setConfig({ testTimeout: 15_000 })
 
 const mockRuntime = {
   sendKeys: vi.fn().mockResolvedValue(undefined),

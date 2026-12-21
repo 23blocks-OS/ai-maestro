@@ -86,20 +86,20 @@ describe('deliver and verify — one loop for both send paths', () => {
   it('does NOT report submitted when the text is only staged', async () => {
     const io = { capture: vi.fn().mockResolvedValue(inBox), deliver: vi.fn(), clear: vi.fn() }
     expect((await deliverAndVerify(MSG, io)).submitted).toBe(false)
-  })
+  }, 10_000)
 
   it('clears with enough backspaces before retrying', async () => {
     const io = { capture: vi.fn().mockResolvedValue(inBox), deliver: vi.fn(), clear: vi.fn() }
     await deliverAndVerify(MSG, io)
     expect(io.clear).toHaveBeenCalled()
     expect(io.clear.mock.calls[0][0]).toBeGreaterThanOrEqual(MSG.length)
-  })
+  }, 10_000)
 
   it('retries exactly once — a dialog will not yield to a third try', async () => {
     const io = { capture: vi.fn().mockResolvedValue(inBox), deliver: vi.fn(), clear: vi.fn() }
     await deliverAndVerify(MSG, io)
     expect(io.deliver).toHaveBeenCalledTimes(MAX_SENDS)
-  })
+  }, 10_000)
 
   it('succeeds when the retry lands', async () => {
     const io = {

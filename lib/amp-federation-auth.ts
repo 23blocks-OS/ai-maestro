@@ -54,6 +54,14 @@ export function isPrivateAddress(ip: string): boolean {
       (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)
   }
   const v = ip.toLowerCase()
+  // An IPv4-mapped address is as private as the IPv4 address in it (URL writes ::ffff:10.0.0.1 as ::ffff:a00:1)
+  const mapped = /^::ffff:(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/.exec(v)
+  if (mapped) {
+    if (mapped[1]) return isPrivateAddress(mapped[1])
+    const hi = parseInt(mapped[2], 16), lo = parseInt(mapped[3], 16)
+    return isPrivateAddress(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`)
+  }
+  // Any other ::ffff: form stays private (a guard against private targets must not open on an odd spelling)
   return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80') || v.startsWith('::ffff:')
 }
 

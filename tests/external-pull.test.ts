@@ -247,6 +247,18 @@ describe('delivery', () => {
     expect(m.runWakeChain).not.toHaveBeenCalled()
   })
 
+  it('an id of . or .. is kept in refused/ and never put in an ack URL', async () => {
+    addAgent('d', {}, [{ p: alpha }])
+    const dot = msg('d@acme.alpha.example', { id: '.', sign: null })
+    const dots = msg('d@acme.alpha.example', { id: '..', sign: null })
+    const ok = msg('d@acme.alpha.example', { sign: null })
+    queue(alpha, 'd', dot); queue(alpha, 'd', dots); queue(alpha, 'd', ok)
+    await pull.pullAgent('d')
+    expect(alpha.deletes).toBe(1)
+    expect(alpha.acks).toEqual([ok.envelope.id])
+    expect(fs.readdirSync(path.join(ampDir('d'), 'messages', 'refused', 'bob_contractor_beta_example')).filter(f => f.startsWith('invalid-')).length).toBe(2)
+  })
+
   it('already in the inbox (amp-fetch wrote it), in the ledger, or acked twice: acked, never rewritten or announced', async () => {
     addAgent('s', {}, [{ p: alpha }])
     const mm = msg('s@acme.alpha.example')

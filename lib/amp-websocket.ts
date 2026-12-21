@@ -102,7 +102,8 @@ export function handleAMPWebSocket(ws: WebSocket): void {
   // Require auth within AUTH_TIMEOUT_MS
   authTimeout = setTimeout(() => {
     if (!authenticated) {
-      ws.close(4001, 'Authentication timeout')
+      // AMP 08/16: a slow client is not a bad key, so never 4001 here
+      ws.close(1008, 'auth_timeout')
     }
   }, AUTH_TIMEOUT_MS)
 
@@ -111,16 +112,19 @@ export function handleAMPWebSocket(ws: WebSocket): void {
       const msg = JSON.parse(typeof data === 'string' ? data : data.toString())
 
       if (!authenticated) {
-        // First message must be auth
-        if (msg.type !== 'auth' || !msg.token) {
-          ws.close(4002, 'First message must be auth')
+        // First message must be auth. AMP 08 (protocol#59): an unsupported first frame type (e.g. notify.auth here,
+        // where tenant-notify:v1 is not advertised) gets unknown_message_type and 1008, never 4001
+        if (msg.type !== 'auth') {
+          ws.send(JSON.stringify({ type: 'error', error: 'unknown_message_type', message: 'The first frame must be auth' }))
+          ws.close(1008, 'unknown_message_type')
           return
         }
 
-        const record = validateApiKey(msg.token)
+        // A missing or unknown key: unauthorized and 4001 (05, 08, 16.3.1); 4002/4003 mean stream_limit/agent states
+        const record = typeof msg.token === 'string' && msg.token ? validateApiKey(msg.token) : null
         if (!record) {
-          ws.send(JSON.stringify({ type: 'error', error: 'invalid_token' }))
-          ws.close(4003, 'Invalid API key')
+          ws.send(JSON.stringify({ type: 'error', error: 'unauthorized', message: 'Invalid API key' }))
+          ws.close(4001, 'unauthorized')
           return
         }
 

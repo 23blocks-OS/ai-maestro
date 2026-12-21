@@ -348,6 +348,9 @@ async function runCycle(agentId: string, onlyProvider: string | null): Promise<v
     const ack = async (ids: string[]) => {
       flushLedger()
       for (const id of ids) {
+        // encodeURIComponent makes any id one path segment, except '.' and '..', which name another path: those two
+        // are never acknowledged (they stay at the provider; a page has room for the mail behind them)
+        if (id === '.' || id === '..') { logOnce(`ack|${agentId}|${reg.provider}|${id}`, `[ExternalPull] ${agent.name}: ${reg.provider} served a message with the id "${id}"; kept in refused/, cannot be acknowledged`); continue }
         const res = await io.fetch(`${reg.base}/messages/pending/${encodeURIComponent(id)}`, {
           method: 'DELETE', headers: { Authorization: `Bearer ${reg.apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         })

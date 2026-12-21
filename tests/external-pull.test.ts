@@ -247,6 +247,29 @@ describe('delivery', () => {
     expect(m.runWakeChain).not.toHaveBeenCalled()
   })
 
+  it('an id of . or .. is kept in refused/ and never put in an ack URL', async () => {
+    addAgent('d', {}, [{ p: alpha }])
+    const dot = msg('d@acme.alpha.example', { id: '.', sign: null })
+    const dots = msg('d@acme.alpha.example', { id: '..', sign: null })
+    const ok = msg('d@acme.alpha.example', { sign: null })
+    queue(alpha, 'd', dot); queue(alpha, 'd', dots); queue(alpha, 'd', ok)
+    await pull.pullAgent('d')
+    expect(alpha.deletes).toBe(1)
+    expect(alpha.acks).toEqual([ok.envelope.id])
+    expect(fs.readdirSync(path.join(ampDir('d'), 'messages', 'refused', 'bob_contractor_beta_example')).filter(f => f.startsWith('invalid-')).length).toBe(2)
+  })
+
+  it('junk ids in front of a real message are refused and acknowledged; the real one is delivered', async () => {
+    addAgent('j', {}, [{ p: alpha }])
+    for (let i = 0; i < 52; i++) queue(alpha, 'j', msg('j@acme.alpha.example', { id: `bad.id${i}`, sign: null }))
+    const real = msg('j@acme.alpha.example', { sign: null })
+    queue(alpha, 'j', real)
+    await pull.pullAgent('j')
+    expect(alpha.acks).toContain(real.envelope.id)
+    expect(alpha.acks.length).toBe(53)
+    expect(fs.existsSync(inboxFile('j', real.envelope.from, real.envelope.id))).toBe(true)
+  })
+
   it('already in the inbox (amp-fetch wrote it), in the ledger, or acked twice: acked, never rewritten or announced', async () => {
     addAgent('s', {}, [{ p: alpha }])
     const mm = msg('s@acme.alpha.example')

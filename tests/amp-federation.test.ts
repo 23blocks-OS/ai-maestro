@@ -321,3 +321,15 @@ describe('federation: provider key trust (06 Caches and Trust)', () => {
     expect(providerCacheSizes().documents).toBe(1)
   })
 })
+
+describe('isPrivateAddress: IPv4-mapped addresses', () => {
+  it('reads the IPv4 address in ::ffff:, in either spelling; any other ::ffff: form stays private', async () => {
+    const { isPrivateAddress } = await import('@/lib/amp-federation-auth')
+    expect(isPrivateAddress('::ffff:10.0.0.1')).toBe(true)
+    expect(isPrivateAddress('::ffff:a00:1')).toBe(true)
+    expect(isPrivateAddress('::ffff:7f00:1')).toBe(true)
+    expect(isPrivateAddress('::ffff:8.8.8.8')).toBe(false)
+    expect(isPrivateAddress('::ffff:808:808')).toBe(false)
+    expect(isPrivateAddress('::ffff:0:a9fe:a9fe')).toBe(true)
+  })
+})

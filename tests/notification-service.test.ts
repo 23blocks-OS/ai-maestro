@@ -522,10 +522,21 @@ describe('our own notice left in the box by a lost Enter', () => {
     mockRuntime.capturePaneRaw.mockReset().mockResolvedValue('')
   })
 
-  it('is cleared and sent again, not held as a draft', async () => {
+  it('is submitted with an Enter alone, not held as a draft', async () => {
+    mockIdle.hasHookReport.mockReturnValue(true)
     paneHolding(notice.replace('deploy failed', 'deploy\n  failed'))
     expect(await notifyAgent(BASE)).toMatchObject({ notified: true, verified: true })
-    expect(mockRuntime.repeatKey).toHaveBeenCalledTimes(1)
+    expect(mockRuntime.sendKeys.mock.calls.map((c) => c[1])).toEqual(['Enter'])
+    expect(mockRuntime.repeatKey).not.toHaveBeenCalled()
+  })
+
+  it('an Enter read as a line break: the text is typed once, then Enter alone', async () => {
+    mockIdle.hasHookReport.mockReturnValue(true)
+    mockRuntime.capturePane.mockImplementation(async () =>
+      mockRuntime.sendKeys.mock.calls.filter((c) => c[1] === 'Enter').length > 1 ? `❯ ${notice}\n${box('')}` : box(`${notice}\n  `))
+    expect(await notifyAgent(BASE)).toMatchObject({ notified: true, verified: true })
+    expect(mockRuntime.sendKeys.mock.calls.map((c) => c[1])).toEqual([notice, 'Enter', 'Enter'])
+    expect(mockRuntime.repeatKey).not.toHaveBeenCalled()
   })
 
   it('with a person\'s text next to it, or another notice, nothing is touched', async () => {

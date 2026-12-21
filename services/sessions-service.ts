@@ -85,6 +85,7 @@ import { sanitizeLaunchOptions } from '@/lib/launch-options'
 import { permissionModesFor } from '@/lib/program-choices'
 import type { AgentPermissionMode, RequestedAgentType, AgentBrain } from '@/types/agent'
 import { paneSubmitted, paneStaged, clearInputPlan } from '@/lib/notification-service'
+import { boxHoldsOnly } from '@/lib/pane-readback.mjs'
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
 import crypto from 'crypto'
 import { type ServiceResult, missingField, notFound, alreadyExists, invalidField, operationFailed, serviceError, runtimeConflict, unauthorized, nameTakenOn } from '@/services/service-errors'
@@ -1673,6 +1674,7 @@ async function typeCommand(
     let submitted = false
     let staged = false
     let stagedPane = ''
+    let enteredAlone = false
 
     for (let attempt = 1; attempt <= COMMAND_MAX_SENDS; attempt++) {
       // A resend after staged text must CLEAR the input box first. This is the
@@ -1686,8 +1688,13 @@ async function typeCommand(
       // attempts, each one typing on top of the last.
       //
       // Measured by them: Enter once fails, Enter twice fails,
-      // clear-and-retype then Enter succeeds 7 of 7.
-      if (attempt > 1) {
+      // clear-and-retype then Enter succeeds 7 of 7. With Claude Code 2.1.354 an Enter alone does submit it
+      // (9 of 9, 2026-12-21), so that goes first, once.
+      if (staged && !enteredAlone && boxHoldsOnly(stagedPane, command)) {
+        enteredAlone = true
+        attempt-- // nothing typed: not one of the sends
+        await runtime.sendKeys(sessionName, 'Enter')
+      } else if (attempt > 1) {
         // Only our own text: a person may have typed in the box before it (B015).
         const { key: clearKey, repeat: clearRepeat } = clearInputPlan(stagedPane, command)
         if (clearRepeat === 0) break

@@ -285,8 +285,8 @@ function sendTmuxNotification(sessionName: string, message: string, needle: stri
     if (await sessionStillStarting(sessionName, program)) return { starting: true }
     const held = await typingHoldFor(`${sessionName}:0.0`, program)
     if (held === DRAFT_REASON) {
-      // An Enter that did not take leaves this same notice in the box. It is ours, not a person's draft: clear it
-      // and send it again, or it holds every later message too.
+      // An Enter that did not take leaves this same notice in the box. It is ours, not a person's draft: submit
+      // it, or it holds every later message too.
       const pane = await getRuntime().capturePane(`${sessionName}:0.0`, 60).catch(() => '')
       if (boxHoldsOnly(pane, message)) return sendTmuxNotificationNow(sessionName, message, needle, pane)
     }
@@ -323,13 +323,17 @@ async function sendTmuxNotificationNow(
   const payload = isTui ? message : `echo '${message.replace(/'/g, "'\\''")}'`
   let sawPane = false
   let staged = stagedPane !== ''
+  let enteredAlone = false
 
   for (let send = 1; send <= NOTIFICATION_MAX_SENDS; send++) {
-    // A resend after staged text must CLEAR the input box first. Typing again
-    // on top of what is already there produces a doubled line that submits as
-    // garbage, and re-sending Enter alone does not rescue it — both measured in
-    // the field. Clear, retype, then Enter.
-    if (staged) {
+    // A busy Claude Code reads the text and the Enter as one paste: the Enter becomes a line break. An Enter on its
+    // own then submits (9 of 9 freshly woken agents, 2026-12-21), where a retype can lose its Enter the same way.
+    const enterOnly = staged && !enteredAlone && boxHoldsOnly(stagedPane, payload)
+    // Else a resend must CLEAR the input box first: typing on top of what is there submits a doubled line.
+    if (enterOnly) {
+      enteredAlone = true
+      send-- // nothing typed: not one of the sends
+    } else if (staged) {
       // Only our own text: a person may have typed in the box before it (B015).
       const { key: clearKey, repeat: clearRepeat } = clearInputPlan(stagedPane, payload)
       if (clearRepeat === 0) {
@@ -340,8 +344,10 @@ async function sendTmuxNotificationNow(
       await new Promise(resolve => setTimeout(resolve, NOTIFICATION_CLEAR_SETTLE_MS))
     }
 
-    await runtime.sendKeys(target, payload, { literal: true })
-    await new Promise(resolve => setTimeout(resolve, NOTIFICATION_SUBMIT_DELAY_MS))
+    if (!enterOnly) {
+      await runtime.sendKeys(target, payload, { literal: true })
+      await new Promise(resolve => setTimeout(resolve, NOTIFICATION_SUBMIT_DELAY_MS))
+    }
     await runtime.sendKeys(target, 'Enter')
 
     staged = false

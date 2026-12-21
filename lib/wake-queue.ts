@@ -196,8 +196,8 @@ export function enqueueWake(
  * Failing open stays: when the status cannot be read the wake goes out.
  */
 export async function stillNeedsDelivery(item: QueuedWake): Promise<boolean> {
-  // F116: a meeting notice has no inbox message to be read
-  if (item.messageId.startsWith('meeting-')) return true
+  // Scheduled prompts, secret and SQL-write notices and meeting notices are not inbox messages: nothing to be read
+  if (!/^msg[_-]/.test(item.messageId)) return true
   try {
     const msg = await getMessage(item.agentId, item.messageId, 'inbox')
     // No message found: it was deleted/moved — nothing left to deliver.

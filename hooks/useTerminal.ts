@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useCallback, useEffect } from 'react'
+import { copyText } from '@/lib/copy-text'
 import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import type { WebglAddon } from '@xterm/addon-webgl'
@@ -264,7 +265,7 @@ export function useTerminal(options: UseTerminalOptions = {}) {
         if (event.type === 'keydown') {
           const selection = terminal.getSelection()
           if (selection) {
-            navigator.clipboard.writeText(selection).catch((err) => {
+            copyText(selection).catch((err) => {
               // Clipboard failed but user had a selection, so copy was the intent - no SIGINT needed
               console.warn('[Terminal] Failed to copy selection:', err)
             })
@@ -276,6 +277,8 @@ export function useTerminal(options: UseTerminalOptions = {}) {
 
       // Cmd+V (macOS) or Ctrl+Shift+V (Linux) - Paste from clipboard
       if ((event.metaKey && event.key === 'v') || (event.ctrlKey && event.shiftKey && event.key === 'V')) {
+        // Plain http has no clipboard API: leave the key to the browser, whose own paste event xterm handles
+        if (!navigator.clipboard?.readText) return false
         if (event.type === 'keydown') {
           // preventDefault stops the browser from ALSO firing a 'paste' event on the
           // hidden textarea, which xterm would process via onData — causing double paste.
@@ -306,7 +309,7 @@ export function useTerminal(options: UseTerminalOptions = {}) {
       if (window.localStorage.getItem('terminal-copy-on-select') !== 'true') return
       const sel = terminal.getSelection()
       if (sel && sel.length >= 3) {
-        navigator.clipboard.writeText(sel).catch(() => {
+        navigator.clipboard?.writeText(sel).catch(() => {
           // Clipboard API may be blocked in non-secure contexts; silently ignore
         })
       }

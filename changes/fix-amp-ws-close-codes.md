@@ -1,2 +1,0 @@
-### Fixed
-- **AMP WebSocket close codes follow the spec** (agentmessaging/protocol#59) — `/v1/ws` closed a sign-in timeout with `4001` (which tells a client its key is bad and to stop for good), a first frame that was not `auth` with `4002` (the spec's `stream_limit`), and a bad key with `4003` (the spec's code for suspended agents). Now: a timeout closes `1008 auth_timeout`; an unsupported first frame gets `error unknown_message_type` and `1008`; a missing or unknown key gets `error unauthorized` and `4001`.

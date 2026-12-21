@@ -3,6 +3,13 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.146] - 2026-12-21
+
+### Fixed
+- **Plugin 1.19.78: mail pulled from an outside provider no longer says "could not be verified" when it verifies** — an agent that pulls its own outside mail stores it as untrusted and checks the signature when it reads it. The header said VERIFIED, but the body shown to the model still carried the unverified warning. A message that verifies on read is now shown as outside content (external), without the false warning; it is never raised to verified (agentmessaging/claude-plugin#80). Reported by the TCT team.
+- **AMP WebSocket close codes follow the spec** (agentmessaging/protocol#59) — `/v1/ws` closed a sign-in timeout with `4001` (which tells a client its key is bad and to stop for good), a first frame that was not `auth` with `4002` (the spec's `stream_limit`), and a bad key with `4003` (the spec's code for suspended agents). Now: a timeout closes `1008 auth_timeout`; an unsupported first frame gets `error unknown_message_type` and `1008`; a missing or unknown key gets `error unauthorized` and `4001`.
+- **Chat: a message no longer comes back at the start of the next one** — after typing a message the check looked at the agent's box every 250 ms and, the first time the text was still there, cleared it and typed it again. An agent whose screen lags had not read the Enter yet, so the first copy was submitted, the retype stayed in the box, the chat showed a red Retry for a message that had arrived, and the leftover went out with the person's next message. The check now waits its whole window (3 s) for the echo before it decides the text is stuck.
+
 ## [0.107.145] - 2026-12-21
 
 ### Added

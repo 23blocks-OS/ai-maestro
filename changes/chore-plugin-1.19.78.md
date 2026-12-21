@@ -1,2 +1,0 @@
-### Fixed
-- **Plugin 1.19.78: mail pulled from an outside provider no longer says "could not be verified" when it verifies** — an agent that pulls its own outside mail stores it as untrusted and checks the signature when it reads it. The header said VERIFIED, but the body shown to the model still carried the unverified warning. A message that verifies on read is now shown as outside content (external), without the false warning; it is never raised to verified (agentmessaging/claude-plugin#80). Reported by the TCT team.

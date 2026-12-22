@@ -42,6 +42,7 @@ import {
   type WakeAdapter,
   type WakeStatus,
 } from '@/lib/wake-chain'
+import { recordWake } from '@/lib/wake-state'
 
 const CTX = {
   agentId: 'agent-1',
@@ -292,6 +293,15 @@ describe('DEFAULT_WAKE_CHAIN', () => {
     expect(res.confirmedBy).toBe('pane')
     // The regression guard: the pane was NOT skipped by the unproven channel.
     expect(mockNotify.notifyAgent).toHaveBeenCalled()
+  })
+
+  it('uses the pane too for a message handed over before and still unread, whatever the ack says', async () => {
+    mockChannel.pushToChannel.mockResolvedValue(true)
+    mockChannel.isChannelVerified.mockReturnValue(true)
+    expect((await channelAdapter.deliver({ ...CTX, repeat: true })).status).toBe('sent')
+    recordWake(CTX.agentId, 'msg_1_again')
+    expect((await channelAdapter.deliver({ ...CTX, messageId: 'msg-1-again' })).status).toBe('sent')
+    expect((await channelAdapter.deliver(CTX)).status).toBe('confirmed')
   })
 
   it('skips the pane once the channel is verified', async () => {

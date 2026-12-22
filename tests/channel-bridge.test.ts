@@ -52,8 +52,11 @@ describe('channel-bridge', () => {
   })
 
   it('reports verified only when the registry says verified:true', () => {
-    writeReg({ port: 51234, pid: 1, verified: true, verifiedAt: '2026-08-26T00:00:00.000Z' })
+    writeReg({ port: 51234, pid: 1, verified: true, proof: 'code', verifiedAt: '2026-08-26T00:00:00.000Z' })
     expect(isChannelVerified(AGENT_ID)).toBe(true)
+    // An ack of an older server: called without any event, it silenced two agents for hours
+    writeReg({ port: 51234, pid: 1, verified: true })
+    expect(isChannelVerified(AGENT_ID)).toBe(false)
   })
 
   it('does not treat a truthy non-true verified value as confirmation', () => {
@@ -104,6 +107,8 @@ describe('amp-channel-server handshake', () => {
       env: { ...process.env, AIMAESTRO_AGENT_ID: HS_AGENT } as Record<string, string>,
     })
     const client = new Client({ name: 'test', version: '1.0.0' }, { capabilities: {} })
+    const events: any[] = []
+    client.fallbackNotificationHandler = async (n) => { events.push(n) }
     await client.connect(transport)
 
     // The server binds its port and self-registers asynchronously after connect.
@@ -119,13 +124,20 @@ describe('amp-channel-server handshake', () => {
 
     // A push succeeds even though nothing has confirmed receipt. This is
     // exactly the false positive that must not suppress the fallback.
+    // Called before any event, as the two silenced agents did: refused
+    for (const args of [{}, { code: '' }, { code: 'guess' }]) {
+      expect((await client.callTool({ name: 'amp_channel_ack', arguments: args })).isError).toBe(true)
+    }
     await expect(pushToChannel(HS_AGENT, 'hello over the channel')).resolves.toBe(true)
     expect(isChannelVerified(HS_AGENT)).toBe(false)
 
     const tools = await client.listTools()
     expect(tools.tools.map((t) => t.name)).toContain('amp_channel_ack')
 
-    await client.callTool({ name: 'amp_channel_ack', arguments: {} })
+    for (let i = 0; i < 50 && !events.length; i++) await new Promise((r) => setTimeout(r, 20))
+    const { code } = events[0].params.meta
+    expect(isChannelVerified(HS_AGENT)).toBe(false)
+    await client.callTool({ name: 'amp_channel_ack', arguments: { code } })
 
     for (let i = 0; i < 50 && !isChannelVerified(HS_AGENT); i++) {
       await new Promise((r) => setTimeout(r, 100))

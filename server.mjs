@@ -3146,6 +3146,17 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
       console.error('[Devices] Controller did not start:', err.message)
     }
 
+    // ── Attachments: deleted a day after their 7-day link ends (AMP 05) ──
+    const sweepFiles = async () => {
+      try {
+        const { sweepAttachments } = await import('./lib/amp-attachments.ts')
+        const { records, blobs } = sweepAttachments()
+        if (records || blobs) console.log(`[Attachments] deleted ${blobs} old file(s) and ${records} record(s)`)
+      } catch (err) { console.error('[Attachments] sweep failed:', err?.message || err) }
+    }
+    setTimeout(sweepFiles, 2 * 60 * 1000)
+    setInterval(sweepFiles, 6 * 60 * 60 * 1000)
+
     // ── Memory maintenance sweep ─────────────────────────────────────────
     // Each agent's schedule makes indexing (hourly) and consolidation (daily,
     // after 2 AM) DUE, but they only RUN on an idle transition or a sweep, and

@@ -1,2 +1,0 @@
-### Fixed
-- **The first message to a sleeping remote agent is no longer lost.** The agent server typed the notice while Claude Code was still loading: the Enter was lost and the notice sat in the input box until a second message came. Now the notice waits until Claude Code has drawn its input box, plus 2.5 seconds (at most 2 minutes), as AI Maestro already does for agents on its own hosts, and the server looks again every 5 seconds instead of at the next heartbeat. It also works when a Claude that was quit left its old input box on the screen.

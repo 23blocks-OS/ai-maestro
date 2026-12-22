@@ -1,2 +1,0 @@
-- **Fix:** AI Maestro now deletes message attachments. It passes files on and must not keep them, but nothing ever deleted them. A file goes one day after its 7-day download link ends. The first run after the update also deletes the old ones; their links had already stopped working.
-- **Plugin 1.19.84:** after `amp-download` has checked a file, it tells the agent's own provider that the file arrived, so the provider (CrabMail, for example) deletes it at once.

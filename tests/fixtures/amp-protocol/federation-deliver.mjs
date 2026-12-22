@@ -3,7 +3,7 @@
 // See README.md for the adapter.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, sign as edSign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign as edSign } from "node:crypto";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const iso = (ms) => new Date(ms).toISOString();
@@ -131,6 +131,59 @@ export function federationDeliverConformance(makeProvider, { can = [] } = {}) {
     const s = await setup(t), other = await s.provider.addAgent("rook"), m = s.message();
     accepted(await s.send(m));
     accepted(await s.send(s.message({ id: m.envelope.id, to: other })));
+  });
+
+  // --- the sender's idempotency_key, under a new message id (04, 06 item 8) ---
+  const keyed = () => ({ idempotency_key: `idk_${randomUUID()}` });
+  it("the same idempotency_key under a new id gives the first answer, and one message (06)", async (t) => {
+    const s = await setup(t), k = keyed(), m = s.message(k), again = s.message(k);
+    const first = await s.send(m), second = await s.send(again);
+    accepted(first);
+    accepted(second);
+    assert.equal(second.body.id, m.envelope.id, "the id of the message that was accepted");
+    assert.equal(await s.copies(m.envelope.id) + await s.copies(again.envelope.id), 1);
+  });
+  it("two ids with one idempotency_key at once are one message (04, 06)", async (t) => {
+    const s = await setup(t), k = keyed(), a = s.message(k), b = s.message(k);
+    const both = await Promise.all([s.send(a), s.send(b)]);
+    // A provider waits for the first one, or answers 503 and the message is sent again
+    for (const [i, m] of [a, b].entries()) if (both[i].status === 503) {
+      assert.ok(Number(both[i].headers["retry-after"]) > 0, "Retry-After");
+      both[i] = await s.send(m);
+    }
+    const [x, y] = both;
+    accepted(x);
+    accepted(y);
+    assert.equal(x.body.id, y.body.id);
+    assert.equal(await s.copies(a.envelope.id) + await s.copies(b.envelope.id), 1);
+  });
+  it("the same idempotency_key with another message: 409 duplicate_idempotency_key (06)", async (t) => {
+    const s = await setup(t), k = keyed(), other = s.message(k, { text: "another" });
+    accepted(await s.send(s.message(k)));
+    refused(await s.send(other), 409, "duplicate_idempotency_key");
+    assert.equal(await s.copies(other.envelope.id), 0);
+  });
+  it("two unsigned messages with one idempotency_key are not taken for one (06)", async (t) => {
+    const s = await setup(t), k = keyed(), a = s.message(k), b = s.message(k, { text: "another" });
+    delete a.envelope.signature;
+    delete b.envelope.signature;
+    const first = await s.send(a), second = await s.send(b);
+    if (first.status < 300) refused(second, 409, "duplicate_idempotency_key");
+    else assert.equal(second.body.accepted, false, "unsigned mail is refused here");
+  });
+  it("another sender using the same idempotency_key sends its own message (04)", async (t) => {
+    const s = await setup(t), k = keyed(), m = s.message({ ...k, from: `rhea@acme.${PEER}` }, { signer: newKey() });
+    accepted(await s.send(s.message(k)));
+    const r = await s.send(m);
+    accepted(r);
+    assert.equal(r.body.id, m.envelope.id);
+    assert.equal(await s.copies(m.envelope.id), 1);
+  });
+  it("after a refusal the same idempotency_key can still send (04)", async (t) => {
+    const s = await setup(t), over = { ...keyed(), to: s.to.replace("kai@", "vera@") };
+    refused(await s.send(s.message(over)), 404, "recipient_not_found");
+    await s.provider.addAgent("vera");
+    accepted(await s.send(s.message(over)));
   });
 
   // --- a refusal leaves no trace ---

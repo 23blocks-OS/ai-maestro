@@ -147,6 +147,9 @@ export interface AMPEnvelope {
   /** Thread ID for conversation tracking (ID of first message in thread) */
   thread_id: string
 
+  /** The sender's key for safe retries (AMP 04); not signed */
+  idempotency_key?: string
+
   /** Cached return address for replies (avoids re-resolving sender) */
   reply_to?: string
 }

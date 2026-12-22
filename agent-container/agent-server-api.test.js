@@ -593,7 +593,7 @@ test('mail that arrives while no program runs waits, is reported to the host, an
   const screen = () => T(['capture-pane', '-p', '-J', '-S', '-200', '-t', `${S}:0.0`]).toString()
   const until = async (ok) => { for (let i = 0; i < 100 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(await ok()) }
   try {
-    const { s, dir, file } = await outsideAgent(`${p.url}/v1`, { sessionName: S, hostToken: 'host-tok' })
+    const { s, dir, file } = await outsideAgent(`${p.url}/v1`, { sessionName: S, hostToken: 'host-tok', startupWindowMs: 0 }) // this fake never draws an input box
     assert.deepEqual(await s.waitingForProgram(), [])
     p.queue = [outsideEntry('msg_wait1')]
     await pullBoth(s)
@@ -615,6 +615,47 @@ test('mail that arrives while no program runs waits, is reported to the host, an
     await until(async () => (await s.waitingForProgram()).length === 0)
     await pullBoth(s)
     await until(() => screen().includes('[MESSAGE]'))
+    assert.equal(s.deferredCount(), 0)
+  } finally {
+    try { T(['kill-session', '-t', `=${S}`]) } catch {}
+    await closeAll(p)
+  }
+})
+
+test('a notice waits until a started Claude has drawn its input box; the box of the one before does not count', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const p = await startOutside()
+  const S = SESSION + '-loading'
+  const until = async (ok) => { for (let i = 0; i < 100 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(await ok()) }
+  try {
+    const { s, dir } = await outsideAgent(`${p.url}/v1`, { sessionName: S, hostToken: 'host-tok' })
+    const screen = () => T(['capture-pane', '-p', '-J', '-S', '-200', '-t', `${S}:0.0`])
+    const running = () => !/^(ba|da)?sh$/.test(T(['display-message', '-p', '-t', `${S}:0.0`, '#{pane_current_command}']).trim())
+    // Draws the box when the file `ready` appears, and stays
+    const claude = path.join(dir, 'claude')
+    fs.writeFileSync(claude, `#!${process.execPath}
+process.stdin.resume()
+const t = setInterval(() => { if (require('fs').existsSync('${dir}/ready')) { clearInterval(t); console.log('─'.repeat(20) + '\\n❯ \\n' + '─'.repeat(20)) } }, 20)
+setInterval(() => {}, 1000)
+`, { mode: 0o755 })
+    T(['new-session', '-d', '-s', S, '-x', '200', '-y', '40', 'env', 'ENV=/dev/null', '/bin/sh'])
+    await until(() => !running())
+    // The screen a quit Claude leaves: its box, then the shell with the new start line under it
+    T(['send-keys', '-t', `${S}:0.0`, '-l', '--', "printf '────────────────────\\n❯ \\n────────────────────\\n'"]); T(['send-keys', '-t', `${S}:0.0`, 'Enter'])
+    await until(() => /^❯/m.test(screen()))
+    T(['send-keys', '-t', `${S}:0.0`, '-l', '--', startLine({ program: claude, args: [], cwd: null }, false, {})]); T(['send-keys', '-t', `${S}:0.0`, 'Enter'])
+    s.rememberProgram({ program: 'claude', args: [], cwd: null }, { started: true })
+    await until(running)
+
+    p.queue = [outsideEntry('msg_load1')]
+    await pullBoth(s)
+    assert.equal(s.deferredCount(), 1, 'loading: the notice waits')
+    fs.writeFileSync(path.join(dir, 'ready'), '')
+    await until(() => (screen().match(/^❯/gm) || []).length === 2)
+    await s.pullMessages()
+    assert.equal(s.deferredCount(), 1, 'the box was only just drawn')
+    assert.ok(!screen().includes('[MESSAGE]'), 'nothing was typed')
+    // No pull from here: the server looks again by itself, before the next heartbeat
+    await until(async () => { await new Promise((r) => setTimeout(r, 60)); return screen().includes('[MESSAGE]') })
     assert.equal(s.deferredCount(), 0)
   } finally {
     try { T(['kill-session', '-t', `=${S}`]) } catch {}

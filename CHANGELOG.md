@@ -3,6 +3,42 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.149] - 2026-12-22
+
+### Added
+- An agent on its own machine can use its tasks, reactions and devices, and can call a person. Its agent server sends these commands to the host with the agent's own token; before, they answered `404`. The host accepts them for that agent only: it cannot read another agent's board, or call or react as someone else. A picture or recording from a device is saved on the agent's machine. Projects, team cards, canvas, memory, docs and code search do not work there yet.
+- **A deleted agent can be restored for 30 days**, with its messages, its identity and its name: Settings > Deleted agents (all hosts), or `POST /api/agents/<id>/restore`. Before, a delete erased its messages and its identity at once. A restore is refused while another agent has its name or its folder. After 30 days its messages and identity are removed; its project folder and its other data stay, as before.
+- The protocol's shared tests for mail between providers run on every change.
+
+### Changed
+- A delete now stops the agent at once everywhere: its API keys end, messages signed with its key are refused, and the program of a container or remote agent stops. An agent that deletes itself can be restored by its operator.
+- The delete dialog says what really happens.
+- **An agent's own machine says whose mail it fetches.** Its console has one line with the addresses it holds a mail key for, or a warning that it has no key and fetches no mail. Before, a machine without a key said nothing and its messages waited unseen.
+- **Fix:** AI Maestro now deletes message attachments. It passes files on and must not keep them, but nothing ever deleted them. A file goes one day after its 7-day download link ends. The first run after the update also deletes the old ones; their links had already stopped working.
+- **Plugin 1.19.84:** after `amp-download` has checked a file, it tells the agent's own provider that the file arrived, so the provider (CrabMail, for example) deletes it at once.
+- **Fix:** an agent could stop getting message notices for its whole session. The agent called `amp_channel_ack` without having seen a channel event, AI Maestro took that as proof that the channel works, and skipped the terminal notice. The ack now needs the code of a real channel event, and a message that is still unread after a notice is always announced in the terminal too. Marks set by older channel servers are no longer trusted.
+- **Fix:** a message now starts an agent on its own machine when no program runs there. Such a machine fetches mail by itself (from CrabMail, for example). With only a shell running, it typed the notice into that shell and counted the agent as told, so the agent never answered. The machine now keeps the notice and reports the waiting message in its heartbeat. AI Maestro starts the program with the agent's own settings, when "wake on message" is on, and then the notice is typed. Needs the new agent server and the new AI Maestro.
+
+### Fixed
+- **Mail to an agent on a provider with a three-part name arrives** (plugin 1.19.82) — a message or reply to `name@workspace.amp.example.com` lost the workspace part and was refused as `recipient_not_found`. The whole address is now kept, and valid mail from such a provider reads as verified instead of "UNVERIFIED" or "BAD SIGNATURE".
+- Plugin 1.19.83: `amp-send --attach` asks an external provider at its `/v1` address. `aimaestro-call people`, `call wait`, `aimaestro-task project list` and `org list` report a failure when the server does not answer them, instead of an empty list.
+- **The Canvas tab of a remote agent** — it was empty, because the host read its own folder. The host now reads the pages from the agent's own machine, saves a click there and tells the agent. A machine that does not answer, or an older agent server, is said so. Page tags and "save to project" say they are not available for a remote agent.
+- Attachments work on a host that keeps AMP behind the access gate (`AIMAESTRO_ACCESS_TOKEN_AMP=require`): the gate accepts the signed link of an upload or a download, for that attachment only. The upload got `401` before. Such a host also needs `AIMAESTRO_PUBLIC_URL` when its agents reach it at another address than its own.
+- A file given in the chat to an agent on its own machine is now saved on that machine. Before, it stayed on the AI Maestro host and the agent got a path that did not exist. An agent server that is too old says so, and nothing is announced to the agent. Needs both the host and the agent image updated.
+- A message that another provider sends again under a new id, with the sender's same `idempotency_key`, is delivered once: the second request gets the first answer. The same key with a different message is refused with `409 duplicate_idempotency_key` (AMP 04 and 06).
+- **The first message to a sleeping remote agent is no longer lost.** The agent server typed the notice while Claude Code was still loading: the Enter was lost and the notice sat in the input box until a second message came. Now the notice waits until Claude Code has drawn its input box, plus 2.5 seconds (at most 2 minutes), as AI Maestro already does for agents on its own hosts, and the server looks again every 5 seconds instead of at the next heartbeat. It also works when a Claude that was quit left its old input box on the screen.
+- **Mail from another provider that arrives late is accepted.** When this computer could not be reached, the other provider keeps the message and tries again, but anything older than 5 minutes was refused for good. A message is now accepted for as long as it is valid (up to 7 days), and only once.
+- **A message that was refused or failed can be sent again.** Its id was remembered before the message was checked, so the next try was refused as a repeat.
+- **Answers to other providers follow the protocol**: `accepted` is always there, an unknown agent is `recipient_not_found`, and an old request is `timestamp_expired`.
+- **Mail from a stranger at another provider is no longer refused as a bad signature** — a provider such as crabmail.ai puts a safety wrapper around the text after the sender signed it, so the host refused valid mail it fetched there (`invalid_signature`, kept in `refused/`). The signature is now checked on the text inside the wrapper, and that text is stored. A changed text, or anything added to the wrapper, is still refused.
+- **Sending a message again no longer delivers it twice.** A sender that got no answer can send the same request with the same `idempotency_key`: it gets the first answer, for 7 days, also after a restart.
+- **Clear answers when a message cannot be sent**, with the names the protocol uses: `recipient_not_found`, `signature_invalid`, `request_too_large`, `duplicate_idempotency_key`. A body that is not JSON gets 400, and the API key of a deleted agent gets 401; both were a server error.
+- **A full mailbox answers "try again later".** When an agent's queue is full, the sender gets `503 recipient_queue_full` and a time to try again, so another provider or another of your machines keeps the message and sends it later.
+
+### Security
+- **Mail fetched from a provider is trusted only from the agent's own workspace there.** Before, a stranger whose workspace at a provider had the same name as yours was marked as verified, and a real colleague there was marked as external. Plugin 1.19.81.
+- **A stranger with the same workspace name is no longer trusted.** Mail from another provider was marked as coming from your own workspace when the sender had chosen the same workspace name there. It is now marked as external, as the protocol says.
+
 ## [0.107.148] - 2026-12-22
 
 ### Fixed

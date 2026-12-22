@@ -144,6 +144,7 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
       if (data.files) {
         setFiles(data.files)
       } else if (data.error) {
+        setFiles([])
         setError(data.message || getT()('Failed to load canvas files'))
       }
     } catch (err) {
@@ -500,6 +501,9 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
               <span>{t('Loading canvas files...')}</span>
             </div>
           </div>
+        ) : files.length === 0 && !onlyFile && error ? (
+          /* The list was not read: the error above says why, and nothing claims the canvas is empty */
+          <div className="flex-1" />
         ) : files.length === 0 && !onlyFile ? (
           /* Empty state */
           <div className="flex-1 flex items-center justify-center">

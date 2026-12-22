@@ -16,12 +16,15 @@ import { type ServiceResult, invalidRequest, notFound, missingField, alreadyExis
 import type { Agent } from '@/types/agent'
 import { computeSessionName } from '@/types/agent'
 import { getRuntime } from '@/lib/agent-runtime'
-import { withPaneLock, chatPreflight, BARE_SHELL_MESSAGE } from '@/lib/chat-verify.mjs'
+import { withPaneLock, chatPreflight } from '@/lib/chat-verify.mjs'
 import { isPaneAtBareShell } from '@/lib/pane-occupant'
 import { paneSafeLine } from '@/lib/pane-text.mjs'
 import { isA2uiFile } from '@/lib/a2ui-canvas'
 import { EDIT_REQUEST } from '@/lib/canvas-page'
 import { readPageTags, writePageTags, validateTags } from '@/lib/canvas-tags'
+import { isRemoteAgent, onRemoteCanvas, remoteCanvasFiles, remoteCanvasRecords } from '@/lib/remote-agent-canvas'
+import { sendRemoteChat } from '@/lib/remote-agent-chat'
+import { BARE_SHELL_MESSAGE, PERMISSION_PENDING_MESSAGE, QUESTION_PENDING_MESSAGE } from '@/lib/chat-verify.mjs'
 
 /** HTML pages, and A2UI pages (F114) */
 const isCanvasPage = (name: string) => /\.html?$/i.test(name) || isA2uiFile(name)
@@ -100,8 +103,8 @@ function scanHtmlFiles(dir: string, baseDir: string): CanvasFile[] {
   return files
 }
 
-/** A page path inside the agent's canvas dir, or the error to return. */
-function resolveCanvasPage(agentId: string, filePath: string): { path: string } | ServiceResult<never> {
+/** The path rules every canvas page address passes, for a page on this host or on the agent's machine */
+function badPagePath(filePath: string): ServiceResult<never> | null {
   // Path traversal protection
   if (typeof filePath !== 'string' || !filePath || filePath.includes('..') || path.isAbsolute(filePath)) {
     return invalidRequest('Invalid file path')
@@ -110,6 +113,13 @@ function resolveCanvasPage(agentId: string, filePath: string): { path: string } 
   if (!isCanvasPage(filePath)) {
     return invalidRequest('Only .html, .htm, .a2ui.json and .a2ui.jsonl files are supported')
   }
+  return null
+}
+
+/** A page path inside the agent's canvas dir, or the error to return. */
+function resolveCanvasPage(agentId: string, filePath: string): { path: string } | ServiceResult<never> {
+  const bad = badPagePath(filePath)
+  if (bad) return bad
 
   const canvasDir = getCanvasDir(agentId)
   const resolvedPath = path.resolve(canvasDir, filePath)
@@ -130,16 +140,23 @@ function resolveCanvasPage(agentId: string, filePath: string): { path: string } 
 /**
  * List HTML files in an agent's canvas directory.
  */
-export function listCanvasFiles(
+export async function listCanvasFiles(
   agentIdOrName: string
-): ServiceResult<{ files: CanvasFile[] }> {
+): Promise<ServiceResult<{ files: CanvasFile[] }>> {
   const agent = resolveAgent(agentIdOrName)
   if (!agent) {
     return notFound('Agent', agentIdOrName)
   }
 
-  const canvasDir = getCanvasDir(agent.id)
-  const files = scanHtmlFiles(canvasDir, canvasDir)
+  let files: CanvasFile[]
+  if (isRemoteAgent(agent)) {
+    const listed = await onRemoteCanvas(agent, c => c.canvasList())
+    if ('status' in listed) return listed
+    files = remoteCanvasFiles(listed.value)
+  } else {
+    const canvasDir = getCanvasDir(agent.id)
+    files = scanHtmlFiles(canvasDir, canvasDir)
+  }
 
   // Sort by modifiedAt descending (newest first)
   files.sort((a, b) => new Date(b.modifiedAt).getTime() - new Date(a.modifiedAt).getTime())
@@ -150,27 +167,36 @@ export function listCanvasFiles(
 /**
  * Get a canvas file's raw HTML content.
  */
-export function getCanvasFile(
+export async function getCanvasFile(
   agentIdOrName: string,
   filePath: string
-): ServiceResult<{ content: string; fileName: string; size: number; contentType: string }> {
+): Promise<ServiceResult<{ content: string; fileName: string; size: number; contentType: string }>> {
   const agent = resolveAgent(agentIdOrName)
   if (!agent) {
     return notFound('Agent', agentIdOrName)
   }
 
-  const resolved = resolveCanvasPage(agent.id, filePath)
-  if ('status' in resolved) return resolved
-  const resolvedPath = resolved.path
-
-  const content = fs.readFileSync(resolvedPath, 'utf-8')
-  const stat = fs.statSync(resolvedPath)
+  let content: string
+  let size: number
+  if (isRemoteAgent(agent)) {
+    const bad = badPagePath(filePath)
+    if (bad) return bad
+    const read = await onRemoteCanvas(agent, c => c.canvasFile(filePath), filePath)
+    if ('status' in read) return read
+    content = read.value
+    size = Buffer.byteLength(content)
+  } else {
+    const resolved = resolveCanvasPage(agent.id, filePath)
+    if ('status' in resolved) return resolved
+    content = fs.readFileSync(resolved.path, 'utf-8')
+    size = fs.statSync(resolved.path).size
+  }
 
   return {
     data: {
       content,
       fileName: path.basename(filePath),
-      size: stat.size,
+      size,
       contentType: isA2uiFile(filePath) ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8',
     },
     status: 200,
@@ -188,6 +214,8 @@ export function setCanvasTags(
   const agent = resolveAgent(agentIdOrName)
   if (!agent) return notFound('Agent', agentIdOrName)
   if (!input?.file) return missingField('file')
+
+  if (isRemoteAgent(agent)) return invalidRequest("Tags cannot be changed for a remote agent: its pages are on its own machine")
 
   const checked = validateTags(input.tags)
   if ('error' in checked) return invalidRequest(checked.error)
@@ -306,6 +334,19 @@ async function notifyCanvasInteraction(agent: Agent, summary: string): Promise<C
   }
 }
 
+/** The same line for a remote agent, through the chat send its machine takes. Returns why it did not go, or null. */
+async function notifyRemoteInteraction(agent: Agent, line: string): Promise<CanvasNotNotified | null> {
+  try {
+    const sent = await sendRemoteChat(agent, paneSafeLine(line))
+    if (sent.ok) return null
+    if (sent.error === BARE_SHELL_MESSAGE) return 'at_shell'
+    if (sent.error === PERMISSION_PENDING_MESSAGE || sent.error === QUESTION_PENDING_MESSAGE) return 'question_open'
+    return sent.error === 'Agent session is not online' ? 'not_running' : 'failed'
+  } catch {
+    return 'failed'
+  }
+}
+
 /**
  * Submit a canvas interaction from the UI.
  */
@@ -346,14 +387,23 @@ export async function submitInteraction(
     summary,
   }
 
+  const notificationOf = (record: string) => `[CANVAS] ${input.canvasFile}: ${summary}${input.action === EDIT_REQUEST.action ? ` (full request: ${record})` : ''}`
+
+  if (isRemoteAgent(agent)) {
+    // Saved where the program reads it, on the agent's machine, then told through the remote chat
+    const saved = await onRemoteCanvas(agent, c => c.saveCanvasInteraction(interaction))
+    if ('status' in saved) return saved
+    const reason = await notifyRemoteInteraction(agent, notificationOf(String(saved.value?.path || '')))
+    return { data: { id, summary, notified: !reason, ...(reason && { reason }) }, status: 201 }
+  }
+
   const dir = getInteractionsDir(agent.id)
   fs.mkdirSync(dir, { recursive: true })
   const fileName = `${timestamp.replace(/[:.]/g, '-')}-${id}.json`
   const record = path.join(dir, fileName)
   fs.writeFileSync(record, JSON.stringify(interaction, null, 2))
 
-  const notification = `[CANVAS] ${input.canvasFile}: ${summary}${input.action === EDIT_REQUEST.action ? ` (full request: ${record})` : ''}`
-  const reason = await notifyCanvasInteraction(agent, notification)
+  const reason = await notifyCanvasInteraction(agent, notificationOf(record))
 
   return { data: { id, summary, notified: !reason, ...(reason && { reason }) }, status: 201 }
 }
@@ -361,12 +411,18 @@ export async function submitInteraction(
 /**
  * List canvas interactions for an agent.
  */
-export function listInteractions(
+export async function listInteractions(
   agentIdOrName: string,
   limit = 50
-): ServiceResult<{ interactions: CanvasInteraction[] }> {
+): Promise<ServiceResult<{ interactions: CanvasInteraction[] }>> {
   const agent = resolveAgent(agentIdOrName)
   if (!agent) return notFound('Agent', agentIdOrName)
+
+  if (isRemoteAgent(agent)) {
+    const listed = await onRemoteCanvas(agent, c => c.canvasInteractions(limit))
+    if ('status' in listed) return listed
+    return { data: { interactions: remoteCanvasRecords(listed.value) }, status: 200 }
+  }
 
   const dir = getInteractionsDir(agent.id)
   if (!fs.existsSync(dir)) {

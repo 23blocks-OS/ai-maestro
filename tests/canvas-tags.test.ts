@@ -117,8 +117,8 @@ describe('canvas tags API', () => {
     fs.writeFileSync(path.join(canvas, 'live.a2ui.jsonl'), '{}\n')
   })
 
-  it('lists tags per page', () => {
-    const files = (listCanvasFiles('agent-1').data as { files: { path: string; tags: string[] }[] }).files
+  it('lists tags per page', async () => {
+    const files = ((await listCanvasFiles('agent-1')).data as { files: { path: string; tags: string[] }[] }).files
     const byPath = Object.fromEntries(files.map(f => [f.path, f.tags]))
     expect(byPath).toEqual({ 'reports/weekly.html': [], 'approvals.a2ui.json': ['acme'], 'live.a2ui.jsonl': [] })
   })
@@ -128,7 +128,7 @@ describe('canvas tags API', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ file: 'reports/weekly.html', tags: ['report', 'Weekly'] })
     expect(fs.readFileSync(path.join(canvas, 'reports', 'weekly.html'), 'utf8')).toContain('<meta name="aap:tags" content="report, Weekly">')
-    const files = (listCanvasFiles('agent-1').data as { files: { path: string; tags: string[] }[] }).files
+    const files = ((await listCanvasFiles('agent-1')).data as { files: { path: string; tags: string[] }[] }).files
     expect(files.find(f => f.path === 'reports/weekly.html')!.tags).toEqual(['report', 'Weekly'])
     expect(fs.readdirSync(path.join(canvas, 'reports'))).toEqual(['weekly.html']) // no temp file left
   })

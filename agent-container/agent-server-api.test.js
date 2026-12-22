@@ -1848,7 +1848,7 @@ test('/api/wake refuses env outside the list, multi-line values, too many or too
     await no({ args: ['x'.repeat(4097)] }, /at most 4096 bytes/)
     await no({ continue: 'yes' }, /continue must be true or false/)
     assert.equal(rig.runs(), 0, 'nothing started')
-    assert.deepEqual((await (await fetch(`${base}/api/status`, { headers: auth })).json()).features, ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config', 'inbox', 'upload'])
+    assert.deepEqual((await (await fetch(`${base}/api/status`, { headers: auth })).json()).features, ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config', 'inbox', 'upload', 'canvas'])
   } finally {
     await srv.close()
     try { T(['kill-session', '-t', `=${rig.S}`]) } catch {}

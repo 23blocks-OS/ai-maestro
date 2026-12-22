@@ -23,7 +23,7 @@ export async function GET(
 
     if (file) {
       // Serve raw HTML file
-      const result = getCanvasFile(agentId, file)
+      const result = await getCanvasFile(agentId, file)
       if (result.status !== 200 || !result.data || isServiceError(result.data)) {
         return toResponse(result)
       }
@@ -40,7 +40,7 @@ export async function GET(
     }
 
     // List canvas files
-    const result = listCanvasFiles(agentId)
+    const result = await listCanvasFiles(agentId)
     return result.status === 200 ? etagJsonResponse(request, result.data) : toResponse(result)
   } catch (error) {
     console.error('[Canvas API] Error:', error)

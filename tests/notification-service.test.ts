@@ -52,6 +52,9 @@ vi.mock('@/types/agent', () => ({
 const mockIdle = vi.hoisted(() => ({ hasHookReport: vi.fn(() => false) }))
 vi.mock('@/lib/session-idle', () => mockIdle)
 
+const mockInbox = vi.hoisted(() => ({ listInboxMessages: vi.fn(async (): Promise<unknown[]> => []), getMessage: vi.fn(async (): Promise<unknown> => null) }))
+vi.mock('@/lib/messageQueue', () => mockInbox)
+
 import { notifyAgent, messageRef, toSingleLine, sessionStillStarting, STARTUP_SETTLE_MS, __resetDeliveryGuard } from '@/lib/notification-service'
 
 const BASE = {
@@ -539,7 +542,35 @@ describe('our own notice left in the box by a lost Enter', () => {
     expect(mockRuntime.repeatKey).not.toHaveBeenCalled()
   })
 
-  it('with a person\'s text next to it, or another notice, nothing is touched', async () => {
+  describe('of an earlier message, which no retry carries any more', () => {
+    const older = { id: 'msg_1797890644434_ocmirfb', from: 'cto', fromAlias: 'cto', fromHost: 'acme', subject: 'One question', priority: 'normal' }
+    const olderNotice = '[#4ocmirfb] [MESSAGE] One question — from cto@acme.aimaestro.local — Read only. Answer from evidence.'
+    beforeEach(() => {
+      mockIdle.hasHookReport.mockReturnValue(true)
+      mockInbox.listInboxMessages.mockResolvedValue([older])
+      mockInbox.getMessage.mockResolvedValue({ ...older, content: { message: 'Read only.\nAnswer from evidence.' } })
+    })
+    afterEach(() => { mockInbox.listInboxMessages.mockResolvedValue([]) })
+
+    it('is submitted with an Enter alone; the new message waits its turn', async () => {
+      paneHolding(olderNotice)
+      mockRuntime.capturePane.mockImplementation(async () =>
+        mockRuntime.sendKeys.mock.calls.length ? `❯ ${olderNotice}\n${box('')}` : box(olderNotice))
+      expect(await notifyAgent(BASE)).toMatchObject({ notified: false, held: true })
+      expect(mockRuntime.sendKeys.mock.calls.map((c) => c[1])).toEqual(['Enter'])
+    })
+
+    it('is left alone when a person typed next to it or changed it', async () => {
+      for (const text of [`${olderNotice} no, wait`, olderNotice.replace('cto@acme', 'ceo@acme')]) {
+        paneHolding(text)
+        expect(await notifyAgent(BASE)).toMatchObject({ notified: false, held: true })
+      }
+      expect(mockRuntime.sendKeys).not.toHaveBeenCalled()
+      expect(mockRuntime.repeatKey).not.toHaveBeenCalled()
+    })
+  })
+
+  it('with a person\'s text next to it, or an unknown notice, nothing is touched', async () => {
     for (const text of [`${notice} wait`, `do not ${notice}`, notice.replace('deploy failed', 'other')]) {
       __resetDeliveryGuard()
       paneHolding(text)

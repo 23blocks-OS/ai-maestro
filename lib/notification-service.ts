@@ -11,6 +11,7 @@ import { getAgent, getAgentByName } from '@/lib/agent-registry'
 import { computeSessionName } from '@/types/agent'
 import { getSelfHostId, isSelf } from '@/lib/hosts-config-server.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
+import { getMessage, listInboxMessages } from '@/lib/messageQueue'
 import { hasHookReport } from '@/lib/session-idle'
 import { paneHoldsProgram } from '@/lib/pane-occupant'
 import { senderLabel } from '@/lib/sender-label'
@@ -280,7 +281,7 @@ export {
  * running in the pane, so it works for Claude Code, Codex, Gemini CLI, Aider,
  * or a bare shell alike.
  */
-function sendTmuxNotification(sessionName: string, message: string, needle: string, program?: string): Promise<PaneDeliveryResult | { held: string } | { starting: true }> {
+function sendTmuxNotification(agentId: string, sessionName: string, message: string, needle: string, program?: string): Promise<PaneDeliveryResult | { held: string } | { starting: true }> {
   return withPaneLock(sessionName, async () => {
     if (await sessionStillStarting(sessionName, program)) return { starting: true }
     const held = await typingHoldFor(`${sessionName}:0.0`, program)
@@ -289,9 +290,38 @@ function sendTmuxNotification(sessionName: string, message: string, needle: stri
       // it, or it holds every later message too.
       const pane = await getRuntime().capturePane(`${sessionName}:0.0`, 60).catch(() => '')
       if (boxHoldsOnly(pane, message)) return sendTmuxNotificationNow(sessionName, message, needle, pane)
+      // The notice of an earlier message, which no retry carries any more (after a restart, or it gave up): submit
+      // that one now. This message stays held and goes out on a later try.
+      const older = await olderNoticeIn(pane, agentId).catch(() => null)
+      if (older) await sendTmuxNotificationNow(sessionName, older.notice, older.ref, pane)
     }
     return held ? { held } : sendTmuxNotificationNow(sessionName, message, needle)
   })
+}
+
+/**
+ * The notice of another inbox message, when the input box holds exactly that. It is built again from the saved
+ * message and compared whole, so one character typed by a person makes the answer null.
+ */
+async function olderNoticeIn(pane: string, agentId: string): Promise<{ notice: string; ref: string } | null> {
+  const typed = splitPaneAtInput(pane).input.replace(/\s+/g, '')
+  const ref = typed.match(/\[#[a-zA-Z0-9]{1,8}\]/)?.[0]
+  if (!ref) return null
+  const m = (await listInboxMessages(agentId)).find((x) => `[#${messageRef(x.id)}]` === ref)
+  if (!m) return null
+  // The saved message keeps only `name` and the first part of the host; the notice shows the whole address
+  const address = typed.match(/—from([A-Za-z0-9._-]+@[A-Za-z0-9._:-]+)/)?.[1]
+  const notice = formatNotification({
+    agentName: '',
+    fromName: m.fromAlias || m.from,
+    fromHost: m.fromHost,
+    fromAddress: address?.startsWith(`${m.from}@${m.fromHost}`) ? address : undefined,
+    subject: m.subject,
+    messageId: m.id,
+    priority: m.priority,
+    body: (await getMessage(agentId, m.id, 'inbox'))?.content?.message?.toString().slice(0, 2000),
+  })
+  return boxHoldsOnly(pane, notice) ? { notice, ref } : null
 }
 
 async function sendTmuxNotificationNow(
@@ -487,7 +517,7 @@ export async function notifyAgent(options: NotificationOptions): Promise<Notific
     // Format, send, and confirm the notification actually landed in the pane.
     const notification = formatNotification(options)
     const ref = `[#${messageRef(options.messageId)}]`
-    const result = await sendTmuxNotification(sessionName, notification, ref, agent.program)
+    const result = await sendTmuxNotification(agent.id, sessionName, notification, ref, agent.program)
 
     if ('starting' in result) {
       // Nothing was typed, so the retry is not a duplicate

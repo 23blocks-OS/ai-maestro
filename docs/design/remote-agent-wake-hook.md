@@ -203,6 +203,7 @@ No new UI.
 | Over the platform limit (429) | Waits and retries. |
 | 202, but the VM never comes back | No heartbeat, so the agent is still not live. The next message after the cooldown calls again; `handOverDue` stops the same message after `MAX_HANDOFFS`. |
 | Agent is live but its program is hibernated in AI Maestro (`cloud.status: 'stopped'`, fresh heartbeat) | No hook call: the heartbeat is fresh, so AI Maestro wakes it with its own `wakeAgent` through the agent server (F073). |
+| The machine fetched mail itself (from an outside provider, or before its program started) and no program runs | The agent server keeps the notice and reports the message ids in its heartbeat (`report.waiting`); AI Maestro wakes the program (`wakeForFetchedMail`), at most `MAX_HANDOFFS` times per message. Not while a person is at that terminal, nor for a program a person quit. |
 | Right after AI Maestro hibernates a remote program | Hibernate clears the heartbeat, so a message within one heartbeat calls the hook (the platform answers "already up") and starts the cooldown. The program starts at the next hand-off (the poll, up to 15 minutes later), when the fresh heartbeat with status `stopped` sends it to `wakeAgent`. |
 | Server restarts | The poll waits one heartbeat window (120 s) after a start before it calls, because heartbeats are not known yet; the message path still calls. |
 | Server restarts between queue and call | The call is lost. `recordWake` is persisted (`~/.aimaestro/wake-state.json`), the cooldown and retries are not. The message stays queued. |

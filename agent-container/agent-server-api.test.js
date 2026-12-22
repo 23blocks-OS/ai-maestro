@@ -587,6 +587,41 @@ test('host mail whose id an outside provider stored first: the outside file move
   } finally { await closeAll(p) }
 })
 
+test('mail that arrives while no program runs waits, is reported to the host, and is typed once a program runs', { skip: !hasTmux && 'tmux not installed' }, async () => {
+  const p = await startOutside()
+  const S = SESSION + '-noprog'
+  const screen = () => T(['capture-pane', '-p', '-J', '-S', '-200', '-t', `${S}:0.0`]).toString()
+  const until = async (ok) => { for (let i = 0; i < 100 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(await ok()) }
+  try {
+    const { s, dir, file } = await outsideAgent(`${p.url}/v1`, { sessionName: S, hostToken: 'host-tok' })
+    assert.deepEqual(await s.waitingForProgram(), [])
+    p.queue = [outsideEntry('msg_wait1')]
+    await pullBoth(s)
+    assert.ok(fs.existsSync(file('msg_wait1')))
+    assert.deepEqual(await s.waitingForProgram(), ['msg_wait1'], 'no session at all: hibernated')
+
+    T(['new-session', '-d', '-s', S, '-x', '200', '-y', '30', 'sh'])
+    await until(async () => (await s.waitingForProgram()).length === 1)
+    await pullBoth(s)
+    assert.deepEqual(await s.waitingForProgram(), ['msg_wait1'], 'a bare shell: still waits')
+    assert.ok(!screen().includes('[MESSAGE]'), 'nothing is typed into the shell')
+    s.rememberProgram({ program: 'claude', args: [], cwd: null }, { started: true })
+    assert.deepEqual(await s.waitingForProgram(), [], 'a program is saved: this server starts it itself')
+    s.rememberProgram(null)
+
+    const claude = path.join(dir, 'claude')
+    fs.writeFileSync(claude, `#!${process.execPath}\nprocess.stdin.resume(); setInterval(() => {}, 1000)\n`, { mode: 0o755 })
+    T(['send-keys', '-t', `${S}:0.0`, '-l', '--', claude]); T(['send-keys', '-t', `${S}:0.0`, 'Enter'])
+    await until(async () => (await s.waitingForProgram()).length === 0)
+    await pullBoth(s)
+    await until(() => screen().includes('[MESSAGE]'))
+    assert.equal(s.deferredCount(), 0)
+  } finally {
+    try { T(['kill-session', '-t', `=${S}`]) } catch {}
+    await closeAll(p)
+  }
+})
+
 test('outside: junk ids in front of a real message are acknowledged; the real one is delivered', async () => {
   const p = await startOutside()
   try {
@@ -854,7 +889,7 @@ test('the heartbeat of a remote agent carries the report, the one of a Docker ag
     req.on('data', (c) => { body += c })
     req.on('end', () => { bodies.push(JSON.parse(body)); res.end('{}') })
   })
-  const stub = { pullMessages: async () => ({ written: 0 }), statusReport: async () => ({ state: 'idle', idleMs: 5 }) }
+  const stub = { pullMessages: async () => ({ written: 0 }), statusReport: async () => ({ state: 'idle', idleMs: 5 }), waitingForProgram: async () => ['msg_1'] }
   try {
     for (const token of ['host-tok', '']) {
       clearInterval(startHeartbeat(configFromEnv({ AGENT_ID: 'rita', AIMAESTRO_HOST_URL: host.url, AIMAESTRO_HOST_TOKEN: token }), stub))
@@ -864,7 +899,7 @@ test('the heartbeat of a remote agent carries the report, the one of a Docker ag
     host.server.removeAllListeners('request')
     host.server.on('request', orig)
   }
-  assert.deepEqual(bodies, [{ status: 'active', report: { state: 'idle', idleMs: 5 } }, { status: 'active' }])
+  assert.deepEqual(bodies, [{ status: 'active', report: { state: 'idle', idleMs: 5, waiting: ['msg_1'] } }, { status: 'active' }])
 })
 
 test('a heartbeat the host did not take is sent again in seconds, not at the next interval (B060)', async () => {

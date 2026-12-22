@@ -166,6 +166,29 @@ export function maybeWakeRemote(
   }
 }
 
+/**
+ * A remote agent's machine is up and says that mail it fetched waits because no program runs (its heartbeat's
+ * `report.waiting`). Mail from an outside provider never passes this host's queue, so nothing else would start the
+ * program. Same switch, cooldown and per-message limit as above, counted apart from a hand-off to the platform for
+ * the same message: that one started the machine. The platform's hook is not needed.
+ */
+export function wakeForFetchedMail(agent: Agent, waiting: unknown, deps: WakeDeps = {}): string {
+  const ids = Array.isArray(waiting) ? waiting.filter((id): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)).slice(0, 10) : []
+  if (!ids.length) return 'skipped: nothing waits'
+  if (!isRemoteAgent(agent) || !isLocalAgent(agent) || agent.deletedAt) return 'skipped: not a remote agent of this host'
+  if (!agent.preferences?.wakeOnMessage) return 'skipped: no wakeOnMessage'
+  const due = ids.map(id => `fetched-${id}`).filter(k => handOverDue(agent.id, k))
+  if (!due.length) return 'skipped: already handed over'
+  const s = st(), now = Date.now()
+  if (s.inFlight.has(agent.id) || now - (s.acceptedAt.get(agent.id) ?? -Infinity) < AGENT_COOLDOWN_MS) return 'skipped: cooldown'
+  for (const k of due) recordWake(agent.id, k, now)
+  s.inFlight.add(agent.id)
+  log('info', `${label(agent)}: ${due.length} fetched message(s) wait with no program running: waking it`)
+  wakeThroughAgentServer(agent, deps)
+    .catch(err => log('error', `${label(agent)}: ${redactSecrets((err as Error)?.message)}`)).finally(() => s.inFlight.delete(agent.id))
+  return 'wakeAgent'
+}
+
 async function wakeThroughAgentServer(agent: Agent, deps: WakeDeps) {
   const wake = deps.wakeAgent ?? (await import('@/services/agents-core-service')).wakeAgent
   const r = await wake(agent.id, { startProgram: true })

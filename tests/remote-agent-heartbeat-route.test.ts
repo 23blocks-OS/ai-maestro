@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { PassThrough } from 'stream'
 
 const ID = '0f8e2c1a-1111-4222-8333-944455556666'
-const { agents } = vi.hoisted(() => ({ agents: {} as Record<string, any> }))
+const { agents, wakeForFetchedMail } = vi.hoisted(() => ({ agents: {} as Record<string, any>, wakeForFetchedMail: vi.fn() }))
 
 vi.mock('@/lib/agent-registry', async (orig) => ({
   ...(await orig() as object),
@@ -15,6 +15,7 @@ vi.mock('@/lib/agent-registry', async (orig) => ({
   getAgentByName: () => null,
   loadAgents: () => Object.values(agents),
 }))
+vi.mock('@/lib/remote-wake-hook', async (orig) => ({ ...(await orig() as object), wakeForFetchedMail }))
 vi.mock('@/lib/agent-token.mjs', () => ({ readAgentToken: () => '' }))
 vi.mock('@/lib/secret-vault.mjs', async (orig) => ({
   ...(await orig() as object),
@@ -253,6 +254,14 @@ describe('the report of a remote agent\'s machine', () => {
     expect(remoteStates.size).toBe(0)
     await machine('idle', 1e15)
     expect(remoteStateOf(ID)?.idleSince).toBe(iso(-30 * 24 * 60 * MIN))
+  })
+
+  it('names the mail that waits for a program, only with the right token', async () => {
+    wakeForFetchedMail.mockClear()
+    await beat({ report: { state: 'signed_out', waiting: ['msg_1'] } }, 'nope')
+    expect(wakeForFetchedMail).not.toHaveBeenCalled()
+    await beat({ report: { state: 'signed_out', waiting: ['msg_1'] } })
+    expect(wakeForFetchedMail).toHaveBeenCalledWith(agents[ID], ['msg_1'])
   })
 
   it('of an older image, which sends none, adds nothing', async () => {

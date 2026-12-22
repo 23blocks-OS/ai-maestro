@@ -41,6 +41,7 @@ import { isSessionIdle } from '@/lib/session-idle'
 import { enqueueWake, hasStartingWakes } from '@/lib/wake-queue'
 import { computeSessionName } from '@/types/agent'
 import { holdWake } from '@/lib/agent-holds'
+import { getWakeRecord } from '@/lib/wake-state'
 
 export type WakeStatus = 'confirmed' | 'sent' | 'deferred' | 'unavailable' | 'failed'
 
@@ -59,6 +60,8 @@ export interface WakeContext {
   messageId: string
   priority?: string
   messageType?: string
+  /** One of these messages was handed over before and is still unread */
+  repeat?: boolean
   /** The meeting's own join and leave notices (F116): never held */
   meetingNotice?: boolean
 }
@@ -128,16 +131,20 @@ export const streamAdapter: WakeAdapter = {
  * did not register the server as a channel (no --channels, plugin off the
  * Anthropic allowlist, or channelsEnabled unset for the org). So a push is
  * only `sent`; `confirmed` requires the session to have called the server's
- * amp_channel_ack tool at least once. That failure is static per session, so
- * one ack covers its lifetime.
+ * amp_channel_ack tool with the code of an event it saw. That failure is static
+ * per session, so one ack covers its lifetime. Still, a message that was handed
+ * over before and is unread was not taken: then the pane gets it too.
  */
 export const channelAdapter: WakeAdapter = {
   name: 'channel',
-  proof: 'amp_channel_ack called by the session at least once',
+  proof: 'amp_channel_ack called by the session with the code of a channel event',
   async deliver(ctx) {
     const pushed = await pushToChannel(ctx.agentId, ctx.injectText)
     if (!pushed) {
       return { adapter: 'channel', status: 'unavailable', detail: 'no channel registered' }
+    }
+    if (ctx.repeat || getWakeRecord(ctx.agentId, ctx.messageId)) {
+      return { adapter: 'channel', status: 'sent', detail: 'handed over before and still unread, keeping fallback' }
     }
     return isChannelVerified(ctx.agentId)
       ? { adapter: 'channel', status: 'confirmed' }

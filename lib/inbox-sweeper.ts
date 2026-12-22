@@ -38,7 +38,7 @@ import { runWakeChain, describeWakeResult, type WakeContext, type WakeResult } f
 import { enqueueWake, wakesHeldSince } from '@/lib/wake-queue'
 import { messageRef } from '@/lib/notification-service'
 import { senderLabel } from '@/lib/sender-label'
-import { recordWake, baselineMessage, takeFirstRun, handOverDue, MAX_HANDOFFS } from '@/lib/wake-state'
+import { recordWake, getWakeRecord, baselineMessage, takeFirstRun, handOverDue, MAX_HANDOFFS } from '@/lib/wake-state'
 import { computeSessionName } from '@/types/agent'
 
 export type SweepMode = 'off' | 'shadow' | 'on'
@@ -190,6 +190,7 @@ export async function handOver(
     messageId: lead.id,
     priority: lead.priority,
     messageType: lead.type,
+    repeat: sorted.some(m => !!getWakeRecord(cand.agentId, m.id)),
   }
 
   let wake: WakeResult

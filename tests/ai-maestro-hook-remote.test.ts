@@ -33,8 +33,11 @@ it('sends hookStatus in the heartbeat, and no other request', async () => {
     })
     await run({ hook_event_name: 'UserPromptSubmit', prompt: 'hi' })
     await run({ hook_event_name: 'Stop' })
+    await run({ hook_event_name: 'UserPromptSubmit', prompt: 'again' })
+    await run({ hook_event_name: 'StopFailure', error: 'model_not_found' })
     expect(new Set(seen.map(r => `${r.url} ${r.auth}`))).toEqual(new Set(['/api/agents/agent-1/heartbeat Bearer host-token']))
-    expect(seen.map(r => r.body.hookStatus)).toEqual(['active', 'idle'])
+    expect(seen.map(r => r.body.hookStatus)).toEqual(['active', 'idle', 'active', 'idle'])
+    expect(seen.map(r => r.body.stopFailure)).toEqual([undefined, undefined, undefined, 'model_not_found'])
   } finally {
     server.close()
     fs.rmSync(home, { recursive: true, force: true })

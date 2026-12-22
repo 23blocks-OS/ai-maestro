@@ -933,7 +933,9 @@ export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<R
     if (!sessionName || agent.deletedAt) continue
     const blocked = startupBlockedReason(sessionName)
       || (agent.crashFailedAt ? `stopped after repeated crashes (last ${agent.crashFailedAt}); start it again once fixed` : undefined)
-      || turnFailureReason(newestHookRecord(sessionToWorkingDir.get(sessionName) || '', agentDirs, stateFiles)?.stopFailure)
+      || turnFailureReason(isRemoteAgent(agent)
+        ? liveRuntime(agent, { heartbeatTs: agentActivity.get(agent.id) }) && hookStatusMap.get(sessionName)?.stopFailure
+        : newestHookRecord(sessionToWorkingDir.get(sessionName) || '', agentDirs, stateFiles)?.stopFailure)
     if (!blocked) continue
     activity[sessionName] = {
       lastActivity: activity[sessionName]?.lastActivity || new Date().toISOString(),
@@ -1020,7 +1022,8 @@ export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<R
 export const HOOK_STATUS_MAP_MAX = 1000
 export function pruneHookStatusMap(now: number = Date.now()): void {
   hookStatusMap.forEach((v, k) => {
-    if (now - v.at > WAITING_STATE_TTL_MS) hookStatusMap.delete(k)
+    // A failed turn stays the last word however old: nothing else says that agent does not answer
+    if (now - v.at > WAITING_STATE_TTL_MS && !v.stopFailure) hookStatusMap.delete(k)
   })
   if (hookStatusMap.size > HOOK_STATUS_MAP_MAX) {
     const oldestFirst = Array.from(hookStatusMap.entries()).sort((a, b) => a[1].at - b[1].at)
@@ -1060,7 +1063,8 @@ export function broadcastActivityUpdate(
   notificationType?: string,
   agentId?: string,
   hookState?: any,
-  background?: number
+  background?: number,
+  stopFailure?: string
 ): ServiceResult<{ success: boolean }> {
   if (!sessionName && !agentId) {
     return missingField('sessionName')
@@ -1083,6 +1087,7 @@ export function broadcastActivityUpdate(
         status: reported,
         notificationType,
         ...(background && { background }),
+        ...(stopFailure && { stopFailure }),
         at: Date.now(),
       })
       pruneHookStatusMap()
@@ -1202,7 +1207,7 @@ export async function isAgentBearer(agentId: string, bearer: string): Promise<bo
 }
 
 /** What the hook of a remote agent says in its heartbeat. Its agent server's own heartbeat, every minute, has none of it. */
-export interface RemoteReport { hookStatus?: unknown; notificationType?: unknown; background?: unknown; report?: unknown }
+export interface RemoteReport { hookStatus?: unknown; notificationType?: unknown; background?: unknown; stopFailure?: unknown; report?: unknown }
 const HOOK_STATUSES = new Set(['active', 'idle', 'waiting_for_input', 'permission_request', 'started', 'ended'])
 
 const REMOTE_STATUS: Partial<Record<RemoteState['state'], SessionActivityStatus>> = { working: 'active', waiting: 'waiting', idle: 'idle' }
@@ -1253,7 +1258,8 @@ function recordRemoteHeartbeat(
     const type = typeof report?.notificationType === 'string' ? report.notificationType.slice(0, 64) : undefined
     const background = typeof report?.background === 'number' && report.background > 0 ? report.background : undefined
     takeHookWord(agent.id, hookStatus, type)
-    return broadcastActivityUpdate(name, hookStatus, hookStatus, type, agent.id, undefined, background)
+    return broadcastActivityUpdate(name, hookStatus, hookStatus, type, agent.id, undefined, background,
+      typeof report?.stopFailure === 'string' ? report.stopFailure.slice(0, 64) : undefined)
   }
   takeMachineReport(agent.id, name, report?.report)
   void broadcastComputedStatus(name, 'idle', undefined, undefined, agent.id)

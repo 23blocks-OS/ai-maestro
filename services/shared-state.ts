@@ -53,6 +53,8 @@ export interface HookStatusState {
   notificationType?: string
   /** 'active' only because background work runs; the turn is over (B056) */
   background?: number
+  /** Why the last turn of a remote agent failed; an agent on this host has it in its state file */
+  stopFailure?: string
   at: number
 }
 

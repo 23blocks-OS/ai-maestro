@@ -99,7 +99,7 @@ describe('the status of a remote agent', () => {
     heartbeat(ID, 'active', undefined, undefined, `Bearer ${token}`, report)
   const status = async () => (await getActivity({ localOnly: true }))[agents[ID].name]?.status
 
-  beforeEach(() => hookStatus.clear())
+  beforeEach(() => { hookStatus.clear(); remoteStates.clear() })
 
   it('is what its hook says', async () => {
     await beat({ hookStatus: 'active' })
@@ -107,6 +107,21 @@ describe('the status of a remote agent', () => {
     await beat({ hookStatus: 'permission_request' })
     expect(await status()).toBe('waiting')
     await beat({ hookStatus: 'idle' })
+    expect(await status()).toBe('idle')
+  })
+
+  it('is Needs you with the reason after a turn only a person can fix, until a new turn starts', async () => {
+    const entry = async () => (await getActivity({ localOnly: true }))[agents[ID].name]
+    await beat({ hookStatus: 'idle', stopFailure: 'model_not_found' })
+    expect(await entry()).toMatchObject({ status: 'waiting', blocked: expect.stringContaining('not answering') })
+    await beat({ report: { state: 'idle', idleMs: 0 } }) // its machine's minute report does not hide it
+    expect(await entry()).toMatchObject({ status: 'waiting', blocked: expect.stringContaining('not answering') })
+    agentActivity.set(ID, Date.now() - 3600_000) // its machine is gone: offline, not Needs you
+    expect((await entry())?.blocked).toBeUndefined()
+    await beat({ hookStatus: 'active' })
+    expect(await entry()).toMatchObject({ status: 'active' })
+    expect((await entry())?.blocked).toBeUndefined()
+    await beat({ hookStatus: 'idle', stopFailure: 'rate_limit' }) // passes on its own
     expect(await status()).toBe('idle')
   })
 

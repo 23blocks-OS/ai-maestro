@@ -60,7 +60,7 @@ import { acceptOnce } from '@/lib/amp-replay'
 import { sendOnce } from '@/lib/amp-idempotency'
 import { verifyProviderRequest, senderBelongsToProvider, publicHexFromPem } from '@/lib/amp-federation-auth'
 import type { FetchProviderDocument } from '@/lib/amp-federation-auth'
-import { buildVerification, checkSignature, tenantOf, sameTenantAddress } from '@/lib/amp-trust'
+import { buildVerification, checkSignature, signedPayload, tenantOf, sameTenantAddress } from '@/lib/amp-trust'
 import { pinSender, senderKey, type PullRegistration } from '@/lib/amp-sender-key'
 import type { SignatureCheck, VerificationRecord } from '@/lib/amp-trust'
 import { canonicalStringify } from '@/lib/amp-canonical-json'
@@ -3079,7 +3079,7 @@ export async function intakePulledMessage(
   const refuse = (reason: string, message: string, status = 403, fingerprint?: string): PulledIntakeResult => ({ outcome: 'refused', reason, message, status, ...(fingerprint ? { fingerprint } : {}) })
   const m = entry as { envelope?: AMPEnvelope; payload?: AMPPayload; security?: unknown; local?: { security?: unknown } } | null
   const envelope = m && typeof m === 'object' ? m.envelope : undefined
-  const payload = m && typeof m === 'object' ? m.payload : undefined
+  let payload = m && typeof m === 'object' ? m.payload : undefined
   // 1. Shape
   if (!envelope || typeof envelope !== 'object' || !payload || typeof payload !== 'object') return refuse('invalid_request', 'envelope and payload are required', 400)
   if (!isSafeMessageId(envelope.id)) return refuse('invalid_field', 'envelope.id must be msg_<timestamp>_<letters and digits> (AMP 04)', 400)
@@ -3118,10 +3118,11 @@ export async function intakePulledMessage(
       if (known.status === 'conflict') {
         return refuse('key_conflict', `Sender ${envelope.from} public key changed from its known fingerprint`, 409, key.fingerprint)
       }
-      const check = checkSignature(fields, envelope.signature, key.publicHex)
-      if (check !== 'verified') return refuse('invalid_signature', 'Message signature failed verification', 403, key.fingerprint)
+      const signed = signedPayload(fields, envelope.signature, key.publicHex)
+      if (!signed) return refuse('invalid_signature', 'Message signature failed verification', 403, key.fingerprint)
+      payload = signed // stored as signed (AMP 07): the provider's wrapper comes off, ours goes on when it is shown
       checkedHex = key.publicHex
-      verification = buildVerification({ check, sameTenant, method: 'pull', fields, publicHex: key.publicHex })
+      verification = buildVerification({ check: 'verified', sameTenant, method: 'pull', fields: { ...fields, payload }, publicHex: key.publicHex })
       recordKnownKey(envelope.from, key.fingerprint, new Date().toISOString())
       if (key.status === 'resolved') await pinSender(opts.ampDir, envelope.from, key.publicHex)
     }

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { Folder, FolderOpen, Home, ChevronRight, Monitor, FileText, Code2, GitBranch, ArrowUp, Loader2, FolderPlus, Copy, Check, AlertTriangle, CornerDownLeft } from 'lucide-react'
 import { getT, rich, useT } from '@/lib/i18n'
 import { serverText } from '@/lib/server-text'
+import { copyText } from '@/lib/copy-text'
 
 interface DirectoryEntry {
   name: string
@@ -150,7 +151,7 @@ export default function DirectoryPicker({ value, onChange, hostId }: DirectoryPi
 
   const copyWindowsPath = useCallback(() => {
     if (!windowsPath) return
-    navigator.clipboard?.writeText(windowsPath).then(() => {
+    copyText(windowsPath).then(() => {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     }).catch(() => {})

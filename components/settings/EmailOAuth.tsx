@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { useT, type T } from '@/lib/i18n'
 import { call, errorText, jsonInit, card, btnPlain, btnPrimary, input, ErrorBanner } from './EmailSection'
+import { copyText } from '@/lib/copy-text'
 
 export type Provider = 'google' | 'microsoft'
 
@@ -246,7 +247,7 @@ export default function OAuthView({ provider, microsoftShared, redirect, needsOr
           <p className="text-3xl font-mono tracking-widest text-white select-all" aria-label={t('Code to type')}>{flow.userCode}</p>
           <div className="flex flex-wrap items-center gap-3">
             {link(flow.verificationUri ?? 'https://microsoft.com/devicelogin', t('Open the Microsoft sign-in page'))}
-            <button type="button" onClick={() => navigator.clipboard?.writeText(flow.userCode ?? '')} className={btnPlain}>{t('Copy the code')}</button>
+            <button type="button" onClick={() => copyText(flow.userCode ?? '').catch(() => {})} className={btnPlain}>{t('Copy the code')}</button>
           </div>
           <p role="status" className="text-sm text-gray-400">{t('Waiting for you to sign in and allow access…')}</p>
           <button type="button" onClick={() => { setFlow(null); start('code') }} className="text-sm text-blue-400 hover:text-blue-300 underline">

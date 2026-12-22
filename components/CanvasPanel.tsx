@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import { getT, msg, useT } from '@/lib/i18n'
+import { copyText } from '@/lib/copy-text'
 
 // A2UI pages (F114): the renderer loads only when one is opened
 const A2uiCanvasView = dynamic(() => import('./canvas/A2uiCanvasView'), { ssr: false })
@@ -295,11 +296,11 @@ export default function CanvasPanel({ agentId, hostUrl, hostId, isActive = false
   const copyLink = async (file: CanvasFile) => {
     const link = window.location.origin + canvasLink(agentId, hostId, file.path)
     try {
-      await navigator.clipboard.writeText(link)
+      await copyText(link)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      window.prompt(t('Copy this link'), link) // no clipboard on a plain http address
+      window.prompt(t('Copy this link'), link) // the browser refused to copy
     }
   }
 

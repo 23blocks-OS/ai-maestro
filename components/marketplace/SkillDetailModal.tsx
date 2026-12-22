@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import type { MarketplaceSkill } from '@/types/marketplace'
 import { useT, rich } from '@/lib/i18n'
+import { copyText } from '@/lib/copy-text'
 
 interface SkillDetailModalProps {
   skill: MarketplaceSkill | null
@@ -77,7 +78,7 @@ export default function SkillDetailModal({
   const handleCopyId = async () => {
     if (!skill) return
     try {
-      await navigator.clipboard.writeText(skill.id)
+      await copyText(skill.id)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch (err) {

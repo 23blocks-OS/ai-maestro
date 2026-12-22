@@ -5,6 +5,7 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { Hammer, Loader2, Check, X, Copy, GitBranch, ChevronDown, ChevronUp } from 'lucide-react'
 import type { PluginBuildConfig, PluginBuildResult } from '@/types/plugin-builder'
 import { useT } from '@/lib/i18n'
+import { copyText } from '@/lib/copy-text'
 
 interface BuildActionProps {
   config: PluginBuildConfig
@@ -154,11 +155,11 @@ export default function BuildAction({ config, disabled, disabledReason }: BuildA
 
   const copyInstallCommand = () => {
     if (!result?.outputPath) return
-    navigator.clipboard.writeText(`claude plugin install ${result.outputPath}`).then(() => {
+    copyText(`claude plugin install ${result.outputPath}`).then(() => {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     }).catch(() => {
-      // Clipboard API not available (insecure context or unfocused)
+      // The browser refused to copy
     })
   }
 

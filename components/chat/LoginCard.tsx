@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { LogIn } from 'lucide-react'
 import { useT } from '@/lib/i18n'
 import { serverText } from '@/lib/server-text'
+import { copyText } from '@/lib/copy-text'
 
 export interface LoginCodeResult { ok: boolean; signedIn?: boolean; error?: string; cardId?: string }
 
@@ -49,20 +50,12 @@ export default function LoginCard({ login, cardId, result, onSubmit, onDismiss }
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(login.url)
-    } catch {
-      // Plain http on the local network has no clipboard API
-      const area = document.createElement('textarea')
-      area.value = login.url
-      area.style.position = 'fixed'
-      area.style.opacity = '0'
-      document.body.appendChild(area)
-      area.select()
-      document.execCommand('copy')
-      document.body.removeChild(area)
+      await copyText(login.url)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch (err) {
+      console.error('Failed to copy:', err)
     }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
   }
 
   const error = result && !result.ok && result.cardId === cardId ? serverText(result.error) : login.error

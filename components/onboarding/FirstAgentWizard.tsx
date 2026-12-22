@@ -6,6 +6,7 @@ import { X, Check, AlertCircle, Terminal, AlertTriangle } from 'lucide-react'
 import CreateAgentAnimation from '../CreateAgentAnimation'
 import DirectoryPicker from '../DirectoryPicker'
 import { useT, rich } from '@/lib/i18n'
+import { copyText } from '@/lib/copy-text'
 
 interface FirstAgentWizardProps {
   onComplete: () => void
@@ -284,7 +285,7 @@ export default function FirstAgentWizard({ onComplete, onCancel }: FirstAgentWiz
                       <div className="flex items-center gap-2">
                         <code className="font-mono text-gray-200 bg-gray-900/70 rounded px-2 py-1 truncate">{folderNotes.windowsPath}</code>
                         <button
-                          onClick={() => navigator.clipboard?.writeText(folderNotes.windowsPath || '').catch(() => {})}
+                          onClick={() => copyText(folderNotes.windowsPath || '').catch(() => {})}
                           className="px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-gray-200 flex-shrink-0"
                         >{t('Copy')}</button>
                       </div>

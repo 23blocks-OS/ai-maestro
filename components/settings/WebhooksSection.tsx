@@ -9,6 +9,7 @@ import type { WebhookSubscription, CreateWebhookRequest, WebhookEventType } from
 import SecretRevealDialog from './SecretRevealDialog'
 import { useT, msg, rich, getT } from '@/lib/i18n'
 import { serverText } from '@/lib/server-text'
+import { copyText } from '@/lib/copy-text'
 
 const VALID_EVENTS: { id: WebhookEventType; label: string; description: string }[] = [
   { id: 'agent.email.changed', label: msg('Email Changed'), description: msg('When an agent adds or removes email addresses') },
@@ -151,9 +152,10 @@ export default function WebhooksSection() {
   // Copy secret placeholder
   const copySecret = (id: string) => {
     // Since we don't show secrets, copy the webhook ID instead
-    navigator.clipboard.writeText(id)
-    setCopiedSecret(id)
-    setTimeout(() => setCopiedSecret(null), 2000)
+    copyText(id).then(() => {
+      setCopiedSecret(id)
+      setTimeout(() => setCopiedSecret(null), 2000)
+    }).catch(() => {})
   }
 
   // Toggle event selection

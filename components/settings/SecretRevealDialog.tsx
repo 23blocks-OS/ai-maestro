@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Eye, EyeOff, Copy, Check, AlertTriangle } from 'lucide-react'
 import { useT } from '@/lib/i18n'
+import { copyText } from '@/lib/copy-text'
 
 interface SecretRevealDialogProps {
   isOpen: boolean
@@ -31,7 +32,7 @@ export default function SecretRevealDialog({ isOpen, secret, onClose }: SecretRe
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(secret)
+      await copyText(secret)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {

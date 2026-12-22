@@ -8,6 +8,7 @@
  * AI Maestro the network is the trust boundary.
  */
 
+import type { Caller } from '@/lib/caller-identity'
 import { createCall, getCall, listCalls, applyCallEvent, isCallId } from '@/lib/call-store'
 import { pushCall } from '@/lib/push-expo'
 import { RTC_EVENT_TYPES, type RTCCall, type RTCEvent } from '@/lib/amp-rtc'
@@ -58,9 +59,13 @@ export function getCalls(opts: { caller?: string | null; callee?: string | null;
   return { data: { calls }, status: 200 }
 }
 
-export function getCallById(id: string): ServiceResult<{ call: RTCCall }> {
+/** `agent:<id>` when the server knows which agent asks (an agent on another machine): it acts only for itself */
+const asAgent = (who?: Caller) => (who?.kind === 'agent' ? `agent:${who.agentId}` : null)
+
+export function getCallById(id: string, who?: Caller): ServiceResult<{ call: RTCCall }> {
   const call = getCall(id)
-  return call ? { data: { call }, status: 200 } : notFound('Call', id)
+  const me = asAgent(who)
+  return call && (!me || call.caller === me || call.callee === me) ? { data: { call }, status: 200 } : notFound('Call', id)
 }
 
 /**
@@ -68,7 +73,9 @@ export function getCallById(id: string): ServiceResult<{ call: RTCCall }> {
  * invites the agent), so it rings as video only when this host can run that room for guests and give the agent a
  * voice; otherwise it rings as a voice call and says why, so a video call never rings that cannot open.
  */
-export async function startCallFromRequest(params: Record<string, unknown>, can = canRun): Promise<ServiceResult<{ call: RTCCall; videoRefused?: string; slowVoice?: string }>> {
+export async function startCallFromRequest(params: Record<string, unknown>, can = canRun, who?: Caller): Promise<ServiceResult<{ call: RTCCall; videoRefused?: string; slowVoice?: string }>> {
+  const me = asAgent(who)
+  if (me && params.caller !== me) return forbidden('An agent calls only as itself')
   let videoRefused: string | undefined
   if (params.video === true && typeof params.caller === 'string' && !isPerson(params.caller)) {
     for (const name of ['publicMeetings', 'agentVoice']) {
@@ -142,11 +149,13 @@ const REFUSED: Record<string, [number, string]> = {
   wrong_device: [409, 'invalid_state'],
 }
 
-export function sendCallEvent(id: string, params: Record<string, unknown>): ServiceResult<{ call: RTCCall; duplicate?: boolean }> {
+export function sendCallEvent(id: string, params: Record<string, unknown>, who?: Caller): ServiceResult<{ call: RTCCall; duplicate?: boolean }> {
   if (!isCallId(id)) return invalidField('id', 'not a call id')
   if (!(RTC_EVENT_TYPES as readonly unknown[]).includes(params.type) || params.type === 'rtc:invite') return invalidField('type', `type must be one of: ${RTC_EVENT_TYPES.filter(t => t !== 'rtc:invite').join(', ')}`)
   if (typeof params.eventId !== 'string' || !params.eventId || params.eventId.length > 128) return invalidField('eventId', 'eventId is required (up to 128 characters), repeat it to retry safely')
   if (!party(params.actor)) return invalidField('actor', 'actor is required')
+  const me = asAgent(who)
+  if (me && params.actor !== me) return forbidden('An agent acts in a call only as itself')
   if (params.deviceId !== undefined && !party(params.deviceId)) return invalidField('deviceId', 'deviceId must be letters, digits and @ . _ : -')
   const event: RTCEvent = { type: params.type as RTCEvent['type'], callId: id, eventId: params.eventId, actor: params.actor as string, deviceId: params.deviceId as string | undefined }
   const result = applyCallEvent(id, event)

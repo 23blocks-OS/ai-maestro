@@ -52,7 +52,7 @@ import {
   getConversationMessages as getChatMessages,
   sendChatMessage,
 } from '@/services/agents-chat-service'
-import { addChatReaction, listChatReactions, removeChatReaction } from '@/services/chat-reactions-service'
+import { addChatReaction, asCaller, listChatReactions, removeChatReaction } from '@/services/chat-reactions-service'
 
 import {
   getMemory,
@@ -363,7 +363,7 @@ import { MAX_BUNDLE_BYTES } from '@/lib/email-gateway'
 import { toolReadinessRequest } from '@/services/tool-readiness-service'
 import { elevenLabsVoices, speakForAgent } from '@/services/agent-speech-service'
 import { voiceprintStatus, updateConsentText, recordVoiceSample, cancelVoiceSample, removeVoiceprint, renameVoiceprint } from '@/services/voiceprints-service'
-import { addAgentDevice, addAgentNetwork, listAgentNetworks, removeAgentNetwork, captureAgentDevice, forgetAgentDevice, latestAgentDeviceSnapshot, getAgentDeviceIdentity, invokeAgentDevice, jumpAgentDevice, listAgentDevices, listHostDevices, refreshAgentDevice } from '@/services/agent-devices-service'
+import { addAgentDevice, addAgentNetwork, listAgentNetworks, removeAgentNetwork, captureAgentDevice, withCapture, forgetAgentDevice, latestAgentDeviceSnapshot, getAgentDeviceIdentity, invokeAgentDevice, jumpAgentDevice, listAgentDevices, listHostDevices, refreshAgentDevice } from '@/services/agent-devices-service'
 import { programInstallRequest } from '@/services/program-install-service'
 import { unknownAgentResult } from '@/services/agent-guard'
 import { etagJson } from '@/lib/etag'
@@ -684,7 +684,7 @@ const routes: Route[] = [
     res.end(audio)
   }},
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/devices\/([^/]+)\/media$/, paramNames: ['id', 'key'], handler: async (req, res, params) => {
-    sendServiceResult(res, await captureAgentDevice(params.id, params.key, await readJsonBody(req).catch(() => ({}))))
+    sendServiceResult(res, withCapture(await captureAgentDevice(params.id, params.key, await readJsonBody(req).catch(() => ({}))), callerFromHeaders(req.headers)))
   }},
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/devices\/([^/]+)\/snapshot$/, paramNames: ['id', 'key'], handler: async (_req, res, params) => {
     const result = await latestAgentDeviceSnapshot(params.id, params.key)
@@ -703,7 +703,7 @@ const routes: Route[] = [
     sendServiceResult(res, await jumpAgentDevice(params.id, null))
   }},
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/devices\/([^/]+)\/invoke$/, paramNames: ['id', 'key'], handler: async (req, res, params) => {
-    sendServiceResult(res, await invokeAgentDevice(params.id, params.key, await readJsonBody(req).catch(() => ({}))))
+    sendServiceResult(res, withCapture(await invokeAgentDevice(params.id, params.key, await readJsonBody(req).catch(() => ({}))), callerFromHeaders(req.headers)))
   }},
   { method: 'DELETE', pattern: /^\/api\/agents\/([^/]+)\/devices\/([^/]+)$/, paramNames: ['id', 'key'], handler: async (_req, res, params) => {
     sendServiceResult(res, await forgetAgentDevice(params.id, params.key))
@@ -1034,10 +1034,10 @@ const routes: Route[] = [
     sendServiceResult(res, listChatReactions(params.id, query.ids || null))
   }},
   { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/chat\/reactions$/, paramNames: ['id'], handler: async (req, res, params) => {
-    sendServiceResult(res, await addChatReaction(params.id, await readJsonBody(req)))
+    sendServiceResult(res, await addChatReaction(params.id, asCaller(await readJsonBody(req), callerFromHeaders(req.headers))))
   }},
   { method: 'DELETE', pattern: /^\/api\/agents\/([^/]+)\/chat\/reactions$/, paramNames: ['id'], handler: async (req, res, params) => {
-    sendServiceResult(res, removeChatReaction(params.id, await readJsonBody(req)))
+    sendServiceResult(res, removeChatReaction(params.id, asCaller(await readJsonBody(req), callerFromHeaders(req.headers))))
   }},
 
   // Memory maintenance sweep (runs every agent's due index/consolidate tasks)
@@ -2108,14 +2108,14 @@ const routes: Route[] = [
   }},
   { method: 'POST', pattern: /^\/api\/calls$/, paramNames: [], handler: async (req, res) => {
     const body = await readJsonBody(req).catch(() => ({}))
-    sendServiceResult(res, await startCallFromRequest(body))
+    sendServiceResult(res, await startCallFromRequest(body, undefined, callerFromHeaders(req.headers)))
   }},
-  { method: 'GET', pattern: /^\/api\/calls\/([^/]+)$/, paramNames: ['id'], handler: async (_req, res, params) => {
-    sendServiceResult(res, getCallById(params.id))
+  { method: 'GET', pattern: /^\/api\/calls\/([^/]+)$/, paramNames: ['id'], handler: async (req, res, params) => {
+    sendServiceResult(res, getCallById(params.id, callerFromHeaders(req.headers)))
   }},
   { method: 'POST', pattern: /^\/api\/calls\/([^/]+)\/events$/, paramNames: ['id'], handler: async (req, res, params) => {
     const body = await readJsonBody(req).catch(() => ({}))
-    sendServiceResult(res, sendCallEvent(params.id, body))
+    sendServiceResult(res, sendCallEvent(params.id, body, callerFromHeaders(req.headers)))
   }},
   { method: 'GET', pattern: /^\/api\/modules$/, paramNames: [], handler: async (_req, res) => {
     const { listModules } = await import('@/services/modules-service')

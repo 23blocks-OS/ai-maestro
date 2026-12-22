@@ -5,6 +5,7 @@
 
 import { NextRequest } from 'next/server'
 import { getCalls, startCallFromRequest } from '@/services/calls-service'
+import { callerFromHeaders } from '@/lib/caller-identity'
 import { toResponse } from '@/app/api/_helpers'
 
 export const dynamic = 'force-dynamic'
@@ -18,5 +19,5 @@ export async function POST(request: NextRequest) {
   // A JSON null or number is not a body: treat it as empty rather than failing with a 500
   const parsed = await request.json().catch(() => ({}))
   const body = parsed && typeof parsed === 'object' ? parsed : {}
-  return toResponse(await startCallFromRequest(body))
+  return toResponse(await startCallFromRequest(body, undefined, callerFromHeaders(request.headers)))
 }

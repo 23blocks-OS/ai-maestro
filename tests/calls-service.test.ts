@@ -163,3 +163,18 @@ describe('ringing the phone and finding your calls', () => {
     expect((getCalls({ caller: JUAN }).data as any).calls).toHaveLength(1)
   })
 })
+
+describe('an agent on another machine', () => {
+  const as = (agentId: string) => ({ kind: 'agent' as const, agentId, via: 'key' as const, mode: 'session' as const })
+
+  it('calls, reads and hangs up only as itself', async () => {
+    const free = async () => ({ can: true, why: 'yes' })
+    expect((await startCallFromRequest({ caller: LOLA, callee: JUAN }, free, as('other'))).status).toBe(403)
+    expect((await startCallFromRequest({ caller: JUAN, callee: LOLA }, free, as('lola'))).status).toBe(403)
+    const id = call(await startCallFromRequest({ caller: LOLA, callee: JUAN }, free, as('lola'))).callId
+    expect(getCallById(id, as('lola')).status).toBe(200)
+    expect(getCallById(id, as('other')).status).toBe(404)
+    expect(sendCallEvent(id, { type: 'rtc:accept', actor: JUAN, eventId: 'x1' }, as('lola')).status).toBe(403)
+    expect(sendCallEvent(id, { type: 'rtc:cancel', actor: LOLA, eventId: 'x2' }, as('lola')).status).toBe(200)
+  })
+})

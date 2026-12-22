@@ -31,7 +31,7 @@ vi.mock('@/lib/chat-transcript.mjs', async (original) => ({
   resolveJsonlPath: () => (h.transcript ? { path: h.transcript } : null),
 }))
 
-import { addChatReaction, listChatReactions, removeChatReaction } from '@/services/chat-reactions-service'
+import { addChatReaction, listChatReactions, removeChatReaction, asCaller } from '@/services/chat-reactions-service'
 import { buildReactionLine, fetchReactions, sendReaction } from '@/lib/chat-reactions'
 import { NextRequest } from 'next/server'
 import { DELETE, GET, POST } from '@/app/api/agents/[id]/chat/reactions/route'
@@ -325,4 +325,10 @@ describe('aimaestro-react.sh', () => {
     expect(r.code).toBe(1)
     expect(r.out).toContain('emoji must be one of')
   })
+})
+
+it('an agent on another machine reacts only as itself, never as a person or another agent', () => {
+  const body = { messageId: 'm', emoji: '✅', deviceId: 'phone-1', agentId: 'other' }
+  expect(asCaller(body, { kind: 'agent', agentId: 'me', via: 'key', mode: 'session' })).toEqual({ messageId: 'm', emoji: '✅', deviceId: undefined, agentId: 'me' })
+  expect(asCaller(body, { kind: 'anonymous', mode: 'session' })).toBe(body)
 })

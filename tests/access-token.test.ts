@@ -441,6 +441,21 @@ describe('AMP behind the gate (docs/design/F058-AMP-BEHIND-THE-GATE.md)', () => 
     expect(await ampGate().check(bearer(GOOD, '/api/v1/messages/pending', 'GET'))).toMatchObject({ allow: true, why: 'amp-key' })
   })
 
+  it("an agent's own token opens its own tasks, chat, devices and calls, and nothing of another agent", async () => {
+    const g = createAccessGate({ getToken: () => TOKEN, env: {}, log: () => {}, checkAgentBearer: async (id: string, b: string) => id === 'a1' && b === 'tok-a1' })
+    const ask = async (method: string, url: string, agent: string | undefined = 'a1', token = 'tok-a1') =>
+      (await g.check(req({ url, method, headers: { authorization: `Bearer ${token}`, ...(agent && { 'x-aimaestro-agent': agent }) } })))
+    for (const [m, u] of [['GET', '/api/agents/a1/board'], ['POST', '/api/agents/a1/tasks'], ['PATCH', '/api/agents/a1/tasks/t1'], ['POST', '/api/agents/a1/tasks/t1/comments'],
+      ['POST', '/api/agents/a1/chat/reactions'], ['GET', '/api/agents/a1/chat?limit=5'], ['POST', '/api/agents/a1/devices/d1/invoke'], ['GET', '/api/people'], ['POST', '/api/calls'], ['POST', '/api/calls/c1/events']])
+      expect(await ask(m, u), `${m} ${u}`).toMatchObject({ allow: true, why: 'agent-own', role: null })
+    for (const [m, u] of [['GET', '/api/agents/a2/board'], ['GET', '/api/agents'], ['GET', '/api/agents/a1'], ['DELETE', '/api/agents/a1'], ['POST', '/api/agents/a1/chat'], ['GET', '/api/calls'],
+      ['POST', '/api/people'], ['GET', '/api/agents/a1/devices/networks'], ['GET', '/api/agents/a1/%62oard'], ['GET', '/api/agents/a1/tasks/../../a2/board'], ['GET', '/api/sessions']])
+      expect((await ask(m, u)).allow, `${m} ${u}`).toBe(false)
+    expect((await ask('GET', '/api/people', 'a2')).allow).toBe(false)
+    expect((await ask('GET', '/api/people', '')).allow).toBe(false)
+    expect((await ask('GET', '/api/people', 'a1', 'wrong')).allow).toBe(false)
+  })
+
   it('a valid signed attachment link opens that attachment, GET and PUT, and nothing else', async () => {
     const asked: string[] = []
     const linkGate = (amp = 'require') => createAccessGate({ getToken: () => TOKEN, env: { AIMAESTRO_ACCESS_TOKEN_AMP: amp }, log: () => {},

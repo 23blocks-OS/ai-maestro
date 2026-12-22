@@ -37,6 +37,10 @@ Two routes pass with no credential when `amp` is `require`, because each checks 
   With `approvalRequired` off, register needs a credential like any other route.
 - `POST /api/v1/federation/deliver`: it verifies the sending provider's signature.
 
+`GET` and `PUT /api/v1/attachments/<id>/content` pass with a valid signed link (`?token=`), with why `attachment-link`:
+the client sends no key with it, because the link also goes to other providers. The gate checks the signature itself,
+because the route reads the whole upload first.
+
 health (status-only), info and the well-known document stay open under require, as AMP 08-api says they need no authentication.
 
 Partner review (2026-12-12), folded in:

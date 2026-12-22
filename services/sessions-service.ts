@@ -112,7 +112,7 @@ export interface SessionActivityInfo {
   notificationType?: string
   /** Set on an agent of another host, from that host's /mesh feed */
   hostId?: string
-  /** Why the agent needs you although no hook says so: a blocked startup, or stopped after repeated crashes */
+  /** Why the agent needs you: a blocked startup, stopped after repeated crashes, or its model refuses every turn */
   blocked?: string
   /** A remote agent whose machine reports what it does (F151) */
   remote?: RemoteState
@@ -300,6 +300,19 @@ export function lastHookReport(workingDir: string, otherAgentDirs: string[] = []
   if (!s || typeof s.status !== 'string' || !Number.isFinite(at)) return null
   return { status: s.status, at, ...(typeof s.notificationType === 'string' && { notificationType: s.notificationType }) }
 }
+
+/**
+ * Why a failed turn (StopFailure) needs a person. Messages keep reaching such an agent, and it answers none.
+ * A usage limit or an overloaded API passes on its own: no reason, so it raises no alarm.
+ */
+const TURN_FAILURES: Record<string, string> = {
+  model_not_found: 'its model is not available; choose another model and restart it',
+  authentication_failed: 'it is signed out; sign in again',
+  oauth_org_not_allowed: 'its account may not use Claude Code; sign in with another account',
+  billing_error: 'its account has a billing problem',
+}
+const turnFailureReason = (code: unknown): string | undefined =>
+  typeof code === 'string' && Object.hasOwn(TURN_FAILURES, code) ? `not answering: ${TURN_FAILURES[code]}` : undefined
 
 /**
  * Read hook state for an agent's working directory.
@@ -913,13 +926,14 @@ export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<R
     }
   }
 
-  // A woken program stuck before its input box, or an agent stopped after repeated crashes: no hook will ever say
-  // so, and the terminal looks quiet, which read as Ready. Both need a person.
+  // A woken program stuck before its input box, an agent stopped after repeated crashes, or one whose last turn
+  // failed for a reason only a person can fix: it looks quiet, which read as Ready. All need a person.
   for (const agent of agents) {
     const sessionName = agent.name || agent.alias
     if (!sessionName || agent.deletedAt) continue
     const blocked = startupBlockedReason(sessionName)
       || (agent.crashFailedAt ? `stopped after repeated crashes (last ${agent.crashFailedAt}); start it again once fixed` : undefined)
+      || turnFailureReason(newestHookRecord(sessionToWorkingDir.get(sessionName) || '', agentDirs, stateFiles)?.stopFailure)
     if (!blocked) continue
     activity[sessionName] = {
       lastActivity: activity[sessionName]?.lastActivity || new Date().toISOString(),

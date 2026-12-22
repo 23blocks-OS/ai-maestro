@@ -111,6 +111,13 @@ describe('B011 #3: no clearing on interrupt, API error, crash or kill', () => {
     expect(out.state?.stopFailure).toBe('rate_limit')
   })
 
+  it('the failure stays through the idle notice a minute later, and a new turn clears it', async () => {
+    r = createReplay()
+    await r.run([claude('UserPromptSubmit'), claude('StopFailure')])
+    expect((await r.send(claude('Notification', { notification_type: 'idle_prompt' }))).state?.stopFailure).toBe('rate_limit')
+    expect((await r.send(claude('UserPromptSubmit'))).state?.stopFailure).toBeUndefined()
+  })
+
   it('Grok: StopFailure, StopCancelled and SessionEnd each settle', async () => {
     r = createReplay()
     await r.send(grok('UserPromptSubmit', { promptId: 'g1' }))

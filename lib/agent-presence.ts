@@ -172,7 +172,7 @@ export interface SessionActivityInfo {
   status: SessionActivityStatus
   hookStatus?: string
   notificationType?: string
-  /** Why the agent needs you when no hook says so: "startup blocked: ..." or stopped after repeated crashes */
+  /** Why the agent needs you: "startup blocked: ...", stopped after repeated crashes, or "not answering: ..." */
   blocked?: string
   /** Stuck for too long (F013, lib/stall-alarm.ts): since is ISO */
   stall?: { kind: 'needs-you' | 'working'; since: string }

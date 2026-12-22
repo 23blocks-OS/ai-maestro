@@ -1,0 +1,2 @@
+### Fixed
+- **An agent whose model refuses every message no longer looks Ready.** Messages reached it and counted as delivered, but it answered none. It now shows Needs you with the reason: its model is not available, it is signed out, or its account has a problem. The stall alarm covers it too. A usage limit or an overloaded service passes on its own and raises no alarm. Not covered yet: agents on a machine of their own.

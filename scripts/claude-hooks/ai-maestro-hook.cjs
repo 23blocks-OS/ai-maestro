@@ -1352,7 +1352,8 @@ function reduceState(prev, ctx) {
                 if (isSubagentEvent(input) || isStaleSettle(prev, input)) return null;
                 // Idle at the prompt, but its background work still runs (F138): stay Working
                 if (prev && prev.status === 'active' && prev.background) return null;
-                return make({ status: 'waiting_for_input', message: input.message || 'Waiting for your input...', notificationType: type });
+                // Still idle after a turn that failed: the failure stays the last word until a new turn starts
+                return make({ status: 'waiting_for_input', message: input.message || 'Waiting for your input...', notificationType: type, ...(prev && prev.stopFailure && { stopFailure: prev.stopFailure }) });
             }
             if (type === 'permission_prompt' || type === 'elicitation_dialog') {
                 // permission_prompt fires ~6s AFTER PermissionRequest. When that already wrote the

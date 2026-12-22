@@ -3,6 +3,22 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.148] - 2026-12-22
+
+### Fixed
+- **A chat message no longer stays in the agent's input box on a busy machine.** Claude Code can read the message and its Enter as one paste, so the Enter becomes a line break. The chat now presses Enter alone before it clears and types again. The same goes for scheduled prompts and agents on another machine.
+- **Every Copy button works on a plain http address** (local network, Tailscale). Messages, conversations, webhooks, secrets, folder paths, sign-in codes and the rest now copy the same way the chat and terminal already did, and "Copied" shows only when the text was copied.
+- **The Copy button of a terminal on a touch screen copies the selected text** on a plain http address. It copied the last lines of the terminal instead.
+- **The code index leaves out libraries and build output in every folder** (#780). `node_modules`, `dist`, `.next`, `coverage` and virtual environments were skipped only at the top of a project, so a project with packages had their libraries indexed as its own code.
+- **Memory indexing no longer reads the same conversations again and again.** When several projects of one agent shared a Claude folder, each took every conversation back as new on each run, and all of it was indexed again from the start. On one host a single agent caused 77% of the day's indexing. A conversation now belongs to one project. The first run after the update may read them one last time.
+- **The search helper is not replaced every few seconds** (#1274). It stopped after 64 small batches; its memory is flat, so the limit is now 1,024 batches, and the memory limit stays. If it exits on its own, the log says why.
+- **An agent whose model refuses every message no longer looks Ready.** Messages reached it and counted as delivered, but it answered none. It now shows Needs you with the reason: its model is not available, it is signed out, or its account has a problem. The stall alarm covers it too. A usage limit or an overloaded service passes on its own and raises no alarm.
+- **An older notice left in the input box no longer blocks the agent.** After a restart AI Maestro no longer knew it had typed that notice, took it for a person's text, and held every later message. It now finds the message in the inbox, compares the whole notice, and submits it. A box with anything else in it is not touched.
+- **An agent that was just woken gets its message.** On a busy machine Claude Code read the message and its Enter as one paste, so the Enter became a line break and the message stayed in the input box. The retry typed it all again and could fail the same way. Now an Enter alone is sent first. The same goes for scheduled prompts and the inbox check.
+- **A notice left in the input box no longer blocks the agent.** The typing guard took it for a person's unfinished text, and every later message waited behind it. When the box holds exactly that notice, it is now submitted. A box with anything else in it is not touched.
+- **An agent registered from a tmux session no longer gets a retired model.** It was saved with `claude-sonnet-4-5`; where that model is gone, Claude Code answers every message with a model error. It now gets `sonnet`, which is always the current one. Agents saved with the old name need their model changed once.
+- **An agent on its own machine shows Needs you when it cannot answer**: its model is not available, it is signed out, or its account has a billing problem. It looked Ready. Agents on an AI Maestro host already did this. The agent's machine needs the updated hook (plugin 1.19.80 or a new agent image).
+
 ## [0.107.147] - 2026-12-21
 
 ### Changed

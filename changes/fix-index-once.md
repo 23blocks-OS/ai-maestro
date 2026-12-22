@@ -1,3 +1,0 @@
-### Fixed
-- **Memory indexing no longer reads the same conversations again and again.** When several projects of one agent shared a Claude folder, each took every conversation back as new on each run, and all of it was indexed again from the start. On one host a single agent caused 77% of the day's indexing. A conversation now belongs to one project. The first run after the update may read them one last time.
-- **The search helper is not replaced every few seconds** (#1274). It stopped after 64 small batches; its memory is flat, so the limit is now 1,024 batches, and the memory limit stays. If it exits on its own, the log says why.

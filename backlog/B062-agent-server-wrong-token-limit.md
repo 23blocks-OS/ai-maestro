@@ -1,6 +1,6 @@
 # B062 — The agent server has no limit on wrong tokens
 
-**Status:** Todo
+**Status:** Completed
 **Type:** Bug
 **Created:** 2026-12-11
 

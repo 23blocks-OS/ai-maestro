@@ -60,7 +60,7 @@ import { acceptOnce } from '@/lib/amp-replay'
 import { sendOnce } from '@/lib/amp-idempotency'
 import { verifyProviderRequest, senderBelongsToProvider, publicHexFromPem } from '@/lib/amp-federation-auth'
 import type { FetchProviderDocument } from '@/lib/amp-federation-auth'
-import { buildVerification, checkSignature, signedPayload, tenantOf, sameTenantAddress } from '@/lib/amp-trust'
+import { buildVerification, checkSignature, signedPayload, signingString, tenantOf, sameTenantAddress } from '@/lib/amp-trust'
 import { pinSender, senderKey, type PullRegistration } from '@/lib/amp-sender-key'
 import type { SignatureCheck, VerificationRecord } from '@/lib/amp-trust'
 import { canonicalStringify } from '@/lib/amp-canonical-json'
@@ -2792,12 +2792,12 @@ async function deliverFederatedUnrecorded(
 
     // ── Replay Protection (AMP 06 Retried Deliver Requests): only an accepted message is remembered ──
     const accept = () => acceptFederated(providerName, providerAuth.keys, body)
-    // AMP 06 item 8: the sender's key under a new id is the same message when the signature is the same
+    // AMP 06 item 8: the sender's key under a new id is the same message when what the sender wrote is the same
     const key = envelope.idempotency_key
     if (key != null && (typeof key !== 'string' || key.length > 200)) return badIdempotencyKey('envelope.idempotency_key')
     const result = await acceptOnce(envelope, async () => {
       if (!key) return accept()
-      const once = await sendOnce(`${providerName} ${envelope.from}`.toLowerCase(), key, envelope.signature ?? '', accept)
+      const once = await sendOnce(`${providerName} ${envelope.from}`.toLowerCase(), key, signingString({ ...envelope, payload }), accept)
       return once === 'conflict' ? usedIdempotencyKey() : once
     })
     if (!('refused' in result)) return result

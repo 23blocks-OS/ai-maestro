@@ -145,7 +145,13 @@ export function federationDeliverConformance(makeProvider, { can = [] } = {}) {
   });
   it("two ids with one idempotency_key at once are one message (04, 06)", async (t) => {
     const s = await setup(t), k = keyed(), a = s.message(k), b = s.message(k);
-    const [x, y] = await Promise.all([s.send(a), s.send(b)]);
+    const both = await Promise.all([s.send(a), s.send(b)]);
+    // A provider waits for the first one, or answers 503 and the message is sent again
+    for (const [i, m] of [a, b].entries()) if (both[i].status === 503) {
+      assert.ok(Number(both[i].headers["retry-after"]) > 0, "Retry-After");
+      both[i] = await s.send(m);
+    }
+    const [x, y] = both;
     accepted(x);
     accepted(y);
     assert.equal(x.body.id, y.body.id);
@@ -156,6 +162,14 @@ export function federationDeliverConformance(makeProvider, { can = [] } = {}) {
     accepted(await s.send(s.message(k)));
     refused(await s.send(other), 409, "duplicate_idempotency_key");
     assert.equal(await s.copies(other.envelope.id), 0);
+  });
+  it("two unsigned messages with one idempotency_key are not taken for one (06)", async (t) => {
+    const s = await setup(t), k = keyed(), a = s.message(k), b = s.message(k, { text: "another" });
+    delete a.envelope.signature;
+    delete b.envelope.signature;
+    const first = await s.send(a), second = await s.send(b);
+    if (first.status < 300) refused(second, 409, "duplicate_idempotency_key");
+    else assert.equal(second.body.accepted, false, "unsigned mail is refused here");
   });
   it("another sender using the same idempotency_key sends its own message (04)", async (t) => {
     const s = await setup(t), k = keyed(), m = s.message({ ...k, from: `rhea@acme.${PEER}` }, { signer: newKey() });

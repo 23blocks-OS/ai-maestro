@@ -166,9 +166,9 @@ export function federationDeliverConformance(makeProvider, { can = [] } = {}) {
     assert.equal(await s.copies(m.envelope.id), 1);
   });
   it("after a refusal the same idempotency_key can still send (04)", async (t) => {
-    const s = await setup(t), over = { ...keyed(), to: s.to.replace("kai@", "nova@") };
+    const s = await setup(t), over = { ...keyed(), to: s.to.replace("kai@", "vera@") };
     refused(await s.send(s.message(over)), 404, "recipient_not_found");
-    await s.provider.addAgent("nova");
+    await s.provider.addAgent("vera");
     accepted(await s.send(s.message(over)));
   });
 

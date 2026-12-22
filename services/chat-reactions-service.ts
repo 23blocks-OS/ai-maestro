@@ -11,6 +11,7 @@
  * forwarded ones included, get the `chat:reaction` event.
  */
 
+import type { Caller } from '@/lib/caller-identity'
 import * as fs from 'fs'
 import { getAgent } from '@/lib/agent-registry'
 import { computeSessionName, type Agent } from '@/types/agent'
@@ -43,6 +44,11 @@ function claimDelivery(agentId: string, now: number): boolean {
   if (now - (last.get(agentId) ?? -Infinity) < REACTION_DELIVERY_GAP_MS) return false
   last.set(agentId, now)
   return true
+}
+
+/** An agent the server knows (one on another machine) reacts only as itself, never as a person or another agent */
+export function asCaller(body: Record<string, unknown>, who: Caller): Record<string, unknown> {
+  return who.kind === 'agent' ? { ...body, deviceId: undefined, agentId: who.agentId } : body
 }
 
 function reactorFrom(body: Record<string, unknown>): Reactor | ServiceResult<never> {

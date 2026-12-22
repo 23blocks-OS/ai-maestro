@@ -53,6 +53,7 @@ const BEAT_CHECK_MS = 5_000
 // take the notice's Enter
 const WAKE_PULL_DELAY_MS = 5_000
 const JSON_BODY_LIMIT = 1024 * 1024            // 1 MB on JSON routes
+const HOST_CALL_MAX = 8 * 1024 * 1024          // a forwarded call, each way: a 1 MiB clip or a capture, in base64
 const TRANSCRIPT_FILE_LIMIT = 50 * 1024 * 1024 // 50 MB per transcript file
 const TRANSCRIPT_LIST_LIMIT = 5000
 const TRANSCRIPT_TAIL_LIMIT = 8 * 1024 * 1024 // one ?from= read (F160): the poll reads the rest next time
@@ -258,16 +259,16 @@ function sendJson(res, status, body) {
   res.end(data)
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, limit = JSON_BODY_LIMIT) {
   return new Promise((resolve, reject) => {
-    if (Number(req.headers['content-length'] || 0) > JSON_BODY_LIMIT) return reject(new HttpError(413, 'Body too large'))
+    if (Number(req.headers['content-length'] || 0) > limit) return reject(new HttpError(413, 'Body too large'))
     const chunks = []
     let size = 0
     let failed = false
     req.on('data', (chunk) => {
       if (failed) return
       size += chunk.length
-      if (size > JSON_BODY_LIMIT) { failed = true; req.resume(); return reject(new HttpError(413, 'Body too large')) }
+      if (size > limit) { failed = true; req.resume(); return reject(new HttpError(413, 'Body too large')) }
       chunks.push(chunk)
     })
     req.on('end', () => {
@@ -1085,6 +1086,55 @@ async function createAgentServer(cfg) {
     return { status: res.status, body: data }
   }
 
+  // ── Calls this agent makes to its host: tasks, reactions, its devices, ringing a person ──
+  const notForwarded = (status, error, message) => ({ status, body: { error, message } })
+  /**
+   * The commands on this machine talk to this server as if it were AI Maestro. The ones in agentHostCall go to the
+   * host with this agent's own token, always as this agent; the host checks both again. Returns { status, body }.
+   */
+  async function forwardHostCall(req, url, call) {
+    const mine = (id) => id === cfg.agentId || (!!cfg.ampAgentId && id === cfg.ampAgentId)
+    if (call.id !== null && !mine(call.id)) return notForwarded(403, 'forbidden', 'An agent on its own machine works only with its own tasks, chat and devices')
+    if (!cfg.hostUrl || !cfg.hostToken) return notForwarded(503, 'host_unavailable', 'This machine has no address or token for its AI Maestro host')
+    const target = new URL(cfg.hostUrl.replace(/\/+$/, '') + (call.id === null ? url.pathname : url.pathname.replace(/^\/api\/agents\/[^/]+/, `/api/agents/${encodeURIComponent(cfg.agentId)}`)) + url.search)
+    const headers = { Authorization: `Bearer ${cfg.hostToken}`, [access.AGENT_HEADER]: cfg.agentId }
+    let body
+    if (req.method !== 'GET' && (Number(req.headers['content-length']) > 0 || req.headers['transfer-encoding'])) {
+      body = plainObject(await readJsonBody(req, HOST_CALL_MAX))
+      // The commands name the agent by AIM_AGENT_ID, which can be its AMP id; the host knows it by the registry id
+      for (const k of ['caller', 'actor']) if (typeof body[k] === 'string' && body[k].startsWith('agent:') && mine(body[k].slice(6))) body[k] = `agent:${cfg.agentId}`
+      headers['Content-Type'] = 'application/json'
+    }
+    let status, data
+    try {
+      const res = await fetch(target, { method: req.method, headers, ...(body && { body: JSON.stringify(body) }), redirect: 'error', signal: AbortSignal.timeout(55_000) })
+      status = res.status
+      const chunks = []
+      let size = 0
+      for await (const chunk of res.body || []) {
+        size += chunk.length
+        if (size > HOST_CALL_MAX) return notForwarded(502, 'host_answer_too_large', 'The answer of the AI Maestro host was too large')
+        chunks.push(chunk)
+      }
+      if (status === 401) return notForwarded(503, 'host_auth_failed', 'The AI Maestro host did not accept this machine\'s token, or it is too old for this command')
+      data = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    } catch (err) {
+      return err instanceof SyntaxError
+        ? notForwarded(502, 'host_answer_unreadable', `The AI Maestro host sent an unreadable answer (HTTP ${status})`)
+        : notForwarded(503, 'host_unavailable', 'The AI Maestro host did not answer')
+    }
+    // A picture or a recording is a file on the host: keep it here, and name this one
+    if (data?.capture && data.value) {
+      const dir = path.join(cfg.home || os.homedir(), '.aimaestro', 'device-captures')
+      const file = path.join(dir, path.basename(String(data.capture.name)).replace(/[^A-Za-z0-9._-]/g, '_'))
+      await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
+      await fsp.writeFile(file, Buffer.from(String(data.capture.data), 'base64'), { mode: 0o600 })
+      data.value.path = file
+      delete data.capture
+    }
+    return { status, body: data }
+  }
+
   // One answer at a time: two answers for one name (a double click) must not both pass the "not stored yet" check
   let answering = Promise.resolve()
   function answerSecret(body) {
@@ -1483,6 +1533,11 @@ async function createAgentServer(cfg) {
       // Only the program on this machine: the host's own bearer must not make this server ask the host
       if (!fromLoopback(req)) throw new HttpError(403, 'Only the agent on this machine asks for a secret')
       const r = await forwardSecretRequest(asking[1], plainObject(await readJsonBody(req)))
+      return sendJson(res, r.status, r.body)
+    }
+    const hostCall = fromLoopback(req) ? access.agentHostCall(req.method, url.pathname) : null
+    if (hostCall) {
+      const r = await forwardHostCall(req, url, hostCall)
       return sendJson(res, r.status, r.body)
     }
     switch (`${req.method} ${url.pathname}`) {

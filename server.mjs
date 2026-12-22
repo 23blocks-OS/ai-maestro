@@ -10,7 +10,7 @@ import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
 import { installPeerTokens, parsePeerPath, forwardToPeer } from './lib/peer-calls.mjs'
-import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER, MESH_OK_WHY, CLIENT_ADDRESS_HEADER, stripInternalHeaders, setInternalHeader } from './lib/access-token.mjs'
+import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER, MESH_OK_WHY, CLIENT_ADDRESS_HEADER, claimedAgent, stripInternalHeaders, setInternalHeader } from './lib/access-token.mjs'
 import { verifierDeclared } from './lib/modules.mjs'
 import { paneSafeText } from './lib/pane-text.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
@@ -1700,6 +1700,15 @@ async function startServer(handleRequest) {
       }
       compressJson(req, res)
       const parsedUrl = parse(req.url, true)
+
+      // An agent on another machine, through its agent server: with its own token it is that agent, gate on or off
+      const speaksFor = claimedAgent(req)
+      if (speaksFor) {
+        const bearer = /^Bearer (\S+)$/i.exec(req.headers.authorization || '')?.[1]
+        if (bearer && await (await import('./services/sessions-service.ts')).isAgentBearer(speaksFor, bearer).catch(() => false)) {
+          callerIdentity.setCallerHeader(req, { kind: 'agent', agentId: speaksFor, via: 'key', mode: callerResolver.mode() })
+        }
+      }
 
       if (callerIdentity.isProtectedPath(parsedUrl.pathname)) {
         const resolved = await callerResolver.resolve(req)

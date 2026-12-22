@@ -30,10 +30,11 @@ before(async () => {
     let body = ''
     req.on('data', (c) => { body += c })
     req.on('end', () => {
-      host.calls.push({ method: req.method, url: req.url, authorization: req.headers.authorization, body })
+      host.calls.push({ method: req.method, url: req.url, authorization: req.headers.authorization, agent: req.headers['x-aimaestro-agent'], body })
       const send = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)) }
       if (host.status) return send(host.status, { error: 'x', message: 'refused' })
       if (req.headers.authorization !== `Bearer ${HOST_TOKEN}`) return send(401, { error: 'unauthorized' })
+      if (host.answer) return send(host.answer.status, host.answer.data)
       if (req.method === 'POST' && req.url === '/api/agents/agent-1/secret-requests') {
         return send(201, { requestId: 'req-12345678', name: JSON.parse(body).name, alreadyStored: false })
       }
@@ -47,7 +48,7 @@ before(async () => {
   process.env.AIM_VAULT_BACKEND = 'file'
   process.env.AIM_VAULT_DIR = path.join(tmp, 'vault')
   server = await createAgentServer({
-    port: 0, agentId: 'agent-1', ampAgentId: 'agent-1', sessionName: 'nosuch', workspace: tmp, token: AGENT_TOKEN,
+    port: 0, agentId: 'agent-1', ampAgentId: 'amp-1', sessionName: 'nosuch', workspace: tmp, token: AGENT_TOKEN,
     hostUrl: host.url, hostToken: HOST_TOKEN, ampDir: path.join(tmp, 'amp'), home: tmp, tmuxSocket: SOCKET,
   })
   base = `http://127.0.0.1:${(await server.listen(0)).port}`
@@ -62,7 +63,7 @@ after(async () => {
 
 const original = { log: console.log, error: console.error, warn: console.warn }
 beforeEach(() => {
-  host.calls = []; host.status = null; logs = []
+  host.calls = []; host.status = null; host.answer = null; logs = []
   for (const m of ['log', 'error', 'warn']) console[m] = (...a) => { logs.push(a.join(' ')) }
 })
 const restore = () => { for (const [m, f] of Object.entries(original)) console[m] = f }
@@ -151,4 +152,39 @@ test('the start line gives the program AIM_URL on loopback, at the port this ser
   const { identityEnv } = require('./agent-server')
   assert.equal(identityEnv({ agentId: 'a', agentName: 'n', ampDir: '/x', port: 23000 }).AIM_URL, 'http://127.0.0.1:23000')
   assert.equal(identityEnv({ agentId: 'a', agentName: 'n', ampDir: '/x', port: 0 }).AIM_URL, undefined)
+})
+
+test('tasks, calls and reactions go to the host as this agent, and only as this agent', async () => {
+  const send = (method, p, body) => fetch(base + p, { method, ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) })
+  try {
+    host.answer = { status: 201, data: { ok: true } }
+    assert.equal((await send('POST', '/api/agents/amp-1/tasks?x=1', { subject: 'a' })).status, 201)
+    assert.deepEqual(host.calls[0], { method: 'POST', url: '/api/agents/agent-1/tasks?x=1', authorization: `Bearer ${HOST_TOKEN}`, agent: 'agent-1', body: '{"subject":"a"}' })
+    await send('POST', '/api/calls', { caller: 'agent:amp-1', callee: 'person:p1' })
+    assert.equal(JSON.parse(host.calls[1].body).caller, 'agent:agent-1')
+    assert.equal((await send('GET', '/api/people')).status, 201)
+    host.calls = []
+    // Another agent, a path that is not on the list, and an encoded one: never sent
+    assert.equal((await send('GET', '/api/agents/agent-2/board')).status, 403)
+    for (const p of ['/api/agents', '/api/agents/agent-1', '/api/agents/agent-1/%74asks', '/api/sessions']) assert.equal((await send('GET', p)).status, 404, p)
+    assert.equal((await send('POST', '/api/agents/agent-1/chat', { message: 'x' })).status, 404)
+    assert.equal(host.calls.length, 0)
+    // The host's own words reach the command; a refused token is a clear failure, never a success
+    host.answer = { status: 403, data: { error: 'forbidden', message: 'no fast voice' } }
+    const refused = await send('POST', '/api/calls', { caller: 'agent:agent-1', callee: 'person:p1' })
+    assert.deepEqual([refused.status, (await refused.json()).message], [403, 'no fast voice'])
+    host.answer = null; host.status = 401
+    assert.equal((await send('GET', '/api/people')).status, 503)
+  } finally { restore() }
+  noLeak()
+})
+
+test('a picture from a device is saved on this machine, and the answer names that file', async () => {
+  try {
+    host.answer = { status: 200, data: { ok: true, value: { path: '/host/only/x.jpg' }, capture: { name: '../../x.jpg', data: Buffer.from('JPEG').toString('base64') } } }
+    const r = await (await post('/api/agents/agent-1/devices/d1/invoke', { capability: 'camera.snapshot' })).json()
+    assert.equal(r.value.path, path.join(tmp, '.aimaestro', 'device-captures', 'x.jpg'))
+    assert.equal(fs.readFileSync(r.value.path, 'utf8'), 'JPEG')
+    assert.equal(r.capture, undefined)
+  } finally { restore() }
 })

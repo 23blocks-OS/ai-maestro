@@ -22,11 +22,14 @@
  */
 
 import { createHash } from 'crypto'
+import fs from 'fs'
+import path from 'path'
 import { getAgent, loadAgents, updateAgent } from '@/lib/agent-registry'
 import { isSelf } from '@/lib/hosts-config'
 import { cleanSecretValue, deleteSecret, getSecret, setSecret } from '@/lib/secret-vault.mjs'
 import type { Agent, DeviceNetwork } from '@/types/agent'
 import type { ServiceResult } from '@/services/service-errors'
+import type { Caller } from '@/lib/caller-identity'
 
 const MAX_NAME = 80
 /** speaker.say's limit: one rule for what an agent may say, whichever voice says it */
@@ -218,6 +221,13 @@ export async function captureAgentDevice(agentId: string, key: string, body: { k
     if (!Number.isInteger(seconds) || (seconds as number) < 1 || (seconds as number) > max) return fail(400, 'invalid_request', `seconds must be 1 to ${max}`)
     return { data: { ok: true, value: { path: await h.capture(agent, key, kind as string, seconds as number) } }, status: 200 }
   })
+}
+
+/** A capture is a file on this host: an agent on another machine gets its bytes too, and its agent server saves them there */
+export function withCapture(result: ServiceResult<any>, who: Caller): ServiceResult<any> {
+  const file = who.kind === 'agent' ? result.data?.value?.path : null
+  if (typeof file !== 'string') return result
+  return { ...result, data: { ...result.data, capture: { name: path.basename(file), data: fs.readFileSync(file).toString('base64') } } }
 }
 
 /** Shows a line on the device's screen, then records its microphone, in memory (voice enrollment, #78). */

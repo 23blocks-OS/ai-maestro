@@ -9,7 +9,8 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { addChatReaction, listChatReactions, removeChatReaction } from '@/services/chat-reactions-service'
+import { addChatReaction, asCaller, listChatReactions, removeChatReaction } from '@/services/chat-reactions-service'
+import { callerFromHeaders } from '@/lib/caller-identity'
 import { toResponse } from '@/app/api/_helpers'
 
 type Ctx = { params: Promise<{ id: string }> }
@@ -23,12 +24,12 @@ export async function POST(request: NextRequest, { params }: Ctx) {
   const { id } = await params
   const body = await request.json().catch(() => null)
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
-  return toResponse(await addChatReaction(id, body))
+  return toResponse(await addChatReaction(id, asCaller(body, callerFromHeaders(request.headers))))
 }
 
 export async function DELETE(request: NextRequest, { params }: Ctx) {
   const { id } = await params
   const body = await request.json().catch(() => null)
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
-  return toResponse(removeChatReaction(id, body))
+  return toResponse(removeChatReaction(id, asCaller(body, callerFromHeaders(request.headers))))
 }

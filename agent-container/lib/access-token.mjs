@@ -232,6 +232,45 @@ export function plainPath(p) {
  */
 const AGENT_OWN_PATH = /^\/api\/agents\/([A-Za-z0-9_-]{1,128})\/(heartbeat|secret-requests)$/
 
+/** The agent a forwarded call speaks for; its own token (the bearer) proves it */
+export const AGENT_HEADER = 'x-aimaestro-agent'
+
+/**
+ * What an agent on another machine may ask its host with its own token, through its agent server: its own tasks,
+ * reactions, chat and devices, the people it can call, and its calls. A path with an agent id is for that agent only;
+ * the call and reaction routes bind the rest to the caller (callerFromHeaders). Matched as sent, so an encoded path is not one.
+ */
+const ID = '([A-Za-z0-9_-]{1,128})'
+const AGENT_HOST_CALLS = [
+  [['GET'], new RegExp(`^/api/agents/${ID}/(?:board|chat|devices)$`)],
+  [['GET', 'POST'], new RegExp(`^/api/agents/${ID}/tasks$`)],
+  [['PATCH', 'PUT', 'DELETE'], new RegExp(`^/api/agents/${ID}/tasks/[A-Za-z0-9_-]{1,128}$`)],
+  [['POST'], new RegExp(`^/api/agents/${ID}/tasks/[A-Za-z0-9_-]{1,128}/comments(?:/[A-Za-z0-9_-]{1,128})?$`)],
+  [['GET', 'POST', 'DELETE'], new RegExp(`^/api/agents/${ID}/chat/reactions$`)],
+  [['POST', 'DELETE'], new RegExp(`^/api/agents/${ID}/devices/[A-Za-z0-9_.:-]{1,256}/jump$`)],
+  [['POST'], new RegExp(`^/api/agents/${ID}/devices/[A-Za-z0-9_.:-]{1,256}/(?:invoke|media)$`)],
+  [['GET'], /^\/api\/(?:people|people-devices)$/],
+  [['POST'], /^\/api\/calls$/],
+  [['GET'], /^\/api\/calls\/[A-Za-z0-9_-]{1,128}$/],
+  [['POST'], /^\/api\/calls\/[A-Za-z0-9_-]{1,128}\/events$/],
+]
+
+/** null: not such a call. Else { id }: the agent in the path, or null when the path names none */
+export function agentHostCall(method, pathname) {
+  for (const [methods, re] of AGENT_HOST_CALLS) {
+    const m = methods.includes(method) ? re.exec(pathname) : null
+    if (m) return { id: m[1] ?? null }
+  }
+  return null
+}
+
+/** The agent this request says it speaks for, when it is one of those calls and the path names no other agent; else null */
+export function claimedAgent(req) {
+  const id = req.headers?.[AGENT_HEADER]
+  const call = typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? agentHostCall(req.method, String(req.url || '').split('?')[0]) : null
+  return call && (call.id === null || call.id === id) ? id : null
+}
+
 export const VERIFIER_TIMEOUT_MS = 5_000
 
 /** True when the browser asked for a page (not a fetch of JSON): the answer is the access page, not JSON */
@@ -271,7 +310,7 @@ export function clearCookieHeader() {
  * The gate as the server uses it. getToken() returns the token in force ('' = off); the gate caches it for
  * FILE_TTL_MS. check(req, { upgrade }) returns { allow, why, delay }:
  *   allow: true  why: 'off' | 'open-path' | 'loopback' | 'bearer' | 'cookie' | 'verifier' | 'agent-heartbeat' | 'agent-secret-request'
- *               | 'attachment-link' (amp 'require': a valid signed link, for that attachment's content only)
+ *               | 'agent-own' (an agent's own token, agentHostCall) | 'attachment-link' (amp 'require': a valid signed link, for that attachment's content only)
  *               | 'amp-key' (amp 'require': an AMP API key that checkAmpKey accepts, on /api/v1/* only)
  *   allow: false why: 'missing' | 'wrong' | 'too-many' (delay: ms the caller waits before answering 429)
  *               | 'insecure-transport' (a token over plain HTTP from a LAN or the internet: tokenTransportSafe)
@@ -403,6 +442,8 @@ export function createAccessGate({ getToken = readToken, getVerifier = () => nul
         }
         // An agent on another machine checks in with its own token (B054): good for its own heartbeat and its own secret
         // request and nothing else, with no subject and no role. The route checks it again
+        const speaksFor = !upgrade && p.why === 'bearer' ? claimedAgent(req) : null
+        if (speaksFor && await checkAgentBearer(speaksFor, p.value).catch(() => false)) return { allow: true, why: 'agent-own', subject: null, role: null }
         const own = !upgrade && req.method === 'POST' && p.why === 'bearer' ? AGENT_OWN_PATH.exec(pathname) : null
         if (own && await checkAgentBearer(own[1], p.value).catch(() => false)) {
           return { allow: true, why: own[2] === 'heartbeat' ? 'agent-heartbeat' : 'agent-secret-request', subject: null, role: null }

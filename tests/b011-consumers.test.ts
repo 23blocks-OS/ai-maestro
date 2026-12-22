@@ -18,11 +18,11 @@ const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'b011-consumers-'))
 process.env.HOME = tmpHome
 vi.spyOn(os, 'homedir').mockReturnValue(tmpHome)
 
-function writeHookFile(cwd: string, status: string, at: number = Date.now()) {
+function writeHookFile(cwd: string, status: string, at: number = Date.now(), extra: object = {}) {
   const dir = path.join(tmpHome, '.aimaestro', 'chat-state')
   fs.mkdirSync(dir, { recursive: true })
   const hash = crypto.createHash('md5').update(cwd).digest('hex').substring(0, 16)
-  fs.writeFileSync(path.join(dir, `${hash}.json`), JSON.stringify({ status, cwd, updatedAt: new Date(at).toISOString() }))
+  fs.writeFileSync(path.join(dir, `${hash}.json`), JSON.stringify({ status, cwd, updatedAt: new Date(at).toISOString(), ...extra }))
 }
 
 const { sessionActivity, hookStatus } = await import('@/services/shared-state')
@@ -61,6 +61,19 @@ describe('getActivity reads an ended / started report as "no report"', () => {
   it('still reads a real report', async () => {
     writeHookFile('/repos/api', 'active')
     expect((await getActivity())['backend-api'].status).toBe('active')
+  })
+})
+
+describe('an agent whose last turn failed', () => {
+  it('needs a person when its model is gone, however long ago', async () => {
+    writeHookFile('/repos/api', 'waiting_for_input', Date.now() - 48 * 3600_000, { notificationType: 'idle_prompt', stopFailure: 'model_not_found' })
+    expect((await getActivity())['backend-api']).toMatchObject({ status: 'waiting', blocked: expect.stringContaining('model is not available') })
+  })
+
+  it.each(['rate_limit', 'overloaded', 'unknown', 'constructor'])('%s raises no alarm', async (stopFailure) => {
+    writeHookFile('/repos/api', 'idle', Date.now(), { stopFailure })
+    expect((await getActivity())['backend-api']).toMatchObject({ status: 'idle' })
+    expect((await getActivity())['backend-api'].blocked).toBeUndefined()
   })
 })
 

@@ -188,3 +188,22 @@ test('a picture from a device is saved on this machine, and the answer names tha
     assert.equal(r.capture, undefined)
   } finally { restore() }
 })
+
+test('a file from the chat is saved on this machine, never over another, and only with the bearer', async (t) => {
+  t.after(restore)
+  const up = (name, body, headers = { Authorization: `Bearer ${AGENT_TOKEN}` }) =>
+    fetch(`${base}/api/upload?name=${encodeURIComponent(name)}`, { method: 'POST', headers, body })
+  const dir = path.join(tmp, '.aimaestro', 'uploads', 'agent-1')
+  const bytes = crypto.randomBytes(3 * 1024 * 1024) // over the JSON limit
+  const first = await up('shot.png', bytes)
+  assert.equal(first.status, 201)
+  assert.deepEqual(await first.json(), { path: path.join(dir, 'shot.png') })
+  assert.ok(fs.readFileSync(path.join(dir, 'shot.png')).equals(bytes))
+  assert.equal((await (await up('shot.png', 'two')).json()).path, path.join(dir, 'shot_2.png'))
+  assert.equal((await (await up('../../evil "x".txt', 'x')).json()).path, path.join(dir, '_.._evil__x_.txt'))
+  assert.equal((await up('', 'x')).status, 400)
+  assert.equal((await up('empty.txt', '')).status, 400)
+  assert.equal((await up('big.bin', Buffer.alloc(25 * 1024 * 1024 + 1))).status, 413)
+  assert.equal((await up('shot.png', 'x', { Authorization: 'Bearer wrong', 'X-Forwarded-For': '10.0.0.9' })).status, 401) // from outside this machine
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['_.._evil__x_.txt', 'shot.png', 'shot_2.png'])
+})

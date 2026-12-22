@@ -361,6 +361,24 @@ test('without an AMP registration nothing is pulled', async () => {
   assert.equal(host.queue.length, 1)
 })
 
+test('says once when it holds no mail key, and whose mail it fetches when it gets one, never the key', async (t) => {
+  const said = []
+  t.mock.method(console, 'warn', (l) => said.push(l))
+  t.mock.method(console, 'log', (l) => said.push(l))
+  const ampDir = fs.mkdtempSync(path.join(tmp, 'keys-'))
+  const s = await createAgentServer({ port: 0, agentId: 'k', sessionName: 'k', workspace: tmp, token: TOKEN, hostUrl: host.url, ampDir, home, tmuxSocket: SOCKET })
+  fs.mkdirSync(path.join(ampDir, 'registrations'))
+  const reg = path.join(ampDir, 'registrations', 'acme.aimaestro.local.json')
+  fs.writeFileSync(reg, JSON.stringify({ apiUrl: host.url, address: 'k@acme.aimaestro.local' })) // claimed not yet
+  await s.pullMessages()
+  await s.pullMessages()
+  fs.writeFileSync(reg, JSON.stringify({ apiUrl: host.url, address: 'k@acme.aimaestro.local', apiKey: 'amp_secret_k' }))
+  await s.pullMessages().catch(() => {})
+  const lines = said.filter((l) => /mail/.test(l))
+  assert.deepEqual(lines, ['⚠ AMP: no mail key on this machine, so no mail is fetched', 'ℹ AMP: fetches mail for k@acme.aimaestro.local'])
+  assert.ok(!said.join().includes('amp_secret_k'))
+})
+
 test('/api/input refuses a repeat outside 1 to 200', async () => {
   for (const repeat of [0, 201, 1.5, '3', -1]) {
     assert.equal((await post('/api/input', { text: 'BSpace', literal: false, repeat })).status, 400, String(repeat))

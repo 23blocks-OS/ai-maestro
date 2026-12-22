@@ -1378,6 +1378,16 @@ async function createAgentServer(cfg) {
     return lastOutside
   }
 
+  // Whose mail this machine fetches, on the console once per change: without a key the mail waits at the provider in silence
+  let mailKeysSaid = null
+  function sayMailKeys() {
+    const held = readRegistrations().map((r) => toSingleLine(String(r.address || r.provider), 200)).sort().join(', ')
+    if (held === mailKeysSaid) return
+    mailKeysSaid = held
+    if (held) console.log(`ℹ AMP: fetches mail for ${held}`)
+    else console.warn('⚠ AMP: no mail key on this machine, so no mail is fetched')
+  }
+
   /**
    * One pull cycle, on the shared cycle (lib/amp-pending-pull.mjs): starts the outside registrations' pulls (not
    * waited for: a slow provider never holds the host's queue), then pulls the host registration's queue. Resolves
@@ -1387,6 +1397,7 @@ async function createAgentServer(cfg) {
    */
   function pullMessages() {
     return pendingPull.joinInFlight(pulls, 'pull', async () => {
+      sayMailKeys()
       const result = { written: 0, notified: 0, deferred: 0, acknowledged: 0, skipped: 0, retry: 0, stuck: 0 }
       for (const [id, stored] of [...deferredNotices]) {
         deferredNotices.delete(id)

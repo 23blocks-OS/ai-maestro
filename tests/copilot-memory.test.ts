@@ -261,3 +261,22 @@ describe('agents that are not Copilot agents', () => {
     expect(h.projects.get('/work/app')!.claude_dir).toBe(dir)
   })
 })
+
+describe('projects that share one Claude folder', () => {
+  it('a conversation is indexed once, not again from line 0 on every run', async () => {
+    h.agent = { id: 'agent-1', name: 'claude-agent', program: 'claude', workingDirectory: '/work/app', sessions: [] }
+    const claudeDir = path.join(os.homedir(), '.claude', 'projects', '-work-app')
+    expect(claudeDir.startsWith(tmp)).toBe(true)
+    fs.mkdirSync(claudeDir, { recursive: true })
+    const line = (n: number) => JSON.stringify({ type: 'user', timestamp: `2026-12-21T10:00:0${n}Z`, sessionId: 's', cwd: '/work/app', message: { role: 'user', content: `message ${n}` } })
+    const file = path.join(claudeDir, 's.jsonl')
+    fs.writeFileSync(file, [line(1), line(2)].join('\n') + '\n')
+    // The session moved into subfolders: three projects, one folder
+    for (const p of ['/work/app', '/work/app/api', '/work/app/web']) h.projects.set(p, { project_path: p, project_name: 'x', claude_dir: claudeDir })
+
+    expect(await runIndexDelta('agent-1')).toMatchObject({ new_conversations_discovered: 1, total_messages_processed: 2 })
+    expect(await runIndexDelta('agent-1')).toMatchObject({ new_conversations_discovered: 0, total_messages_processed: 0 })
+    fs.appendFileSync(file, line(3) + '\n')
+    expect(await runIndexDelta('agent-1')).toMatchObject({ new_conversations_discovered: 0, total_messages_processed: 1 })
+  })
+})

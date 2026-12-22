@@ -243,6 +243,7 @@ async function broadcastStatusUpdate(cwd, state) {
                 body: JSON.stringify({
                     status: state.status, hookStatus: state.status, notificationType: state.notificationType,
                     ...(state.background && { background: state.background }),
+                    ...(state.stopFailure && { stopFailure: state.stopFailure }),
                     claudeSessionId: currentSessionId, credentialSeen: credentialSeen(),
                 }),
                 signal: AbortSignal.timeout(HOOK_FETCH_TIMEOUT_MS),

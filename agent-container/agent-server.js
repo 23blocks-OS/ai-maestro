@@ -54,6 +54,7 @@ const BEAT_CHECK_MS = 5_000
 const WAKE_PULL_DELAY_MS = 5_000
 const JSON_BODY_LIMIT = 1024 * 1024            // 1 MB on JSON routes
 const HOST_CALL_MAX = 8 * 1024 * 1024          // a forwarded call, each way: a 1 MiB clip or a capture, in base64
+const UPLOAD_LIMIT = 25 * 1024 * 1024          // one file from the chat, as the host's MAX_ATTACHMENT_SIZE
 const TRANSCRIPT_FILE_LIMIT = 50 * 1024 * 1024 // 50 MB per transcript file
 const TRANSCRIPT_LIST_LIMIT = 5000
 const TRANSCRIPT_TAIL_LIMIT = 8 * 1024 * 1024 // one ?from= read (F160): the poll reads the rest next time
@@ -259,7 +260,7 @@ function sendJson(res, status, body) {
   res.end(data)
 }
 
-function readJsonBody(req, limit = JSON_BODY_LIMIT) {
+function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     if (Number(req.headers['content-length'] || 0) > limit) return reject(new HttpError(413, 'Body too large'))
     const chunks = []
@@ -273,12 +274,16 @@ function readJsonBody(req, limit = JSON_BODY_LIMIT) {
     })
     req.on('end', () => {
       if (failed) return
-      const text = Buffer.concat(chunks).toString('utf8')
-      if (!text.trim()) return resolve({})
-      try { resolve(JSON.parse(text)) } catch { reject(new HttpError(400, 'Body is not valid JSON')) }
+      resolve(Buffer.concat(chunks))
     })
     req.on('error', (err) => { if (!failed) { failed = true; reject(err) } })
   })
+}
+
+async function readJsonBody(req, limit = JSON_BODY_LIMIT) {
+  const text = (await readBody(req, limit)).toString('utf8')
+  if (!text.trim()) return {}
+  try { return JSON.parse(text) } catch { throw new HttpError(400, 'Body is not valid JSON') }
 }
 
 let libs = null
@@ -1546,6 +1551,29 @@ async function createAgentServer(cfg) {
         return sendJson(res, r.status, r.body)
       }
 
+      // A file a person gave the agent in the host's chat. The host checked its type; the name is checked here too.
+      case 'POST /api/upload': {
+        const name = (url.searchParams.get('name') || '').replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '').slice(-200)
+        if (!name) throw new HttpError(400, 'name is missing')
+        const bytes = await readBody(req, UPLOAD_LIMIT)
+        if (!bytes.length) throw new HttpError(400, 'The file is empty')
+        const dir = path.join(cfg.home || os.homedir(), '.aimaestro', 'uploads', cfg.agentId)
+        await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
+        const { name: base, ext } = path.parse(name)
+        for (let n = 1; n < 1000; n++) {
+          const file = path.join(dir, n === 1 ? name : `${base}_${n}${ext}`)
+          try {
+            await fsp.writeFile(file, bytes, { mode: 0o600, flag: 'wx' }) // never over a file the agent was told about
+          } catch (err) {
+            if (err.code === 'EEXIST') continue
+            await fsp.rm(file, { force: true })
+            throw err
+          }
+          return sendJson(res, 201, { path: file })
+        }
+        throw new HttpError(409, 'Too many files with this name')
+      }
+
       case 'GET /': {
         res.writeHead(200, { 'Content-Type': 'text/plain' })
         return res.end(`AI Maestro Agent: ${cfg.agentId}\n`)
@@ -1574,7 +1602,7 @@ async function createAgentServer(cfg) {
       case 'GET /api/status': {
         const exists = await sessionExists()
         const info = exists ? await paneInfo() : { program: null, running: false, lastActivity: null }
-        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config', 'inbox'], ...(mcpOmitted.length && { mcp: { omitted: mcpOmitted } }) })
+        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config', 'inbox', 'upload'], ...(mcpOmitted.length && { mcp: { omitted: mcpOmitted } }) })
       }
 
       case 'POST /api/wake': {

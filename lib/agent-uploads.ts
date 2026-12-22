@@ -91,21 +91,12 @@ export interface StoredUpload {
 
 export type UploadRejection = { reason: string }
 
-/**
- * Validate and store one file for an agent.
- *
- * `agentId` is used as a directory name, so it is checked rather than trusted:
- * this value arrives from a URL and would otherwise be a path traversal.
- */
-export function storeUpload(
-  agentId: string,
+/** Validate one file: its safe name, or why it is refused. Also for a file that is stored on another machine. */
+export function checkUpload(
   bytes: Buffer,
   declared: { filename?: string | null; contentType?: string | null },
   now: Date = new Date()
-): StoredUpload | UploadRejection {
-  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(agentId)) {
-    return { reason: 'invalid agent id' }
-  }
+): { filename: string } | UploadRejection {
   if (bytes.length === 0) {
     return { reason: 'file is empty' }
   }
@@ -128,6 +119,27 @@ export function storeUpload(
   // its declared type, or is an executable however it is labelled.
   const magic = checkMagicBytes(bytes, contentType)
   if (magic) return { reason: magic }
+  return { filename }
+}
+
+/**
+ * Validate and store one file for an agent.
+ *
+ * `agentId` is used as a directory name, so it is checked rather than trusted:
+ * this value arrives from a URL and would otherwise be a path traversal.
+ */
+export function storeUpload(
+  agentId: string,
+  bytes: Buffer,
+  declared: { filename?: string | null; contentType?: string | null },
+  now: Date = new Date()
+): StoredUpload | UploadRejection {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(agentId)) {
+    return { reason: 'invalid agent id' }
+  }
+  const checked = checkUpload(bytes, declared, now)
+  if ('reason' in checked) return checked
+  const { filename } = checked
 
   const dir = agentUploadDir(agentId)
   fs.mkdirSync(dir, { recursive: true })
@@ -160,7 +172,7 @@ export function storeUpload(
   }
 }
 
-export function isRejection(r: StoredUpload | UploadRejection): r is UploadRejection {
+export function isRejection(r: object): r is UploadRejection {
   return 'reason' in r
 }
 

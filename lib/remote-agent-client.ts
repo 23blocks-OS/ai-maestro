@@ -352,7 +352,7 @@ export function createRemoteAgentClient(
     return tokenRead
   }
 
-  async function call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; text?: boolean; bytes?: boolean; timeoutMs?: number; maxBytes?: number } = {}): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; raw?: Buffer; text?: boolean; bytes?: boolean; timeoutMs?: number; maxBytes?: number } = {}): Promise<T> {
     const bearer = await token()
     const ctrl = new AbortController()
     const limit = opts.timeoutMs ?? timeoutMs
@@ -365,9 +365,9 @@ export function createRemoteAgentClient(
           headers: {
             Authorization: `Bearer ${bearer}`,
             Accept: opts.text ? '*/*' : 'application/json',
-            ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+            ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : opts.raw ? { 'Content-Type': 'application/octet-stream' } : {}),
           },
-          ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+          ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : opts.raw ? { body: new Uint8Array(opts.raw) } : {}),
           // Never follow a redirect: a 3xx could send the host (and a re-POST) to a metadata or loopback address
           redirect: 'error',
           signal: ctrl.signal,
@@ -447,6 +447,9 @@ export function createRemoteAgentClient(
      */
     answerSecret: (body: { name: string; asked: string; value: string } | { name: string; asked: string; decline: true }) =>
       call<{ stored?: boolean; declined?: boolean; notified?: boolean }>('POST', '/api/secret-answer', { body, maxBytes: 64 * 1024 }),
+    /** One file from the chat ('upload' in status features), saved on the agent's machine; answers its path there */
+    upload: (name: string, bytes: Buffer) =>
+      call<{ path?: string }>('POST', `/api/upload?name=${encodeURIComponent(name)}`, { raw: bytes, timeoutMs: Math.max(timeoutMs, 120_000), maxBytes: 64 * 1024 }),
     /** The agent's own inbox, newest first: at most `limit` stored messages (0: counts only); the agent server caps it */
     inbox: (opts: { limit?: number; status?: string } = {}) =>
       call<RemoteInbox>('GET', `/api/inbox?limit=${Math.max(0, Math.floor(opts.limit ?? 50))}${opts.status ? `&status=${encodeURIComponent(opts.status)}` : ''}`),

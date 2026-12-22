@@ -16,7 +16,10 @@ import { getAgent } from '@/lib/agent-registry'
 import { isSelf } from '@/lib/hosts-config'
 import { peerAuth } from '@/lib/host-sync'
 import { sendChatMessage } from '@/services/agents-chat-service'
+import { isRemoteAgent, remoteClientFor, RemoteAgentError } from '@/lib/remote-agent-client'
+import { computeDigest } from '@/lib/amp-attachments'
 import {
+  checkUpload,
   isRejection,
   promptFor,
   storeUpload,
@@ -66,19 +69,38 @@ export async function uploadFilesToAgent(
   const agent = getAgent(agentId)
   if (!agent) return notFound('Agent', agentId)
 
+  const remote = isRemoteAgent(agent)
   const stored: StoredUpload[] = []
   for (const file of files) {
-    const result = storeUpload(agentId, file.bytes, {
-      filename: file.filename,
-      contentType: file.contentType,
-    })
+    const declared = { filename: file.filename, contentType: file.contentType }
+    // A remote agent reads its own machine's disk: check the file here, then save it there (below)
+    const result = remote ? checkUpload(file.bytes, declared) : storeUpload(agentId, file.bytes, declared)
     if (isRejection(result)) {
       // Refuse the whole batch rather than half of it. A partial upload leaves
       // the agent told about some files and not others, and the person has no
       // way to tell which.
       return serviceError('invalid_request', `${file.filename || 'file'}: ${result.reason}`, 400)
     }
-    stored.push(result)
+    stored.push({ path: '', size: file.bytes.length, digest: computeDigest(file.bytes), ...result })
+  }
+
+  if (remote) {
+    try {
+      const client = remoteClientFor(agent)
+      for (const [i, s] of stored.entries()) {
+        const { path } = await client.upload(s.filename, files[i].bytes)
+        // It is typed into the agent's prompt, between quotes
+        if (typeof path !== 'string' || !/^\/[^"\x00-\x1f\x7f]{1,1000}$/.test(path)) throw new RemoteAgentError('the agent machine did not say where it saved the file', 'response')
+        s.path = path
+        s.filename = path.slice(path.lastIndexOf('/') + 1)
+      }
+    } catch (err) {
+      const tooOld = err instanceof RemoteAgentError && err.status === 404
+      console.warn(`[Agent Files] ${agent.name || agentId}: ${(err as Error).message}`)
+      return serviceError('internal_error', tooOld
+        ? "This agent's machine cannot take files yet: its agent server must be updated. The files were not delivered."
+        : "The agent's machine did not take the files. They were not delivered.", 503)
+    }
   }
 
   const announce = await sendChatMessage(agentId, promptFor(stored))

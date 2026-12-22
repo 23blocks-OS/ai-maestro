@@ -52,6 +52,11 @@ const BEAT_CHECK_MS = 5_000
 // A program a wake just typed gets this long before a pull may type a notice: a startup menu not drawn yet must not
 // take the notice's Enter
 const WAKE_PULL_DELAY_MS = 5_000
+// A started Claude Code takes no notice before it has drawn its input box, plus a moment: an Enter right after the box
+// can be read as a line break. After the window a notice is typed whatever the pane shows. The same values as
+// STARTUP_WINDOW_MS and STARTUP_SETTLE_MS in lib/notification-service.ts.
+const STARTUP_WINDOW_MS = 120_000
+const STARTUP_SETTLE_MS = 2_500
 const JSON_BODY_LIMIT = 1024 * 1024            // 1 MB on JSON routes
 const HOST_CALL_MAX = 8 * 1024 * 1024          // a forwarded call, each way: a 1 MiB clip or a capture, in base64
 const UPLOAD_LIMIT = 25 * 1024 * 1024          // one file from the chat, as the host's MAX_ATTACHMENT_SIZE
@@ -298,7 +303,7 @@ async function readJsonBody(req, limit = JSON_BODY_LIMIT) {
 let libs = null
 async function loadLibs() {
   if (!libs) {
-    const [access, origin, observed, approval, mcp, vault, pendingPull] = await Promise.all([
+    const [access, origin, observed, approval, mcp, vault, pendingPull, readback] = await Promise.all([
       import(path.join(__dirname, 'lib', 'access-token.mjs')),
       import(path.join(__dirname, 'lib', 'origin-guard.mjs')),
       import(path.join(__dirname, 'lib', 'observed-permission.mjs')),
@@ -306,8 +311,9 @@ async function loadLibs() {
       import(path.join(__dirname, 'lib', 'mcp-render.mjs')),
       import(path.join(__dirname, 'lib', 'secret-vault.mjs')),
       import(path.join(__dirname, 'lib', 'amp-pending-pull.mjs')),
+      import(path.join(__dirname, 'lib', 'pane-readback.mjs')),
     ])
-    libs = { access, origin, observed, approval, mcp, vault, pendingPull }
+    libs = { access, origin, observed, approval, mcp, vault, pendingPull, readback }
   }
   return libs
 }
@@ -425,7 +431,7 @@ function paneEnv(env = process.env) {
 }
 
 async function createAgentServer(cfg) {
-  const { access, origin, observed, approval, mcp, vault, pendingPull } = await loadLibs()
+  const { access, origin, observed, approval, mcp, vault, pendingPull, readback } = await loadLibs()
   const SESSION_NAME = cfg.sessionName
   if (!SESSION_NAME_RE.test(SESSION_NAME || '')) throw new Error('TMUX_SESSION_NAME must match ^[a-zA-Z0-9_-]+$ and not start with -')
   const SOCKET = tmuxSocketArgs(cfg.tmuxSocket)
@@ -1010,8 +1016,27 @@ async function createAgentServer(cfg) {
   }
 
   /**
-   * true: typed; false: nothing to do (no session, skipped type); 'deferred': try next cycle, the pane is busy or, on
-   * a remote agent, no program runs yet: its host starts one for the waiting mail (waitingForProgram).
+   * True while a started program has not drawn its input box: text typed then is lost. Only for Claude Code, or a
+   * program the pane does not name (node, a version): the box of the others is not measured. startedAt is 0 until the
+   * first start, so the first moments of this server count too: at a boot both start together.
+   */
+  let box = { start: -1, at: 0 } // when the input box of the program started at `start` was first seen
+  async function stillStarting(program) {
+    const now = performance.now()
+    if (now - startedAt > (cfg.startupWindowMs ?? STARTUP_WINDOW_MS)) return false
+    if ((matchProgramName(program) || desired?.program || lastProgram || 'claude') !== 'claude') return false
+    const pane = await tmux(['capture-pane', '-p', '-J', '-t', TARGET]).catch(() => null)
+    if (pane === null) return false
+    // Only below the newest start line: the box of a Claude that was quit stays on the screen above it
+    if (!readback.paneTuiReady(pane.slice(Math.max(pane.lastIndexOf(UNSET_LINE), pane.lastIndexOf(ENV_UNSET)) + 1))) { box.start = -1; return true }
+    if (box.start !== startedAt) box = { start: startedAt, at: now }
+    return now - box.at < STARTUP_SETTLE_MS
+  }
+
+  /**
+   * true: typed; false: nothing to do (no session, skipped type); 'deferred': try next cycle, the pane is busy, its
+   * program is still starting or, on a remote agent, no program runs yet: its host starts one for the waiting mail
+   * (waitingForProgram).
    */
   async function notifySession(stored) {
     if (process.env.NOTIFICATIONS_ENABLED === 'false') return false
@@ -1025,6 +1050,10 @@ async function createAgentServer(cfg) {
       const text = stored.notice || formatNotification(stored)
       const { running, program } = await paneInfo()
       if (running ? await paneBusy(program) : cfg.hostToken) return 'deferred'
+      if (running && await stillStarting(program)) {
+        pullAfterWake(WAKE_PULL_DELAY_MS) // soon, not at the next heartbeat
+        return 'deferred'
+      }
       // A program in the pane takes the text as a prompt; a bare shell would run it, so wrap it in echo.
       await sendText(running ? text : `echo '${text.replace(/'/g, `'\\''`)}'`)
       return true
@@ -2154,6 +2183,7 @@ async function createAgentServer(cfg) {
     desired = null // in memory only (the file stays): a look still in flight schedules no other
     generation++
     clearTimeout(watchTimer); watchTimer = null
+    clearTimeout(wakePullTimer)
     sessions.forEach((s) => {
       s.viewers.forEach((c) => c.close(1000, 'Server shutting down'))
       try { s.pty.kill() } catch { /* already gone */ }

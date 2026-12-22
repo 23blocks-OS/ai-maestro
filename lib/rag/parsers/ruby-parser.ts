@@ -358,11 +358,11 @@ export async function parseRubyProject(
 
   const defaultExcludes = [
     'vendor/**',
-    'node_modules/**',
+    '**/node_modules/**',
     'tmp/**',
     'log/**',
-    '.git/**',
-    'coverage/**',
+    '**/.git/**',
+    '**/coverage/**',
   ]
 
   const includePatterns = options.includePatterns || defaultPatterns

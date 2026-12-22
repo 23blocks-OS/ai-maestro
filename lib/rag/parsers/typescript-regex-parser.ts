@@ -356,13 +356,13 @@ export async function parseTypeScriptProjectRegex(
   ]
 
   const defaultExcludes = [
-    'node_modules/**',
-    '.next/**',
-    '.nuxt/**',
-    'dist/**',
+    '**/node_modules/**',
+    '**/.next/**',
+    '**/.nuxt/**',
+    '**/dist/**',
     'build/**',
-    '.git/**',
-    'coverage/**',
+    '**/.git/**',
+    '**/coverage/**',
     '**/*.d.ts',
     '**/*.min.js',
     '**/vendor/**',

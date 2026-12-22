@@ -55,6 +55,15 @@ const WAKE_PULL_DELAY_MS = 5_000
 const JSON_BODY_LIMIT = 1024 * 1024            // 1 MB on JSON routes
 const HOST_CALL_MAX = 8 * 1024 * 1024          // a forwarded call, each way: a 1 MiB clip or a capture, in base64
 const UPLOAD_LIMIT = 25 * 1024 * 1024          // one file from the chat, as the host's MAX_ATTACHMENT_SIZE
+// The canvas routes: pages as lib/a2ui-canvas and the host's canvas service know them, with limits per file and per list
+const CANVAS_PAGE_RE = /\.(html?|a2ui\.json|a2ui\.jsonl)$/i
+const CANVAS_FILE_MAX = 8 * 1024 * 1024
+const CANVAS_LIST_MAX = 500
+const CANVAS_DEPTH_MAX = 6
+const CANVAS_TAG_BYTES_MAX = 32 * 1024 * 1024 // read for tags in one listing; pages past it are listed without
+const CANVAS_RECORD_MAX = 64 * 1024
+const CANVAS_RECORDS_MAX = 200
+const CANVAS_RECORDS_BYTES_MAX = 2 * 1024 * 1024
 const TRANSCRIPT_FILE_LIMIT = 50 * 1024 * 1024 // 50 MB per transcript file
 const TRANSCRIPT_LIST_LIMIT = 5000
 const TRANSCRIPT_TAIL_LIMIT = 8 * 1024 * 1024 // one ?from= read (F160): the poll reads the rest next time
@@ -1470,6 +1479,113 @@ async function createAgentServer(cfg) {
     return (await inboxIndex()).find((f) => f.id === want) || null
   }
 
+  // ── The agent's canvas, for the host's Canvas tab: its own folder only, never a link ──
+  const canvasId = String(cfg.ampAgentId || cfg.agentId || '')
+
+  /**
+   * The canvas folder (or `sub` inside it): null when it does not exist. A link anywhere from the home folder down is
+   * refused, so a link the program planted never serves or takes a file outside the folder.
+   */
+  async function canvasDir(sub) {
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(canvasId) || canvasId === '.' || canvasId === '..') return null
+    const rel = ['.aimaestro', 'agents', canvasId, 'canvas', ...(sub ? [sub] : [])]
+    const home = await fsp.realpath(cfg.home || os.homedir())
+    const real = await fsp.realpath(path.join(home, ...rel)).catch((err) => { if (err.code === 'ENOENT') return null; throw new HttpError(403, 'The canvas folder cannot be read') })
+    if (real === null) return null
+    if (real !== path.join(home, ...rel)) throw new HttpError(403, 'The canvas folder is a link')
+    return real
+  }
+
+  /** The tags as the page writes them; the host cleans them */
+  function canvasTags(name, text) {
+    if (/\.a2ui\.json$/i.test(name)) {
+      try { const t = JSON.parse(text).tags; return Array.isArray(t) ? t.slice(0, 40) : [] } catch { return [] }
+    }
+    if (/\.a2ui\.jsonl$/i.test(name)) return []
+    for (const m of text.matchAll(/<meta\b[^>]{0,2000}>/gi)) {
+      if (!/\bname\s*=\s*["']?aap:tags["'\s/>]/i.test(m[0])) continue
+      const c = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(m[0])
+      return c ? (c[1] ?? c[2]).split(',').slice(0, 40) : []
+    }
+    return []
+  }
+
+  async function canvasList() {
+    const root = await canvasDir()
+    const files = []
+    let truncated = false
+    let read = 0
+    async function walk(dir, depth) {
+      // A link is neither a file nor a directory to a Dirent: it is never listed or followed
+      for (const d of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        if (files.length >= CANVAS_LIST_MAX) { truncated = true; return }
+        const full = path.join(dir, d.name)
+        if (d.isDirectory()) { if (depth < CANVAS_DEPTH_MAX) await walk(full, depth + 1); else truncated = true; continue }
+        if (!d.isFile() || !CANVAS_PAGE_RE.test(d.name)) continue
+        const st = await fsp.lstat(full).catch(() => null)
+        if (!st || !st.isFile()) continue
+        let tags = []
+        if (st.size <= CANVAS_FILE_MAX && read + st.size <= CANVAS_TAG_BYTES_MAX) {
+          read += st.size
+          tags = canvasTags(d.name, await fsp.readFile(full, 'utf8').catch(() => ''))
+        }
+        files.push({ name: d.name, path: path.relative(root, full), size: st.size, modifiedAt: st.mtime.toISOString(), tags })
+      }
+    }
+    if (root) await walk(root, 0)
+    return { files, truncated }
+  }
+
+  /** One page's bytes: the host's path rules (resolveCanvasPage), then no link anywhere below the folder */
+  async function canvasPage(file) {
+    if (!file || file.includes('..') || file.includes('\0') || path.isAbsolute(file)) throw new HttpError(400, 'Invalid file path')
+    if (!CANVAS_PAGE_RE.test(file)) throw new HttpError(400, 'Not a canvas page')
+    const root = await canvasDir()
+    const full = root && path.resolve(root, file)
+    if (root && !full.startsWith(root + path.sep)) throw new HttpError(400, 'Invalid file path')
+    const real = full && await fsp.realpath(full).catch(() => null)
+    if (!real) throw new HttpError(404, 'No such canvas file')
+    if (real !== full) throw new HttpError(403, 'A link is not served')
+    const st = await fsp.lstat(full)
+    if (!st.isFile()) throw new HttpError(404, 'No such canvas file')
+    if (st.size > CANVAS_FILE_MAX) throw new HttpError(413, 'The page is too large to show')
+    return fsp.readFile(full)
+  }
+
+  async function canvasInteractions(limit) {
+    const dir = await canvasDir('interactions')
+    const interactions = []
+    let bytes = 0
+    const names = dir ? (await fsp.readdir(dir, { withFileTypes: true })).filter((d) => d.isFile() && d.name.endsWith('.json')).map((d) => d.name).sort().reverse() : []
+    for (const name of names) {
+      if (interactions.length >= limit) break
+      const st = await fsp.lstat(path.join(dir, name)).catch(() => null)
+      if (!st || !st.isFile() || st.size > CANVAS_RECORD_MAX) continue
+      if ((bytes += st.size) > CANVAS_RECORDS_BYTES_MAX) break
+      try { interactions.push(JSON.parse(await fsp.readFile(path.join(dir, name), 'utf8'))) } catch { /* not a record: left out */ }
+    }
+    return { interactions }
+  }
+
+  /** A click the host took, kept where the program reads it. A new file each time, never over another. */
+  async function saveCanvasInteraction(body) {
+    const { id, timestamp } = body
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(400, 'id must be a UUID')
+    if (typeof timestamp !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(timestamp)) throw new HttpError(400, 'timestamp must be an ISO time')
+    const text = JSON.stringify(body, null, 2)
+    if (Buffer.byteLength(text) > CANVAS_RECORD_MAX) throw new HttpError(413, 'The interaction is too large')
+    // The canvas folder itself is checked first: mkdir would go through a link there
+    await canvasDir()
+    if (!(await canvasDir('interactions'))) {
+      if (!/^[A-Za-z0-9._-]{1,128}$/.test(canvasId) || canvasId === '.' || canvasId === '..') throw new HttpError(409, 'This agent has no canvas folder')
+      await fsp.mkdir(path.join(cfg.home || os.homedir(), '.aimaestro', 'agents', canvasId, 'canvas', 'interactions'), { recursive: true })
+    }
+    const dir = await canvasDir('interactions')
+    const file = path.join(dir, `${timestamp.replace(/[:.]/g, '-')}-${id}.json`)
+    await fsp.writeFile(file, text, { flag: 'wx' }).catch((err) => { throw err.code === 'EEXIST' ? new HttpError(409, 'This interaction is saved already') : err })
+    return { path: file }
+  }
+
   // ── What the agent does now, for the heartbeat of a remote agent (F151) ──
   let idle = null      // the idle spell that goes on: { since, stamp, promptId }
   let acceptedPid = 0  // the Claude process whose state file was accepted at the last look
@@ -1602,7 +1718,7 @@ async function createAgentServer(cfg) {
       case 'GET /api/status': {
         const exists = await sessionExists()
         const info = exists ? await paneInfo() : { program: null, running: false, lastActivity: null }
-        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config', 'inbox', 'upload'], ...(mcpOmitted.length && { mcp: { omitted: mcpOmitted } }) })
+        return sendJson(res, 200, { agentId: cfg.agentId, session: exists, program: info.program, running: info.running, lastActivity: info.lastActivity, restart: restartStatus(), features: ['wake-env', 'wake-identity', 'chat-state', 'transcript-from', 'restart-status', 'mcp-config', 'inbox', 'upload', 'canvas'], ...(mcpOmitted.length && { mcp: { omitted: mcpOmitted } }) })
       }
 
       case 'POST /api/wake': {
@@ -1700,6 +1816,23 @@ async function createAgentServer(cfg) {
         res.writeHead(200, { 'Content-Type': 'application/json' })
         return res.end(text)
       }
+
+      case 'GET /api/canvas': {
+        const file = url.searchParams.get('file')
+        if (file === null) return sendJson(res, 200, await canvasList())
+        const bytes = await canvasPage(file)
+        // Never a page here: the host sets the content type and the sandbox headers itself
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Content-Length': bytes.length })
+        return res.end(bytes)
+      }
+
+      case 'GET /api/canvas/interactions': {
+        const n = Number(url.searchParams.get('limit') ?? 50)
+        return sendJson(res, 200, await canvasInteractions(Number.isFinite(n) ? Math.min(Math.max(Math.trunc(n), 0), CANVAS_RECORDS_MAX) : 50))
+      }
+
+      case 'POST /api/canvas/interactions':
+        return sendJson(res, 201, await saveCanvasInteraction(plainObject(await readJsonBody(req))))
 
       case 'POST /api/inbox/update': {
         const body = plainObject(await readJsonBody(req))

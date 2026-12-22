@@ -36,7 +36,7 @@ export const DEFAULT_TIMEOUT_MS = 10_000
  * The most this host reads of one answer: the agent's machine is another trust domain. A whole transcript as the agent
  * server's own cap, one from= read as its cap, the chat state small, anything else 4 MB.
  */
-export const RESPONSE_CAPS = { transcript: 50 * 1024 * 1024, tail: 8 * 1024 * 1024, chatState: 256 * 1024, inboxMessage: 512 * 1024, other: 4 * 1024 * 1024 }
+export const RESPONSE_CAPS = { transcript: 50 * 1024 * 1024, tail: 8 * 1024 * 1024, chatState: 256 * 1024, inboxMessage: 512 * 1024, canvasFile: 8 * 1024 * 1024, other: 4 * 1024 * 1024 }
 
 /** The body, or null when it is (or grows) over `max` bytes: Content-Length first, then counted while it streams */
 async function readCapped(res: Response, max: number): Promise<Buffer | null> {
@@ -456,6 +456,13 @@ export function createRemoteAgentClient(
     /** One stored message by id; HTTP 404 when the agent server has none */
     inboxMessage: (id: string) => call<unknown>('GET', `/api/inbox/message?id=${encodeURIComponent(id)}`, { maxBytes: RESPONSE_CAPS.inboxMessage }),
     updateInbox: (id: string, action: 'read' | 'archive' | 'delete') => call<{ ok?: boolean }>('POST', '/api/inbox/update', { body: { id, action } }),
+    /** The agent's canvas pages ('canvas' in status features); an older agent server answers 404 */
+    canvasList: () => call<{ files?: unknown[]; truncated?: boolean }>('GET', '/api/canvas'),
+    canvasFile: (file: string) =>
+      call<string>('GET', `/api/canvas?file=${encodeURIComponent(file)}`, { text: true, timeoutMs: Math.max(timeoutMs, 30_000), maxBytes: RESPONSE_CAPS.canvasFile }),
+    canvasInteractions: (limit = 50) => call<{ interactions?: unknown[] }>('GET', `/api/canvas/interactions?limit=${Math.max(0, Math.floor(limit))}`),
+    /** Saved on the agent's machine; `path` is the record there */
+    saveCanvasInteraction: (record: object) => call<{ path?: string }>('POST', '/api/canvas/interactions', { body: record }),
   }
 }
 

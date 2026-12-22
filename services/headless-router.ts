@@ -1350,7 +1350,7 @@ const routes: Route[] = [
     sendServiceResult(res, await submitInteraction(params.id, body))
   }},
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/canvas\/interactions$/, paramNames: ['id'], handler: async (_req, res, params, query) => {
-    sendServiceResult(res, listInteractions(params.id, parseInt(query.limit || '50', 10)))
+    sendServiceResult(res, await listInteractions(params.id, parseInt(query.limit || '50', 10)))
   }},
 
   { method: 'PUT', pattern: /^\/api\/agents\/([^/]+)\/canvas\/tags$/, paramNames: ['id'], handler: async (req, res, params) => {
@@ -1365,7 +1365,7 @@ const routes: Route[] = [
   // Canvas
   { method: 'GET', pattern: /^\/api\/agents\/([^/]+)\/canvas$/, paramNames: ['id'], handler: async (req, res, params, query) => {
     if (query.file) {
-      const result = getCanvasFile(params.id, query.file)
+      const result = await getCanvasFile(params.id, query.file)
       if (result.status !== 200 || !result.data || ('error' in result.data && 'message' in result.data)) {
         sendServiceResult(res, result)
         return
@@ -1379,7 +1379,7 @@ const routes: Route[] = [
         ...CANVAS_PAGE_HEADERS,
       })
     } else {
-      sendEtagResult(req, res, listCanvasFiles(params.id))
+      sendEtagResult(req, res, await listCanvasFiles(params.id))
     }
   }},
 

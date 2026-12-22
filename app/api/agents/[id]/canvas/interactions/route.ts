@@ -36,7 +36,7 @@ export async function GET(
   try {
     const { id } = await params
     const limit = parseInt(request.nextUrl.searchParams.get('limit') || '50', 10)
-    const result = listInteractions(id, limit)
+    const result = await listInteractions(id, limit)
     return toResponse(result)
   } catch (error) {
     console.error('[Canvas Interactions API] Error:', error)

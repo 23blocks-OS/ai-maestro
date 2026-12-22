@@ -47,7 +47,7 @@ describe('federation: provider authentication', () => {
       provider: 'crabmail.ai', timestamp: ts, rawBody: 'x', nowMs: NOW,
       signature: sign(prov.privatePem, `${ts}.x`), fetchDoc: async () => ({ public_key: prov.publicPem }),
     })
-    expect(r).toMatchObject({ ok: false, status: 401 })
+    expect(r).toMatchObject({ ok: false, status: 400, error: 'timestamp_expired' })
   })
 
   it('only accepts DNS names as a provider (no addresses, no bare labels)', () => {
@@ -171,7 +171,7 @@ describe('federation: POST /api/v1/federation/deliver', () => {
     const { provider, body, auth } = await build()
     const r = await deliverFederated(provider, body, auth)
     expect(r.status).toBe(404)
-    expect(r.data.error).toBe('not_found')
+    expect(r.data.error).toBe('recipient_not_found')
   })
 
   it('the same sender with a different key is a conflict: 409', async () => {

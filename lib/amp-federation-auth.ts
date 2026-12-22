@@ -276,8 +276,9 @@ export async function verifyProviderRequest(opts: {
   }
   const ts = Number(timestamp)
   const nowMs = opts.nowMs ?? Date.now()
-  if (!Number.isFinite(ts) || Math.abs(Math.floor(nowMs / 1000) - ts) > PROVIDER_SIGNATURE_WINDOW_SECONDS) {
-    return fail(401, 'unauthorized', 'X-AMP-Timestamp is outside the allowed window')
+  const age = Math.floor(nowMs / 1000) - ts
+  if (!Number.isFinite(ts) || age > PROVIDER_SIGNATURE_WINDOW_SECONDS || age < -60) {
+    return fail(400, 'timestamp_expired', 'X-AMP-Timestamp is outside the allowed window')
   }
   const signed = `${timestamp}.${rawBody}`
   const verifyWith = (l: ProviderKeyLookup) => (l.kind === 'keys' ? l.keys.find(k => verifySignature(signed, signature, k)) : undefined)

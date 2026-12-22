@@ -1,43 +1,64 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { checkReplay } from '@/lib/amp-replay'
+import { acceptOnce } from '@/lib/amp-replay'
 
-const NOW = Date.parse('2026-08-03T12:00:00Z')
+const DAY = 24 * 60 * 60 * 1000
+const NOW = Date.parse('2026-12-21T12:00:00Z')
 
-describe('AMP replay protection (amp-replay)', () => {
-  let base: string
-  beforeEach(() => { base = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-')) })
-  afterEach(() => { fs.rmSync(base, { recursive: true, force: true }) })
-
-  const iso = (ms: number) => new Date(ms).toISOString()
-
-  it('accepts a fresh, unseen message', () => {
-    expect(checkReplay('msg_1', iso(NOW), { nowMs: NOW, base })).toEqual({ ok: true })
+describe('federated mail: accepted once, however late it comes (AMP 06 Retried Deliver Requests)', () => {
+  let dir: string
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-'))
+    process.env.AIMAESTRO_REPLAY_DIR = dir
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    delete process.env.AIMAESTRO_REPLAY_DIR
+    fs.rmSync(dir, { recursive: true, force: true })
   })
 
-  it('rejects a duplicate message id', () => {
-    checkReplay('msg_1', iso(NOW), { nowMs: NOW, base })
-    expect(checkReplay('msg_1', iso(NOW), { nowMs: NOW, base })).toEqual({ ok: false, reason: 'duplicate_message' })
+  const msg = (over: object = {}) => ({ id: 'msg_1_a', to: 'kai@acme.example.com', timestamp: new Date(NOW).toISOString(), ...over })
+  const ok = vi.fn(async () => ({ status: 200 }))
+  beforeEach(() => ok.mockClear())
+
+  it('a message that is hours old is accepted; after 7 days, or its own expires_at, it is not', async () => {
+    vi.setSystemTime(NOW + 6 * DAY)
+    expect(await acceptOnce(msg(), ok)).toEqual({ status: 200 })
+    expect(await acceptOnce(msg({ id: 'msg_1_b', expires_at: new Date(NOW + DAY).toISOString() }), ok)).toEqual({ refused: 'message_expired' })
+    vi.setSystemTime(NOW + 7 * DAY)
+    expect(await acceptOnce(msg({ id: 'msg_1_c' }), ok)).toEqual({ refused: 'message_expired' })
   })
 
-  it('rejects a stale timestamp (> 5 min old)', () => {
-    expect(checkReplay('msg_2', iso(NOW - 6 * 60 * 1000), { nowMs: NOW, base }))
-      .toEqual({ ok: false, reason: 'timestamp_expired' })
+  it('an accepted id is refused until the lifetime ends, for that recipient only', async () => {
+    await acceptOnce(msg(), ok)
+    vi.setSystemTime(NOW + 6 * DAY)
+    expect(await acceptOnce(msg({ to: 'KAI@acme.example.com' }), ok)).toEqual({ refused: 'duplicate_message' })
+    expect(await acceptOnce(msg({ to: 'luma@acme.example.com' }), ok)).toEqual({ status: 200 })
   })
 
-  it('rejects a future timestamp (> 60s ahead)', () => {
-    expect(checkReplay('msg_3', iso(NOW + 90 * 1000), { nowMs: NOW, base }))
-      .toEqual({ ok: false, reason: 'timestamp_future' })
+  it('a refused or failed message is not remembered: its retry succeeds', async () => {
+    expect(await acceptOnce(msg(), async () => ({ status: 503 }))).toEqual({ status: 503 })
+    await expect(acceptOnce(msg(), async () => { throw new Error('disk') })).rejects.toThrow('disk')
+    expect(await acceptOnce(msg(), ok)).toEqual({ status: 200 })
   })
 
-  it('allows a stale timestamp when retrieved from a relay queue', () => {
-    expect(checkReplay('msg_4', iso(NOW - 60 * 60 * 1000), { nowMs: NOW, fromRelay: true, base }))
-      .toEqual({ ok: true })
+  it('the same message twice at once is handed over once', async () => {
+    const both = await Promise.all([acceptOnce(msg(), ok), acceptOnce(msg(), ok)])
+    expect(both).toEqual([{ status: 200 }, { refused: 'duplicate_message' }])
+    expect(ok).toHaveBeenCalledTimes(1)
   })
 
-  it('tolerates small clock skew (30s future)', () => {
-    expect(checkReplay('msg_5', iso(NOW + 30 * 1000), { nowMs: NOW, base })).toEqual({ ok: true })
+  it('a time in the future, or none, is refused', async () => {
+    expect(await acceptOnce(msg({ timestamp: new Date(NOW + 90_000).toISOString() }), ok)).toEqual({ refused: 'timestamp_expired' })
+    expect(await acceptOnce(msg({ timestamp: new Date(NOW + 30_000).toISOString() }), ok)).toEqual({ status: 200 })
+    expect(await acceptOnce(msg({ id: 'msg_1_d', timestamp: 'x' }), ok)).toEqual({ refused: 'invalid_field' })
+  })
+
+  it('ids stored by an older version still count', async () => {
+    fs.writeFileSync(path.join(dir, 'seen-messages.json'), JSON.stringify({ msg_1_a: NOW - 1000 }))
+    expect(await acceptOnce(msg(), ok)).toEqual({ refused: 'duplicate_message' })
   })
 })

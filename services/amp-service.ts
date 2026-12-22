@@ -56,7 +56,7 @@ import { deriveDidKey } from '@/lib/amp-did'
 import { withoutAmp } from '@/lib/request-metadata'
 import { agentHasAddress, findAgentByAddress } from '@/lib/agent-addresses'
 import { revokeFingerprint, isRevoked } from '@/lib/amp-revocation'
-import { checkReplay } from '@/lib/amp-replay'
+import { acceptOnce } from '@/lib/amp-replay'
 import { verifyProviderRequest, senderBelongsToProvider, publicHexFromPem } from '@/lib/amp-federation-auth'
 import type { FetchProviderDocument } from '@/lib/amp-federation-auth'
 import { buildVerification, checkSignature, tenantOf } from '@/lib/amp-trust'
@@ -2690,7 +2690,9 @@ export async function deliverFederated(
     const d = result.data as { error?: string; message?: string; details?: { fingerprint?: string } } | undefined
     recordAmpRefusal({ endpoint: 'federation', status: result.status, reason: d?.error || 'unknown', message: d?.message, from: body?.envelope?.from, to: body?.envelope?.to, via: providerName || undefined, fingerprint: d?.details?.fingerprint })
   }
-  return result
+  // AMP 06 Response: the sending provider reads `accepted` to know whether to try again
+  const accepted = result.status >= 200 && result.status < 300
+  return { ...result, data: { accepted, ...(accepted ? { delivered: result.data?.status === 'delivered' } : {}), ...result.data } }
 }
 
 async function deliverFederatedUnrecorded(
@@ -2740,7 +2742,7 @@ async function deliverFederatedUnrecorded(
     }
 
     // ── Body Validation ────────────────────────────────────────────────
-    const { envelope, payload, sender_public_key } = body
+    const { envelope, payload } = body
 
     if (!envelope || !payload) {
       return {
@@ -2769,117 +2771,13 @@ async function deliverFederatedUnrecorded(
       }
     }
 
-    // ── Replay Protection (AMP 07-security): dedup by id + timestamp freshness ──
-    const replay = checkReplay(envelope.id, envelope.timestamp, { nowMs: Date.now() })
-    if (!replay.ok) {
-      return {
-        data: { error: replay.reason!, message: `Replay rejected: ${replay.reason}` },
-        status: replay.reason === 'duplicate_message' ? 409 : 400
-      }
+    // ── Replay Protection (AMP 06 Retried Deliver Requests): only an accepted message is remembered ──
+    const result = await acceptOnce(envelope, () => acceptFederated(providerName, providerAuth.keys, body))
+    if (!('refused' in result)) return result
+    return {
+      data: { error: result.refused, message: `Not accepted: ${result.refused}`, ...(result.refused === 'invalid_field' ? { field: 'envelope.timestamp' } : {}) },
+      status: result.refused === 'duplicate_message' ? 409 : 400
     }
-
-    // ── Sender Verification (07-security) ───────────────────────────────
-    // Mail from outside is always strict: the sender must belong to the
-    // provider that forwarded it, and must have signed with the key the
-    // provider vouches for. An unsigned or badly signed message is refused,
-    // never delivered with a flag.
-    if (!senderBelongsToProvider(envelope.from, providerName)) {
-      console.warn(`[Federation] REJECTED — ${envelope.from} does not belong to provider ${providerName}`)
-      return {
-        data: { error: 'provider_mismatch', message: 'The sender address does not belong to the forwarding provider', details: { from: envelope.from, provider: providerName } },
-        status: 403
-      }
-    }
-    // A provider notice (07 "Provider Notices" rule 4) is checked with the forwarding provider's discovered key, the one
-    // that just authenticated this request, and only when it names that provider; never with sender_public_key
-    const notice = isProviderAddress(envelope.from)
-    const fwdKeyHex = notice
-      ? (providerAuth.keys.find(k => checkProviderNotice({ from: envelope.from, to: envelope.to, subject: envelope.subject, priority: envelope.priority || 'normal', in_reply_to: envelope.in_reply_to || '', payload }, envelope.signature, k, providerName) === 'verified') ?? null)
-      : typeof sender_public_key === 'string' ? publicHexFromPem(sender_public_key) : null
-    if (!envelope.signature || !fwdKeyHex) {
-      return {
-        data: { error: 'signature_invalid', message: 'A signed message and the sender public key are required', details: { from: envelope.from } },
-        status: 403
-      }
-    }
-    const fwdFp = calculateFingerprint(fwdKeyHex)
-    if (isRevoked(fwdFp)) {
-      return { data: { error: 'key_revoked', message: 'Message signed with a revoked key', details: { fingerprint: fwdFp } }, status: 403 }
-    }
-    const fwdConflict = checkKnownKey(envelope.from, fwdFp)
-    if (fwdConflict.status === 'conflict') {
-      return {
-        data: {
-          error: 'key_conflict',
-          message: `Sender ${envelope.from} public key changed from its known fingerprint`,
-          details: { address: envelope.from, knownFingerprint: fwdConflict.knownFingerprint, presentedFingerprint: fwdFp }
-        },
-        status: 409
-      }
-    }
-    const fwdFields = {
-      from: envelope.from,
-      to: envelope.to,
-      subject: envelope.subject,
-      priority: envelope.priority || 'normal',
-      in_reply_to: envelope.in_reply_to || '',
-      payload,
-    }
-    const fwdCheck = checkSignature(fwdFields, envelope.signature, fwdKeyHex)
-    if (fwdCheck !== 'verified') {
-      console.warn(`[Federation] REJECTED — invalid signature from ${envelope.from}`)
-      return {
-        data: { error: 'signature_invalid', message: 'Message signature failed verification', details: { from: envelope.from } },
-        status: 403
-      }
-    }
-    recordKnownKey(envelope.from, fwdFp, new Date().toISOString())
-    const verification: VerificationRecord = buildVerification({
-      check: fwdCheck,
-      sameTenant: tenantOf(envelope.from) === tenantOf(envelope.to),
-      method: 'federation',
-      fields: fwdFields,
-      publicHex: fwdKeyHex,
-    })
-
-    // ── Recipient Resolution ────────────────────────────────────────────
-    const recipientName = envelope.to.split('@')[0]
-    const resolved = resolveAgentIdentifier(recipientName)
-    const localAgent = resolved?.agentId ? getAgent(resolved.agentId) : null
-
-    // The agent must actually have the address the mail is for. Matching the first
-    // name alone would deliver mail for sebastian@othertenant to our sebastian.
-    if (localAgent && (localAgent.registrationStatus === 'pending' || !agentHasAddress(localAgent, envelope.to, getOrganization() || undefined))) {
-      console.warn(`[Federation] REJECTED — ${localAgent.name || recipientName} has no address ${envelope.to}`)
-      return {
-        data: { error: 'not_found', message: `No agent here has the address '${envelope.to}'` },
-        status: 404
-      }
-    }
-
-    if (!localAgent) {
-      if (resolved?.agentId) {
-        queueMessage(resolved.agentId, envelope, payload, sender_public_key || '')
-        return {
-          data: {
-            id: envelope.id,
-            status: 'queued',
-            method: 'relay',
-            queued_at: new Date().toISOString(),
-          },
-          status: 200
-        }
-      }
-      return {
-        data: { error: 'not_found', message: `Recipient '${recipientName}' not found on any host` },
-        status: 404
-      }
-    }
-
-    return await intakeExternalMessage({
-      envelope, payload, agent: localAgent, providerName, verification, senderPublicKeyHex: fwdKeyHex, notice,
-      internalOnly: body.options?.internal_only,
-    })
   } catch (error) {
     const full = queueFullRefusal(error)
     if (full) return full
@@ -2889,6 +2787,117 @@ async function deliverFederatedUnrecorded(
       status: 500
     }
   }
+}
+
+/** Sender, recipient and hand-over, once the forwarding provider is authenticated. Throws when the hand-over fails. */
+async function acceptFederated(
+  providerName: string,
+  providerKeys: string[],
+  body: { envelope: AMPEnvelope; payload: AMPPayload; sender_public_key?: string; options?: { internal_only?: boolean } },
+): Promise<ServiceResult<any>> {
+  const { envelope, payload, sender_public_key } = body
+  // ── Sender Verification (07-security) ───────────────────────────────
+  // Mail from outside is always strict: the sender must belong to the
+  // provider that forwarded it, and must have signed with the key the
+  // provider vouches for. An unsigned or badly signed message is refused,
+  // never delivered with a flag.
+  if (!senderBelongsToProvider(envelope.from, providerName)) {
+    console.warn(`[Federation] REJECTED — ${envelope.from} does not belong to provider ${providerName}`)
+    return {
+      data: { error: 'provider_mismatch', message: 'The sender address does not belong to the forwarding provider', details: { from: envelope.from, provider: providerName } },
+      status: 403
+    }
+  }
+  // A provider notice (07 "Provider Notices" rule 4) is checked with the forwarding provider's discovered key, the one
+  // that just authenticated this request, and only when it names that provider; never with sender_public_key
+  const notice = isProviderAddress(envelope.from)
+  const fwdKeyHex = notice
+    ? (providerKeys.find(k => checkProviderNotice({ from: envelope.from, to: envelope.to, subject: envelope.subject, priority: envelope.priority || 'normal', in_reply_to: envelope.in_reply_to || '', payload }, envelope.signature, k, providerName) === 'verified') ?? null)
+    : typeof sender_public_key === 'string' ? publicHexFromPem(sender_public_key) : null
+  if (!envelope.signature || !fwdKeyHex) {
+    return {
+      data: { error: 'signature_invalid', message: 'A signed message and the sender public key are required', details: { from: envelope.from } },
+      status: 403
+    }
+  }
+  const fwdFp = calculateFingerprint(fwdKeyHex)
+  if (isRevoked(fwdFp)) {
+    return { data: { error: 'key_revoked', message: 'Message signed with a revoked key', details: { fingerprint: fwdFp } }, status: 403 }
+  }
+  const fwdConflict = checkKnownKey(envelope.from, fwdFp)
+  if (fwdConflict.status === 'conflict') {
+    return {
+      data: {
+        error: 'key_conflict',
+        message: `Sender ${envelope.from} public key changed from its known fingerprint`,
+        details: { address: envelope.from, knownFingerprint: fwdConflict.knownFingerprint, presentedFingerprint: fwdFp }
+      },
+      status: 409
+    }
+  }
+  const fwdFields = {
+    from: envelope.from,
+    to: envelope.to,
+    subject: envelope.subject,
+    priority: envelope.priority || 'normal',
+    in_reply_to: envelope.in_reply_to || '',
+    payload,
+  }
+  const fwdCheck = checkSignature(fwdFields, envelope.signature, fwdKeyHex)
+  if (fwdCheck !== 'verified') {
+    console.warn(`[Federation] REJECTED — invalid signature from ${envelope.from}`)
+    return {
+      data: { error: 'signature_invalid', message: 'Message signature failed verification', details: { from: envelope.from } },
+      status: 403
+    }
+  }
+  recordKnownKey(envelope.from, fwdFp, new Date().toISOString())
+  const verification: VerificationRecord = buildVerification({
+    check: fwdCheck,
+    sameTenant: tenantOf(envelope.from) === tenantOf(envelope.to),
+    method: 'federation',
+    fields: fwdFields,
+    publicHex: fwdKeyHex,
+  })
+
+  // ── Recipient Resolution ────────────────────────────────────────────
+  const recipientName = envelope.to.split('@')[0]
+  const resolved = resolveAgentIdentifier(recipientName)
+  const localAgent = resolved?.agentId ? getAgent(resolved.agentId) : null
+
+  // The agent must actually have the address the mail is for. Matching the first
+  // name alone would deliver mail for sebastian@othertenant to our sebastian.
+  if (localAgent && (localAgent.registrationStatus === 'pending' || !agentHasAddress(localAgent, envelope.to, getOrganization() || undefined))) {
+    console.warn(`[Federation] REJECTED — ${localAgent.name || recipientName} has no address ${envelope.to}`)
+    return {
+      data: { error: 'recipient_not_found', message: `No agent here has the address '${envelope.to}'` },
+      status: 404
+    }
+  }
+
+  if (!localAgent) {
+    if (resolved?.agentId) {
+      queueMessage(resolved.agentId, envelope, payload, sender_public_key || '')
+      return {
+        data: {
+          id: envelope.id,
+          status: 'queued',
+          method: 'relay',
+          queued_at: new Date().toISOString(),
+        },
+        status: 200
+      }
+    }
+    return {
+      data: { error: 'recipient_not_found', message: `Recipient '${recipientName}' not found on any host` },
+      status: 404
+    }
+  }
+
+  return await intakeExternalMessage({
+    envelope, payload, agent: localAgent, providerName, verification, senderPublicKeyHex: fwdKeyHex, notice,
+    internalOnly: body.options?.internal_only,
+  })
 }
 
 /**

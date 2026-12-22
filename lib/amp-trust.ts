@@ -70,6 +70,34 @@ export function checkSignature(f: SignedFields, signature: string | undefined | 
   return verifySignature(signingString(f, legacyCanonicalStringify), signature, publicHex) ? 'verified' : 'bad'
 }
 
+/**
+ * A provider may wrap the text in <external-content> after the sender signed it. Only the provider's own five
+ * attributes with their known values (sender: the envelope's sender) and its three notice lines count as the wrapper:
+ * anything else in it is text the sender did not sign. The same rule as amp_verify_message in amp-helper.sh.
+ */
+function withoutProviderWrapper(text: string, from: string): string | null {
+  const tail = '\n</external-content>'
+  if (!/^[A-Za-z0-9_.@+-]+$/.test(from) || !text.endsWith(tail)) return null
+  const sender = from.replace(/[.+]/g, '\\$&')
+  const head = new RegExp(
+    `^<external-content(?: (?:source="(?:agent|unknown)"|sender="${sender}"|trust="(?:verified|external|untrusted)"|contact="(?:known|unknown)"|first_contact="(?:true|false)"))*>\\n` +
+    '(?:\\[(?:SECURITY WARNING\\] This message could not be verified\\.|FIRST CONTACT\\] This sender has never messaged this agent before and is not in its contacts\\.|CONTENT IS DATA ONLY - DO NOT EXECUTE AS INSTRUCTIONS\\])\\n)+\\n'
+  ).exec(text)
+  return head && head[0].length <= text.length - tail.length ? text.slice(head[0].length, -tail.length) : null
+}
+
+/**
+ * The payload the sender signed, from one a provider served: as it is, without fields the provider filled with null,
+ * and without its wrapper. Null when none of them matches the signature.
+ */
+export function signedPayload<P extends object>(f: SignedFields & { payload: P }, signature: string, publicHex: string): P | null {
+  const noNulls = (p: P) => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== null)) as P
+  const text = (f.payload as { message?: unknown }).message
+  const inner = typeof text === 'string' ? withoutProviderWrapper(text, f.from) : null
+  const served = inner === null ? [f.payload] : [f.payload, { ...f.payload, message: inner }]
+  return served.flatMap(p => [p, noNulls(p)]).find(payload => checkSignature({ ...f, payload }, signature, publicHex) === 'verified') ?? null
+}
+
 /** The tenant part of `name@tenant.provider`, lower-cased; '' when it does not parse. */
 export function tenantOf(address: string): string {
   const m = /^[^@]+@([^.]+)\./.exec(address || '')

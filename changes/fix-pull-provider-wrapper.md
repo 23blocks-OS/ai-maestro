@@ -1,0 +1,2 @@
+### Fixed
+- **Mail from a stranger at another provider is no longer refused as a bad signature** — a provider such as crabmail.ai puts a safety wrapper around the text after the sender signed it, so the host refused valid mail it fetched there (`invalid_signature`, kept in `refused/`). The signature is now checked on the text inside the wrapper, and that text is stored. A changed text, or anything added to the wrapper, is still refused.

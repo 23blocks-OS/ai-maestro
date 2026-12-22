@@ -2,7 +2,7 @@
 
 Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are in `openapi.json`. What public and internal mean: [README](README.md).
 
-## Public (279)
+## Public (281)
 
 | Route | What it does |
 |---|---|
@@ -14,6 +14,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `GET /api/agent-types/{name}/update` | Check for a newer version of a type |
 | `GET /api/agents` | List this host's agents with live session status |
 | `POST /api/agents` | Create an agent |
+| `GET /api/agents/deleted` | List this host's deleted agents that can still be restored |
 | `GET /api/agents/email-index` | Map email addresses to the agents that own them |
 | `POST /api/agents/import` | Import an agent from an export ZIP |
 | `GET /api/agents/resolve` | Find the agent a name, label or id means |
@@ -89,6 +90,7 @@ Built by `node scripts/build-api-docs.mjs`; do not edit. Inputs and outputs are 
 | `GET /api/agents/{id}/repos` | List the agent's git repositories |
 | `POST /api/agents/{id}/repos` | Replace or detect the agent's repositories |
 | `DELETE /api/agents/{id}/repos` | Remove a repository from the agent's list |
+| `POST /api/agents/{id}/restore` | Restore a deleted agent |
 | `POST /api/agents/{id}/rotate-tokens` | New tokens for a remote agent (F154) |
 | `POST /api/agents/{id}/runtime-mode` | Switch the agent between terminal and streaming |
 | `GET /api/agents/{id}/schedule` | Get the agent's own recurring tasks |

@@ -65,6 +65,8 @@ import {
   getAgentBySession,
   updateAgent,
   deleteAgent,
+  restoreAgent,
+  listRestorableAgents,
   searchAgents,
   linkSession,
   unlinkSession,
@@ -110,7 +112,7 @@ import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult, type PolicyParty } from '@/lib/policy'
 import { raisesMode } from '@/lib/freedom'
 import { withoutAmp } from '@/lib/request-metadata'
-import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict, nameTakenOn, serviceError } from '@/services/service-errors'
+import { type ServiceResult, missingField, notFound, invalidField, invalidRequest, operationFailed, gone, timeout, runtimeConflict, nameTakenOn, serviceError, invalidState } from '@/services/service-errors'
 import { parseCredential, settingsWarnings, describeCredential, credentialCheck, forgetCredentialSeen, grantedNames, credentialLauncherPath } from '@/lib/agent-credential'
 import { loginFor } from '@/lib/claude-login'
 import { wakesHeldSince } from '@/lib/wake-queue'
@@ -1692,6 +1694,47 @@ export async function unloadAgent(id: string): Promise<void> {
   }
 }
 
+/**
+ * What every delete ends (AMP 22.5.5): the agent's API keys, and its identity key while no other agent of this host
+ * uses it. Not in deleteAgent(): a container recreate goes through that and keeps its key.
+ */
+export async function endAgentCredentials(agent: Agent): Promise<void> {
+  try {
+    (await import('@/lib/amp-auth')).revokeAllKeysForAgent(agent.id)
+    const keyOf = (a: Agent) => a.ampIdentity?.fingerprint || (a.metadata?.amp as { fingerprint?: string } | undefined)?.fingerprint
+    const fingerprint = keyOf(agent)
+    if (!fingerprint || loadAgents().some(a => a.id !== agent.id && !a.deletedAt && keyOf(a) === fingerprint)) return
+    const address = (agent.metadata?.amp as { address?: string } | undefined)?.address || agent.ampIdentity?.ampAddress || ''
+    ;(await import('@/lib/amp-revocation')).revokeFingerprint(fingerprint, address, 'agent_deregistered', null, new Date().toISOString())
+  } catch (err) {
+    console.error(`[Delete] the keys of ${agent.id} were not ended: ${(err as Error).message}`)
+  }
+}
+
+/** GET /api/agents/deleted */
+export function listDeletedAgents(): ServiceResult<{ agents: ReturnType<typeof listRestorableAgents> }> {
+  return { data: { agents: listRestorableAgents() }, status: 200 }
+}
+
+/** POST /api/agents/[id]/restore: the same agent with its mail (AMP 22.5.5). No API key comes back. */
+export async function restoreAgentById(id: string): Promise<ServiceResult<{ agent: Agent; mail: boolean }>> {
+  const deleted = listRestorableAgents().find(a => a.id === id)
+  if (!deleted) {
+    const agent = getAgent(id, true)
+    if (!agent) return notFound('Agent', id)
+    return agent.deletedAt ? gone('Agent') : invalidState('This agent is not deleted')
+  }
+  let agent: Agent
+  try {
+    agent = restoreAgent(id)
+  } catch (err) {
+    return serviceError('invalid_state', (err as Error).message, 409)
+  }
+  const { endDeregistration } = await import('@/lib/amp-revocation')
+  endDeregistration(agent.ampIdentity?.fingerprint || (agent.metadata?.amp as { fingerprint?: string } | undefined)?.fingerprint)
+  return { data: { agent, mail: deleted.mail }, status: 200 }
+}
+
 export async function deleteAgentById(id: string, hard: boolean, caller?: PolicyParty): Promise<ServiceResult<{ success: boolean; hard: boolean }>> {
   try {
     const agent = getAgent(id, true) // include deleted to distinguish 404 vs 410
@@ -1708,18 +1751,17 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
     // Fixes issue #84 — without this, hard-delete clears the registry + AMP
     // keystore but leaves `aim-<name>` running, which both leaks resources and
     // blocks recreate-with-same-name (the `aim-<name>` slot stays occupied).
-    // Mirrors hibernateAgent's cloud branch shape (line ~1804); soft-delete is
-    // intentionally skipped — it's recoverable, and nuking the container would
-    // defeat that.
-    // A remote agent's machine is not this host's to remove: a hard delete stops its program and session, best effort
-    if (hard && isRemoteAgent(agent)) {
+    // Mirrors hibernateAgent's cloud branch shape (line ~1804). A soft delete
+    // stops the container and keeps it: the agent can be restored.
+    // A remote agent's machine is not this host's to remove: a delete stops its program and session, best effort
+    if (isRemoteAgent(agent)) {
       try {
         await remoteClientFor(agent).hibernate()
       } catch (err) {
         console.warn(`[Delete] remote agent ${agent.name} could not be stopped: ${(err as Error).message}`)
       }
-      // Its two tokens go with it
-      try {
+      // Its two tokens go with it, unless it can be restored
+      if (hard) try {
         const vault = await import('@/lib/secret-vault.mjs')
         const names = remoteTokenNames(agent.id)
         const old = previousTokenNames(agent.id)
@@ -1732,7 +1774,7 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
       }
     }
 
-    if (hard && agent.deployment?.type === 'cloud' && agent.deployment.cloud?.provider === 'local-container') {
+    if (agent.deployment?.type === 'cloud' && agent.deployment.cloud?.provider === 'local-container') {
       const containerName = agent.deployment.cloud.containerName
       if (containerName) {
         const status = await inspectContainerStatus(containerName)
@@ -1745,7 +1787,7 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
         // states ('stopped', 'created') still need rm to free the name slot for
         // recreate-with-same-name. Failures are non-fatal so registry/keystore
         // cleanup proceeds — the operator already chose to nuke the agent.
-        if (status !== 'missing' && status !== 'docker_down') {
+        if (hard && status !== 'missing' && status !== 'docker_down') {
           await removeContainer(containerName).catch(err =>
             console.warn(`[Delete] rm ${containerName} failed: ${(err as Error).message}`)
           )
@@ -1753,10 +1795,12 @@ export async function deleteAgentById(id: string, hard: boolean, caller?: Policy
       }
     }
 
+    const deletedBefore = !!agent.deletedAt // deleteAgent marks this same object
     const success = deleteAgent(id, hard)
     if (!success) {
       return notFound('Agent', id)
     }
+    if (!deletedBefore) await endAgentCredentials(agent)
     await unloadAgent(id)
     // A hard-deleted agent's host-wide schedules have no owner and no route left to remove them
     if (hard) {
@@ -2324,6 +2368,7 @@ export async function unlinkOrDeleteAgentSession(
       if (!success) {
         return operationFailed('delete agent')
       }
+      await endAgentCredentials(agent)
 
       return {
         data: {

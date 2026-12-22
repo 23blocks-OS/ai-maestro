@@ -7,6 +7,7 @@ import AccountsSection from '@/components/settings/AccountsSection'
 import DoctorSection from '@/components/settings/DoctorSection'
 import ApprovalsSection from '@/components/settings/ApprovalsSection'
 import RegistrationsSection from '@/components/settings/RegistrationsSection'
+import DeletedAgentsSection from '@/components/settings/DeletedAgentsSection'
 import EmailSection from '@/components/settings/EmailSection'
 import DomainsSection from '@/components/settings/DomainsSection'
 import WebhooksSection from '@/components/settings/WebhooksSection'
@@ -27,7 +28,7 @@ import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import { useT, rich } from '@/lib/i18n'
 
-const SECTIONS = ['hosts', 'accounts', 'doctor', 'approvals', 'registrations', 'email', 'domains', 'webhooks', 'memory', 'terminal', 'desktop', 'language', 'voice', 'help', 'about', 'onboarding', 'experiments', 'marketplace', 'agent-types', 'modules'] as const
+const SECTIONS = ['hosts', 'accounts', 'doctor', 'approvals', 'registrations', 'deleted-agents', 'email', 'domains', 'webhooks', 'memory', 'terminal', 'desktop', 'language', 'voice', 'help', 'about', 'onboarding', 'experiments', 'marketplace', 'agent-types', 'modules'] as const
 type Section = typeof SECTIONS[number]
 
 export default function SettingsPage() {
@@ -68,6 +69,7 @@ export default function SettingsPage() {
           {activeSection === 'doctor' && <DoctorSection />}
           {activeSection === 'approvals' && <ApprovalsSection />}
           {activeSection === 'registrations' && <RegistrationsSection />}
+          {activeSection === 'deleted-agents' && <DeletedAgentsSection />}
           {activeSection === 'email' && <EmailSection />}
           {activeSection === 'domains' && <DomainsSection />}
           {activeSection === 'webhooks' && <WebhooksSection />}

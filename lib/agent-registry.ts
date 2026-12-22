@@ -10,7 +10,7 @@ import type { Agent, AgentView, AgentSummary, AgentSession, CreateAgentRequest, 
 import { parseSessionName, computeSessionName, memberKind, memberPlatform } from '@/types/agent'
 import { getSelfHost, getSelfHostId, getHostById, isSelf } from '@/lib/hosts-config'
 import { agentsNamed } from '@/lib/mesh-directory'
-import { renameInIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
+import { renameInIndex, removeFromIndex, updateIndex } from '@/lib/amp-inbox-writer'
 import { invalidateAgentCache } from '@/lib/messageQueue'
 import { sessionExistsSync, killSessionSync, renameSessionSync } from '@/lib/agent-runtime'
 import { pruneAgentBackups } from '@/lib/agent-backup-retention'
@@ -1115,6 +1115,69 @@ export function dropAgentDevices(id: string): void {
   }
 }
 
+/** How long a deleted agent can be restored (AMP 22.5.5) */
+export const RESTORE_DAYS = 30
+const ampDirOf = (id: string) => path.join(os.homedir(), '.agent-messaging', 'agents', id)
+/** A deleted agent's mail and identity wait here: outside agents/, so nothing delivers to it or reads it */
+const deletedAmpDirOf = (id: string) => path.join(os.homedir(), '.agent-messaging', 'deleted', id)
+
+/** Until when a deleted agent can be restored, or null when it is not deleted or its time is over */
+export function restorableUntil(agent: Pick<Agent, 'deletedAt'>, now = Date.now()): string | null {
+  const until = Date.parse(agent.deletedAt || '') + RESTORE_DAYS * 86_400_000
+  return until > now ? new Date(until).toISOString() : null
+}
+
+/** The deleted agents of this host that can still be restored, newest first; `mail`: its messages were kept */
+export function listRestorableAgents(): { id: string; name: string; label?: string; deletedAt: string; restorableUntil: string; mail: boolean }[] {
+  return loadAgents()
+    .flatMap(a => {
+      const until = restorableUntil(a)
+      return until && (!a.hostId || isSelf(a.hostId))
+        ? [{ id: a.id, name: a.name, label: a.label, deletedAt: a.deletedAt!, restorableUntil: until, mail: fs.existsSync(deletedAmpDirOf(a.id)) }]
+        : []
+    })
+    .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
+}
+
+/** Bring a deleted agent back: same id, name, key and mail, asleep. Throws when its name or folder has a new owner. */
+export function restoreAgent(id: string): Agent {
+  const agents = loadAgents()
+  const agent = agents.find(a => a.id === id)
+  if (!agent || !restorableUntil(agent)) throw new Error('This agent cannot be restored')
+  if (getAgentByName(agent.name)) throw new Error(`Another agent is now called "${agent.name}". Rename or delete it first.`)
+  assertFolderFree(agent.runtime === 'docker' ? null : agent.workingDirectory || agent.sessions?.[0]?.workingDirectory, id, agents)
+
+  const kept = deletedAmpDirOf(id)
+  const moved = fs.existsSync(kept)
+  if (moved) {
+    fs.mkdirSync(path.dirname(ampDirOf(id)), { recursive: true })
+    fs.renameSync(kept, ampDirOf(id)) // fails, changing nothing, when a messaging folder is already there
+  }
+  delete agent.deletedAt
+  agent.status = 'offline'
+  agent.sessions = (agent.sessions || []).map(s => ({ ...s, status: 'offline' as const }))
+  if (!saveAgents(agents)) {
+    if (moved) fs.renameSync(ampDirOf(id), kept)
+    throw new Error('The agent list could not be saved')
+  }
+  invalidateAgentCache()
+  if (moved) updateIndex(agent.name, id)
+  announce('agent.created', agent)
+  console.log(`[Agent Registry] Restored agent ${agent.name} (id: ${id})`)
+  return agent
+}
+
+/** Remove the kept mail and identity of agents whose time to be restored is over. Only of agents the registry knows as deleted. */
+export function purgeDeletedMail(now = Date.now()): number {
+  let purged = 0
+  for (const a of loadAgents()) {
+    if (!a.deletedAt || !(Date.parse(a.deletedAt) + RESTORE_DAYS * 86_400_000 <= now) || !fs.existsSync(deletedAmpDirOf(a.id))) continue
+    fs.rmSync(deletedAmpDirOf(a.id), { recursive: true, force: true })
+    purged++
+  }
+  return purged
+}
+
 function backupAgentData(agent: Agent): string | null {
   const agentName = agent.name
   const backupBaseDir = path.join(AIMAESTRO_DIR, 'backups', 'agents')
@@ -1144,8 +1207,7 @@ function backupAgentData(agent: Agent): string | null {
     }
 
     // Backup AMP directory (~/.agent-messaging/agents/{id}/)
-    const ampAgentsDir = path.join(os.homedir(), '.agent-messaging', 'agents')
-    const ampUuidDir = path.join(ampAgentsDir, agent.id)
+    const ampUuidDir = [ampDirOf(agent.id), deletedAmpDirOf(agent.id)].find(d => fs.existsSync(d)) || ampDirOf(agent.id)
     if (fs.existsSync(ampUuidDir)) {
       const backupAmpDir = path.join(backupDir, 'amp-data')
       fs.cpSync(ampUuidDir, backupAmpDir, { recursive: true, dereference: true })
@@ -1184,7 +1246,7 @@ function backupAgentData(agent: Agent): string | null {
  *
  * @param id - Agent UUID
  * @param hard - If false (default), soft-delete: kill tmux sessions and mark agent as deleted
- *               in the registry but preserve all data on disk for potential restore.
+ *               in the registry. Its data stays, and its mail and identity wait 30 days for restoreAgent().
  *               If true, hard-delete: create a backup first, then permanently remove all data.
  */
 export function deleteAgent(id: string, hard: boolean = false, opts: { keepSessions?: boolean } = {}): boolean {
@@ -1201,23 +1263,22 @@ export function deleteAgent(id: string, hard: boolean = false, opts: { keepSessi
   if (!opts.keepSessions) killAgentSessions(agentToDelete)
 
   if (!hard) {
-    // --- Soft-delete path: mark as deleted, preserve agent data on disk, clean AMP ---
+    // --- Soft-delete path: mark as deleted, preserve agent data on disk, take AMP out of reach ---
     const agentIndex = agents.findIndex(a => a.id === id)
     const alreadyDeleted = !!agentToDelete.deletedAt
-    agents[agentIndex].deletedAt = new Date().toISOString()
+    agents[agentIndex].deletedAt ||= new Date().toISOString() // the 30 days count from the first delete
     agents[agentIndex].status = 'deleted'
     const saved = saveAgents(agents)
     invalidateAgentCache()
     if (saved && !alreadyDeleted) announce('agent.deleted', agentToDelete)
     dropAgentDevices(id)
 
-    // Clean up AMP directory and index so deleted agents stop receiving messages
+    // Out of the messaging folder and the index, so a deleted agent receives nothing
     try {
-      const ampAgentsDir = path.join(os.homedir(), '.agent-messaging', 'agents')
-      const uuidDir = path.join(ampAgentsDir, id)
-      if (fs.existsSync(uuidDir)) {
-        fs.rmSync(uuidDir, { recursive: true })
-        console.log(`[Agent Registry] Cleaned up AMP dir for soft-deleted agent ${id}`)
+      if (fs.existsSync(ampDirOf(id))) {
+        fs.mkdirSync(path.dirname(deletedAmpDirOf(id)), { recursive: true, mode: 0o700 })
+        fs.rmSync(deletedAmpDirOf(id), { recursive: true, force: true })
+        fs.renameSync(ampDirOf(id), deletedAmpDirOf(id))
       }
       if (agentName) {
         removeFromIndex(agentName)
@@ -1275,6 +1336,7 @@ export function deleteAgent(id: string, hard: boolean = false, opts: { keepSessi
     const ampAgentsDir = path.join(os.homedir(), '.agent-messaging', 'agents')
     const uuidDir = path.join(ampAgentsDir, id)
 
+    fs.rmSync(deletedAmpDirOf(id), { recursive: true, force: true })
     // Remove UUID directory
     if (fs.existsSync(uuidDir)) {
       fs.rmSync(uuidDir, { recursive: true })

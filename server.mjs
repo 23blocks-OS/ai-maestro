@@ -2420,6 +2420,11 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
     import('./lib/stall-alarm.ts').then(m => m.stallTick()).catch(() => {})
   }, 60_000).unref?.()
 
+  // The kept mail of agents deleted more than 30 days ago goes for good (AMP 22.5.5)
+  setInterval(() => {
+    import('./lib/agent-registry.ts').then(m => m.purgeDeletedMail()).catch(err => console.warn('[Deleted agents] Cleanup failed:', err.message))
+  }, 3_600_000).unref?.()
+
   // Store and forward (F089 step 2, B034): messages for a host that did not answer are forwarded again until it does
   setInterval(async () => {
     try {

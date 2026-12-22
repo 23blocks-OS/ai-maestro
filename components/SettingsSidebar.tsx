@@ -1,11 +1,11 @@
 'use client'
 
-import { ShieldCheck, Server, KeyRound, Stethoscope, HelpCircle, Info, Compass, FlaskConical, Webhook, Globe, Store, Brain, SquareTerminal, Languages, AudioLines, Shapes, Puzzle, Monitor, UserCheck, Mail } from 'lucide-react'
+import { ShieldCheck, Server, KeyRound, Stethoscope, HelpCircle, Info, Compass, FlaskConical, Webhook, Globe, Store, Brain, SquareTerminal, Languages, AudioLines, Shapes, Puzzle, Monitor, UserCheck, RotateCcw, Mail } from 'lucide-react'
 import { LANGUAGES, useT } from '@/lib/i18n'
 
 interface SettingsSidebarProps {
-  activeSection: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'registrations' | 'email' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'desktop' | 'language' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules'
-  onSectionChange: (section: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'registrations' | 'email' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'desktop' | 'language' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules') => void
+  activeSection: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'registrations' | 'deleted-agents' | 'email' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'desktop' | 'language' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules'
+  onSectionChange: (section: 'hosts' | 'accounts' | 'doctor' | 'approvals' | 'registrations' | 'deleted-agents' | 'email' | 'domains' | 'webhooks' | 'memory' | 'terminal' | 'desktop' | 'language' | 'voice' | 'help' | 'about' | 'onboarding' | 'experiments' | 'marketplace' | 'agent-types' | 'modules') => void
 }
 
 export default function SettingsSidebar({ activeSection, onSectionChange }: SettingsSidebarProps) {
@@ -40,6 +40,12 @@ export default function SettingsSidebar({ activeSection, onSectionChange }: Sett
       label: t('Registrations'),
       icon: UserCheck,
       description: t('New agents and gateways waiting'),
+    },
+    {
+      id: 'deleted-agents' as const,
+      label: t('Deleted agents'),
+      icon: RotateCcw,
+      description: t('Restore within 30 days'),
     },
     {
       id: 'email' as const,

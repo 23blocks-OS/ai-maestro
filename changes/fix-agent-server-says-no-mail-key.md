@@ -1,0 +1,1 @@
+- **An agent's own machine says whose mail it fetches.** Its console has one line with the addresses it holds a mail key for, or a warning that it has no key and fetches no mail. Before, a machine without a key said nothing and its messages waited unseen.

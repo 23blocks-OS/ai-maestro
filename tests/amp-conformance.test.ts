@@ -38,28 +38,40 @@ import { generateKeyPair } from '@/lib/amp-keys'
 import { queueMessage } from '@/lib/amp-relay'
 import { deleteAgent } from '@/lib/agent-registry'
 import { registerAgent, deliverFederated, listPendingMessages } from '@/services/amp-service'
+import { POST as postRoute } from '@/app/api/v1/route/route'
 import { federationDeliverConformance } from './fixtures/amp-protocol/federation-deliver.mjs'
+import { routeConformance } from './fixtures/amp-protocol/route.mjs'
 
 if (os.homedir() !== home) throw new Error('not in the temporary home')
 beforeEach(() => { vi.spyOn(dns.promises, 'resolveTxt').mockRejectedValue(Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' })) })
 afterAll(() => fs.rmSync(home, { recursive: true, force: true }))
 
-async function makeProvider({ peer }: { peer: { lookup: () => 'unavailable' | { keys: { pem: string }[] } } }) {
+type Peer = { lookup: () => 'unavailable' | { keys: { pem: string }[] } }
+async function makeProvider({ peer }: { peer?: Peer } = {}) {
   fs.rmSync(path.join(home, '.aimaestro'), { recursive: true, force: true })
   fs.rmSync(path.join(home, '.agent-messaging'), { recursive: true, force: true })
   const agents = new Map<string, { id: string; bearer: string }>()
   const pending = (address: string) => (listPendingMessages(agents.get(address)!.bearer, 100).data as any).messages as any[]
   return {
-    async addAgent(name: string) {
-      const keys = await generateKeyPair()
-      const r = await registerAgent({ tenant: 'testorg', name, public_key: keys.publicPem, key_algorithm: 'Ed25519', kind: 'assistant' } as any, null)
+    async register(name: string, pem: string) {
+      const r = await registerAgent({ tenant: 'testorg', name, public_key: pem, key_algorithm: 'Ed25519', kind: 'assistant' } as any, null)
       const d = r.data as any
       if (r.status !== 201) throw new Error(`register ${name}: ${JSON.stringify(d)}`)
       agents.set(d.address, { id: d.agent_id, bearer: `Bearer ${d.api_key}` })
-      return d.address as string
+      return { address: d.address as string, apiKey: d.api_key as string }
     },
+    async addAgent(name: string) {
+      return (await this.register(name, (await generateKeyPair()).publicPem)).address
+    },
+    async route({ headers, body }: { headers: Record<string, string>; body: string }) {
+      const r = await postRoute(new Request('http://test-host/api/v1/route', {
+        method: 'POST', headers: { ...headers, 'Content-Length': String(Buffer.byteLength(body)) }, body,
+      }) as any)
+      return { status: r.status, body: await r.json(), headers: Object.fromEntries(r.headers) }
+    },
+    read: async (address: string) => pending(address).map(m => ({ envelope: m.envelope, payload: m.payload, trust: m.verification?.trust })),
     async deliver({ headers, body }: { headers: Record<string, string>; body: string }) {
-      const found = peer.lookup()
+      const found = peer!.lookup()
       const r = await deliverFederated(headers['X-AMP-Provider'], JSON.parse(body), {
         signature: headers['X-AMP-Signature'], timestamp: headers['X-AMP-Timestamp'], rawBody: body,
         fetchDoc: async () => (found === 'unavailable' ? found : { public_key: found.keys[0].pem }),
@@ -81,4 +93,8 @@ async function makeProvider({ peer }: { peer: { lookup: () => 'unavailable' | { 
 describe('protocol conformance: AI Maestro receiving mail from another provider', () => {
   // AI Maestro has no paused or suspended agents
   federationDeliverConformance(makeProvider as any, { can: ['remove', 'fillQueue', 'trust'] } as any)
+})
+
+describe('protocol conformance: AI Maestro taking a message from its own agent', () => {
+  routeConformance(makeProvider as any, { can: ['remove', 'fillQueue'] } as any)
 })

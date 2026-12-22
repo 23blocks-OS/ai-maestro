@@ -375,6 +375,9 @@ export interface AMPRouteRequest {
   /** Original sender address (used in mesh-forwarded requests) */
   from?: string
 
+  /** The same key with the same request gives the first answer, not a second message (AMP 04) */
+  idempotency_key?: string
+
   /** Recipient address */
   to: string
 
@@ -511,6 +514,10 @@ export type AMPErrorCode = Extract<ServiceErrorCode,
   | 'name_taken'
   | 'rate_limited'
   | 'recipient_queue_full'
+  | 'recipient_not_found'
+  | 'signature_invalid'
+  | 'request_too_large'
+  | 'duplicate_idempotency_key'
   | 'internal_error'
   | 'invalid_signature'
   | 'agent_not_found'

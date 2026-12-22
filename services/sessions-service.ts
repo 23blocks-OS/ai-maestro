@@ -19,6 +19,7 @@
  *   POST   /api/sessions/activity/update -> broadcastActivityUpdate
  */
 
+import { wakeForFetchedMail } from '@/lib/remote-wake-hook'
 import { peerAuth } from '@/lib/host-sync'
 import { typingHoldFor } from '@/lib/typing-guard'
 import { startupBlockedReason } from '@/lib/startup-watch'
@@ -1262,6 +1263,7 @@ function recordRemoteHeartbeat(
       typeof report?.stopFailure === 'string' ? report.stopFailure.slice(0, 64) : undefined)
   }
   takeMachineReport(agent.id, name, report?.report)
+  wakeForFetchedMail(agent, (report?.report as { waiting?: unknown } | null | undefined)?.waiting)
   void broadcastComputedStatus(name, 'idle', undefined, undefined, agent.id)
   return { data: { success: true }, status: 200 }
 }

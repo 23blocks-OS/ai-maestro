@@ -36,7 +36,7 @@ vi.mock('@/lib/wake-chain', async (original) => ({
 }))
 vi.mock('@/lib/wake-queue', () => ({ enqueueWake: vi.fn() }))
 
-import { maybeWakeRemote, remoteWakeFile, __resetRemoteWake, AGENT_COOLDOWN_MS, RATE_LIMIT_WAIT_MS, MAX_RETRY_AFTER_MS, RETRY_BACKOFF_MS } from '@/lib/remote-wake-hook'
+import { maybeWakeRemote, wakeForFetchedMail, remoteWakeFile, __resetRemoteWake, AGENT_COOLDOWN_MS, RATE_LIMIT_WAIT_MS, MAX_RETRY_AFTER_MS, RETRY_BACKOFF_MS } from '@/lib/remote-wake-hook'
 import { loadServiceSecrets } from '@/lib/service-secrets'
 import { __resetWakeState, MAX_HANDOFFS } from '@/lib/wake-state'
 import { checkRemoteWakeHook } from '@/services/doctor-checks'
@@ -172,6 +172,28 @@ describe('when the hook is called', () => {
     expect(p.calls).toHaveLength(0)
     expect(wakeAgent).toHaveBeenCalledTimes(1)
     expect(wakeAgent).toHaveBeenCalledWith(stopped.id, { startProgram: true })
+  })
+
+  it('3b. mail its machine fetched with no program running: wakeAgent, without the hook configured, at most MAX_HANDOFFS times', async () => {
+    const wakeAgent = vi.fn(async () => ({ status: 200, data: { woken: true } }))
+    const a = remote()
+    for (const bad of [undefined, null, 'msg_1', [], [7, '../x', '']]) expect(wakeForFetchedMail(a, bad, { wakeAgent })).toMatch(/nothing waits/)
+    expect(wakeForFetchedMail(remote({ preferences: {} }), ['msg_1'], { wakeAgent })).toMatch(/wakeOnMessage/)
+    expect(wakeForFetchedMail(remote({ hostId: 'elsewhere' }), ['msg_1'], { wakeAgent })).toMatch(/not a remote agent/)
+    expect(wakeForFetchedMail(remote({ deployment: { type: 'local' } }), ['msg_1'], { wakeAgent })).toMatch(/not a remote agent/)
+    expect(wakeAgent).not.toHaveBeenCalled()
+
+    expect(wakeForFetchedMail(a, ['msg_1'], { wakeAgent })).toBe('wakeAgent')
+    await flush()
+    expect(wakeAgent).toHaveBeenCalledWith(a.id, { startProgram: true })
+    expect(wakeForFetchedMail(a, ['msg_1'], { wakeAgent })).toMatch(/already handed over/)
+    expect(wakeForFetchedMail(a, ['msg_2'], { wakeAgent })).toBe('skipped: cooldown')
+    for (let i = 0; i < 10; i++) {
+      vi.setSystemTime(Date.now() + 61 * 60_000)
+      wakeForFetchedMail(a, ['msg_1'], { wakeAgent })
+      await flush()
+    }
+    expect(wakeAgent).toHaveBeenCalledTimes(MAX_HANDOFFS)
   })
 
   it('4. a local agent, or a remote agent of another host: no request', async () => {

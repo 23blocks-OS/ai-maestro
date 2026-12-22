@@ -1009,7 +1009,10 @@ async function createAgentServer(cfg) {
     return null
   }
 
-  /** true: typed; false: nothing to do (no session, skipped type); 'deferred': the pane is busy, try next cycle */
+  /**
+   * true: typed; false: nothing to do (no session, skipped type); 'deferred': try next cycle, the pane is busy or, on
+   * a remote agent, no program runs yet: its host starts one for the waiting mail (waitingForProgram).
+   */
   async function notifySession(stored) {
     if (process.env.NOTIFICATIONS_ENABLED === 'false') return false
     const skip = (process.env.NOTIFICATION_SKIP_TYPES || 'system,heartbeat').split(',')
@@ -1018,10 +1021,10 @@ async function createAgentServer(cfg) {
     // Tests see the notice here instead of in a pane
     if (typeof cfg.onNotice === 'function') return cfg.onNotice(stored.notice || formatNotification(stored))
     return withPaneLock(async () => {
-      if (!(await sessionExists())) return false
+      if (!(await sessionExists())) return cfg.hostToken ? 'deferred' : false
       const text = stored.notice || formatNotification(stored)
       const { running, program } = await paneInfo()
-      if (running && (await paneBusy(program))) return 'deferred'
+      if (running ? await paneBusy(program) : cfg.hostToken) return 'deferred'
       // A program in the pane takes the text as a prompt; a bare shell would run it, so wrap it in echo.
       await sendText(running ? text : `echo '${text.replace(/'/g, `'\\''`)}'`)
       return true
@@ -1036,6 +1039,20 @@ async function createAgentServer(cfg) {
     deferredNotices.delete(key)
     deferredNotices.set(key, stored)
     while (deferredNotices.size > DEFERRED_MAX) deferredNotices.delete(deferredNotices.keys().next().value)
+  }
+  /**
+   * The ids of mail that waits because no program runs, for the heartbeat: the host starts the program with its own
+   * settings. None while a program is saved to restart (F157 starts it, or a person quit it) or a person is there.
+   * shortcut: the notices are in memory, so a restart of this server forgets them (the mail stays unread in the
+   * inbox); keep them on disk if that is seen to happen.
+   */
+  async function waitingForProgram() {
+    if (!deferredNotices.size || desired || waking || performance.now() - typedAt < quietMs) return []
+    if (await sessionExists()) {
+      const { running, program } = await paneInfo()
+      if (running || !program || (await otherClientAttached()) !== false) return []
+    }
+    return [...deferredNotices.values()].map((m) => m.envelope && m.envelope.id).filter((id) => SAFE_MESSAGE_ID.test(id || '')).slice(-10)
   }
   async function notifyOrDefer(id, stored, result) {
     let r
@@ -2146,7 +2163,7 @@ async function createAgentServer(cfg) {
     return new Promise((resolve) => httpServer.close(() => resolve()))
   }
 
-  return { httpServer, listen, close, pullMessages, pullOutside, outsidePulled: () => lastOutside, deferredCount: () => deferredNotices.size, formatNotification, statusReport, superviseProgram, rememberProgram }
+  return { httpServer, listen, close, pullMessages, pullOutside, outsidePulled: () => lastOutside, deferredCount: () => deferredNotices.size, formatNotification, statusReport, waitingForProgram, superviseProgram, rememberProgram }
 }
 
 // ── AMP identity from the machine driver ────────────────────────────────────
@@ -2307,6 +2324,8 @@ function startHeartbeat(cfg, server) {
     try {
       // Only a remote agent: a Docker agent's host reads the hook's state itself
       const report = cfg.hostToken && server.statusReport ? await server.statusReport() : undefined
+      const waiting = report && server.waitingForProgram ? await server.waitingForProgram().catch(() => []) : []
+      if (waiting.length) report.waiting = waiting
       const res = await fetch(url, {
         method: 'POST', headers, body: JSON.stringify({ status: 'active', report }), signal: AbortSignal.timeout(10_000),
       })

@@ -124,16 +124,16 @@ describe('every path to a remote agent queues, never delivers', () => {
     expect(sent.message.content.message).toBe(text)
   })
 
-  it('a full queue: the dashboard send answers 429 rate_limited, not 500', async () => {
+  it('a full queue: the dashboard send answers 503 recipient_queue_full, not 500', async () => {
     const dir = path.join(home, '.agent-messaging', 'relay', rita.id)
     const later = new Date(Date.now() + 3_600_000).toISOString()
     for (let i = fs.readdirSync(dir).length; i < 20; i++) {
       fs.writeFileSync(path.join(dir, `msg_fill_${i}.json`), JSON.stringify({ id: `msg_fill_${i}`, expires_at: later }))
     }
     const r = await sendMessage({ from: ana.name, to: 'rita', subject: 'full', content: { type: 'notification', message: 'm' } } as any)
-    expect(r.status).toBe(429)
-    expect(r.data).toMatchObject({ error: 'rate_limited', message: expect.stringMatching(/relay queue is full/) })
+    expect(r.status).toBe(503)
+    expect(r.data).toMatchObject({ error: 'recipient_queue_full', message: expect.stringMatching(/relay queue is full/) })
     const routed = await routeMessage({ to: rita.address, subject: 'full', payload: { type: 'notification', message: 'hi' } } as any, ana.bearer, null, null, null, null)
-    expect(routed.status).toBe(429)
+    expect(routed.status).toBe(503)
   })
 })

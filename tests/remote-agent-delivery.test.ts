@@ -156,13 +156,13 @@ describe('a message to a remote agent is queued, never delivered', () => {
     expect(entryOf('remote-uuid', (r.data as any).id).sender_public_key).toBe('')
   })
 
-  it('a full queue is 429 rate_limited on the existing relay paths too (recipient on an unknown host)', async () => {
+  it('a full queue is 503 recipient_queue_full on the existing relay paths too (recipient on an unknown host)', async () => {
     const ghost = { id: 'ghost-uuid', name: 'gus' }
     const viaGhost = () => routed(ghost, { routed: { resolvedHostId: 'gone-host' } })
     for (let i = 0; i < 3; i++) expect((await viaGhost()).data).toMatchObject({ status: 'queued', method: 'relay' })
     const full = await viaGhost()
-    expect(full.status).toBe(429)
-    expect(full.data).toMatchObject({ error: 'rate_limited', message: expect.stringMatching(/relay queue is full/), details: { limit: 'messages', max: 3 } })
+    expect(full.status).toBe(503)
+    expect(full.data).toMatchObject({ error: 'recipient_queue_full', message: expect.stringMatching(/relay queue is full/), details: { limit: 'messages', max: 3 } })
   })
 
   it('expires_at: the entry is capped at the TTL, the envelope keeps what the sender wrote', async () => {
@@ -179,15 +179,15 @@ describe('a message to a remote agent is queued, never delivered', () => {
     expect(entryOf('remote-uuid', (r.data as any).id).expires_at).toBe(soon)
   })
 
-  it('a full queue refuses with rate_limited (count and size), and stores nothing', async () => {
+  it('a full queue refuses with recipient_queue_full (count and size), and stores nothing', async () => {
     for (let i = 0; i < 3; i++) expect((await routed(agents.remote)).status).toBe(200)
     const full = await routed(agents.remote)
-    expect(full.status).toBe(429)
-    expect((full.data as any).error).toBe('rate_limited')
+    expect(full.status).toBe(503)
+    expect((full.data as any).error).toBe('recipient_queue_full')
     expect(fs.readdirSync(relayDir('remote-uuid')).length).toBe(3)
     fs.rmSync(relayDir('remote-uuid'), { recursive: true, force: true })
     const big = await routed(agents.remote, { payload: { type: 'notification', message: 'x'.repeat(250_000) } })
-    expect(big.status).toBe(429)
+    expect(big.status).toBe(503)
     expect((big.data as any).details).toMatchObject({ limit: 'bytes' })
   })
 

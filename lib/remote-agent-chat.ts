@@ -51,6 +51,7 @@ export async function sendRemoteChat(
       capture: () => remote.capture(200),
       deliver: () => remote.input(message, { literal: true, enter: true }),
       clear: (count: number) => remote.input('BSpace', { literal: false, enter: false, repeat: count }),
+      enter: () => remote.input('Enter', { literal: false, enter: false }),
     }))
     return submitted ? { ok: true } : { ok: false, error: NOT_SUBMITTED_MESSAGE }
   } catch (err) {

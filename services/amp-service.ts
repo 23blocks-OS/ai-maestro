@@ -1205,6 +1205,11 @@ function meshClaimRefused(caller: Caller | undefined, forwardedFrom: string | nu
   return null
 }
 
+const badIdempotencyKey = (field: string): ServiceResult<any> =>
+  ({ data: { error: 'invalid_field', message: `${field} must be a string of at most 200 characters`, field }, status: 400 })
+const usedIdempotencyKey = (): ServiceResult<any> =>
+  ({ data: { error: 'duplicate_idempotency_key', message: 'This idempotency_key was already used with a different request' }, status: 409 })
+
 /** A request with an idempotency_key is routed once (AMP 04, 08). For agents that authenticate here: a mesh forward has its message id. */
 async function routeMessageOnce(body: AMPRouteRequest, authHeader: string | null, route: () => Promise<ServiceResult<AMPRouteResponse>>): Promise<ServiceResult<AMPRouteResponse>> {
   const key = body?.idempotency_key
@@ -1212,11 +1217,10 @@ async function routeMessageOnce(body: AMPRouteRequest, authHeader: string | null
   const auth = authenticateRequest(authHeader)
   if (!auth.authenticated || !auth.agentId) return route()
   if (typeof key !== 'string' || key.length > 200) {
-    return { data: { error: 'invalid_field', message: 'idempotency_key must be a string of at most 200 characters', field: 'idempotency_key' }, status: 400 }
+    return badIdempotencyKey('idempotency_key')
   }
   const result = await sendOnce(auth.agentId, key, body, route)
-  if (result !== 'conflict') return result
-  return { data: { error: 'duplicate_idempotency_key', message: 'This idempotency_key was already used with a different request' }, status: 409 }
+  return result === 'conflict' ? usedIdempotencyKey() : result
 }
 
 async function routeMessageUnrecorded(
@@ -2787,7 +2791,15 @@ async function deliverFederatedUnrecorded(
     }
 
     // ── Replay Protection (AMP 06 Retried Deliver Requests): only an accepted message is remembered ──
-    const result = await acceptOnce(envelope, () => acceptFederated(providerName, providerAuth.keys, body))
+    const accept = () => acceptFederated(providerName, providerAuth.keys, body)
+    // AMP 06 item 8: the sender's key under a new id is the same message when the signature is the same
+    const key = envelope.idempotency_key
+    if (key != null && (typeof key !== 'string' || key.length > 200)) return badIdempotencyKey('envelope.idempotency_key')
+    const result = await acceptOnce(envelope, async () => {
+      if (!key) return accept()
+      const once = await sendOnce(`${providerName} ${envelope.from}`.toLowerCase(), key, envelope.signature ?? '', accept)
+      return once === 'conflict' ? usedIdempotencyKey() : once
+    })
     if (!('refused' in result)) return result
     return {
       data: { error: result.refused, message: `Not accepted: ${result.refused}`, ...(result.refused === 'invalid_field' ? { field: 'envelope.timestamp' } : {}) },

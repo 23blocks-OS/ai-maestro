@@ -1,5 +1,5 @@
 /**
- * Safe retries of POST /v1/route (AMP 04 "Idempotency", 08): a sender that got no answer sends the same request again
+ * Safe retries of POST /v1/route and /v1/federation/deliver (AMP 04 "Idempotency", 06, 08): a sender that got no answer sends the same request again
  * with the same idempotency_key and gets the first answer, not a second message. One small file per key, so a restart
  * does not forget it. A refused or failed request leaves nothing, so its retry can succeed.
  */

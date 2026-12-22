@@ -55,6 +55,7 @@ describe('delete and restore', () => {
     expect(authenticateRequest(key).authenticated).toBe(false)
     expect((listDeletedAgents().data as any).agents).toContainEqual(expect.objectContaining({ id: a.id, mail: true }))
 
+    fs.rmSync(amp('agents'), { recursive: true }) // a machine with no other messaging agent
     const r = await restoreAgentById(a.id)
     expect(r.status).toBe(200)
     expect(getAgent(a.id)).toMatchObject({ id: a.id, name: a.name, status: 'offline' })

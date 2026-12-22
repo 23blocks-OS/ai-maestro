@@ -1149,7 +1149,10 @@ export function restoreAgent(id: string): Agent {
 
   const kept = deletedAmpDirOf(id)
   const moved = fs.existsSync(kept)
-  if (moved) fs.renameSync(kept, ampDirOf(id)) // fails, changing nothing, when a messaging folder is already there
+  if (moved) {
+    fs.mkdirSync(path.dirname(ampDirOf(id)), { recursive: true })
+    fs.renameSync(kept, ampDirOf(id)) // fails, changing nothing, when a messaging folder is already there
+  }
   delete agent.deletedAt
   agent.status = 'offline'
   agent.sessions = (agent.sessions || []).map(s => ({ ...s, status: 'offline' as const }))

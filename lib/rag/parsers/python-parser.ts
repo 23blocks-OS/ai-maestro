@@ -343,18 +343,18 @@ export async function parsePythonProject(
   ]
 
   const defaultExcludes = [
-    'venv/**',
-    '.venv/**',
+    '**/venv/**',
+    '**/.venv/**',
     'env/**',
     '.env/**',
-    'node_modules/**',
-    '__pycache__/**',
+    '**/node_modules/**',
+    '**/__pycache__/**',
     '*.pyc',
-    '.git/**',
+    '**/.git/**',
     '.tox/**',
     '.pytest_cache/**',
     '.mypy_cache/**',
-    'dist/**',
+    '**/dist/**',
     'build/**',
     '*.egg-info/**',
     'migrations/**', // Django migrations

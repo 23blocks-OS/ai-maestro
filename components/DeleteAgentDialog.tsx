@@ -147,7 +147,7 @@ export default function DeleteAgentDialog({
               <div className="p-6 space-y-4">
                 <div className="bg-red-500/5 border border-red-500/20 rounded-lg p-4">
                   <p className="text-sm text-gray-300 mb-3">
-                    {t('You are about to permanently delete:')}
+                    {t('You are about to delete:')}
                   </p>
                   <div className="flex items-center gap-3 p-3 bg-gray-800/50 rounded-lg">
                     <span className="text-2xl">🤖</span>
@@ -159,20 +159,20 @@ export default function DeleteAgentDialog({
 
                 <div className="space-y-3">
                   <p className="text-sm text-gray-400">
-                    {t('This will delete:')}
+                    {t('What happens:')}
                   </p>
                   <ul className="space-y-2 text-sm">
                     <li className="flex items-center gap-2 text-gray-300">
                       <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
-                      {t('All agent configuration and metadata')}
+                      {t('It stops now and receives no more messages')}
                     </li>
                     <li className="flex items-center gap-2 text-gray-300">
                       <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
-                      {t('Session history and logs')}
+                      {t('For 30 days you can restore it, with its messages, in Settings > Deleted agents')}
                     </li>
                     <li className="flex items-center gap-2 text-gray-300">
                       <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
-                      {t('Associated tmux session (if running)')}
+                      {t('After that, its messages and its identity are deleted for good')}
                     </li>
                     {deviceCount > 0 && (
                       <li className="flex items-center gap-2 text-gray-300">
@@ -235,7 +235,7 @@ export default function DeleteAgentDialog({
                   className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg transition-colors text-sm font-medium flex items-center gap-2"
                 >
                   <Trash2 className="w-4 h-4" />
-                  {t('Delete Forever')}
+                  {t('Delete')}
                 </button>
               </div>
             </motion.div>

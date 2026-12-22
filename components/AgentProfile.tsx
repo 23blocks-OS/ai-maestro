@@ -1241,7 +1241,7 @@ export default function AgentProfile({ isOpen, onClose, agentId, sessionStatus, 
                       <div className="flex-1">
                         <h4 className="font-semibold text-red-300 mb-1">{t('Delete this agent')}</h4>
                         <p className="text-sm text-gray-400 mb-3">
-                          {t('Permanently delete this agent and all associated data. This action cannot be undone.')}
+                          {t('Delete this agent. You can restore it for 30 days in Settings > Deleted agents.')}
                         </p>
                         <button
                           onClick={() => setShowDeleteDialog(true)}

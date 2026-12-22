@@ -19,6 +19,8 @@ export interface RevocationEntry {
   revoked_at: string
   reason: RevocationReason
   superseded_by: string | null
+  /** The agent came back (restored, imported or registered again): the key works again (07, 22.5.5) */
+  ended_at?: string
 }
 type List = Record<string, RevocationEntry>
 
@@ -62,7 +64,23 @@ export function revokeFingerprint(
 /** Is this fingerprint revoked? Checked at route + federation-deliver time. */
 export function isRevoked(fingerprint: string | undefined | null, base?: string): boolean {
   if (!fingerprint) return false
-  return !!load(base)[fingerprint]
+  const e = load(base)[fingerprint]
+  return !!e && !e.ended_at
+}
+
+/** The operator brought the agent of this key back. Only a delete is undone: a rotated or compromised key stays revoked. */
+export function endDeregistration(fingerprint: string | undefined | null, now = new Date().toISOString(), base?: string): void {
+  if (!fingerprint) return
+  const l = load(base)
+  const e = l[fingerprint]
+  if (e?.reason !== 'agent_deregistered' || e.ended_at) return
+  e.ended_at = now
+  save(l, base)
+}
+
+/** Revoked for another reason than a delete */
+export function isRevokedForGood(fingerprint: string | undefined | null, base?: string): boolean {
+  return isRevoked(fingerprint, base) && load(base)[fingerprint!].reason !== 'agent_deregistered'
 }
 
 /** The current revocation list (for the API / federation propagation). */

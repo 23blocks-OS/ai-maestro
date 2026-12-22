@@ -27,6 +27,8 @@ import {
   getAgentById,
   updateAgentById,
   deleteAgentById,
+  listDeletedAgents,
+  restoreAgentById,
   registerAgent,
   lookupAgentByName,
   getUnifiedAgents,
@@ -826,6 +828,12 @@ const routes: Route[] = [
       includeOffline: query.includeOffline !== 'false',
       timeout: query.timeout ? parseInt(query.timeout) : undefined,
     }))
+  }},
+  { method: 'GET', pattern: /^\/api\/agents\/deleted$/, paramNames: [], handler: async (_req, res) => {
+    sendServiceResult(res, listDeletedAgents())
+  }},
+  { method: 'POST', pattern: /^\/api\/agents\/([^/]+)\/restore$/, paramNames: ['id'], handler: async (_req, res, params) => {
+    sendServiceResult(res, await restoreAgentById(params.id))
   }},
   { method: 'GET', pattern: /^\/api\/agents\/startup$/, paramNames: [], handler: async (_req, res) => {
     sendServiceResult(res, getStartupInfo())

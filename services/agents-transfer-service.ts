@@ -13,7 +13,7 @@ import { isRemoteAgent } from '@/lib/remote-agent-client'
 export const REMOTE_EXPORT_REFUSED = 'A remote agent lives in its own machine and cannot be exported or transferred. Move or copy that machine instead.'
 import { saveKeyPair, calculateFingerprint, getKeysDir } from '@/lib/amp-keys'
 import { checkKnownKey } from '@/lib/amp-known-keys'
-import { isRevoked } from '@/lib/amp-revocation'
+import { isRevokedForGood, endDeregistration } from '@/lib/amp-revocation'
 import { getOrganization } from '@/lib/hosts-config'
 import { updateIndex, removeFromIndex } from '@/lib/amp-inbox-writer'
 import { claudeProjectFolders, encodeClaudeProjectDir } from '@/lib/claude-projects'
@@ -1203,7 +1203,7 @@ export async function importAgent(
       // new id and no key, as before
       const replaced = options.overwrite && existingAgent ? existingAgent : null
       if (!loadAgents().some(a => a.id === importedAgent.id && a.id !== replaced?.id)) {
-        if (isRevoked(fingerprint)) {
+        if (isRevokedForGood(fingerprint)) {
           console.warn(`[Import] key_revoked for agent ${importedAgent.id}: fingerprint ${fingerprint}`)
           return refuse('key_revoked', `The key of "${importedAgentName}" in this package is revoked on this host. Nothing was imported. Import it with skipKeys to give it a new identity.`, 409)
         }
@@ -1666,6 +1666,7 @@ export async function importAgent(
       }
       copyPrivate(staging, path.join(AMP_AGENTS_DIR, agentToImport.id))
       updateIndex(newAgentName, agentToImport.id)
+      endDeregistration(fingerprint) // it was deleted here once, and the operator brings it back
       // The provider's record of the key, as /api/v1/register keeps it (public key only)
       saveKeyPair(agentToImport.id, { privatePem: '', publicPem: identity.publicPem, publicHex: identity.publicHex, fingerprint })
 

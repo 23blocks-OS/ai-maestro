@@ -55,7 +55,7 @@ import { checkKnownKey, recordKnownKey, rotateKnownKey } from '@/lib/amp-known-k
 import { deriveDidKey } from '@/lib/amp-did'
 import { withoutAmp } from '@/lib/request-metadata'
 import { agentHasAddress, findAgentByAddress } from '@/lib/agent-addresses'
-import { revokeFingerprint, isRevoked } from '@/lib/amp-revocation'
+import { revokeFingerprint, isRevoked, endDeregistration } from '@/lib/amp-revocation'
 import { acceptOnce } from '@/lib/amp-replay'
 import { sendOnce } from '@/lib/amp-idempotency'
 import { verifyProviderRequest, senderBelongsToProvider, publicHexFromPem } from '@/lib/amp-federation-auth'
@@ -1075,6 +1075,9 @@ export async function registerAgent(
       const revoked = revokeAllKeysForAgent(agent.id)
       console.log(`[AMP Register] Host reset of '${normalizedName}': ${revoked} old API key(s) revoked`)
     }
+
+    // The key of a deleted agent, registered again: it works again
+    endDeregistration(fingerprint)
 
     // Generate API key. A pending member gets it now, so that approval needs no second step on its side.
     const pending = agent.registrationStatus === 'pending'
@@ -2393,11 +2396,10 @@ export async function deleteAgentSelf(authHeader: string | null): Promise<Servic
     }
   }
 
-  // Revoke all API keys for this agent
-  revokeAllKeysForAgent(auth.agentId!)
-
-  // Hard delete with backup
-  const deleted = deleteAgent(auth.agentId!, true)
+  // Its operator can restore it for 30 days; the agent cannot delete itself for good (AMP 22.5.5)
+  const self = getAgent(auth.agentId!)
+  const deleted = deleteAgent(auth.agentId!)
+  if (deleted && self) await (await import('@/services/agents-core-service')).endAgentCredentials(self)
   if (!deleted) {
     return {
       data: { error: 'not_found', message: 'Agent not found' },

@@ -1752,7 +1752,7 @@
     "Agents"
    ],
    "summary": "Delete an agent",
-   "description": "A soft delete keeps the data. A hard delete removes the data after a backup, and its container when it has one.",
+   "description": "A soft delete stops the agent and ends its keys. It can be restored for 30 days with its messages and identity. A hard delete removes the data after a backup, and its container when it has one.",
    "parameters": [
     {
      "name": "hard",
@@ -2723,6 +2723,19 @@
     },
     "500": {
      "description": "Unexpected failure"
+    }
+   }
+  }
+ },
+ "/api/agents/deleted": {
+  "get": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "List this host's deleted agents that can still be restored",
+   "responses": {
+    "200": {
+     "description": "agents: id, name, label, deletedAt, restorableUntil, mail (its messages were kept)"
     }
    }
   }
@@ -3888,19 +3901,19 @@
            "registrationsImported": {
             "type": "integer"
            },
-          "workingFolderImported": {
-           "type": "boolean"
-          },
-          "transcriptsImported": {
-           "type": "boolean"
-          }
+           "workingFolderImported": {
+            "type": "boolean"
+           },
+           "transcriptsImported": {
+            "type": "boolean"
+           }
           }
          },
          "identityProof": {
-         "type": "string",
-         "description": "After a sealed import: an Ed25519 signature by the installed key over the transfer's key id and the agent id"
-        },
-        "repositoryResults": {
+          "type": "string",
+          "description": "After a sealed import: an Ed25519 signature by the installed key over the transfer's key id and the agent id"
+         },
+         "repositoryResults": {
           "type": "array",
           "items": {
            "type": "object",
@@ -4528,6 +4541,43 @@
     },
     "502": {
      "description": "The agent's host did not answer"
+    }
+   }
+  }
+ },
+ "/api/agents/{id}/restore": {
+  "parameters": [
+   {
+    "name": "id",
+    "in": "path",
+    "required": true,
+    "description": "Agent id",
+    "schema": {
+     "type": "string"
+    }
+   }
+  ],
+  "post": {
+   "tags": [
+    "Agents"
+   ],
+   "summary": "Restore a deleted agent",
+   "description": "Within 30 days of the delete: the same id, name, identity key and messages. The agent is asleep, and no API key comes back.",
+   "responses": {
+    "200": {
+     "description": "agent, and mail: its messages came back"
+    },
+    "400": {
+     "description": "The agent is not deleted"
+    },
+    "404": {
+     "description": "No agent with this id on this host"
+    },
+    "409": {
+     "description": "Another agent has its name or its folder now"
+    },
+    "410": {
+     "description": "Its 30 days are over"
     }
    }
   }

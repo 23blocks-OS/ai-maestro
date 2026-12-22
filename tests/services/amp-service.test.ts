@@ -684,7 +684,7 @@ describe('deleteAgentSelf', () => {
     expect(result.data).toHaveProperty('deregistered', true)
     expect(result.data).toHaveProperty('address', 'alice@test')
     expect(mockAmpAuth.revokeAllKeysForAgent).toHaveBeenCalledWith('agent-1')
-    expect(mockAgentRegistry.deleteAgent).toHaveBeenCalledWith('agent-1', true)
+    expect(mockAgentRegistry.deleteAgent).toHaveBeenCalledWith('agent-1') // its operator can restore it
   })
 })
 

@@ -69,6 +69,7 @@ import { computeHash, getAvatarUrl } from '@/lib/hash-utils'
 import { buildWakeBody, type WakeChoiceOptions } from '@/lib/wake-request'
 import { canWakeInOneClick, oneClickWakeOptions, oneClickToast } from '@/lib/wake-flow'
 import { useT } from '@/lib/i18n'
+import { copyText } from '@/lib/copy-text'
 
 interface AgentListProps {
   agents: UnifiedAgent[]
@@ -1143,7 +1144,7 @@ export default function AgentList({
                                             onWake={isHibernated ? () => setWakeDialogAgent(agent) : undefined}
                                             onOpenTerminal={isOnline ? () => handleAgentClick(agent) : undefined}
                                             onSendMessage={() => {/* TODO: Implement send message dialog */}}
-                                            onCopyId={() => navigator.clipboard.writeText(agent.id)}
+                                            onCopyId={() => copyText(agent.id).catch(() => {})}
                                             isFavorite={favoriteIds.has(agent.id)}
                                             onToggleFavorite={(a) => toggleFavorite(a.id)}
                                           />

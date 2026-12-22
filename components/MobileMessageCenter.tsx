@@ -8,6 +8,7 @@ import type { Message, MessageSummary } from '@/lib/messageQueue'
 import type { AgentRecipient } from './MessageCenter'
 import { useT, getT, rich } from '@/lib/i18n'
 import { serverText } from '@/lib/server-text'
+import { copyText } from '@/lib/copy-text'
 
 // Timeout for message API calls - 15 seconds for remote hosts
 const MESSAGE_API_TIMEOUT = 15000
@@ -278,7 +279,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
     if (!selectedMessage) return
 
     try {
-      await navigator.clipboard.writeText(selectedMessage.content.message)
+      await copyText(selectedMessage.content.message)
       setCopySuccess(true)
       setShowCopyDropdown(false)
       setShowActionsMenu(false)
@@ -317,7 +318,7 @@ export default function MobileMessageCenter({ sessionName, agentId, allAgents, h
     }
 
     try {
-      await navigator.clipboard.writeText(markdown)
+      await copyText(markdown)
       setCopySuccess(true)
       setShowCopyDropdown(false)
       setShowActionsMenu(false)

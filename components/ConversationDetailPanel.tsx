@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { X, Clock, FileCode, GitBranch, MessageSquare, Wrench, ChevronRight, User, Bot, Terminal, Sparkles, List, MessageCircle, Search, ChevronUp, ChevronDown, Copy, Check } from 'lucide-react'
 import { useT } from '@/lib/i18n'
 import { useConversationPages } from '@/hooks/useConversationPages'
+import { copyText } from '@/lib/copy-text'
 
 interface ConversationDetailPanelProps {
   conversationFile: string
@@ -547,7 +548,7 @@ export default function ConversationDetailPanel({ conversationFile, projectPath,
     }
 
     try {
-      await navigator.clipboard.writeText(textToCopy)
+      await copyText(textToCopy)
       setCopiedMessageIndex(index)
       // Clear the copied state after 2 seconds
       setTimeout(() => setCopiedMessageIndex(null), 2000)

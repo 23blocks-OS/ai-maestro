@@ -20,6 +20,7 @@ import { useAgentTypes } from '@/hooks/useAgentTypes'
 import type { AgentTypeInfo } from '@/services/agent-types-service'
 import { useT, getT, msg, rich } from '@/lib/i18n'
 import { serverText } from '@/lib/server-text'
+import { copyText } from '@/lib/copy-text'
 
 /** The types offered for a runtime: a Jarvis-based agent's parts expect a terminal session on a host */
 const typesFor = (runtime: string, types: AgentTypeInfo[]) => types.filter(t => t.base !== 'jarvis' || runtime === 'tmux')
@@ -540,7 +541,7 @@ export default function AgentCreationWizard({ onClose, onComplete }: AgentCreati
                         <div className="flex items-center gap-2">
                           <code className="font-mono text-gray-200 bg-gray-900/70 rounded px-2 py-1 truncate">{folderNotes.windowsPath}</code>
                           <button
-                            onClick={() => navigator.clipboard?.writeText(folderNotes.windowsPath || '').catch(() => {})}
+                            onClick={() => copyText(folderNotes.windowsPath || '').catch(() => {})}
                             className="px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-gray-200 flex-shrink-0"
                           >{t('Copy')}</button>
                         </div>

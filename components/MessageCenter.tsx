@@ -7,6 +7,7 @@ import { Mail, Send, Inbox, Archive, Trash2, AlertCircle, Clock, CheckCircle, Fo
 import type { Message, MessageSummary } from '@/lib/messageQueue'
 import { useT, rich, getT } from '@/lib/i18n'
 import { serverText } from '@/lib/server-text'
+import { copyText } from '@/lib/copy-text'
 
 /**
  * Agent recipient info for messaging
@@ -297,7 +298,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
     if (!selectedMessage) return
 
     try {
-      await navigator.clipboard.writeText(selectedMessage.content.message)
+      await copyText(selectedMessage.content.message)
       setCopySuccess(true)
       setShowCopyDropdown(false)
       setTimeout(() => setCopySuccess(false), 2000)
@@ -349,7 +350,7 @@ export default function MessageCenter({ sessionName, agentId, allAgents, hostUrl
     }
 
     try {
-      await navigator.clipboard.writeText(markdown)
+      await copyText(markdown)
       setCopySuccess(true)
       setShowCopyDropdown(false)
       setTimeout(() => setCopySuccess(false), 2000)

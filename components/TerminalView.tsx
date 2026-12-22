@@ -142,7 +142,7 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
       // First copy selection if any
       const selection = terminal.getSelection()
       if (selection) {
-        await navigator.clipboard.writeText(selection)
+        await copyText(selection)
         setCopyFeedback(true)
         setTimeout(() => setCopyFeedback(false), 1500)
         return
@@ -156,26 +156,11 @@ export default function TerminalView({ session, isVisible: _isVisible = true, hi
         if (line) lines.push(line.translateToString(true))
       }
       while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop()
-      await navigator.clipboard.writeText(lines.join('\n'))
+      await copyText(lines.join('\n'))
       setCopyFeedback(true)
       setTimeout(() => setCopyFeedback(false), 1500)
-    } catch {
-      // execCommand fallback
-      const buffer = terminal.buffer.active
-      const lines: string[] = []
-      for (let i = Math.max(0, buffer.length - terminal.rows); i < buffer.length; i++) {
-        const line = buffer.getLine(i)
-        if (line) lines.push(line.translateToString(true))
-      }
-      const ta = document.createElement('textarea')
-      ta.value = lines.join('\n')
-      ta.style.cssText = 'position:fixed;opacity:0'
-      document.body.appendChild(ta)
-      ta.select()
-      document.execCommand('copy')
-      document.body.removeChild(ta)
-      setCopyFeedback(true)
-      setTimeout(() => setCopyFeedback(false), 1500)
+    } catch (err) {
+      console.error('[Terminal] Failed to copy:', err)
     }
   }, [terminal])
 

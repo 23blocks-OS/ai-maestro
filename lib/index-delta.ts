@@ -768,16 +768,15 @@ async function runIndexDeltaPinned(
     // Phase 1: DISCOVER new conversation files
     let newConversationsDiscovered = 0
 
-    // A Copilot agent also has conversations under ~/.copilot/session-state. A session belongs
-    // to ONE project: the files already recorded under any project of this agent are not
-    // recorded again under another (a session in /repo/sub matches both /repo and /repo/sub).
+    // A conversation belongs to ONE project: a file recorded under any project of this agent is not recorded
+    // again under another. Projects can share one Claude folder (a session that moved into a subfolder), and each
+    // took every file back as new on each run, so everything was indexed again from line 0. A Copilot agent also has
+    // conversations under ~/.copilot/session-state (a session in /repo/sub matches both /repo and /repo/sub).
     const copilotAgent = agentIsCopilot(agentId)
-    const copilotKnownFiles = new Set<string>()
-    if (copilotAgent) {
-      for (const projectRow of projectsResult.rows) {
-        const rows = (await getConversations(agentDb, projectRow[0] as string)).rows
-        for (const row of rows) copilotKnownFiles.add(row[0] as string)
-      }
+    const knownFiles = new Set<string>()
+    for (const projectRow of projectsResult.rows) {
+      const rows = (await getConversations(agentDb, projectRow[0] as string)).rows
+      for (const row of rows) knownFiles.add(row[0] as string)
     }
 
     for (const projectRow of projectsResult.rows) {
@@ -819,9 +818,6 @@ async function runIndexDeltaPinned(
       const hasClaudeDir = !!claudeDir && fs.existsSync(claudeDir)
       if (!hasClaudeDir && !copilotAgent) continue
 
-      const existingConvosResult = await getConversations(agentDb, projectPath)
-      const existingFiles = new Set(existingConvosResult.rows.map((row: unknown[]) => row[0] as string))
-
       // Recursively find all .jsonl files (Claude Code stores subagent
       // conversations in <session-id>/subagents/ subdirectories)
       const findJsonlRecursive = (dir: string): string[] => {
@@ -846,7 +842,7 @@ async function runIndexDeltaPinned(
         const jsonlPaths = hasClaudeDir ? findJsonlRecursive(claudeDir) : []
 
         for (const fullPath of jsonlPaths) {
-          if (existingFiles.has(fullPath)) continue
+          if (knownFiles.has(fullPath)) continue
 
           console.log(`[Delta Index] Discovered new conversation: ${path.relative(claudeDir, fullPath)}`)
 
@@ -869,6 +865,7 @@ async function runIndexDeltaPinned(
 
             // Seed the file size cache for this new file
             updateFileSizeCache(fullPath)
+            knownFiles.add(fullPath)
 
             newConversationsDiscovered++
           } catch (err) {
@@ -882,7 +879,7 @@ async function runIndexDeltaPinned(
       // Copilot sessions started in this project (or below it)
       if (copilotAgent) {
         for (const session of copilotSessionsFor(agentId, [projectPath])) {
-          if (existingFiles.has(session.path) || copilotKnownFiles.has(session.path)) continue
+          if (knownFiles.has(session.path)) continue
           console.log(`[Delta Index] Discovered new Copilot conversation: ${session.sessionId}`)
           try {
             const metadata = await extractConversationMetadata(session.path, projectPath)
@@ -901,7 +898,7 @@ async function runIndexDeltaPinned(
               last_indexed_message_count: 0
             })
             updateFileSizeCache(session.path)
-            copilotKnownFiles.add(session.path)
+            knownFiles.add(session.path)
             newConversationsDiscovered++
           } catch (err) {
             console.error(`[Delta Index] Failed to process Copilot session ${session.sessionId}:`, err)

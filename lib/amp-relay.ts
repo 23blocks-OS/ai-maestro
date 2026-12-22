@@ -43,13 +43,20 @@ export class RelayQueueFullError extends Error {
   }
 }
 
+/** When a sender whose message hit a full queue should try again */
+const QUEUE_FULL_RETRY_AFTER_SECONDS = 300
+
 /**
- * The answer for a sender whose message hit a full relay queue: 429 rate_limited with the reason, on every path
- * that queues (the route, federation, the dashboard). Null for any other error.
+ * The answer for a sender whose message hit a full relay queue (AMP 22.5.4), on every path that queues (the route,
+ * federation, the dashboard): 503, so another provider keeps the message and tries again. Null for any other error.
  */
-export function queueFullRefusal(error: unknown): { data: { error: 'rate_limited'; message: string; details: { limit: 'messages' | 'bytes'; max: number } }; status: 429 } | null {
+export function queueFullRefusal(error: unknown) {
   if (!(error instanceof RelayQueueFullError)) return null
-  return { data: { error: 'rate_limited', message: error.message, details: { limit: error.limit, max: error.max } }, status: 429 }
+  return {
+    data: { error: 'recipient_queue_full' as const, message: error.message, retry_after: QUEUE_FULL_RETRY_AFTER_SECONDS, details: { limit: error.limit, max: error.max } },
+    status: 503,
+    headers: { 'Retry-After': String(QUEUE_FULL_RETRY_AFTER_SECONDS) },
+  }
 }
 
 /** Optional stored-entry fields (see AMPPendingMessage): what deliver() would have given the inbox */

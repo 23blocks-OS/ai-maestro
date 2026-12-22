@@ -510,6 +510,7 @@ export type AMPErrorCode = Extract<ServiceErrorCode,
   | 'not_found'
   | 'name_taken'
   | 'rate_limited'
+  | 'recipient_queue_full'
   | 'internal_error'
   | 'invalid_signature'
   | 'agent_not_found'

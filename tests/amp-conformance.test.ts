@@ -1,0 +1,84 @@
+import { it, vi, describe, afterAll, beforeEach } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+// The protocol's own federation tests (agentmessaging/protocol tests/conformance), unchanged, against AI Maestro:
+// real registry, keys, relay queue and replay memory in a temporary home. They use node:test; here each test() is a
+// vitest it(). Only the peer's key lookup (no such domain exists) and DNS are answered by the test.
+vi.mock('node:test', () => {
+  const run = (name: string, fn: (t: { after: (f: () => unknown) => void }) => unknown) => it(name, async () => {
+    const after: (() => unknown)[] = []
+    try { await fn({ after: f => after.push(f) }) } finally { for (const f of after.reverse()) await f() }
+  })
+  return { default: Object.assign(run, { skip: (name: string) => it.skip(name, () => {}) }) }
+})
+const { home, hostMock } = vi.hoisted(() => {
+  const nodeFs = require('node:fs'), nodeOs = require('node:os'), nodePath = require('node:path')
+  const home = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'amp-conformance-'))
+  process.env.HOME = home
+  process.env.AMP_RELAY_MAX_MESSAGES = '30'
+  const hostMock = async (original: () => Promise<unknown>) => ({
+    ...(await original() as object),
+    getOrganization: () => 'testorg',
+    getSelfHostId: () => 'test-host',
+    getSelfHost: () => ({ id: 'test-host', name: 'test-host', url: 'http://test-host:23000' }),
+    getPeerHosts: () => [],
+    isSelf: (id: string) => id === 'test-host',
+  })
+  return { home, hostMock }
+})
+vi.mock('@/lib/hosts-config-server.mjs', hostMock)
+vi.mock('@/lib/hosts-config', hostMock)
+vi.mock('@/lib/agent-runtime', async (original) => ({ ...(await original() as object), sessionExistsSync: () => false }))
+vi.mock('@/lib/wake-queue', () => ({ enqueueWake: vi.fn() }))
+
+import dns from 'node:dns'
+import { generateKeyPair } from '@/lib/amp-keys'
+import { queueMessage } from '@/lib/amp-relay'
+import { deleteAgent } from '@/lib/agent-registry'
+import { registerAgent, deliverFederated, listPendingMessages } from '@/services/amp-service'
+import { federationDeliverConformance } from './fixtures/amp-protocol/federation-deliver.mjs'
+
+if (os.homedir() !== home) throw new Error('not in the temporary home')
+beforeEach(() => { vi.spyOn(dns.promises, 'resolveTxt').mockRejectedValue(Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' })) })
+afterAll(() => fs.rmSync(home, { recursive: true, force: true }))
+
+async function makeProvider({ peer }: { peer: { lookup: () => 'unavailable' | { keys: { pem: string }[] } } }) {
+  fs.rmSync(path.join(home, '.aimaestro'), { recursive: true, force: true })
+  fs.rmSync(path.join(home, '.agent-messaging'), { recursive: true, force: true })
+  const agents = new Map<string, { id: string; bearer: string }>()
+  const pending = (address: string) => (listPendingMessages(agents.get(address)!.bearer, 100).data as any).messages as any[]
+  return {
+    async addAgent(name: string) {
+      const keys = await generateKeyPair()
+      const r = await registerAgent({ tenant: 'testorg', name, public_key: keys.publicPem, key_algorithm: 'Ed25519', kind: 'assistant' } as any, null)
+      const d = r.data as any
+      if (r.status !== 201) throw new Error(`register ${name}: ${JSON.stringify(d)}`)
+      agents.set(d.address, { id: d.agent_id, bearer: `Bearer ${d.api_key}` })
+      return d.address as string
+    },
+    async deliver({ headers, body }: { headers: Record<string, string>; body: string }) {
+      const found = peer.lookup()
+      const r = await deliverFederated(headers['X-AMP-Provider'], JSON.parse(body), {
+        signature: headers['X-AMP-Signature'], timestamp: headers['X-AMP-Timestamp'], rawBody: body,
+        fetchDoc: async () => (found === 'unavailable' ? found : { public_key: found.keys[0].pem }),
+      })
+      return { status: r.status, body: r.data as any, headers: Object.fromEntries(Object.entries(r.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])) }
+    },
+    inbox: async (address: string) => pending(address).map(m => m.id),
+    trust: async (address: string, id: string) => pending(address).find(m => m.id === id)?.verification?.trust,
+    remove: async (address: string) => { deleteAgent(agents.get(address)!.id) },
+    fillQueue: async (address: string) => {
+      for (let i = 0; i < 30; i++) {
+        const id = `msg_1_full${i}`
+        queueMessage(agents.get(address)!.id, { version: 'amp/0.1', id, from: 'x@y.z.example', to: address, subject: 's', priority: 'normal', timestamp: new Date().toISOString(), signature: '' } as any, { type: 'notification', message: 'm' } as any, '')
+      }
+    },
+  }
+}
+
+describe('protocol conformance: AI Maestro receiving mail from another provider', () => {
+  // AI Maestro has no paused or suspended agents
+  federationDeliverConformance(makeProvider as any, { can: ['remove', 'fillQueue', 'trust'] } as any)
+})

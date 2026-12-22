@@ -333,6 +333,16 @@ describe('the sender\'s key (another provider than the registration\'s)', () => 
     expect(beta.auths).not.toContain(`Bearer ${keyOf['k|alpha.example']}`)
   })
 
+  it('a sender whose tenant has our tenant\'s name at another provider is external, never verified', async () => {
+    setup()
+    const from = 'bob@acme.beta.example'
+    beta.resolve[from] = { address: from, public_key: sender.pair.publicPem }
+    const mm = msg('k@acme.alpha.example', { from })
+    queue(alpha, 'k', mm)
+    await pull.pullAgent('k')
+    expect(JSON.parse(fs.readFileSync(inboxFile('k', from, mm.envelope.id), 'utf8')).local.verification).toMatchObject({ state: 'verified', trust: 'external' })
+  })
+
   it('a bad signature, a revoked key, a changed key: refused, kept in refused/ before the ack, recorded as pull', async () => {
     setup()
     const bad = msg('k@acme.alpha.example', { tamper: true })

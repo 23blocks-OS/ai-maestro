@@ -76,6 +76,15 @@ export function tenantOf(address: string): string {
   return m ? m[1].toLowerCase() : ''
 }
 
+/**
+ * Same tenant at the same provider. A tenant name is chosen by whoever registers it, so `acme` at another provider is a
+ * stranger: compare everything after the @, never the tenant name alone.
+ */
+export function sameTenantAddress(a: string, b: string): boolean {
+  const domain = (x: string) => (x || '').split('@')[1]?.toLowerCase()
+  return !!domain(a) && domain(a) === domain(b)
+}
+
 /** Protocol 07 trust algorithm. */
 export function trustFor(check: SignatureCheck, sameTenant: boolean): TrustLevel {
   if (check !== 'verified') return 'untrusted'

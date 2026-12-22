@@ -59,7 +59,7 @@ import { revokeFingerprint, isRevoked } from '@/lib/amp-revocation'
 import { acceptOnce } from '@/lib/amp-replay'
 import { verifyProviderRequest, senderBelongsToProvider, publicHexFromPem } from '@/lib/amp-federation-auth'
 import type { FetchProviderDocument } from '@/lib/amp-federation-auth'
-import { buildVerification, checkSignature, tenantOf } from '@/lib/amp-trust'
+import { buildVerification, checkSignature, tenantOf, sameTenantAddress } from '@/lib/amp-trust'
 import { pinSender, senderKey, type PullRegistration } from '@/lib/amp-sender-key'
 import type { SignatureCheck, VerificationRecord } from '@/lib/amp-trust'
 import { canonicalStringify } from '@/lib/amp-canonical-json'
@@ -1709,7 +1709,7 @@ async function routeMessageUnrecorded(
 /**
  * A remote agent (another machine) pulls its messages from the relay queue with its own AMP key. The entry keeps
  * what deliver() would have given its inbox (the verification record, operator authority, the checked key), so the
- * puller hands the agent the same trust. The answer is 'queued', never 'delivered'; a full queue is refused (429).
+ * puller hands the agent the same trust. The answer is 'queued', never 'delivered'; a full queue is refused (503).
  */
 function queueForRemoteAgent(
   agent: Agent, envelope: AMPEnvelope, payload: AMPPayload, senderPublicKeyHex: string, trust: QueueTrust,
@@ -1968,7 +1968,7 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
     }
 
   } catch (error) {
-    // Every relay caller here (unknown host, failed forward, agent not on this host, remote agent): a full queue is 429
+    // Every relay caller here (unknown host, failed forward, agent not on this host, remote agent): a full queue is 503
     const full = queueFullRefusal(error)
     if (full) return full
     console.error('[AMP Route] Delivery error:', error)
@@ -2854,7 +2854,7 @@ async function acceptFederated(
   recordKnownKey(envelope.from, fwdFp, new Date().toISOString())
   const verification: VerificationRecord = buildVerification({
     check: fwdCheck,
-    sameTenant: tenantOf(envelope.from) === tenantOf(envelope.to),
+    sameTenant: sameTenantAddress(envelope.from, envelope.to),
     method: 'federation',
     fields: fwdFields,
     publicHex: fwdKeyHex,
@@ -3077,9 +3077,9 @@ export async function intakePulledMessage(
   // A rules file that cannot be used, with fail-closed on: wait for it to be fixed, never refuse for good
   if (loadPolicy().failClosed) return { outcome: 'retry', reason: 'policy_unusable', hold: true }
 
-  // 5. Signature (AMP 07). 4. No checkReplay: relay-queue mail has no freshness rule, and duplicates are per agent
+  // 5. Signature (AMP 07). 4. No replay check: relay-queue mail has no freshness rule, and duplicates are per agent
   const fields = { from: envelope.from, to: envelope.to, subject: envelope.subject, priority: envelope.priority || 'normal', in_reply_to: envelope.in_reply_to || '', payload }
-  const sameTenant = tenantOf(envelope.from) === tenantOf(envelope.to)
+  const sameTenant = sameTenantAddress(envelope.from, envelope.to)
   const vouched = vouchedByProvider(envelope.from, reg.provider, reg.base)
   let verification: VerificationRecord
   let checkedHex: string | undefined

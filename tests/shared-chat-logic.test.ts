@@ -78,33 +78,33 @@ describe('deliver and verify — one loop for both send paths', () => {
   const inBox = `● earlier\n────\n❯ ${MSG}\n────`
 
   it('reports submitted when the text lands above the input box', async () => {
-    const io = { capture: vi.fn().mockResolvedValue(above), deliver: vi.fn(), clear: vi.fn() }
+    const io = { capture: vi.fn().mockResolvedValue(above), deliver: vi.fn(), clear: vi.fn(), enter: vi.fn() }
     expect((await deliverAndVerify(MSG, io)).submitted).toBe(true)
     expect(io.deliver).toHaveBeenCalledTimes(1)
   })
 
   it('does NOT report submitted when the text is only staged', async () => {
-    const io = { capture: vi.fn().mockResolvedValue(inBox), deliver: vi.fn(), clear: vi.fn() }
+    const io = { capture: vi.fn().mockResolvedValue(inBox), deliver: vi.fn(), clear: vi.fn(), enter: vi.fn() }
     expect((await deliverAndVerify(MSG, io)).submitted).toBe(false)
-  }, 10_000)
+  }, 15_000)
 
   it('clears with enough backspaces before retrying', async () => {
-    const io = { capture: vi.fn().mockResolvedValue(inBox), deliver: vi.fn(), clear: vi.fn() }
+    const io = { capture: vi.fn().mockResolvedValue(inBox), deliver: vi.fn(), clear: vi.fn(), enter: vi.fn() }
     await deliverAndVerify(MSG, io)
     expect(io.clear).toHaveBeenCalled()
     expect(io.clear.mock.calls[0][0]).toBeGreaterThanOrEqual(MSG.length)
-  }, 10_000)
+  }, 15_000)
 
   it('retries exactly once — a dialog will not yield to a third try', async () => {
-    const io = { capture: vi.fn().mockResolvedValue(inBox), deliver: vi.fn(), clear: vi.fn() }
+    const io = { capture: vi.fn().mockResolvedValue(inBox), deliver: vi.fn(), clear: vi.fn(), enter: vi.fn() }
     await deliverAndVerify(MSG, io)
     expect(io.deliver).toHaveBeenCalledTimes(MAX_SENDS)
-  }, 10_000)
+  }, 15_000)
 
   it('succeeds when the retry lands', async () => {
     const io = {
       capture: vi.fn().mockResolvedValueOnce(inBox).mockResolvedValue(above),
-      deliver: vi.fn(), clear: vi.fn(),
+      deliver: vi.fn(), clear: vi.fn(), enter: vi.fn(),
     }
     expect((await deliverAndVerify(MSG, io)).submitted).toBe(true)
   })
@@ -112,7 +112,7 @@ describe('deliver and verify — one loop for both send paths', () => {
   it('ignores Claude Code dim placeholder text', async () => {
     // An EMPTY box showing your previous prompt greyed out is not staged text.
     const ghost = `● ${MSG}\n────\n❯ \x1b[2m${MSG}\x1b[0m\n────`
-    const io = { capture: vi.fn().mockResolvedValue(ghost), deliver: vi.fn(), clear: vi.fn() }
+    const io = { capture: vi.fn().mockResolvedValue(ghost), deliver: vi.fn(), clear: vi.fn(), enter: vi.fn() }
     expect((await deliverAndVerify(MSG, io)).submitted).toBe(true)
   })
 

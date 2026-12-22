@@ -13,6 +13,7 @@ const run = async (panes: string[]) => {
   const io = {
     deliver: vi.fn().mockResolvedValue(undefined),
     clear: vi.fn().mockResolvedValue(undefined),
+    enter: vi.fn().mockResolvedValue(undefined),
     capture: vi.fn().mockImplementation(async () => panes.length > 1 ? panes.shift()! : panes[0]),
   }
   const p = deliverAndVerify(MSG, io)

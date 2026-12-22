@@ -351,6 +351,7 @@ export async function sendChatMessage(
       capture: () => runtime.capturePaneRaw(sessionName),
       deliver: () => runtime.sendKeys(sessionName, message, { literal: true, enter: true }),
       clear: (count: number) => runtime.repeatKey(sessionName, 'BSpace', count),
+      enter: () => runtime.sendKeys(sessionName, 'Enter'),
     })
   })
 

@@ -1331,6 +1331,7 @@ async function sendChatMessageNow(sessionName, message, answering = false) {
     clear: (count) => {
       try { tmuxRt.repeatKeySync(sessionName, 'BSpace', count, { timeout: 3000 }) } catch {}
     },
+    enter: () => tmuxRt.sendKeySync(sessionName, 'C-m', { timeout: 3000 }),
   })
 
   if (submitted) return { ok: true, verified: true }

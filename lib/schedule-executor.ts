@@ -171,6 +171,7 @@ async function runExecution(
       capture: () => runtime.capturePaneRaw(sessionName),
       deliver: () => runtime.sendKeys(sessionName, prompt, { literal: true, enter: true }),
       clear: (count: number) => runtime.repeatKey(sessionName, 'BSpace', count),
+      enter: () => runtime.sendKeys(sessionName, 'Enter'),
     })
     return { held: null, submitted }
   })

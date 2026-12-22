@@ -31,6 +31,7 @@ vi.mock('@/lib/agent-runtime', () => ({
     capturePaneRaw: async () => m.pane,
     repeatKey: async () => { m.pane = m.history + box('') },
     sendKeys: async (_s: string, text: string) => {
+      if (text === 'Enter') return // alone it changes nothing in this fake
       m.sent.push(text)
       m.pane = m.submitOnEnter ? `${m.history}❯ ${text}\n\n⏺ On it.\n${box('')}` : `${m.history}${box(text)}`
     },
@@ -42,7 +43,7 @@ const box = (input: string) => `${'─'.repeat(40)}\n❯ ${input}\n${'─'.repea
 const { executeSchedule } = await import('@/lib/schedule-executor')
 const schedule = (prompt: string) => ({ id: 's1', name: 'Send day', agentId: 'a1', agentName: 'agent-one', prompt } as any)
 const settle = () => new Promise(r => setTimeout(r, 0))
-const waitDone = async () => { for (let i = 0; i < 400 && m.complete.mock.calls.length === 0; i++) await new Promise(r => setTimeout(r, 25)) }
+const waitDone = async () => { for (let i = 0; i < 600 && m.complete.mock.calls.length === 0; i++) await new Promise(r => setTimeout(r, 25)) }
 
 beforeEach(() => {
   m.pane = box(''); m.sent = []; m.complete.mockReset(); m.bareShell = false; m.copyModeCancelled = 0; m.submitOnEnter = true; m.history = ''

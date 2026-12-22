@@ -13,6 +13,7 @@ const run = async (panes: string[]) => {
   const io = {
     deliver: vi.fn().mockResolvedValue(undefined),
     clear: vi.fn().mockResolvedValue(undefined),
+    enter: vi.fn().mockResolvedValue(undefined),
     capture: vi.fn().mockImplementation(async () => (panes.length > 1 ? panes.shift()! : panes[0])),
   }
   const p = deliverAndVerify(MSG, io)
@@ -29,6 +30,19 @@ describe('a lagging pane is not retyped', () => {
     expect(io.clear).not.toHaveBeenCalled()
     expect(io.deliver).toHaveBeenCalledTimes(1)
     expect(result).toMatchObject({ submitted: true, attempts: 1 })
+  })
+
+  it('an Enter read as a line break: Enter alone, nothing cleared or typed again', async () => {
+    const { result, io } = await run([...Array(12).fill(box(`${MSG}\n  `)), echoed])
+    expect(io.enter).toHaveBeenCalledTimes(1)
+    expect(io.clear).not.toHaveBeenCalled()
+    expect(io.deliver).toHaveBeenCalledTimes(1)
+    expect(result).toMatchObject({ submitted: true, attempts: 1 })
+  })
+
+  it('presses no Enter when a person\'s text is in the box too', async () => {
+    const { io } = await run([box(`wait, ${MSG}`)])
+    expect(io.enter).not.toHaveBeenCalled()
   })
 
   it('still clears and retypes text that stays in the box for the whole window', async () => {

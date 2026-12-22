@@ -130,7 +130,7 @@ describe('a message that is typed but never submitted', () => {
   it('retries once, then stops — a modal will not yield to a third try', async () => {
     mockRuntime.capturePaneRaw.mockResolvedValue(staged(MSG))
     await sendChatMessage('a1', MSG)
-    expect(mockRuntime.sendKeys).toHaveBeenCalledTimes(2)
+    expect(mockRuntime.sendKeys.mock.calls.map(c => c[1])).toEqual([MSG, 'Enter', MSG])
   })
 
   it('succeeds when the retry after clearing does land', async () => {

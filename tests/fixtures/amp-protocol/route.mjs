@@ -138,6 +138,24 @@ export function routeConformance(makeProvider, { can = [] } = {}) {
     refused(await s.send({ ...s.message({ subject: "Another" }), idempotency_key }), 409, "duplicate_idempotency_key");
     assert.equal((await s.waiting()).length, 1);
   });
+  it("the same request twice at once is one message, with one answer (04)", async (t) => {
+    const s = await setup(t), m = { ...s.message(), idempotency_key: `idk_${randomUUID()}` };
+    const [a, b] = await Promise.all([s.send(m), s.send(m)]);
+    accepted(a);
+    assert.deepEqual(b.body, a.body);
+    assert.equal((await s.waiting()).length, 1);
+  });
+  it("another agent using the same idempotency_key sends its own message (04)", async (t) => {
+    const s = await setup(t), idempotency_key = `idk_${randomUUID()}`, key = newKey();
+    const other = await s.provider.register("zuri", key.pem);
+    const { signature: _signature, ...m } = s.message();
+    const first = await s.send({ ...s.message(), idempotency_key });
+    const second = await s.send({ ...m, signature: key.sign(signed({ ...m, from: other.address })), idempotency_key }, { apiKey: other.apiKey });
+    accepted(first);
+    accepted(second);
+    assert.notEqual(second.body.id, first.body.id);
+    assert.equal((await s.waiting()).length, 2);
+  });
   it("after a refusal the same idempotency_key can still send (04)", async (t) => {
     const s = await setup(t);
     const m = { ...s.message({ to: s.to.replace("kai@", "nova@") }), idempotency_key: `idk_${randomUUID()}` };

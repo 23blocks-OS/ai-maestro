@@ -314,6 +314,36 @@ export function readContent(digest: string): Buffer | null {
   }
 }
 
+/** A download link lives ROUTED_TTL_MS; AMP 05 wants the file gone within 48 hours after that. One day of slack. */
+export const KEEP_MS = ROUTED_TTL_MS + 24 * 60 * 60 * 1000
+
+/**
+ * Delete the records older than KEEP_MS, then every blob that no record names any more (a blob can serve several).
+ * This host passes files on and does not keep them. A file that cannot be read or deleted is left for the next sweep.
+ * shortcut: a file goes by age only, also when its recipient confirmed it (AMP 08); needs the recipients on the record.
+ */
+export function sweepAttachments(now = Date.now()): { records: number; blobs: number } {
+  const root = attachmentsRoot(), gone = { records: 0, blobs: 0 }, named = new Set<string>()
+  const list = (dir: string) => { try { return fs.readdirSync(dir) } catch { return [] } }
+  const old = (file: string) => { try { return now - fs.statSync(file).mtimeMs > KEEP_MS } catch { return false } }
+  const remove = (file: string) => { try { fs.unlinkSync(file); return 1 } catch { return 0 } }
+  for (const name of list(root)) {
+    if (!name.endsWith('.json')) continue
+    const file = path.join(root, name)
+    const record = readRecord(name.slice(0, -5))
+    const uploaded = Date.parse(record?.uploaded_at ?? '')
+    if (Number.isFinite(uploaded) ? now - uploaded > KEEP_MS : old(file)) gone.records += remove(file)
+    else if (record) named.add(path.basename(contentPath(record.digest)))
+  }
+  for (const dir of list(path.join(root, 'blobs'))) {
+    for (const name of list(path.join(root, 'blobs', dir))) {
+      const file = path.join(root, 'blobs', dir, name)
+      if (!named.has(name) && old(file)) gone.blobs += remove(file)
+    }
+  }
+  return gone
+}
+
 // ---------------------------------------------------------------------------
 // Capability tokens for download URLs
 // ---------------------------------------------------------------------------

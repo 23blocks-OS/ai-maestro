@@ -304,7 +304,7 @@ describe('B061: exact names; a shared name is refused; the receiving host never 
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'not_found', message: "Recipient 'carol' not found" }), { status: 404 })))
     const r = await route('carol@acme.aimaestro.local')
     expect(r.status).toBe(404)
-    expect((r.data as any).error).toBe('not_found')
+    expect((r.data as any).error).toBe('recipient_not_found')
     expect(enqueueMock).not.toHaveBeenCalled()
   })
 

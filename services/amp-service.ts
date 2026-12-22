@@ -57,6 +57,7 @@ import { withoutAmp } from '@/lib/request-metadata'
 import { agentHasAddress, findAgentByAddress } from '@/lib/agent-addresses'
 import { revokeFingerprint, isRevoked } from '@/lib/amp-revocation'
 import { acceptOnce } from '@/lib/amp-replay'
+import { sendOnce } from '@/lib/amp-idempotency'
 import { verifyProviderRequest, senderBelongsToProvider, publicHexFromPem } from '@/lib/amp-federation-auth'
 import type { FetchProviderDocument } from '@/lib/amp-federation-auth'
 import { buildVerification, checkSignature, tenantOf, sameTenantAddress } from '@/lib/amp-trust'
@@ -1185,7 +1186,7 @@ export async function routeMessage(
   const refused = meshClaimRefused(caller, forwardedFrom)
   const result = refused
     ? refused as ServiceResult<AMPRouteResponse>
-    : await routeMessageUnrecorded(body, authHeader, forwardedFrom, envelopeIdHeader, signatureHeader, contentLength)
+    : await routeMessageOnce(body, authHeader, () => routeMessageUnrecorded(body, authHeader, forwardedFrom, envelopeIdHeader, signatureHeader, contentLength))
   if (result.status === 401 || result.status === 403) {
     const d = result.data as { error?: string; message?: string; details?: { fingerprint?: string; from?: string } } | undefined
     // A local agent's request carries no body.from; the refusal names the sender it checked
@@ -1202,6 +1203,20 @@ function meshClaimRefused(caller: Caller | undefined, forwardedFrom: string | nu
   if (!caller || !forwardedFrom || caller.mode === 'off') return null
   if (caller.kind === 'agent') return refusal(403, 'sender_mismatch', `${caller.name || caller.agentId} is an agent, not a host: it may not send with X-Forwarded-From`, caller.name || caller.agentId)
   return null
+}
+
+/** A request with an idempotency_key is routed once (AMP 04, 08). For agents that authenticate here: a mesh forward has its message id. */
+async function routeMessageOnce(body: AMPRouteRequest, authHeader: string | null, route: () => Promise<ServiceResult<AMPRouteResponse>>): Promise<ServiceResult<AMPRouteResponse>> {
+  const key = body?.idempotency_key
+  if (key == null || key === '') return route()
+  const auth = authenticateRequest(authHeader)
+  if (!auth.authenticated || !auth.agentId) return route()
+  if (typeof key !== 'string' || key.length > 200) {
+    return { data: { error: 'invalid_field', message: 'idempotency_key must be a string of at most 200 characters', field: 'idempotency_key' }, status: 400 }
+  }
+  const result = await sendOnce(auth.agentId, key, body, route)
+  if (result !== 'conflict') return result
+  return { data: { error: 'duplicate_idempotency_key', message: 'This idempotency_key was already used with a different request' }, status: 409 }
 }
 
 async function routeMessageUnrecorded(
@@ -1256,7 +1271,7 @@ async function routeMessageUnrecorded(
     // ── Payload Size Limit (S10) ──────────────────────────────────────
     if (contentLength && parseInt(contentLength, 10) > MAX_PAYLOAD_SIZE) {
       return {
-        data: { error: 'payload_too_large', message: `Payload exceeds maximum size of ${MAX_PAYLOAD_SIZE} bytes` },
+        data: { error: 'request_too_large', message: `Payload exceeds maximum size of ${MAX_PAYLOAD_SIZE} bytes` },
         status: 413
       }
     }
@@ -1305,8 +1320,8 @@ async function routeMessageUnrecorded(
 
     if (!senderAgent && !isMeshForwarded) {
       return {
-        data: { error: 'internal_error', message: 'Sender agent not found in registry' },
-        status: 500
+        data: { error: 'unauthorized', message: 'The agent of this API key was deleted' },
+        status: 401
       }
     }
 
@@ -1465,7 +1480,7 @@ async function routeMessageUnrecorded(
       signatureCheck = checkProviderNotice(signedFields, body.signature, keyHex)
       if (signatureCheck === 'bad' || (STRICT && signatureCheck !== 'verified')) {
         console.warn(`[AMP Route] REJECTED — provider notice from ${envelope.from} does not verify with the provider key of ${forwardedFrom}`)
-        return { data: { error: 'invalid_signature', message: 'Provider notice signature failed verification with the provider key', details: { from: envelope.from } }, status: 403 }
+        return { data: { error: 'signature_invalid', message: 'Provider notice signature failed verification with the provider key', details: { from: envelope.from } }, status: 403 }
       }
       providerNotice = signatureCheck === 'verified'
       checkKeyHex = keyHex
@@ -1511,7 +1526,7 @@ async function routeMessageUnrecorded(
           if (signatureCheck === 'bad') {
             console.warn(`[AMP Route] REJECTED — invalid signature from ${envelope.from}`)
             return {
-              data: { error: 'invalid_signature', message: 'Message signature failed verification', details: { from: envelope.from } },
+              data: { error: 'signature_invalid', message: 'Message signature failed verification', details: { from: envelope.from } },
               status: 403
             }
           }
@@ -1520,7 +1535,7 @@ async function routeMessageUnrecorded(
       } else if (STRICT && !isMeshForwarded) {
         console.warn(`[AMP Route] REJECTED — no registered key to verify signature from ${envelope.from}`)
         return {
-          data: { error: 'invalid_signature', message: 'Cannot verify signature: no registered key for sender', details: { from: envelope.from } },
+          data: { error: 'signature_invalid', message: 'Cannot verify signature: no registered key for sender', details: { from: envelope.from } },
           status: 403
         }
       }
@@ -1528,7 +1543,7 @@ async function routeMessageUnrecorded(
     } else if (STRICT && !isMeshForwarded) {
       console.warn(`[AMP Route] REJECTED — unsigned message from ${envelope.from} (AMP_REQUIRE_SIGNATURES enabled)`)
       return {
-        data: { error: 'invalid_signature', message: 'A valid signature is required', details: { from: envelope.from } },
+        data: { error: 'signature_invalid', message: 'A valid signature is required', details: { from: envelope.from } },
         status: 403
       }
     } else {
@@ -1537,7 +1552,7 @@ async function routeMessageUnrecorded(
 
     // AMP 06a / 14.6 step 1: the relaxed signature modes never apply to an encrypted message
     if (encrypted && signatureCheck !== 'verified') {
-      return { data: { error: 'invalid_signature', message: 'An encrypted message needs a signature that verifies with the sender key', details: { from: envelope.from } } as any, status: 403 }
+      return { data: { error: 'signature_invalid', message: 'An encrypted message needs a signature that verifies with the sender key', details: { from: envelope.from } } as any, status: 403 }
     }
     // AMP 14.9.3: the sender's own policy may forbid plaintext (this provider only carries internal mail)
     // A message to `_provider` (an approval answer) is always plaintext (14.4)
@@ -1653,7 +1668,7 @@ async function routeMessageUnrecorded(
       if (homes.length > 1) {
         recordAddressWarning({ kind: 'shared-name', given: body.to, matched: homes.map(h => `${recipientName}@${h}`), where: 'route', from: envelope.from })
         return {
-          data: { error: 'not_found', message: `More than one computer has an agent named '${recipientName}'. Send to one of: ${homes.map(h => `${recipientName}@${getAMPProviderDomain(h)}`).join(', ')}` },
+          data: { error: 'recipient_not_found', message: `More than one computer has an agent named '${recipientName}'. Send to one of: ${homes.map(h => `${recipientName}@${getAMPProviderDomain(h)}`).join(', ')}` },
           status: 404,
         }
       }
@@ -1810,7 +1825,7 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
         if (host) home = { id: host.id, url: host.url }
       }
       if (!home) {
-        return { data: { error: 'not_found', message: `No host holds the person ${personRecipient}` }, status: 404 }
+        return { data: { error: 'recipient_not_found', message: `No host holds the person ${personRecipient}` }, status: 404 }
       }
       const fwd = await forwardToHost(home, `p-${personRecipient}`, envelope, body, getSelfHostId(), senderKeyPair?.publicPem)
       if (fwd.denied) return { data: fwd.denied as any, status: 403 }
@@ -1835,7 +1850,7 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
         if (!resolvedAgentId) {
           console.error(`[AMP Route] Host '${resolvedHostId}' not in config and no UUID for ${recipientName} -- cannot queue`)
           return {
-            data: { error: 'not_found', message: `Recipient '${recipientName}' not found and target host '${resolvedHostId}' is not configured` },
+            data: { error: 'recipient_not_found', message: `Recipient '${recipientName}' not found and target host '${resolvedHostId}' is not configured` },
             status: 404
           }
         }
@@ -1870,7 +1885,7 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
       // The relay queue is pull-only, so a remote agent would never get it from there.
       // The other host refused the recipient (B061: it delivers only to the agent this host chose): say so, never "queued"
       if (fwd.status === 404) {
-        return { data: { error: 'not_found', message: `${resolvedHostId}: ${fwd.error || `recipient '${recipientName}' not found`}` }, status: 404 }
+        return { data: { error: 'recipient_not_found', message: `${resolvedHostId}: ${fwd.error || `recipient '${recipientName}' not found`}` }, status: 404 }
       }
       if (!fwd.status || fwd.status >= 500) {
         enqueueOutbox({ id: messageId, hostId: remoteHost.id, recipient: recipientName, ...(resolvedAgentId ? { agentId: resolvedAgentId } : {}), envelope: envelope as any, body: body as any, senderPublicPem: senderKeyPair?.publicPem })
@@ -1906,7 +1921,7 @@ export async function deliverRouted(c: RoutedDelivery, rateLimitHeaders?: Record
         const close = closeNames(recipientName)
         if (close.length) recordAddressWarning({ kind: 'partial-name', given: body.to, matched: close, where: 'route', from: envelope.from })
         return {
-          data: { error: 'not_found', message: `Recipient '${recipientName}' not found on any host${close.length ? `. Did you mean: ${close.join(', ')}?` : ''}` },
+          data: { error: 'recipient_not_found', message: `Recipient '${recipientName}' not found on any host${close.length ? `. Did you mean: ${close.join(', ')}?` : ''}` },
           status: 404
         }
       }

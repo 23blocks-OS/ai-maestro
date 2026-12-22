@@ -1575,6 +1575,7 @@ async function startServer(handleRequest) {
     checkAgentBearer: async (agentId, bearer) => (await import('./services/sessions-service.ts')).isAgentBearer(agentId, bearer),
     // amp 'require' (docs/design/F058-AMP-BEHIND-THE-GATE.md): an approved AMP key opens /api/v1/*; validateApiKey refuses pending and revoked keys
     checkAmpKey: async (bearer) => !!(await import('./lib/amp-auth.ts')).validateApiKey(bearer),
+    checkAttachmentLink: async (id, token) => (await import('./lib/amp-attachments.ts')).verifyToken(id, token),
     getApprovalRequired: async () => (await import('./services/amp-registrations-service.ts')).isApprovalRequired(),
   })
   globalThis._accessGate = accessGate

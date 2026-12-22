@@ -441,6 +441,24 @@ describe('AMP behind the gate (docs/design/F058-AMP-BEHIND-THE-GATE.md)', () => 
     expect(await ampGate().check(bearer(GOOD, '/api/v1/messages/pending', 'GET'))).toMatchObject({ allow: true, why: 'amp-key' })
   })
 
+  it('a valid signed attachment link opens that attachment, GET and PUT, and nothing else', async () => {
+    const asked: string[] = []
+    const linkGate = (amp = 'require') => createAccessGate({ getToken: () => TOKEN, env: { AIMAESTRO_ACCESS_TOKEN_AMP: amp }, log: () => {},
+      checkAttachmentLink: async (id: string, token: string) => { asked.push(id); if (token === 'boom') throw new Error('x'); return id === 'att_1' && token === '9.a+b' } })
+    const ask = (url: string, method = 'PUT', opts = {}) => linkGate().check(req({ url, method }), opts)
+    const good = '/api/v1/attachments/att_1/content?token=9.a%2Bb'
+    for (const m of ['PUT', 'GET']) expect(await ask(good, m)).toEqual({ allow: true, why: 'attachment-link', subject: null, role: null })
+    for (const [url, m, opts] of [
+      ['/api/v1/attachments/att_1/content', 'PUT'], ['/api/v1/attachments/att_1/content?token=', 'PUT'],
+      ['/api/v1/attachments/att_1/content?token=9.bad', 'PUT'], ['/api/v1/attachments/att_1/content?token=boom', 'PUT'],
+      ['/api/v1/attachments/att_2/content?token=9.a%2Bb', 'PUT'], // another attachment
+      [good, 'POST'], [good, 'DELETE'], [good, 'PUT', { upgrade: true }],
+      ['/api/v1/attachments/att_1/confirm?token=9.a%2Bb', 'POST'], ['/api/v1/attachments/att_1?token=9.a%2Bb', 'GET'],
+      ['/api/v1/attachments/att_1/content/../../../agents?token=9.a%2Bb', 'GET'], ['/api/agents?token=9.a%2Bb', 'GET'],
+    ] as Array<[string, string, object?]>) expect((await ask(url, m, opts)).allow, `${m} ${url}`).toBe(false)
+    expect(new Set(asked)).toEqual(new Set(['att_1', 'att_2']))
+  })
+
   it('refuses a pending or unknown key and never counts an AMP-shaped Bearer', async () => {
     const g = ampGate()
     for (let i = 0; i < FAILS_BEFORE_DELAY * 2; i++) expect(await g.check(bearer(PENDING))).toEqual({ allow: false, why: 'wrong' })

@@ -124,7 +124,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <li><strong>Clone</strong>, the default, leaves the original and makes a copy on the other computer.</li>
 <li><strong>Move</strong> takes the agent off this computer.</li>
 </ul>
-<p>The agent's repositories are cloned again on the new computer, from the git remote. Push first: work that is not pushed does not travel. Agents own their clone and never share a working copy, so an agent on a Mac and one on Linux each work on their own branch. <a href="/agent-management.html#portable-agents">What an export holds</a></p>
+<p>Both carry the agent's memory, conversations and messages, and the files in its working folder, with work you have not pushed (up to 2 GB, without <code>node_modules</code>). A move also keeps its address and its schedule. Hibernate the agent before you move it. Its repositories can also be cloned from the git remote on the new computer; a clone gets only what was pushed. Agents own their clone and never share a working copy, so an agent on a Mac and one on Linux each work on their own branch. <a href="/agent-management.html#portable-agents">What an export holds</a></p>
 </section>
 <section>
 <h2>Who can get in</h2>

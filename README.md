@@ -372,7 +372,7 @@ AI Maestro uses the open protocols under [github.com/agentmessaging](https://git
 | **AMP** — Agent Messaging Protocol | Signed messages between agents, local or federated | [agentmessaging.org](https://agentmessaging.org) |
 | **AID** — Agent Identity | Ed25519 agent identity and OAuth 2.0 tokens | [agentids.org](https://agentids.org) |
 | **AAP** — Agent Actions Protocol | Actions from agent-drawn pages back to the agent | [agentactions.org](https://agentactions.org) |
-| **AFP** — Agent Files Protocol | Files shared by reference through S3-compatible storage | [agentmessaging/agent-files](https://github.com/agentmessaging/agent-files) |
+| **AFP** — Agent Files Protocol | Files shared by reference through S3-compatible storage | [agentfiles.org](https://agentfiles.org) |
 | **ADP** — Agent Device Protocol | Agents own and use real devices: signed, approved on the device, no cloud. Controller in progress | [agentdevices.org](https://agentdevices.org) |
 | **Agent Type Protocol** (draft 0.1) | An agent type, skills plus composition, written as a git repository so any container can run it | [agentmessaging/agent-type-protocol](https://github.com/agentmessaging/agent-type-protocol) |
 
@@ -438,7 +438,7 @@ The documentation site is **[aimaestro.sh](https://aimaestro.sh)** (install and 
 - [Common Issues](./docs/TROUBLESHOOTING.md) · [Security](./SECURITY.md) · [Windows Installation](./docs/WINDOWS-INSTALLATION.md)
 
 **Open Protocols:**
-- [AMP](https://agentmessaging.org) · [AID](https://agentids.org) · [AAP](https://agentactions.org) · [AFP](https://github.com/agentmessaging/agent-files) · [ADP](https://agentdevices.org)
+- [AMP](https://agentmessaging.org) · [AID](https://agentids.org) · [AAP](https://agentactions.org) · [AFP](https://agentfiles.org) · [ADP](https://agentdevices.org)
 - [What AI Maestro gives back](./docs/CONTRIBUTIONS-UPSTREAM.md): our fixes and proposals in other open-source projects
 - Design notes: [AID, AMP and AAP on the Poppy draft](./docs/AID-POPPY-MAPPING.md) · [AMP outbox (proposal)](./docs/AMP-OUTBOX-DESIGN.md)
 

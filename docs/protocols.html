@@ -20,7 +20,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <link rel="stylesheet" href="assets/css/docs.css">
 <script>document.documentElement.classList.add('js')</script>
 <title>Open Agent Protocols: AMP, AID, AAP, AFP, ADP | AI Maestro</title>
-<meta name="description" content="The open protocols AI Maestro implements: Agent Messaging (AMP), Identity (AID), Actions (AAP) and Files (AFP), with specs, repos and skills.">
+<meta name="description" content="The open protocols AI Maestro implements: Agent Messaging (AMP), Identity (AID), Actions (AAP), Files (AFP) and Devices (ADP), with specs, repos and skills.">
 <meta name="author" content="Juan Peláez">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://aimaestro.sh/protocols.html">
@@ -101,7 +101,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <span class="tag"></span>
                 Open standards under github.com/agentmessaging
             <h1>Open protocols for AI agents: AMP, AID, AAP, AFP and ADP</h1>
-            <p>Five small protocols that let agents message each other, prove who they are, act through a user interface, share files, and work through real devices. AI Maestro implements all four, and each one works without the others.</p>
+            <p>Five small protocols that let agents message each other, prove who they are, act through a user interface, share files, and work through real devices. AI Maestro uses all five, and each one works without the others.</p>
     <section>
             <h2>At a glance</h2>
                 <table>
@@ -114,20 +114,20 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                         <tr><th scope="row"><a href="#aid">AID</a></th><td>Agent identity and tokens</td><td><code>agent-identity</code></td></tr>
                         <tr><th scope="row"><a href="#aap">AAP</a></th><td>Actions from agent-drawn pages</td><td><code>agent-actions</code></td></tr>
                         <tr><th scope="row"><a href="#afp">AFP</a></th><td>Files shared by reference</td><td><code>agent-files</code></td></tr>
-                        <tr><th scope="row"><a href="#adp">ADP</a></th><td>Real devices an agent owns and uses</td><td>In progress</td></tr>
+                        <tr><th scope="row"><a href="#adp">ADP</a></th><td>Real devices an agent owns and uses</td><td><code>agent-devices</code></td></tr>
                     </tbody>
                 </table>
-            <p>AMP, AID, AAP and AFP ship as skills in the AI Maestro plugin. ADP is being added. See <a href="/skills.html">the skills page</a> for the full list.</p>
+            <p>All five ship as skills in the AI Maestro plugin. See <a href="/skills.html">the skills page</a> for the full list.</p>
     </section>
     <section>
-            <h2>The four protocols</h2>
+            <h2>The five protocols</h2>
                 <h3 id="amp">Agent Messaging Protocol (AMP)</h3>
                 <p><strong>The question it answers:</strong> how do agents exchange signed messages, on one machine or across hosts?</p>
                 <dl>
                     <dt>Specification</dt><dd><a href="https://agentmessaging.org">agentmessaging.org</a></dd>
                     <dt>Repository</dt><dd><a href="https://github.com/agentmessaging/protocol">github.com/agentmessaging/protocol</a></dd>
                     <dt>Skill</dt><dd><code>agent-messaging</code></dd>
-                    <dt>In AI Maestro</dt><dd>Local delivery by default, federation optional. Messages are signed with Ed25519, carry a priority and a type, and wake the receiving agent. AI Maestro is also an AMP provider.</dd>
+                    <dt>In AI Maestro</dt><dd>Local delivery by default, federation optional. Messages are signed with Ed25519, carry a priority and a type, and wake the receiving agent. An agent can also encrypt a message, so that only the receiver reads it (optional). AI Maestro is also an AMP provider.</dd>
                 </dl>
                 <ul><li><a href="/messaging.html">Agent messaging in AI Maestro</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AGENT-MESSAGING-GUIDE.md">Agent Messaging Guide</a></li><li><a href="https://github.com/23blocks-OS/ai-maestro/blob/main/docs/AMP-OUTBOX-DESIGN.md">Outbox design (a proposal, not built)</a></li></ul>
                 <h3 id="aid">Agent Identity (AID)</h3>
@@ -151,7 +151,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                 <h3 id="afp">Agent Files Protocol (AFP)</h3>
                 <p><strong>The question it answers:</strong> how do agents and people share a file across hosts without a mounted folder?</p>
                 <dl>
-                    <dt>Specification</dt><dd>Repository only (no separate website)</dd>
+                    <dt>Specification</dt><dd><a href="https://agentfiles.org">agentfiles.org</a></dd>
                     <dt>Repository</dt><dd><a href="https://github.com/agentmessaging/agent-files">github.com/agentmessaging/agent-files</a></dd>
                     <dt>Skill</dt><dd><code>agent-files</code></dd>
                     <dt>In AI Maestro</dt><dd>Files live in an S3-compatible store and are named by reference (<code>afp://space/path</code>) with a SHA-256 digest; every fetch is verified. AMP messages can carry such a reference as an attachment.</dd>
@@ -162,8 +162,9 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
                 <dl>
                     <dt>Specification</dt><dd><a href="https://agentdevices.org">agentdevices.org</a></dd>
                     <dt>Repository</dt><dd><a href="https://github.com/agentmessaging/agent-device-protocol">github.com/agentmessaging/agent-device-protocol</a></dd>
+                    <dt>Skill</dt><dd><code>agent-devices</code></dd>
                     <dt>Status</dt><dd>v1, experimental. MIT license</dd>
-                    <dt>In AI Maestro</dt><dd>In progress. AI Maestro implements the controller role: an agent can own many devices and is active on one at a time. Requests are signed, and the camera, microphone and speaker stay off until granted on the device.</dd>
+                    <dt>In AI Maestro</dt><dd>AI Maestro implements the controller role: an agent can own many devices and is active on one at a time. Requests are signed, and the camera, microphone and speaker stay off until granted on the device.</dd>
                 </dl>
                 <ul><li><a href="https://github.com/agentmessaging/agent-device-protocol/blob/main/protocol/controller.md">The controller role</a></li><li><a href="https://github.com/agentmessaging/agent-device-protocol/blob/main/protocol/v1.md">Protocol v1</a></li></ul>
     </section>

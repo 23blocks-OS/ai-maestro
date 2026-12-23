@@ -66,6 +66,15 @@ beforeEach(() => {
 })
 
 describe('an agent nobody is watching', () => {
+  it('gives the wake path a report whose POST never landed', async () => {
+    const { isSessionIdle } = await import('@/lib/session-idle')
+    hookStatus.set('backend-api', { status: 'active', at: Date.now() - 60_000 })
+    expect(isSessionIdle('backend-api')).toBe(false)
+    writeHookFile('/repos/api', 'idle')
+    await getActivity()
+    expect(isSessionIdle('backend-api')).toBe(true)
+  })
+
   it('shows as active when the hook says it is working', async () => {
     // The reported bug: no terminal open, so sessionActivity is empty.
     hookStatus.set('backend-api', { status: 'active', at: Date.now() })

@@ -39,6 +39,22 @@ describe('background work (F138)', () => {
     ])
   })
 
+  it('Yield waits inside the turn: it can take a message until its batch ends; other tools and subagents cannot', async () => {
+    r = createReplay()
+    const out = await r.run([
+      claude('UserPromptSubmit'),
+      claude('PreToolUse', { tool_name: 'Bash' }),
+      claude('PreToolUse', { tool_name: 'Yield', agent_id: 'sub1' }),
+      claude('PreToolUse', { tool_name: 'Yield' }),
+      { wait: 5_000 },
+      claude('PostToolBatch'),
+      claude('Stop', { background_tasks: [] }),
+    ])
+    expect(out.map(o => [o.status, o.state?.background])).toEqual([
+      ['active', undefined], ['active', undefined], ['active', undefined], ['active', 1], ['active', undefined], ['idle', undefined],
+    ])
+  })
+
   it('a finished task, or none, settles as before', async () => {
     r = createReplay()
     const out = await r.run([

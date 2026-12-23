@@ -1314,6 +1314,12 @@ function reduceState(prev, ctx) {
         case 'UserPromptSubmit':
             return make({ status: 'active', message: null });
 
+        case 'PreToolUse':
+            // Yield waits inside an open turn, at an empty box, and typed text ends it at once: Working, but it can take
+            // a message (the B056 mark). The batch that ends the wait drops the mark.
+            if (input.tool_name !== 'Yield' || isSubagentEvent(input)) return null;
+            return make({ status: 'active', message: null, background: 1 });
+
         case 'PostToolBatch': {
             // A tool batch finishing proves the agent is working, whatever was recorded:
             //  - blocked on a permission/question: it was answered (Claude fires no event for that)
@@ -1504,6 +1510,12 @@ async function handleEvent(input) {
 
     // Handle different hook events
     switch (hookEvent) {
+        case 'PreToolUse': {
+            // Registered for Yield only (see reduceState)
+            record('PreToolUse');
+            break;
+        }
+
         case 'PostToolBatch': {
             // Registered async (runs in the background, never delays the agent).
             // A tool batch finishing proves the agent is working: it clears a

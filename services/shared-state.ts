@@ -194,6 +194,18 @@ export function remoteStateOf(agentId: string, agent?: Parameters<typeof liveRun
 }
 
 /**
+ * Why remoteStateOf gives nothing, in its order: 'no-beat' (the machine is down or its beats are refused), 'stopped' (it
+ * beats, but the agent was hibernated or deregistered and no wake followed: only a wake clears that), 'no-report'.
+ */
+export type RemoteStateMissing = 'no-beat' | 'stopped' | 'no-report'
+export function remoteStateMissing(agentId: string, agent: Parameters<typeof liveRuntime>[0]): RemoteStateMissing | undefined {
+  if (remoteStateOf(agentId, agent)) return undefined
+  const beat = agentActivity.get(agentId)
+  if (!beat || Date.now() - beat >= HEARTBEAT_LIVE_MS) return 'no-beat'
+  return liveRuntime(agent, { heartbeatTs: beat }) ? 'no-report' : 'stopped'
+}
+
+/**
  * sessionName -> an observed permission request (Claude Code's PermissionRequest hook) that the terminal
  * showed to be over, by the hook report's own timestamp. The hook fires nothing when you answer or press Esc,
  * so the server records the expiry here and the activity feed reads it. A newer hook report (different `at`)

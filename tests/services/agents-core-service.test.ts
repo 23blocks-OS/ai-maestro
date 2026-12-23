@@ -77,6 +77,7 @@ const {
       sessionActivity: new Map<string, number>(),
       agentActivity: new Map<string, number>(),
       remoteStateOf: () => undefined,
+      remoteStateMissing: () => undefined,
       peerAgents: new Map(),
       peerActivity: new Map(),
     },

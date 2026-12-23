@@ -1416,9 +1416,14 @@ function readState(cwd) {
 
 // Main: read the event, handle it, answer, exit. handleEvent holds the logic so a
 // test can replay a sequence of events in-process (tests/helpers/hook-replay.ts).
+// Set while a Stop is being handled: records that the turn ended. On a busy host the inbox check can use up the
+// budget; without this the end of the turn was never written, and wakes waited 15 minutes for an idle agent.
+let recordTurnEnd = null;
+
 async function main() {
     setTimeout(() => {
         debugLog({ event: 'hook_budget_failed', budgetMs: HOOK_BUDGET_MS });
+        try { if (recordTurnEnd) recordTurnEnd(); } catch (e) { /* the answer below matters more */ }
         process.stdout.write('{}');
         process.exit(0);
     }, HOOK_BUDGET_MS).unref();
@@ -1575,6 +1580,7 @@ async function handleEvent(input) {
             // respond before it goes idle. Loop-safe: honor stop_hook_active
             // (never block twice in a row) and dedup on message IDs.
             let blocked = false;
+            recordTurnEnd = () => record('Stop', { blocked: false });
             // Grok also fires Stop with reason "shutdown" as the session closes;
             // a block there would be lost, so don't consume messages for it.
             if (supportsStopBlock(agent) && !isStopHookActive(input) && input.reason !== 'shutdown') {
@@ -1600,6 +1606,7 @@ async function handleEvent(input) {
             // Its broadcast MUST be awaited (done at the end of handleEvent): process.exit(0)
             // kills any in-flight fetch. Measured on a customer estate 10-14 Sep 2026,
             // 0 of 56 Stop broadcasts reached the server without this.
+            recordTurnEnd = null;
             record('Stop', { blocked });
             break;
         }

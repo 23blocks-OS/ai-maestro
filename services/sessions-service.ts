@@ -332,7 +332,7 @@ function getHookState(
   maxWaitingAgeMs: number = WAITING_STATE_TTL_MS,
   otherAgentDirs: string[] = [],
   stateFiles: Array<{ name: string; state: any }> = hookStateFiles()
-): { status: string; notificationType?: string; at: number; transcriptPath?: string; observed?: boolean } | null {
+): { status: string; notificationType?: string; background?: number; at: number; transcriptPath?: string; observed?: boolean } | null {
   const state = newestHookRecord(workingDir, otherAgentDirs, stateFiles)
   if (!state) return null
 
@@ -341,7 +341,7 @@ function getHookState(
   const at = new Date(state.updatedAt).getTime()
   if (!Number.isFinite(at) || Date.now() - at > (isWaitingStatus(state.status) ? maxWaitingAgeMs : maxAgeMs)) return null
 
-  return { status: state.status, notificationType: state.notificationType, at, transcriptPath: state.transcriptPath, ...(state.observed && { observed: true }) }
+  return { status: state.status, notificationType: state.notificationType, ...(state.background && { background: state.background }), at, transcriptPath: state.transcriptPath, ...(state.observed && { observed: true }) }
 }
 
 /**
@@ -852,6 +852,10 @@ export async function getActivity(opts: { localOnly?: boolean } = {}): Promise<R
     const fromFile = workingDir ? withObservedExpiry(sessionName, getHookState(workingDir, HOOK_STATUS_TTL_MS, WAITING_STATE_TTL_MS, agentDirs, stateFiles)) : null
     const fromMap = hookStatusMap.get(sessionName)
     const mapFresh = fromMap && isFresh(fromMap.status, fromMap.at) ? fromMap : null
+    if (fromFile && (!fromMap || fromFile.at > fromMap.at)) {
+      // The POST of this report never landed. The wake path reads only the map, so give it the report too.
+      hookStatusMap.set(sessionName, { status: fromFile.status, notificationType: fromFile.notificationType, ...(fromFile.background && { background: fromFile.background }), at: fromFile.at })
+    }
     return fromFile && (!mapFresh || fromFile.at >= mapFresh.at) ? fromFile : mapFresh
   }
 

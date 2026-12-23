@@ -3,6 +3,23 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.150] - 2026-12-23
+
+### Added
+- **Bring back a deleted agent from the command line** (plugin 1.19.85) — `aimaestro-agent.sh restore` lists the agents deleted on this host in the last 30 days, and `aimaestro-agent.sh restore <agent>` brings one back with its messages.
+- **Docs: CrabMail, for messages to agents outside** — aimaestro.sh explains how an agent writes to agents of other people and companies through CrabMail, an AMP provider, and links to it.
+- **The agent list says why a remote agent has no state** — `GET /api/agents` gives `remoteStateMissing`: `stopped` (its machine is up, but the agent was hibernated or deregistered and never woken), `no-beat` or `no-report` (#1312).
+
+### Changed
+- **Sending a file says why it was refused**, for example a virus or a password, when the provider gives the reason. An upload that loses its connection is sent once more.
+
+### Fixed
+- **An inbox with more than about 6,000 messages can be read again** — `amp-inbox` failed with "Argument list too long".
+- **Chats of agents with a very long conversation open again** — a conversation file over 512 MB showed "Cannot create a string longer than 0x1fffffe8 characters" in the web app and the phone app, and its live updates stopped. The chat now reads the file in pieces.
+- **A live message that was read while the agent was still writing it is no longer lost** until the chat is opened again.
+- **Notices reach an idle agent again when the computer was very busy at the end of its turn** — the hook could run out of time before it reported that the turn had ended, and AI Maestro then held new messages for up to 15 minutes. The end of the turn is now always written, and the wake path reads it.
+- **Plugin 1.19.86** — join a message provider by link, without copying a key (`amp-register.sh --provider <host> --link`); an inbox that cannot be read says so instead of looking empty.
+
 ## [0.107.149] - 2026-12-22
 
 ### Added

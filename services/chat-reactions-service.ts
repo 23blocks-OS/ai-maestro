@@ -12,13 +12,13 @@
  */
 
 import type { Caller } from '@/lib/caller-identity'
-import * as fs from 'fs'
 import { getAgent } from '@/lib/agent-registry'
 import { computeSessionName, type Agent } from '@/types/agent'
 import { getPerson } from '@/lib/people-registry'
 import { getDevice } from '@/lib/person-devices-registry'
 import { isPaneAtBareShell, BARE_SHELL_MESSAGE } from '@/lib/pane-occupant'
 import { resolveJsonlPath, parseJsonlLines } from '@/lib/chat-transcript.mjs'
+import { linesForwardSync } from '@/lib/jsonl-backward.mjs'
 import { pushToStreamSession, broadcastToStreamSession } from '@/lib/streaming-bridge.mjs'
 import { broadcastChatEvent } from '@/services/shared-state'
 import { addReaction, getReactions, removeReaction } from '@/lib/chat-reactions-store'
@@ -96,8 +96,7 @@ function publish(agent: Agent, messageId: string, reactions: Reaction[]): void {
 function agentMessageText(agent: Agent, messageId: string): string | null {
   const conversation = resolveJsonlPath(agent)
   if (!conversation) return null
-  const lines = fs.readFileSync(conversation.path, 'utf-8').split('\n')
-  const entry = (parseJsonlLines(lines, Number.MAX_SAFE_INTEGER) as any[]).find(m => m.uuid === messageId)
+  const entry = (parseJsonlLines(linesForwardSync(conversation.path), Number.MAX_SAFE_INTEGER) as any[]).find(m => m.uuid === messageId)
   if (entry?.type !== 'assistant') return null
   const content = entry.message?.content
   if (typeof content === 'string') return content

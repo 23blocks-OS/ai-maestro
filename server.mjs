@@ -36,6 +36,7 @@ import {
   readHookState,
   hookStateFilePath,
 } from './lib/chat-transcript.mjs'
+import { linesForwardSync } from './lib/jsonl-backward.mjs'
 import { withSpeaking, speakingEntries } from './lib/speaking-log.mjs'
 import { askUserQuestionIn } from './lib/question-state.mjs'
 // F004 Phase 2: a codex agent has no AI Maestro hook, so its live "working"
@@ -235,8 +236,8 @@ async function getChatHistory(sessionName, agentId) {
     return { messages: [], hookState: null }
   }
 
-  const fileContent = fs.readFileSync(file.path, 'utf-8')
-  const lines = fileContent.split('\n')
+  // Codex and Copilot also read their live status from the lines, so they need the whole list
+  const lines = isCodexProgram(agent) || isCopilotAgent(agent) ? [...linesForwardSync(file.path)] : linesForwardSync(file.path)
   // The newest page, counted in conversation messages (tool calls do not use it up); older pages
   // come from getChatHistoryPage. historyStart is where this page begins, the cursor for the next one.
   // The speaking side's turns (F100) join the conversation by time, so the chat has no holes
@@ -336,7 +337,7 @@ async function getChatHistoryPage(sessionName, agentId, before, conversationFile
   if (!file || file.path !== conversationFile || !Number.isInteger(end) || end <= 0) {
     return { messages: [], start: 0, hasMore: false, before, conversationFile: file?.path || null }
   }
-  const all = withSpeaking(parseJsonlLines(fs.readFileSync(file.path, 'utf-8').split('\n'), Number.MAX_SAFE_INTEGER), speakingEntries(agent.id))
+  const all = withSpeaking(parseJsonlLines(linesForwardSync(file.path), Number.MAX_SAFE_INTEGER), speakingEntries(agent.id))
   return { ...pageOfMessages(all, { end, through }), before: end, conversationFile: file.path }
 }
 
@@ -352,7 +353,7 @@ async function sendChatSearch(ws, sessionName, parsed) {
       return
     }
     const file = agent && resolveJsonlPath(agent)
-    const all = file ? withSpeaking(parseJsonlLines(fs.readFileSync(file.path, 'utf-8').split('\n'), Number.MAX_SAFE_INTEGER), speakingEntries(agent.id)) : []
+    const all = file ? withSpeaking(parseJsonlLines(linesForwardSync(file.path), Number.MAX_SAFE_INTEGER), speakingEntries(agent.id)) : []
     data = { query: parsed.query, ...searchMessages(all, parsed.query) }
   } catch {
     data = { query: parsed.query, results: [], total: 0, failed: true }
@@ -390,7 +391,6 @@ function startJsonlWatcher(sessionName, sessionState, agentId) {
 
     const watchJsonlFile = (filePath) => {
       sessionState.jsonlFilePath = filePath
-      sessionState.jsonlPartialLine = ''
       try {
         sessionState.jsonlFileSize = fs.statSync(filePath).size
       } catch {
@@ -401,8 +401,9 @@ function startJsonlWatcher(sessionName, sessionState, agentId) {
         if (curr.size > sessionState.jsonlFileSize) {
           broadcastJsonlUpdates(sessionName, sessionState)
         }
-        // Handle file truncation (conversation rewritten in place)
-        if (curr.size < sessionState.jsonlFileSize) {
+        // Handle file truncation (conversation rewritten in place). Ask the file itself: a failed
+        // poll reports size 0, and starting over would send the whole conversation again.
+        else if (curr.size < sessionState.jsonlFileSize && truncated(filePath, sessionState.jsonlFileSize)) {
           sessionState.jsonlFileSize = 0
           broadcastJsonlUpdates(sessionName, sessionState)
         }
@@ -594,6 +595,12 @@ function broadcastHookState(sessionName, sessionState) {
   }
 }
 
+const MAX_UPDATE_BYTES = 32 * 1024 * 1024
+
+function truncated(filePath, knownSize) {
+  try { return fs.statSync(filePath).size < knownSize } catch { return false }
+}
+
 /**
  * Read new JSONL lines since last read and broadcast to chat clients.
  */
@@ -615,32 +622,19 @@ function broadcastJsonlUpdates(sessionName, sessionState) {
     if (currentSize <= prevSize && prevSize > 0) return
 
     // Read only new bytes (or full file if truncated)
-    const readStart = currentSize < prevSize ? 0 : prevSize
+    // Only the last 50 messages are sent, so a very large step reads just its end
+    const readStart = Math.max(currentSize < prevSize ? 0 : prevSize, currentSize - MAX_UPDATE_BYTES)
     const fd = fs.openSync(sessionState.jsonlFilePath, 'r')
     const buffer = Buffer.alloc(currentSize - readStart)
     fs.readSync(fd, buffer, 0, buffer.length, readStart)
     fs.closeSync(fd)
 
-    const newContent = buffer.toString('utf-8')
+    // Only whole lines: the agent may still be writing the last one, and the next read starts there
+    const end = buffer.lastIndexOf(0x0a) + 1
+    if (end === 0) return
+    sessionState.jsonlFileSize = readStart + end
 
-    // Handle partial lines: if content doesn't end with \n, the last line
-    // is incomplete (Claude is still writing). Save it for the next read.
-    const allLines = newContent.split('\n')
-    let partial = ''
-    if (!newContent.endsWith('\n') && allLines.length > 0) {
-      partial = allLines.pop()
-    }
-
-    // Prepend any partial line saved from the previous read
-    if (sessionState.jsonlPartialLine && allLines.length > 0) {
-      allLines[0] = sessionState.jsonlPartialLine + allLines[0]
-    }
-    sessionState.jsonlPartialLine = partial
-
-    // Advance file position, but don't count the partial bytes we deferred
-    sessionState.jsonlFileSize = currentSize - Buffer.byteLength(partial, 'utf-8')
-
-    const lines = allLines.filter(l => l.trim())
+    const lines = buffer.toString('utf-8', 0, end).split('\n').filter(l => l.trim())
     if (lines.length === 0) return
 
     const messages = parseJsonlLines(lines, 50)

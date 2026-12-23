@@ -199,7 +199,9 @@ describe('install-hooks.sh · updating an existing install', () => {
     const s = settings()
     expect(s.model).toBe('opus')
     expect(s.permissions).toEqual({ allow: ['Bash(ls:*)'] })
-    expect(s.hooks.PreToolUse).toEqual(oldInstall().hooks.PreToolUse)
+    expect(s.hooks.PreToolUse).toContainEqual(oldInstall().hooks.PreToolUse[0])
+    // Ours is only for Yield, in its own group: it must not run before every tool
+    expect(s.hooks.PreToolUse.filter((g: any) => ours([g]).length).map((g: any) => g.matcher)).toEqual(['Yield'])
     expect(JSON.stringify(s.hooks.Stop)).toContain('echo mine')
     expect(ours(s.hooks.Stop).length).toBe(1)
     expect(ours(s.hooks.Stop)[0].command).not.toContain('/old/place/')

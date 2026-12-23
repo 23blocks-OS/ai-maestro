@@ -64,7 +64,7 @@ export interface DiagnosticCheck {
 export const GHOST_AGE_MS = 24 * 60 * 60 * 1000
 export const BACKUPS_WARN_BYTES = 1024 ** 3
 /** The events install-hooks.sh always installs; PermissionRequest depends on the Claude Code version */
-export const HOOK_EVENTS = ['Notification', 'Stop', 'UserPromptSubmit', 'SessionStart', 'PostToolBatch', 'StopFailure', 'SessionEnd']
+export const HOOK_EVENTS = ['Notification', 'Stop', 'UserPromptSubmit', 'SessionStart', 'PreToolUse', 'PostToolBatch', 'StopFailure', 'SessionEnd']
 
 const RANK: Record<DiagnosticStatus, number> = { pass: 0, warn: 1, fail: 2 }
 export const worst = (items: { status: DiagnosticStatus }[]): DiagnosticStatus =>

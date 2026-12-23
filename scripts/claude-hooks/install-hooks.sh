@@ -263,6 +263,18 @@ install_claude_hooks() {
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "Yield",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node $HOOK_SCRIPT",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PostToolBatch": [
       {
         "hooks": [

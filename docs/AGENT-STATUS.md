@@ -43,6 +43,7 @@ An agent shows one of four statuses: **Working**, **Needs you**, **Ready**, **Of
 | Claude Code event | Status written |
 |---|---|
 | UserPromptSubmit | `active` |
+| PreToolUse, `Yield` only | `active` + `background`: Working, but it can take a message |
 | PostToolBatch | `active` (not just after a Stop of the same turn) |
 | PermissionRequest | `permission_request` |
 | Notification `permission_prompt` / `elicitation_dialog` | `waiting_for_input` + that type → Needs you |

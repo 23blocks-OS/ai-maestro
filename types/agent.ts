@@ -260,6 +260,8 @@ export interface AgentView extends Agent {
   inMeeting?: string // while the agent is in a meeting room (F116): the room
   /** A remote agent whose machine reports what it does (F151); the same object as `remote` in the activity feed */
   remoteState?: import('@/services/shared-state').RemoteState
+  /** Why a remote agent has no remoteState (#1312) */
+  remoteStateMissing?: import('@/services/shared-state').RemoteStateMissing
   activeDevice?: { key: string; name: string } // F083: which of its ADP devices is active, from the agent's own host
   /** The one verdict every view renders (lib/agent-runtime-kind.mjs lifecycleOf) */
   lifecycle?: AgentLifecycle

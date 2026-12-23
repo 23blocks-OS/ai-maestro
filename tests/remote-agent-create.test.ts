@@ -122,6 +122,7 @@ describe('a created remote agent that beats is online with a terminal', () => {
     await sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${d.remoteTokens.AIMAESTRO_HOST_TOKEN}`, { report: { state: 'signed_out' } })
     a = await listed(d.agent.id)
     expect(a.remoteState).toEqual({ state: 'signed_out', idleSince: null, reportedAt: expect.any(String) })
+    expect(a.remoteStateMissing).toBeUndefined()
     expect(reg.storedAgent(a)).not.toHaveProperty('remoteState')
 
     fetchMock.mockImplementation(async (url: string) => new URL(url).pathname === '/api/hibernate' ? json({ stopped: true }) : json({}, 404))
@@ -647,8 +648,9 @@ describe('F158: deregister takes a remote agent out of service before its machin
     const d = await makeRemote('max-dereg')
     const sessions = await import('@/services/sessions-service')
     const beat = () => sessions.heartbeat(d.agent.id, 'active', undefined, undefined, `Bearer ${d.remoteTokens.AIMAESTRO_HOST_TOKEN}`)
+    expect((await listed(d.agent.id)).remoteStateMissing).toBe('no-beat')
     await beat()
-    expect((await listed(d.agent.id)).lifecycle).toBe('running')
+    expect(await listed(d.agent.id)).toMatchObject({ lifecycle: 'running', remoteStateMissing: 'no-report' })
 
     const r = core.deregisterRemoteAgent(d.agent.id)
     expect(r.status).toBe(200)
@@ -658,6 +660,8 @@ describe('F158: deregister takes a remote agent out of service before its machin
     const a = await listed(d.agent.id)
     expect(a.session.status).toBe('offline')
     expect(a.lifecycle).toBe('hibernated')
+    expect(a.remoteStateMissing).toBe('stopped') // #1312: it beats, and only a wake brings its state back
+    expect(reg.storedAgent(a)).not.toHaveProperty('remoteStateMissing')
 
     fetchMock.mockImplementation(async (url: string) => {
       const p = new URL(url).pathname

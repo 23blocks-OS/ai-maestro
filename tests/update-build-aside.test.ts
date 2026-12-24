@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { execFileSync } from 'child_process'
+import { execFileSync, spawnSync } from 'child_process'
 
 // The updater builds into .next-build and swaps it in only when the build passed,
 // so a failed build never replaces the .next the running server reads.
@@ -34,5 +34,19 @@ describe('update-aimaestro.sh builds aside', () => {
 
   it('drops a failed build and keeps the running one', () => {
     expect(script).toMatch(/build_rc=\$\?\n\s+rm -rf \.next-build/)
+  })
+
+  it('ends with an error when the build failed, and with success otherwise', () => {
+    const end = script.slice(script.indexOf('# Report accumulated warnings'))
+    const run = (failed: boolean) => spawnSync('bash', ['-c', `set -e
+print_error() { echo "$1"; }; print_warning() { echo "$1"; }; print_info() { echo "$1"; }
+BUILD_FAILED=${failed}; VERIFICATION_WARNINGS=false; CURRENT_VERSION=1; NEW_VERSION=2
+${end}`], { encoding: 'utf-8' })
+    const bad = run(true), good = run(false)
+    expect(bad.status).toBe(1)
+    expect(bad.stdout).toContain('Update FAILED')
+    expect(bad.stdout).not.toMatch(/Update Complete|Updated:/)
+    expect(good.status).toBe(0)
+    expect(good.stdout).toContain('Update Complete!')
   })
 })

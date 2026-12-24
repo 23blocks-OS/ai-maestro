@@ -487,19 +487,24 @@ if [ "$(uname -s)" = "Darwin" ] && [ -f "$LEGACY_BOOT_PLIST" ]; then
     VERIFICATION_WARNINGS=true
 fi
 
-# Report accumulated warnings from build/verification at the end
-if [ "$BUILD_FAILED" = true ]; then
-    echo ""
-    print_error "Build failed during update - please check TypeScript errors and run 'yarn build' manually"
-fi
+# Report accumulated warnings from verification, then the result
 if [ "$VERIFICATION_WARNINGS" = true ]; then
     echo ""
     print_warning "Installation verification reported issues - review the warnings above"
 fi
 
+# A failed build must not look like a good update: whoever runs this checks the exit code (2026-12-23)
+if [ "$BUILD_FAILED" = true ]; then
+    echo ""
+    print_error "Update FAILED: the app was not built, so this computer still has the old version of it"
+    echo "         The reason is above, at \"Building application\". Fix it and run this again."
+    echo "         If it gives no reason, the machine may have run out of memory: see docs/LINUX-DEPLOYMENT.md"
+    exit 1
+fi
+
 echo ""
 echo "╔════════════════════════════════════════════════════════════════╗"
-if [ "$BUILD_FAILED" = true ] || [ "$VERIFICATION_WARNINGS" = true ]; then
+if [ "$VERIFICATION_WARNINGS" = true ]; then
 echo "║               Update Complete (with warnings)                  ║"
 else
 echo "║                     Update Complete!                           ║"

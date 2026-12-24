@@ -1,8 +1,8 @@
 /**
  * scripts/check-build-memory.sh: `yarn build` is killed (exit 137, no explanation) on a Linux
- * machine with 2 GB of RAM and no swap; it builds with 2 GB plus swap and on 4 GB. The installer
+ * machine without about 4 GB of free RAM plus swap (peak 3.5 to 3.9 GB on 0.107.151). The installer
  * and the updater run this check before the build and say what to do instead.
- * (Measured on Ubuntu 22.04 containers: docs/LINUX-DEPLOYMENT.md.)
+ * (Measured: docs/LINUX-DEPLOYMENT.md.)
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { spawnSync } from 'child_process'
@@ -17,12 +17,14 @@ let dir: string
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-')) })
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 
-/** A fake /proc and /sys/fs/cgroup; mem/swap in MB, optional cgroup v2 limits */
-function machine(opts: { ramMb: number; swapMb?: number; cgMemMb?: number | 'max'; cgSwapMb?: number | 'max' }) {
+/** A fake /proc and /sys/fs/cgroup; in MB. freeMb/freeSwapMb default to the totals; optional cgroup v2 limits */
+function machine(opts: { ramMb: number; freeMb?: number; swapMb?: number; freeSwapMb?: number; cgUsedMb?: number; cgMemMb?: number | 'max'; cgSwapMb?: number | 'max' }) {
   fs.mkdirSync(path.join(dir, 'proc'), { recursive: true })
   fs.mkdirSync(path.join(dir, 'cg'), { recursive: true })
   fs.writeFileSync(path.join(dir, 'proc', 'meminfo'),
-    `MemTotal:       ${opts.ramMb * 1024} kB\nMemFree:        1000 kB\nSwapTotal:      ${(opts.swapMb ?? 0) * 1024} kB\n`)
+    `MemTotal:       ${opts.ramMb * 1024} kB\nMemFree:        1000 kB\nMemAvailable:   ${(opts.freeMb ?? opts.ramMb) * 1024} kB\n` +
+    `SwapTotal:      ${(opts.swapMb ?? 0) * 1024} kB\nSwapFree:       ${(opts.freeSwapMb ?? opts.swapMb ?? 0) * 1024} kB\n`)
+  if (opts.cgUsedMb !== undefined) fs.writeFileSync(path.join(dir, 'cg', 'memory.stat'), `anon ${opts.cgUsedMb * MB}\nfile 999\nshmem 0\n`)
   if (opts.cgMemMb !== undefined) {
     fs.writeFileSync(path.join(dir, 'cg', 'memory.max'), opts.cgMemMb === 'max' ? 'max\n' : `${opts.cgMemMb * MB}\n`)
   }
@@ -45,7 +47,7 @@ describe('check-build-memory.sh on Linux', () => {
     machine({ ramMb: 1950 })
     const r = run()
     expect(r.status).toBe(1)
-    expect(r.out).toMatch(/Not enough memory/)
+    expect(r.out).toMatch(/Not enough free memory/)
     expect(r.out).toMatch(/Killed.*137/s)
     expect(r.out).toMatch(/sudo fallocate -l 4G \/swapfile/)
     expect(r.out).toMatch(/AIMAESTRO_SKIP_MEMORY_CHECK=1/)
@@ -59,13 +61,36 @@ describe('check-build-memory.sh on Linux', () => {
     expect(r.out).toBe('')
   })
 
-  it('4 GB with no swap passes quietly', () => {
-    machine({ ramMb: 3900 })
+  it('8 GB free passes quietly; a 4 GB machine without swap stops', () => {
+    machine({ ramMb: 8000 })
     expect(run()).toEqual({ status: 0, out: '' })
+    machine({ ramMb: 3900, freeMb: 3500 })
+    expect(run().status).toBe(1)
+  })
+
+  it('counts free memory, not the total: 8 GB with 3.9 GB free stops (2026-12-23)', () => {
+    machine({ ramMb: 7965, freeMb: 3869 })
+    const r = run()
+    expect(r.status).toBe(1)
+    expect(r.out).toMatch(/df -h \/tmp/)
+  })
+
+  it('counts free swap, not the total', () => {
+    machine({ ramMb: 3791, freeMb: 2081, swapMb: 3790, freeSwapMb: 2723 }) // builds on a real machine
+    expect(run()).toEqual({ status: 0, out: '' })
+    machine({ ramMb: 3791, freeMb: 2081, swapMb: 3790, freeSwapMb: 500 })
+    expect(run().status).toBe(1)
+  })
+
+  it('in a container, what its programs already use does not count as free', () => {
+    machine({ ramMb: 16000, cgMemMb: 6144, cgUsedMb: 3000, cgSwapMb: 0 })
+    expect(run().status).toBe(1)
+    machine({ ramMb: 16000, cgMemMb: 6144, cgUsedMb: 500, cgSwapMb: 0 })
+    expect(run().status).toBe(0)
   })
 
   it('between the stop line and comfortable: passes with a warning that names swap', () => {
-    machine({ ramMb: 1950, swapMb: 1024 }) // 2.9 GB
+    machine({ ramMb: 1950, swapMb: 2300 }) // 4.2 GB
     const r = run()
     expect(r.status).toBe(0)
     expect(r.out).toMatch(/tight/)
@@ -101,7 +126,7 @@ describe('check-build-memory.sh on Linux', () => {
     expect(run().status).toBe(0)
   })
 
-  it('--print-mb prints RAM and swap', () => {
+  it('--print-mb prints free RAM and swap', () => {
     machine({ ramMb: 1950, swapMb: 100 })
     expect(run({}, ['--print-mb']).out.trim()).toBe('1950 100')
   })

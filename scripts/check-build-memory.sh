@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# Is there enough memory to build AI Maestro here?
+# Is there enough FREE memory to build AI Maestro here?
 #
-# `yarn build` (Next.js type check and bundle) peaks at about 1.5 GB of anonymous memory plus page
-# cache. On a Linux machine with 2 GB and no swap the kernel kills it ("Killed", exit 137) with no
-# hint about memory (measured on Ubuntu 22.04: docs/LINUX-DEPLOYMENT.md). With 2 GB plus swap it builds.
+# `yarn build` (Next.js type check and bundle) peaks at 3.5 to 3.9 GB of anonymous memory (measured on
+# 0.107.151: docs/LINUX-DEPLOYMENT.md). With less, the kernel kills it, often with no hint about memory.
+# Free memory counts, not the total: an 8 GB machine with 3.9 GB free lost its build (2026-12-23).
 #
-# Exit 0: enough (or unknown, or skipped). Exit 1: too little RAM + swap to build; the message says
+# Exit 0: enough (or unknown, or skipped). Exit 1: too little free RAM + swap to build; the message says
 # what to do. Nothing here changes the machine: the remedy is printed, never run.
 #
 # Usage:  scripts/check-build-memory.sh            check and explain
 #         AIMAESTRO_SKIP_MEMORY_CHECK=1 ...        skip (you know the build will fit)
-#         scripts/check-build-memory.sh --print-mb print "<ram_mb> <swap_mb>" and exit 0
+#         scripts/check-build-memory.sh --print-mb print "<free_ram_mb> <free_swap_mb>" and exit 0
 #
 # Test hooks: AIMAESTRO_PROC_DIR (default /proc), AIMAESTRO_CGROUP_DIR (default /sys/fs/cgroup)
 # and AIMAESTRO_OS (default `uname -s`).
 
 set -u
 
-MIN_TOTAL_MB="${AIMAESTRO_BUILD_MIN_MB:-2560}"   # RAM + swap below this: the build is killed
-OK_TOTAL_MB=3500                                 # at or above this: nothing to say
+MIN_FREE_MB="${AIMAESTRO_BUILD_MIN_MB:-4000}"    # free RAM + swap below this: the build is killed
+OK_FREE_MB=4500                                  # at or above this: nothing to say
 PROC="${AIMAESTRO_PROC_DIR:-/proc}"
 CGROUP="${AIMAESTRO_CGROUP_DIR:-/sys/fs/cgroup}"
 
@@ -34,9 +34,11 @@ cg_limit_mb() {
 }
 
 detect_linux() {
-    local ram_kb swap_kb ram_mb swap_mb lim slim
-    ram_kb=$(awk '/^MemTotal:/ {print $2}' "$PROC/meminfo" 2>/dev/null)
-    swap_kb=$(awk '/^SwapTotal:/ {print $2}' "$PROC/meminfo" 2>/dev/null)
+    local ram_kb swap_kb ram_mb swap_mb lim slim used
+    # MemAvailable: free, plus what the kernel can give back (page cache)
+    ram_kb=$(awk '/^MemAvailable:/ {print $2}' "$PROC/meminfo" 2>/dev/null)
+    [ -n "$ram_kb" ] || ram_kb=$(awk '/^MemTotal:/ {print $2}' "$PROC/meminfo" 2>/dev/null)
+    swap_kb=$(awk '/^SwapFree:/ {print $2}' "$PROC/meminfo" 2>/dev/null)
     [ -n "$ram_kb" ] || return 1
     ram_mb=$(( ram_kb / 1024 ))
     swap_mb=$(( ${swap_kb:-0} / 1024 ))
@@ -44,6 +46,11 @@ detect_linux() {
     # In a container /proc/meminfo shows the host: the cgroup limit is what the build really gets
     lim=$(cg_limit_mb "$CGROUP/memory.max")
     [ -n "$lim" ] || lim=$(cg_limit_mb "$CGROUP/memory/memory.limit_in_bytes")
+    if [ -n "$lim" ]; then
+        # What the container's programs and in-memory files already hold (v2)
+        used=$(awk '$1 == "anon" || $1 == "shmem" {n += $2} END {print int(n / 1048576)}' "$CGROUP/memory.stat" 2>/dev/null)
+        lim=$(( lim - ${used:-0} )); [ "$lim" -ge 0 ] || lim=0
+    fi
     if [ -n "$lim" ] && [ "$lim" -lt "$ram_mb" ]; then
         ram_mb=$lim
         # v2 limits swap on its own; v1 gives memory+swap in one number
@@ -84,33 +91,34 @@ swap_mb=${got#* }
 total_mb=$(( ram_mb + swap_mb ))
 fmt() { awk -v m="$1" 'BEGIN { printf "%.1f GB", m / 1024 }'; }
 
-if [ "$total_mb" -ge "$OK_TOTAL_MB" ]; then
+if [ "$total_mb" -ge "$OK_FREE_MB" ]; then
     exit 0
 fi
 
 if [ "$OS_NAME" = "Darwin" ]; then
     # A Mac cannot add swap by hand: say it, do not stop
-    echo "Warning: this Mac has $(fmt "$ram_mb") of RAM. Building AI Maestro needs about 2.5 GB free; close other apps if the build is killed."
+    echo "Warning: this Mac has $(fmt "$ram_mb") of RAM. Building AI Maestro needs about 4 GB; close other apps if the build is killed."
     exit 0
 fi
 
-if [ "$total_mb" -ge "$MIN_TOTAL_MB" ]; then
-    echo "Warning: $(fmt "$ram_mb") RAM + $(fmt "$swap_mb") swap is tight for building AI Maestro (4 GB is comfortable)."
+if [ "$total_mb" -ge "$MIN_FREE_MB" ]; then
+    echo "Warning: $(fmt "$ram_mb") RAM + $(fmt "$swap_mb") swap free is tight for building AI Maestro (it uses up to 3.9 GB)."
     echo "         If the build is killed, add swap (commands below) and run it again."
     exit 0
 fi
 
 cat <<MSG
-Not enough memory to build AI Maestro: $(fmt "$ram_mb") RAM + $(fmt "$swap_mb") swap = $(fmt "$total_mb").
-The build (yarn build) needs about 2.5 GB of RAM plus swap; with less, the system kills it and the
-install stops with "Killed" (exit 137) and no explanation.
+Not enough free memory to build AI Maestro: $(fmt "$ram_mb") RAM + $(fmt "$swap_mb") swap = $(fmt "$total_mb") free.
+The build (yarn build) needs about 4 GB of free RAM plus swap; with less, the system kills it and the
+install stops with "Killed" (exit 137) or no explanation.
 
-Fix it with ONE of these, then run the installer again:
+Fix it with ONE of these, then run this again:
 
   1. Add 4 GB of swap (needs sudo; a temporary file, removed with 'sudo swapoff /swapfile && sudo rm /swapfile'):
        sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
      (A container cannot add swap: raise its memory limit instead.)
-  2. Use a machine with 4 GB of RAM or more. Once built, AI Maestro itself runs in about 250-400 MB.
+  2. Free memory: close programs, and look at /tmp ('df -h /tmp'): on many systems its files live in memory.
+  3. Use a machine with 8 GB of RAM. Once built, AI Maestro itself runs in about 250-400 MB.
 
 If you know better (for example the build is already done), skip this check:
   AIMAESTRO_SKIP_MEMORY_CHECK=1

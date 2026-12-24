@@ -266,7 +266,7 @@ else
     print_warning "Build failed - the running version stays as it is; continuing with tool reinstallation"
     if [ "$build_rc" -eq 137 ]; then
         echo "         The build was KILLED (exit 137): the machine ran out of memory."
-        echo "         Add swap or use 4 GB of RAM, then run this again. See docs/LINUX-DEPLOYMENT.md"
+        echo "         Add swap or free memory (it needs about 4 GB), then run this again. See docs/LINUX-DEPLOYMENT.md"
     fi
     BUILD_FAILED=true
 fi

@@ -14,7 +14,7 @@ test were idle, and the host was a fast Apple Silicon Mac, not a cloud VM. See
 
 | | Minimum | Comfortable |
 |---|---|---|
-| **RAM** | **4 GB**, or 2 GB **plus swap** (the build needs it, see below) | 4 GB + about 0.25 GB for every Claude Code agent you expect to run at once |
+| **RAM** | **4 GB plus swap** (the build needs about 4 GB free, see below) | 4 GB + about 0.25 GB for every Claude Code agent you expect to run at once |
 | **vCPU** | 2 | 2-4 (indexing a large history uses about two cores while it runs) |
 | **Disk** | 15 GB | 25 GB + about 6 KB for every indexed message (about 5 GB for 500 MB of transcripts) |
 | **Network** | outbound to GitHub (install, the `cozo-node` binary) and Hugging Face (the 34 MB embedding model, first use) | |
@@ -37,7 +37,17 @@ curl -fsSL aimaestro.sh/install | bash -s -- -y
 It installs Node 24 (nvm), yarn, **pm2**, tmux, jq and build tools, clones AI Maestro, builds it,
 starts it under pm2 and creates a first agent.
 
-### Memory needed to install (0.93.4 and later check this for you)
+### Memory needed to install (the installer and updater check this for you)
+
+Measured on 0.107.151 (Ubuntu, 8 CPUs, no swap allowed), the peak of `yarn build` alone:
+
+| Memory the build could use | Result | Peak |
+|---|---|---|
+| 7 GB | builds, 301 s | 3.9 GB |
+| 3.9 GB | builds, 314 s | 3.5 GB |
+| 8 GB machine with 3.9 GB free, no swap | **killed** during the type check, with exit code 1 and no message | |
+
+Older versions needed less (0.93.3):
 
 | Machine | Result of `yarn build` | Time |
 |---|---|---|
@@ -47,8 +57,8 @@ starts it under pm2 and creates a first agent.
 | 2 GB + 4 GB swap | builds, `yarn build` alone took 68 s; 1.5 GB of real memory peak, 218 MB of swap used | |
 
 Before 0.93.4 the 2 GB failure said only "Check the output above". The installer and
-`update-aimaestro.sh` now check RAM + swap first and stop with the fix when it is below about
-2.5 GB; between 2.5 and 3.5 GB they warn. If a build is killed anyway (exit 137), they say it was
+`update-aimaestro.sh` now check the **free** RAM + swap first and stop with the fix when it is below about
+4 GB; between 4 and 4.5 GB they warn. If a build is killed anyway (exit 137), they say it was
 the memory. To add swap (needs sudo; a temporary file):
 
 ```bash
@@ -181,7 +191,7 @@ measurements above and are **floors**, so keep the margin.
 RAM (GB)  =  1.0                      # OS + AI Maestro server (0.4) + embedding worker (0.25, only while indexing) + pm2 + headroom
           +  0.25 x claude_agents     # measured idle: 0.13 real / 0.20 RSS; leave room for working agents
           +  0.005 x shell_agents     # tmux + shell, measured 5 MB each
-          then at least 4 GB (or 2 GB + swap) so the build and updates fit
+          then at least 4 GB plus swap so the build and updates fit
 
 Disk (GB) =  OS image (not measured)
           +  3.0                      # app + nvm, after `yarn cache clean`  (6.3 more until you do)

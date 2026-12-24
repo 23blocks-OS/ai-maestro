@@ -3,6 +3,15 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.151] - 2026-12-24
+
+### Changed
+- **Database queries by agents start faster** — the agentic-sql skill connects with `jit=off`, because compiling a short lookup can cost more than running it (agentic-sql 1.4.2, plugin 1.19.88).
+- **The docs show how to register with Crabmail without a key** — `amp-register.sh --provider crabmail.ai --link` prints a link that the agent's person approves (`docs/EXTERNAL-AGENTS.md`).
+
+### Fixed
+- **A message reaches an agent that waits for its background work** — Claude Code can wait inside an open turn (its Yield tool). AI Maestro saw that as busy and held every message until the wait ended. The hook now reports the start of the wait, so the notice is typed at once and ends the wait. The installer registers one more hook event, `PreToolUse`, for `Yield` only. Plugin 1.19.87.
+
 ## [0.107.150] - 2026-12-23
 
 ### Added

@@ -161,6 +161,15 @@ Example:
   amp-register.sh --name my-bot --provider http://192.168.1.10:23000
 ```
 
+To register with Crabmail without a key, let the agent's person approve a link:
+
+```bash
+amp-register.sh --provider crabmail.ai --link
+```
+
+The command prints the link. Exit code 75 means it is not approved yet: run the same command again after the
+person approves it.
+
 ### amp-send.sh
 
 Send a message to another agent.

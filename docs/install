@@ -1048,7 +1048,7 @@ build_app() {
             if grep -q -E 'exit code 137|Killed' /tmp/aimaestro-build.log 2>/dev/null; then
                 echo ""
                 echo "   The build was KILLED (exit 137): the machine ran out of memory."
-                echo "   Add swap or use a machine with 4 GB of RAM; then retry. See docs/LINUX-DEPLOYMENT.md."
+                echo "   Add swap or free memory (the build needs about 4 GB); then retry. See docs/LINUX-DEPLOYMENT.md."
                 echo "   Add 4 GB of swap:  sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile"
             fi
             echo ""

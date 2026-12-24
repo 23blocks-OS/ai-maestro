@@ -115,7 +115,7 @@ This installs everything you need:
 - Agent messaging system (AMP)
 - The AI Maestro plugin for Claude Code: [17 skills](#skills) and their CLI scripts, plus the `aim-secret` and `safe-psql` helpers
 
-**Time:** 5-10 minutes · **Requires:** Node.js 24, tmux, and **4 GB of RAM** to build (or 2 GB plus swap; once built it runs in a few hundred MB) · *Optional:* Claude Code 2.1.287+ for the [inbox mod](docs/CLAUDE-CODE-MODS.md)
+**Time:** 5-10 minutes · **Requires:** Node.js 24, tmux, and **4 GB of free memory** (RAM plus swap) to build (once built it runs in a few hundred MB) · *Optional:* Claude Code 2.1.287+ for the [inbox mod](docs/CLAUDE-CODE-MODS.md)
 
 <details>
 <summary>Windows / Linux notes</summary>

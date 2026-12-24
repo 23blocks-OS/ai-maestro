@@ -3,6 +3,18 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.152] - 2026-12-24
+
+### Changed
+- **The status line costs less** — it reads Claude Code's data in one step and keeps the unread count until the inbox changes, instead of reading the whole inbox each time.
+
+### Fixed
+- **The updater checks for enough free memory before it builds** — it looked at the machine's total memory, and at a limit measured long ago (2.5 GB). The build now peaks at 3.5 to 3.9 GB, so an 8 GB machine with 3.9 GB free passed the check and lost its build. The installer and the updater now stop when less than about 4 GB of RAM plus swap is free, and say how to fix it. A 4 GB machine without swap has to add swap.
+- **A failed update says so** — when the app could not be built, `update-aimaestro.sh` still ended with "Update Complete" and exit code 0. It now ends with "Update FAILED" and exit code 1. The old version keeps running, as before. `ai-maestro update` on Windows passes the code on.
+
+### Security
+- **Encrypted mail from a workspace with the same name elsewhere is no longer trusted** — for encrypted messages, the messaging scripts compared only the workspace name, so a sender from a workspace of that name at another provider was shown as verified. They now compare the whole address domain, and mail through an outside provider is verified only when that provider says so too. Plugin 1.19.89.
+
 ## [0.107.151] - 2026-12-24
 
 ### Changed

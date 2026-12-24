@@ -1,2 +1,0 @@
-### Fixed
-- **The updater checks for enough free memory before it builds** — it looked at the machine's total memory, and at a limit measured long ago (2.5 GB). The build now peaks at 3.5 to 3.9 GB, so an 8 GB machine with 3.9 GB free passed the check and lost its build. The installer and the updater now stop when less than about 4 GB of RAM plus swap is free, and say how to fix it. A 4 GB machine without swap has to add swap.

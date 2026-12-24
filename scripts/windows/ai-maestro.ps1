@@ -96,6 +96,7 @@ switch ($Command) {
     $bash = & (Join-Path $PSScriptRoot 'git-bash.ps1')
     Push-Location $Repo
     try { & $bash ./update-aimaestro.sh -y } finally { Pop-Location }
+    exit $LASTEXITCODE
   }
   { $_ -in @('-h', '--help', 'help') } { Get-Content $PSCommandPath | Select-Object -Skip 1 -First 13 }
   default { Write-Error "ai-maestro: unknown command '$Command' (open, start, stop, restart, status, logs, update)"; exit 1 }

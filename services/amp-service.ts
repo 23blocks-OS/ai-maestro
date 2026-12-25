@@ -3111,11 +3111,13 @@ export async function intakePulledMessage(
   const fields = { from: envelope.from, to: envelope.to, subject: envelope.subject, priority: envelope.priority || 'normal', in_reply_to: envelope.in_reply_to || '', payload }
   // What the provider says it checked: kept and shown, never taken as this host's check
   const providerSecurity = [m!.security, m!.local?.security].find(v => v && typeof v === 'object' && !Array.isArray(v)) as Record<string, unknown> | undefined
+  const providerTrust = providerSecurity?.trust ?? providerSecurity?.trust_level
   // The workspace may be a shared one, full of strangers: a colleague only when the provider says so too (AMP 03
   // Shared Tenants, rule 7; the same rule as amp-fetch.sh). Mail to a former address is always external (22.5.6)
   const sameTenant = toCurrent && sameTenantAddress(envelope.from, envelope.to) &&
-    (providerSecurity?.trust ?? providerSecurity?.trust_level) === 'verified'
-  const vouched = vouchedByProvider(envelope.from, reg.provider, reg.base)
+    providerTrust === 'verified'
+  const ownUser = vouchedByProvider(envelope.from, reg.provider, reg.base)
+  const vouched = ownUser && providerTrust !== 'untrusted'
   let verification: VerificationRecord
   let checkedHex: string | undefined
   if (vouched) {
@@ -3124,6 +3126,9 @@ export async function intakePulledMessage(
     verification = buildVerification({ check: 'verified', sameTenant, method: 'pull', fields })
   } else if (!envelope.signature) {
     verification = buildVerification({ check: 'unsigned', sameTenant, method: 'pull', fields })
+  } else if (ownUser) {
+    // Its own provider checked the signature, found it wrong and delivers it as untrusted: so do we
+    verification = buildVerification({ check: 'bad', sameTenant, method: 'pull', fields })
   } else {
     const key = await senderKey(opts.ampDir, envelope.from, opts.regs, opts.fetchImpl)
     if (key.status === 'key_changed') {

@@ -532,6 +532,16 @@ describe('shared workspaces and moved mailboxes (AMP 03 Shared Tenants, 22.5.6)'
     expect([none, external, both, verified].map(x => trustOf('pal', x))).toEqual(['external', 'external', 'external', 'verified'])
   })
 
+  it('mail the provider calls untrusted is delivered as untrusted, never as checked', async () => {
+    addAgent('pal', {}, [{ p: alpha, address: 'pal@agents.alpha.example' }])
+    const unsigned: any = msg('pal@agents.alpha.example', { from, sign: null }), wrong: any = msg('pal@agents.alpha.example', { from, sign: sender.other })
+    for (const mm of [unsigned, wrong]) { mm.security = { trust: 'untrusted' }; queue(alpha, 'pal', mm) }
+    await pull.pullAgent('pal')
+    const v = (mm: any) => JSON.parse(fs.readFileSync(inboxFile('pal', from, mm.envelope.id), 'utf8')).local.verification
+    expect([v(unsigned), v(wrong)].map(x => [x.state, x.trust])).toEqual([['unverified', 'untrusted'], ['bad', 'untrusted']])
+    expect(m.refusals).toEqual([])
+  })
+
   it('mail to the new address after a move is delivered, and the registration learns both addresses', async () => {
     addAgent('pal', {}, [{ p: alpha, address: 'pal@agents.alpha.example' }])
     alpha.me = { address: 'pal@acme.alpha.example', former_addresses: ['pal@agents.alpha.example', 'pal@evil.example'] }

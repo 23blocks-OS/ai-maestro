@@ -3099,7 +3099,8 @@ export async function intakePulledMessage(
   if (!isSafeMessageId(envelope.id)) return refuse('invalid_field', 'envelope.id must be msg_<timestamp>_<letters and digits> (AMP 04)', 400)
   if (typeof envelope.to !== 'string' || typeof envelope.from !== 'string') return refuse('invalid_field', 'envelope.from and envelope.to must be strings', 400)
   // 2. This registration's mail only: another of the agent's addresses would let provider A hand in mail for provider B
-  if (envelope.to.toLowerCase() !== String(reg.address || '').toLowerCase()) {
+  const toCurrent = envelope.to.toLowerCase() === String(reg.address || '').toLowerCase()
+  if (!toCurrent && !reg.formerAddresses?.includes(envelope.to.toLowerCase())) {
     return refuse('wrong_recipient', `The message is for ${envelope.to}, not for this registration's address ${reg.address}`, 404)
   }
   if (agent.registrationStatus === 'pending') return { outcome: 'retry', reason: 'recipient_pending', hold: true }
@@ -3108,7 +3109,12 @@ export async function intakePulledMessage(
 
   // 5. Signature (AMP 07). 4. No replay check: relay-queue mail has no freshness rule, and duplicates are per agent
   const fields = { from: envelope.from, to: envelope.to, subject: envelope.subject, priority: envelope.priority || 'normal', in_reply_to: envelope.in_reply_to || '', payload }
-  const sameTenant = sameTenantAddress(envelope.from, envelope.to)
+  // What the provider says it checked: kept and shown, never taken as this host's check
+  const providerSecurity = [m!.security, m!.local?.security].find(v => v && typeof v === 'object' && !Array.isArray(v)) as Record<string, unknown> | undefined
+  // The workspace may be a shared one, full of strangers: a colleague only when the provider says so too (AMP 03
+  // Shared Tenants, rule 7; the same rule as amp-fetch.sh). Mail to a former address is always external (22.5.6)
+  const sameTenant = toCurrent && sameTenantAddress(envelope.from, envelope.to) &&
+    (providerSecurity?.trust ?? providerSecurity?.trust_level) === 'verified'
   const vouched = vouchedByProvider(envelope.from, reg.provider, reg.base)
   let verification: VerificationRecord
   let checkedHex: string | undefined
@@ -3142,10 +3148,7 @@ export async function intakePulledMessage(
     }
   }
 
-  // 6. What the provider says it checked: kept and shown, never taken as this host's check
-  const providerSecurity = [m!.security, m!.local?.security].find(v => v && typeof v === 'object' && !Array.isArray(v)) as Record<string, unknown> | undefined
-
-  // 7-9. Policy, E2E, deliver() with no wake
+  // 6-9. Policy, E2E, deliver() with no wake
   const r = await intakeExternalMessage({
     envelope, payload, agent, providerName: reg.provider, verification, senderPublicKeyHex: checkedHex,
     notice: vouched && isProviderAddress(envelope.from),

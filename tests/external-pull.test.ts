@@ -46,9 +46,9 @@ const realFetch = ((u: any, init?: any) => {
 }) as typeof fetch
 
 // ── Stub providers ──
-interface Provider { name: string; url: string; server: http.Server; queue: any[]; acks: string[]; gets: number; deletes: number; down: boolean; status: number; failDeleteOnce: boolean; resolve: Record<string, { address: string; public_key: string }>; auths: string[]; onDelete?: (id: string) => void; delayMs: number; active: number; maxActive: number }
+interface Provider { name: string; url: string; server: http.Server; queue: any[]; acks: string[]; gets: number; deletes: number; down: boolean; status: number; failDeleteOnce: boolean; resolve: Record<string, { address: string; public_key: string }>; auths: string[]; onDelete?: (id: string) => void; delayMs: number; active: number; maxActive: number; me: unknown; meStatus: number; meGets: number }
 function provider(name: string): Promise<Provider> {
-  const p: Provider = { name, url: '', server: null as any, queue: [], acks: [], gets: 0, deletes: 0, down: false, status: 200, failDeleteOnce: false, resolve: {}, auths: [], delayMs: 0, active: 0, maxActive: 0 }
+  const p: Provider = { name, url: '', server: null as any, queue: [], acks: [], gets: 0, deletes: 0, down: false, status: 200, failDeleteOnce: false, resolve: {}, auths: [], delayMs: 0, active: 0, maxActive: 0, me: null, meStatus: 200, meGets: 0 }
   p.server = http.createServer(async (req, res) => {
     if (p.down) return req.socket.destroy()
     p.auths.push(String(req.headers.authorization))
@@ -77,6 +77,7 @@ function provider(name: string): Promise<Provider> {
       p.queue.splice(i, 1); p.acks.push(id)
       return send(200, { acknowledged: true })
     }
+    if (req.method === 'GET' && u.pathname === '/v1/agents/me') { p.meGets++; return p.meStatus !== 200 ? send(p.meStatus, {}) : p.me ? send(200, p.me) : send(404, {}) }
     const r = /^\/v1\/agents\/resolve\/(.+)$/.exec(u.pathname)
     if (req.method === 'GET' && r) { const hit = p.resolve[decodeURIComponent(r[1])]; return hit ? send(200, hit) : send(404, {}) }
     send(404, {})
@@ -141,7 +142,7 @@ afterAll(async () => {
 beforeEach(() => {
   pull.__resetExternalPull()
   pull.io.now = () => Date.now()
-  for (const p of [alpha, beta]) Object.assign(p, { queue: [], acks: [], gets: 0, deletes: 0, down: false, status: 200, failDeleteOnce: false, resolve: {}, auths: [], onDelete: undefined, delayMs: 0, maxActive: 0 })
+  for (const p of [alpha, beta]) Object.assign(p, { queue: [], acks: [], gets: 0, deletes: 0, down: false, status: 200, failDeleteOnce: false, resolve: {}, auths: [], onDelete: undefined, delayMs: 0, maxActive: 0, me: null, meStatus: 200, meGets: 0 })
   m.runWakeChain.mockReset().mockResolvedValue({ notified: true, confirmed: true, confirmedBy: 'pane', attempts: [] })
   m.wakeAgent.mockReset().mockResolvedValue({ status: 200, data: { woken: true } })
   m.enqueueWake.mockReset()
@@ -518,6 +519,59 @@ describe('a backlog', () => {
   })
 })
 
+describe('shared workspaces and moved mailboxes (AMP 03 Shared Tenants, 22.5.6)', () => {
+  const trustOf = (agent: string, mm: any) => JSON.parse(fs.readFileSync(inboxFile(agent, mm.envelope.from, mm.envelope.id), 'utf8')).local.verification.trust
+  const regFile = () => JSON.parse(fs.readFileSync(path.join(ampDir('pal'), 'registrations', 'alpha.example.json'), 'utf8'))
+  const from = 'mallory@agents.alpha.example'
+
+  it('a sender in the same workspace is verified only when the provider says so', async () => {
+    addAgent('pal', {}, [{ p: alpha, address: 'pal@agents.alpha.example' }])
+    const said = (security?: unknown) => { const mm: any = msg('pal@agents.alpha.example', { from, sign: null }); if (security) mm.security = security; queue(alpha, 'pal', mm); return mm }
+    const none = said(), external = said({ trust: 'external' }), both = said({ trust: 'external', trust_level: 'verified' }), verified = said({ trust_level: 'verified' })
+    await pull.pullAgent('pal')
+    expect([none, external, both, verified].map(x => trustOf('pal', x))).toEqual(['external', 'external', 'external', 'verified'])
+  })
+
+  it('mail to the new address after a move is delivered, and the registration learns both addresses', async () => {
+    addAgent('pal', {}, [{ p: alpha, address: 'pal@agents.alpha.example' }])
+    alpha.me = { address: 'pal@acme.alpha.example', former_addresses: ['pal@agents.alpha.example', 'pal@evil.example'] }
+    const toNew = msg('pal@acme.alpha.example', { from, sign: null })
+    const toOld: any = msg('pal@agents.alpha.example', { from, sign: null })
+    toOld.security = { trust: 'verified' } // even then: a former address is always external
+    queue(alpha, 'pal', toNew); queue(alpha, 'pal', toOld)
+    await pull.pullAgent('pal')
+    expect(alpha.meGets).toBe(1)
+    expect(m.refusals).toEqual([])
+    expect([trustOf('pal', toNew), trustOf('pal', toOld)]).toEqual(['external', 'external'])
+    expect(regFile()).toMatchObject({ address: 'pal@acme.alpha.example', tenant: 'acme', formerAddresses: ['pal@agents.alpha.example'], apiKey: keyOf['pal|alpha.example'] })
+  })
+
+  it('a move is noticed without mail, at most one question an hour', async () => {
+    addAgent('pal', {}, [{ p: alpha, address: 'pal@agents.alpha.example' }])
+    await pull.pullAgent('pal'); await pull.pullAgent('pal')
+    expect(alpha.meGets).toBe(1)
+    alpha.me = { address: 'pal@acme.alpha.example', former_addresses: ['pal@agents.alpha.example'] }
+    pull.io.now = () => Date.now() + 61 * 60_000
+    await pull.pullAgent('pal')
+    expect(regFile().address).toBe('pal@acme.alpha.example')
+  })
+
+  it('an address at another provider is never taken over; an unknown address waits while the provider cannot answer', async () => {
+    addAgent('pal', {}, [{ p: alpha, address: 'pal@agents.alpha.example' }])
+    alpha.me = { address: 'pal@acme.beta.example' }
+    await pull.pullAgent('pal')
+    expect(regFile().address).toBe('pal@agents.alpha.example')
+    alpha.meStatus = 503
+    const mm = msg('pal@acme.alpha.example', { from, sign: null })
+    queue(alpha, 'pal', mm)
+    await pull.pullAgent('pal')
+    expect(alpha.acks).toEqual([])
+    alpha.meStatus = 200; alpha.me = { address: 'pal@acme.alpha.example', former_addresses: ['pal@agents.alpha.example'] }
+    await pull.pullAgent('pal')
+    expect(alpha.acks).toEqual([mm.envelope.id])
+  })
+})
+
 describe('failure and load', () => {
   it('provider down: one request per backoff step for all agents on it; 401 backs off only that registration', async () => {
     for (const id of ['d1', 'd2', 'd3']) addAgent(id, {}, [{ p: alpha }])
@@ -537,7 +591,7 @@ describe('failure and load', () => {
     fs.writeFileSync(path.join(ampDir('k1'), 'registrations', 'beta.example.json'), JSON.stringify({ provider: 'beta.example', apiUrl: beta.url, apiKey: 'amp_live_sk_expired', address: 'k1@acme.beta.example' }))
     await pull.pullAgent('k1'); await pull.pullAgent('k2'); await pull.pullAgent('k1')
     expect(beta.auths.filter(a => a.endsWith('expired')).length).toBe(1)
-    expect(beta.auths.filter(a => a.includes(keyOf['k2|beta.example'])).length).toBe(1)
+    expect(beta.auths.filter(a => a.includes(keyOf['k2|beta.example'])).length).toBe(2) // the pull, and the hourly address check
     expect(pull.externalPullStatus('k1').providers[0]).toMatchObject({ result: 'key_refused' })
   })
 

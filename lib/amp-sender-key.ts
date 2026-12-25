@@ -19,6 +19,8 @@ export interface PullRegistration {
   /** The registration file's provider name */
   provider: string
   address: string
+  /** Addresses this mailbox had before a move, lower-cased: they still receive (AMP 22.5.6) */
+  formerAddresses?: string[]
   apiKey: string
   /** The API base (…/v1), on the apiUrl origin */
   base: string

@@ -27,7 +27,7 @@ import { isRemoteAgent } from '@/lib/remote-agent-client'
 import { isPrivateAddress } from '@/lib/amp-federation-auth'
 import { isSafeMessageId } from '@/lib/amp-inbox-writer'
 import { recordAmpRefusal } from '@/lib/amp-refusals'
-import { joinInFlight, pullPending, writeNewFile, PullError } from '@/lib/amp-pending-pull.mjs'
+import { joinInFlight, pullPending, readBounded, writeNewFile, PullError } from '@/lib/amp-pending-pull.mjs'
 import type { PullRegistration } from '@/lib/amp-sender-key'
 import type { Agent } from '@/types/agent'
 
@@ -44,6 +44,7 @@ export const RETRY_LIMIT = 10
 export const KEEP_MS = 7 * 24 * 60 * 60_000
 const TICK_MS = 5_000
 const REQUEST_TIMEOUT_MS = 10_000
+const ADDRESS_CHECK_MS = 60 * 60_000
 const PROVIDER_BACKOFF = { first: 60_000, max: 30 * 60_000 }
 const REGISTRATION_BACKOFF = { first: 5 * 60_000, max: 6 * 60 * 60_000 }
 
@@ -75,6 +76,7 @@ interface State {
   retries: Map<string, number>
   logged: Set<string>
   lastPrune: Map<string, number>
+  addressChecked: Map<string, number>
   queue: Array<{ agentId: string; provider: string | null }>
   active: number
   timer: ReturnType<typeof setInterval> | null
@@ -82,7 +84,7 @@ interface State {
 const g = globalThis as Record<string, unknown>
 const st: State = (g.__aimExternalPull as State) || (g.__aimExternalPull = {
   inFlight: new Map(), lastStart: new Map(), nextDue: new Map(), soon: new Map(), providerBackoff: new Map(), regBackoff: new Map(),
-  status: new Map(), retries: new Map(), logged: new Set(), lastPrune: new Map(), queue: [], active: 0, timer: null,
+  status: new Map(), retries: new Map(), logged: new Set(), lastPrune: new Map(), addressChecked: new Map(), queue: [], active: 0, timer: null,
 } as State)
 
 /** Injected by tests: the provider's fetch, and the clock */
@@ -173,10 +175,48 @@ export function readRegistrations(agentId: string): RegistrationList {
       if (!sameOrigin(r.fetchUrl)) { skip('fetchUrl on another origin'); continue }
       if (trim(r.fetchUrl) !== `${base}/messages/pending`) { skip('fetchUrl is not <api>/messages/pending'); continue }
     }
-    out.usable.push({ provider, address, apiKey: r.apiKey, base })
+    const former = Array.isArray(r.formerAddresses) ? r.formerAddresses.filter((a): a is string => typeof a === 'string').map(a => a.toLowerCase()) : []
+    out.usable.push({ provider, address, ...(former.length ? { formerAddresses: former } : {}), apiKey: r.apiKey, base })
     out.all.push({ provider, address })
   }
   return out
+}
+
+/**
+ * Ask the provider for this mailbox's address now: its owner may have moved it to another workspace there (AMP 22.5.6).
+ * A change is written to the registration file and to `reg`. Only addresses at the registration's own provider count.
+ * False when the provider could not answer now (try again later).
+ */
+async function refreshAddress(agentId: string, reg: PullRegistration): Promise<boolean> {
+  let me: { address?: unknown; former_addresses?: unknown }
+  try {
+    const res = await io.fetch(`${reg.base}/agents/me`, { headers: { Authorization: `Bearer ${reg.apiKey}`, Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+    if (!res.ok) { await res.body?.cancel().catch(() => {}); return res.status < 500 && res.status !== 429 }
+    me = JSON.parse(await readBounded(res, MAX_ANSWER_BYTES)) || {}
+  } catch { return false }
+  const domain = reg.address.toLowerCase().split('@')[1] || ''
+  const providerDomain = domain.slice(domain.indexOf('.') + 1)
+  const valid = (a: unknown): a is string => typeof a === 'string' && /^[a-z0-9._+-]+@[a-z0-9.-]+$/i.test(a) && !!providerDomain && a.toLowerCase().endsWith(`.${providerDomain}`)
+  if (!valid(me.address)) return true
+  const address = me.address
+  const former = Array.isArray(me.former_addresses) ? me.former_addresses.filter(valid).map(a => a.toLowerCase()) : []
+  if (address.toLowerCase() === reg.address.toLowerCase() && former.join() === (reg.formerAddresses || []).join()) return true
+  const file = path.join(ampHome(agentId), 'registrations', `${reg.provider}.json`)
+  try {
+    const r = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (r.apiKey !== reg.apiKey) return false // registered again meanwhile: the next cycle reads the new file
+    const next = { ...r, address, tenant: address.toLowerCase().split('@')[1].slice(0, -providerDomain.length - 1), formerAddresses: former }
+    const tmp = `${file}.${process.pid}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 })
+    fs.renameSync(tmp, file)
+  } catch (err) {
+    io.log(`[ExternalPull] could not save the new address of ${agentId} at ${reg.provider}: ${(err as NodeJS.ErrnoException).code || 'error'}`)
+    return false
+  }
+  io.log(`[ExternalPull] ${agentId}: address at ${reg.provider} is now ${address}${former.length ? ` (still receives: ${former.join(', ')})` : ''}`)
+  reg.address = address
+  reg.formerAddresses = former
+  return true
 }
 
 // ── Ledger and refused folder (section 4.3) ──
@@ -305,14 +345,25 @@ async function runCycle(agentId: string, onlyProvider: string | null): Promise<v
     const waiting = [pb, rb].filter((b): b is Backoff => !!b && b.until > now)
     if (waiting.length) continue // status was set when it entered backoff
 
+    let refreshed: boolean | undefined
     const intake = async (m: unknown): Promise<'written' | 'present' | 'refused' | 'retry'> => {
       const e = (m as { envelope?: Record<string, unknown> } | null)?.envelope
       const id = e?.id
       const remember = () => { if (isSafeMessageId(id)) { ledger.set(id, io.now()); ledgerDirty = true } }
       if (isSafeMessageId(id) && (ledger.has(id) || inboxHas(inbox, id))) return 'present'
       const retryKey = `${agentId}|${String(id).slice(0, 256)}`
+      // An address this registration does not know: ask once per cycle whether the mailbox moved
+      const unknownTo = () => typeof e?.to === 'string' && ![reg.address.toLowerCase(), ...(reg.formerAddresses || [])].includes(e.to.toLowerCase())
+      if (unknownTo() && refreshed === undefined) {
+        refreshed = await refreshAddress(agentId, reg)
+        if (refreshed) st.addressChecked.set(regKey(agentId, reg), io.now())
+      }
       let r
-      try { r = await intakePulledMessage(agent, reg, m, { ampDir, regs: usable, fetchImpl: io.fetch as typeof fetch }) } catch (err) {
+      try {
+        r = refreshed === false && unknownTo()
+          ? { outcome: 'retry' as const, reason: 'address_unknown' }
+          : await intakePulledMessage(agent, reg, m, { ampDir, regs: usable, fetchImpl: io.fetch as typeof fetch })
+      } catch (err) {
         r = { outcome: 'retry' as const, reason: (err as Error).name || 'error' }
       }
       if (r.outcome === 'retry') {
@@ -362,6 +413,11 @@ async function runCycle(agentId: string, onlyProvider: string | null): Promise<v
 
     try {
       await pullPending({ base: reg.base, apiKey: reg.apiKey, intake, ack, limit: PULL_LIMIT, rounds: PULL_ROUNDS, maxBytes: MAX_ANSWER_BYTES, timeoutMs: REQUEST_TIMEOUT_MS, fetchImpl: io.fetch as typeof fetch })
+      // Also without mail: after a move the provider refuses what the agent sends from its former address
+      if (now - (st.addressChecked.get(regKey(agentId, reg)) || 0) >= ADDRESS_CHECK_MS) {
+        st.addressChecked.set(regKey(agentId, reg), now)
+        await refreshAddress(agentId, reg)
+      }
       if (st.providerBackoff.delete(origin)) io.log(`[ExternalPull] ${reg.provider} answers again`)
       if (st.regBackoff.delete(regKey(agentId, reg))) io.log(`[ExternalPull] ${agent.name}: ${reg.provider} accepts the key again`)
       setStatus(agentId, { provider: reg.provider, address: reg.address, result: 'ok', lastPullAt: new Date(io.now()).toISOString(), until: undefined, detail: undefined })
@@ -507,7 +563,7 @@ export function stopExternalPull(): void {
 /** Tests only */
 export function __resetExternalPull(): void {
   stopExternalPull()
-  for (const k of ['inFlight', 'lastStart', 'nextDue', 'providerBackoff', 'regBackoff', 'status', 'retries', 'lastPrune'] as const) st[k].clear()
+  for (const k of ['inFlight', 'lastStart', 'nextDue', 'providerBackoff', 'regBackoff', 'status', 'retries', 'lastPrune', 'addressChecked'] as const) st[k].clear()
   st.logged.clear()
   st.queue.length = 0
   st.active = 0

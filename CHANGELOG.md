@@ -3,6 +3,19 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.154] - 2026-12-26
+
+### Added
+- **An agent can have a second CrabMail address** — like an email alias: when its owner adds an address in their own
+  workspace, the agent keeps the first one and answers to both. `amp-send.sh --from ADDRESS` chooses which one sends,
+  and a reply goes out from the address the mail was sent to. Works once CrabMail switches it on.
+
+### Fixed
+- **A computer that was off for more than a minute comes back by itself** — the live link to it could be ended every
+  30 seconds while it was still connecting, so its agents' status stayed missing on the other computers until a restart.
+- **A changed computer in the list is used at once** — a computer or an access token added in the settings reached the
+  live links only after a restart.
+
 ## [0.107.153] - 2026-12-25
 
 ### Fixed

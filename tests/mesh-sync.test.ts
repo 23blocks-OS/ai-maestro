@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import http from 'http'
 import { createMesh, diffItems, applyMeshMessage } from '@/lib/mesh-sync.mjs'
 
@@ -120,5 +120,63 @@ describe('a peer on another protocol', () => {
     mesh.start()
     await until(() => !!peerActivity.get('old')?.oldVersion)
     expect(peerActivity.get('old')).toMatchObject({ oldVersion: '0.106.100', connected: false })
+  })
+})
+
+describe('a link that has to come back', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  /** Peer b, listening on demand on one port, that can ask for a token */
+  async function setup(peer: () => { token?: string }, need?: string) {
+    const make = (id: string, getPeers: () => any[], status = new Map()) => ({
+      status,
+      mesh: createMesh({ selfId: id, version: 't', getPeers, log: () => {}, feeds: { status: { pollMs: 60_000, get: async () => ({ x: { status: 'idle' } }) } }, copies: { status }, onRemoteChange: () => {} } as any),
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    let port = 0
+    const up = async (answersAfter = 0) => {
+      const b = make('b', () => []) // a restarted host has a new mesh
+      b.mesh.start() // it pings, as a real one does
+      const server = http.createServer()
+      const answer = (req: http.IncomingMessage, sock: any, head: Buffer) => need && req.headers.authorization !== `Bearer ${need}`
+        ? sock.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n') : b.mesh.handleUpgrade(req, sock, head)
+      server.on('upgrade', (req, sock, head) => answersAfter ? setTimeout(() => { if (!sock.destroyed) answer(req, sock, head) }, answersAfter) : answer(req, sock, head))
+      await new Promise<void>(r => server.listen(port, '127.0.0.1', () => r()))
+      port = (server.address() as any).port
+      return () => { b.mesh.stop(); server.close() }
+    }
+    const down = await up()
+    const a = make('a', () => [{ id: 'b', url: `http://127.0.0.1:${port}`, ...peer() }])
+    const connected = () => !!a.status.get('b')?.connected
+    // The clock is fake, the sockets are real: give them real time between steps
+    const real = async () => { for (let i = 0; i < 300; i++) await new Promise(r => setImmediate(r)) }
+    const pass = async (seconds: number) => { for (let s = 0; s < seconds; s += 5) { vi.advanceTimersByTime(5000); await real() } }
+    return { a, up, down, connected, real, pass }
+  }
+
+  it('reconnects to a host that was off for longer than the silence limit', async () => {
+    const t = await setup(() => ({}))
+    t.a.mesh.start()
+    await t.real()
+    expect(t.connected()).toBe(true)
+    t.down()
+    await t.pass(600)
+    expect(t.connected()).toBe(false)
+    const downAgain = await t.up(7000) // the watchdog looks every 5 s: it must leave a try that is still connecting alone
+    await t.pass(120)
+    expect(t.connected()).toBe(true)
+    t.a.mesh.stop(); downAgain()
+  })
+
+  it('uses a token that was added after the link was made', async () => {
+    let token: string | undefined
+    const t = await setup(() => ({ token }), 'secret')
+    t.a.mesh.start()
+    await t.pass(30)
+    expect(t.connected()).toBe(false)
+    token = 'secret'
+    await t.pass(120)
+    expect(t.connected()).toBe(true)
+    t.a.mesh.stop(); t.down()
   })
 })

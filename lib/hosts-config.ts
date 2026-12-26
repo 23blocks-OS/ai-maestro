@@ -384,6 +384,9 @@ const HOSTS_ENV_VAR = 'AIMAESTRO_HOSTS'
 const HOSTS_CONFIG_PATH = path.join(os.homedir(), '.aimaestro', 'hosts.json')
 
 let cachedHosts: Host[] | null = null
+// server.mjs and the Next bundle each hold their own copy of this module: a clear in one must reach the others
+let cachedGeneration = 0
+const hostsGeneration = (): number => (globalThis as any)._hostsCacheGeneration || 0
 
 /**
  * Migrate and normalize host config
@@ -414,8 +417,10 @@ function migrateHost(host: Host): Host {
  * Priority: AIMAESTRO_HOSTS env var > .aimaestro/hosts.json > default self host
  */
 export function loadHostsConfig(): Host[] {
+  const generation = hostsGeneration()
   if (cachedHosts !== null) {
-    return cachedHosts
+    if (cachedGeneration === generation) return cachedHosts
+    loadStoredSelfAliases()
   }
 
   let hosts: Host[] = []
@@ -451,6 +456,7 @@ export function loadHostsConfig(): Host[] {
   }
 
   cachedHosts = hosts
+  cachedGeneration = generation
   return hosts
 }
 
@@ -640,6 +646,7 @@ export function getRemoteHosts(): Host[] {
  */
 export function clearHostsCache(): void {
   cachedHosts = null
+  ;(globalThis as any)._hostsCacheGeneration = hostsGeneration() + 1
   loadStoredSelfAliases()
 
   // Also clear the .mjs twin's cache. Both modules cache hosts.json independently

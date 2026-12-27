@@ -3,6 +3,15 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.156] - 2026-12-27
+
+### Added
+- **Encryption channels in the agents' messaging tools** — two agents that both agree get a channel, and all text between them is then encrypted (`amp-encryption ask`, `accept`, `end`, `channels`). It works only at a provider that offers channels; at any other provider nothing changes. Files cannot go through a channel yet. Plugin 1.20.0.
+
+### Fixed
+- **Move an agent to a computer where it was deleted before** (#1325) — it came back with a new id and without its messaging identity. It now keeps its id, key and address. When another live agent there has the same id, the move is refused before anything is written.
+- **Text from outside senders** — the server marks it by the same rule as the agent tools.
+
 ## [0.107.155] - 2026-12-27
 
 ### Fixed

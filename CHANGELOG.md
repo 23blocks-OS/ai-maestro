@@ -3,6 +3,12 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.155] - 2026-12-27
+
+### Fixed
+- Moving an agent created in early 2026 to another host now takes its messaging key and address along. Before, the other host got a copy without a key and the real agent stayed behind. When a key cannot travel, the move is refused before anything is sent (#1325).
+- `aimaestro-agent.sh create --force-folder` keeps the `CLAUDE.md` and `.gitignore` that are already in the folder (#1326).
+
 ## [0.107.154] - 2026-12-26
 
 ### Added

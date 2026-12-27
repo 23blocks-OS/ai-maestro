@@ -593,6 +593,20 @@ function resolveAgent(idOrName: string): Agent | null {
  * `sealTo` (a transfer only) seals the agent's private key and provider registrations to the target's one-time key.
  * Without it the package never holds a private key. `workingFolder` adds the working folder's files as workdir.tar.
  */
+/** Agents from early 2026 have a flat config.json: the address at the top, no "agent". Read it as today's layout. */
+function currentAmpConfig(config: any, agentId: string, agentName: string): any {
+  if (!config || config.agent?.address || typeof config.address !== 'string' || !config.address.includes('@')) return config
+  const { address } = config
+  return {
+    version: '1.1',
+    agent: {
+      name: agentName, address, id: agentId, fingerprint: config.fingerprint, createdAt: config.created_at,
+      tenant: config.tenant || address.match(/@([^.]+)\.aimaestro\.local$/)?.[1],
+    },
+    provider: { domain: 'aimaestro.local', maestro_url: 'http://localhost:23000' },
+  }
+}
+
 export async function exportAgentZip(agentIdOrName: string, opts: { devices?: boolean; sealTo?: { keyId: string; publicKey: string }; workingFolder?: boolean; maxWorkingFolderBytes?: number; estate?: boolean } = {}): Promise<ServiceResult<ExportZipResult>> {
   const agent = resolveAgent(agentIdOrName)
   if (!agent) {
@@ -718,12 +732,16 @@ export async function exportAgentZip(agentIdOrName: string, opts: { devices?: bo
 
   // The real AMP identity lives in the AMP dir; ~/.aimaestro/agents/<id>/keys only holds the public key the provider saw
   const ampDir = path.join(AMP_AGENTS_DIR, agent.id)
-  const ampConfig = readJsonFile(path.join(ampDir, 'config.json'))
+  const ampConfig = currentAmpConfig(readJsonFile(path.join(ampDir, 'config.json')), agent.id, agentName)
   const ampPublicPem = readTextFile(path.join(ampDir, 'keys', 'public.pem'))
   const ampPrivatePem = readTextFile(path.join(ampDir, 'keys', 'private.pem'))
   let ampPublicHex: string | undefined
   try { if (ampPublicPem) ampPublicHex = ed25519PublicHex(ampPublicPem) } catch { /* no usable identity */ }
   const hasAmpIdentity = !!(ampConfig?.agent?.address && ampPublicHex)
+  // A key without a readable identity would stay behind: the target would get a keyless agent and this host keep the real one
+  if (!hasAmpIdentity && opts.sealTo && ampPrivatePem?.trim()) {
+    return invalidRequest(`The agent has a private key in ${path.join(ampDir, 'keys')}, but its config.json has no address or its public key cannot be read: its messaging identity cannot travel. Nothing was sent.`)
+  }
   if (hasAmpIdentity && opts.sealTo) {
     // Refuse here rather than send a package the target must refuse
     let ok = false

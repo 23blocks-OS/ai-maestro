@@ -3,6 +3,11 @@
 All notable changes to AI Maestro are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.107.157] - 2026-12-27
+
+### Fixed
+- **Encryption channels that a provider offers to some agents only** — the messaging tools now see them. When a provider stops offering channels, an open one counts as ended, so the operator can allow plain text to that address again. Plugin 1.20.1.
+
 ## [0.107.156] - 2026-12-27
 
 ### Added

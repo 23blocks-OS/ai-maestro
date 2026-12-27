@@ -402,6 +402,33 @@ describe('a transfer package', () => {
     }
   })
 
+  it('an early-2026 agent (flat config.json) moves with its key and address (#1325)', async () => {
+    const address = 'acme-bot@acme.aimaestro.local'
+    for (const flat of [{ address, fingerprint: 'x' }, { name: 'acme-bot', agent_id: ID, address, tenant: 'acme', domain: 'aimaestro.local', created_at: '2026-03-01T00:00:00Z', fingerprint: 'x' }]) {
+      sourceHost()
+      write(amp('config.json'), JSON.stringify(flat))
+      const zip = await exported({ sealTo: issueSealKey() })
+      wipeHost()
+      const r = await imported(zip)
+      expect(r.data.stats.keysImported).toBe(true)
+      expect(r.data.identityProof).toBeTruthy()
+      expect(fs.readFileSync(amp('keys', 'private.pem'), 'utf8')).toBe(keys.privateKey)
+      expect(JSON.parse(fs.readFileSync(amp('config.json'), 'utf8')).agent).toMatchObject({ name: 'acme-bot', address, tenant: 'acme', id: ID })
+      expect(getAgent(ID)!.ampIdentity).toMatchObject({ publicKeyHex: publicHex, ampAddress: address, tenant: 'acme' })
+    }
+  })
+
+  it('a move whose key has no readable identity is refused before anything is sent (#1325)', async () => {
+    write(amp('config.json'), '{}')
+    const f = vi.fn(async (_url: string) => ({ ok: true, json: async () => issueSealKey() }))
+    vi.stubGlobal('fetch', f)
+    const r = await transferAgent(ID, { targetHostId: 'peer', mode: 'move' } as any)
+    expect(r.status).toBe(400)
+    expect(f.mock.calls.map(c => String(c[0]).split('/').pop())).toEqual(['seal-key'])
+    expect(getAgent(ID)).toBeTruthy()
+    expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(true)
+  })
+
   it('sends the agent only to a peer in hosts.json, never to a URL from the request', async () => {
     const f = vi.fn()
     vi.stubGlobal('fetch', f)

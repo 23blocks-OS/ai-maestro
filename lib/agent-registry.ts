@@ -1119,7 +1119,7 @@ export function dropAgentDevices(id: string): void {
 export const RESTORE_DAYS = 30
 const ampDirOf = (id: string) => path.join(os.homedir(), '.agent-messaging', 'agents', id)
 /** A deleted agent's mail and identity wait here: outside agents/, so nothing delivers to it or reads it */
-const deletedAmpDirOf = (id: string) => path.join(os.homedir(), '.agent-messaging', 'deleted', id)
+export const deletedAmpDirOf = (id: string) => path.join(os.homedir(), '.agent-messaging', 'deleted', id)
 
 /** Until when a deleted agent can be restored, or null when it is not deleted or its time is over */
 export function restorableUntil(agent: Pick<Agent, 'deletedAt'>, now = Date.now()): string | null {

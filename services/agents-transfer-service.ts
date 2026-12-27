@@ -6,7 +6,7 @@
  */
 
 import { typeFields } from '@/lib/agent-brain.mjs'
-import { getAgent, getAgentByAlias, getAgentByName, getAgentSkills, loadAgents, saveAgents, folderOwner, folderTakenMessage, dropAgentDevices, nameTakenElsewhere } from '@/lib/agent-registry'
+import { deletedAmpDirOf, getAgent, getAgentByAlias, getAgentByName, getAgentSkills, loadAgents, saveAgents, folderOwner, folderTakenMessage, dropAgentDevices, nameTakenElsewhere } from '@/lib/agent-registry'
 import { getSkillById } from '@/lib/marketplace-skills'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 
@@ -1220,7 +1220,13 @@ export async function importAgent(
       // its id (no other agent has it, or it is the one an overwrite replaces). Otherwise it imports as a copy with a
       // new id and no key, as before
       const replaced = options.overwrite && existingAgent ? existingAgent : null
-      if (!loadAgents().some(a => a.id === importedAgent.id && a.id !== replaced?.id)) {
+      const holder = loadAgents().find(a => a.id === importedAgent.id && a.id !== replaced?.id)
+      // A move that would end as a keyless copy is no move
+      if (holder && !holder.deletedAt && keyId && !options.overwrite) {
+        return refuse('id_taken', `"${holder.name}" on this host has the same agent id, so "${importedAgentName}" cannot keep its messaging identity here. Nothing was imported. Delete the one you do not want, then move it again.`, 409)
+      }
+      // One deleted here is the same agent coming back
+      if (!holder || holder.deletedAt) {
         if (isRevokedForGood(fingerprint)) {
           console.warn(`[Import] key_revoked for agent ${importedAgent.id}: fingerprint ${fingerprint}`)
           return refuse('key_revoked', `The key of "${importedAgentName}" in this package is revoked on this host. Nothing was imported. Import it with skipKeys to give it a new identity.`, 409)
@@ -1228,9 +1234,10 @@ export async function importAgent(
         const sources: Array<[string, string | undefined]> = []
         for (const id of new Set([importedAgent.id, replaced?.id].filter((x): x is string => !!x))) {
           sources.push(
-            ['registry', getAgent(id)?.ampIdentity?.publicKeyHex],
+            ['registry', getAgent(id, true)?.ampIdentity?.publicKeyHex],
             ['AMP folder', id === importedAgent.id ? ampHex : publicHexIn(path.join(AMP_AGENTS_DIR, id, 'keys', 'public.pem'))],
             ['provider record', publicHexIn(path.join(getKeysDir(id), 'public.pem'))],
+            ['deleted agent', publicHexIn(path.join(deletedAmpDirOf(id), 'keys', 'public.pem'))],
           )
         }
         if ([address, oldAddress].some(a => a && checkKnownKey(a, fingerprint).status === 'conflict')) sources.push(['known-keys ledger', 'conflict'])
@@ -1310,7 +1317,9 @@ export async function importAgent(
     }
 
     // Import to registry
-    const agents = loadAgents()
+    // The same agent, deleted here before, comes back with its key: its old entry gives way
+    const deletedHere = identity ? loadAgents().find(a => a.id === agentToImport.id && a.deletedAt) : undefined
+    const agents = loadAgents().filter(a => a.id !== deletedHere?.id)
 
     const folderTakenBy = folderOwner(agentToImport.workingDirectory, existingAgent && options.overwrite ? existingAgent.id : undefined, agents)
     if (folderTakenBy) {
@@ -1342,6 +1351,14 @@ export async function importAgent(
       saveAgents(agents)
     }
     stats.registryImported = true
+    if (deletedHere && fs.existsSync(deletedAmpDirOf(deletedHere.id))) {
+      // Its old mail is kept, where a move keeps it: no entry is left to restore it from
+      const aside = path.join(AMP_AGENTS_DIR, '.transferred')
+      fs.mkdirSync(aside, { recursive: true, mode: 0o700 })
+      const kept = path.join(aside, `${deletedHere.id}-${Date.now()}`)
+      fs.renameSync(deletedAmpDirOf(deletedHere.id), kept)
+      warnings.push(`This agent was deleted here before; the messages it had then are in ${kept}`)
+    }
 
     // Import database
     const dbPath = path.join(tempDir, 'agent.db')

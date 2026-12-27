@@ -17,7 +17,7 @@ const { home } = vi.hoisted(() => {
 })
 
 import { getSelfHostId, clearHostsCache } from '@/lib/hosts-config'
-import { getAgent } from '@/lib/agent-registry'
+import { loadAgents, getAgent } from '@/lib/agent-registry'
 import { Readable } from 'stream'
 import { exportAgentZip, importAgent, importAgentFromStream, parseImportOptions, removeExport, transferAgent } from '@/services/agents-transfer-service'
 import { issueSealKey, takeSealKey, seal, openSealed, proveKeyInstalled, SEAL_KEY_TTL_MS } from '@/lib/transfer-seal'
@@ -264,15 +264,53 @@ describe('a transfer package', () => {
     }
   })
 
-  it('a package with the id of another agent here imports as a copy with a new id and no key, as before', async () => {
+  it('with the id of another agent here, a move is refused, and an unsealed package imports as a copy without the key', async () => {
     const other = otherKey()
+    const taken = () => write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify([{ id: ID, hostId: getSelfHostId(), name: 'acme-old', alias: 'acme-old', program: 'claude', tools: {}, sessions: [], status: 'offline', deployment: { type: 'local' }, createdAt: '2026-01-01T00:00:00.000Z', lastActive: '2026-01-01T00:00:00.000Z', ampIdentity: { publicKeyHex: hexOf(other.publicKey) } }]))
     const zip = await exported({ sealTo: issueSealKey() })
     wipeHost()
-    write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify([{ id: ID, hostId: getSelfHostId(), name: 'acme-old', alias: 'acme-old', program: 'claude', tools: {}, sessions: [], status: 'offline', deployment: { type: 'local' }, createdAt: '2026-01-01T00:00:00.000Z', lastActive: '2026-01-01T00:00:00.000Z', ampIdentity: { publicKeyHex: hexOf(other.publicKey) } }]))
+    taken()
     const r = await imported(zip)
-    expect(r.status).toBe(200)
-    expect(r.data.agent.id).not.toBe(ID)
+    expect([r.status, r.data.error]).toEqual([409, 'id_taken'])
+    expect(loadAgents()).toHaveLength(1)
+    sourceHost()
+    const clear = await legacyPackage()
+    wipeHost()
+    taken()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const c = await imported(clear, { allowUnsealedKey: true })
+    warn.mockRestore()
+    expect(c.status).toBe(200)
+    expect(c.data.agent.id).not.toBe(ID)
     expect(fs.existsSync(amp('keys', 'private.pem'))).toBe(false)
+  })
+
+  it('an agent deleted here before moves back with its id, key and address (#1325)', async () => {
+    const deleted = path.join(home, '.agent-messaging', 'deleted', ID)
+    const tombstone = (publicKey?: string) => {
+      wipeHost()
+      write(path.join(home, '.aimaestro', 'agents', 'registry.json'), JSON.stringify([{ id: ID, hostId: getSelfHostId(), name: 'acme-bot', alias: 'acme-bot', program: 'claude', tools: {}, sessions: [], status: 'deleted', deletedAt: '2026-12-26T00:00:00.000Z', deployment: { type: 'local' }, createdAt: '2026-01-01T00:00:00.000Z', lastActive: '2026-01-01T00:00:00.000Z' }]))
+      if (publicKey) write(path.join(deleted, 'keys', 'public.pem'), publicKey)
+    }
+    for (const kept of [undefined, keys.publicKey]) {
+      sourceHost()
+      const zip = await exported({ sealTo: issueSealKey() })
+      tombstone(kept)
+      const r = await imported(zip)
+      expect(r.data.identityProof).toBeTruthy()
+      expect(loadAgents().map(a => [a.id, a.deletedAt])).toEqual([[ID, undefined]])
+      expect(fs.readFileSync(amp('keys', 'private.pem'), 'utf8')).toBe(keys.privateKey)
+      expect(getAgent(ID)!.ampIdentity!.ampAddress).toBe('acme-bot@acme.aimaestro.local')
+      expect(fs.existsSync(deleted)).toBe(false)
+      expect(fs.existsSync(path.join(home, '.agent-messaging', 'agents', '.transferred'))).toBe(!!kept)
+    }
+    sourceHost()
+    const zip = await exported({ sealTo: issueSealKey() })
+    tombstone(otherKey().publicKey)
+    const r = await imported(zip)
+    expect([r.status, r.data.error]).toEqual([409, 'key_conflict'])
+    expect(loadAgents()[0].deletedAt).toBeTruthy()
+    fs.rmSync(deleted, { recursive: true, force: true })
   })
 
   it('compares keys without regard to case', async () => {

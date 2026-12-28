@@ -159,7 +159,10 @@ This mode needs two parts:
 - The gate is on from the server's first request, read from the module's manifest on disk, so the host is never open while the module loads or if it fails to load. Until the module is loaded, a credential that is not the shared token gets `503` (a page for a browser, JSON for a fetch) and a WebSocket gets `401`.
 - The module's sign-in pages are open without a credential; everything else needs the module's credential or the shared token (mode 2), if one is set. Both can be on at once: a person signs in, a script keeps its Bearer.
 - Loopback without a `Forwarded` header, the signed AMP routes (`/api/v1/*`, health included) and `/access` stay open as in mode 2.
-- A verified person can do what the operator can, as in every mode: the module's `role` is passed to routes in the `x-aimaestro-access-subject` header and not enforced by AI Maestro.
+- A verified person is a **member**, not the owner. A member reads, works with boards and messages, and talks to agents that run on their own machine. A member cannot create an agent, type into a session, start anything on the computer, or pair a phone (`docs/design/agent-creation-and-member-access.md`). Everything else gets `403` with `error: "owner_only"`. The owner uses the shared token (mode 2) or the computer itself.
+- The module's `role` is passed to routes in the `x-aimaestro-access-subject` header and not used by AI Maestro.
+- A proxy must send each member's own credential. If it sends the shared token, its members are owners.
+- `~/.aimaestro/logs/access.jsonl` says who created an agent, sent a command or was refused.
 
 Until the module is released, use mode 2. This section gains the setup steps with the module.
 

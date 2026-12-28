@@ -17,7 +17,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { resolveProgramCommand, isNoProgram, grokPermissionFlags, copilotPermissionFlags } from '@/lib/program-command'
+import { resolveProgramCommand, programProblem, isNoProgram, grokPermissionFlags, copilotPermissionFlags } from '@/lib/program-command'
 
 let dir: string
 let wrapper: string
@@ -35,9 +35,26 @@ beforeAll(() => {
   }
   fs.writeFileSync(notExecutable, '#!/bin/sh\n')
   fs.chmodSync(notExecutable, 0o644)
+  process.env.AIMAESTRO_ALLOWED_PROGRAMS = [wrapper, claudeWrapper, notExecutable, dir, '/nonexistent/wrapper.sh'].join(path.delimiter)
 })
 
-afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
+afterAll(() => {
+  delete process.env.AIMAESTRO_ALLOWED_PROGRAMS
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+describe('only known programs', () => {
+  it.each(['/bin/bash', '/bin/sh', '/usr/bin/env', '/bin/../bin/bash', '//bin/bash'])('%s does not start: it is not on the owner\'s list', (p) => {
+    expect(resolveProgramCommand(p)).toMatchObject({ command: null, error: expect.stringContaining('AIMAESTRO_ALLOWED_PROGRAMS') })
+    expect(programProblem(p)).toBeTruthy()
+  })
+  it.each(['none', 'terminal', 'bash', 'zsh', 'claude; id', 'claude\nid', 'python3', 7, {}])('%j is not a program for a new agent', (p) => {
+    expect(programProblem(p)).toBeTruthy()
+  })
+  it('known names, a listed script and nothing at all are fine', () => {
+    for (const p of ['Claude Code', 'claude-code', 'codex', 'grok', 'pi', undefined, null, '', wrapper]) expect(programProblem(p), String(p)).toBeNull()
+  })
+})
 
 describe('known program names', () => {
   it.each([

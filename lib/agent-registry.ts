@@ -823,6 +823,7 @@ export function createAgent(request: CreateAgentRequest): Agent {
       : 'Could not save the agent registry')
   }
   invalidateAgentCache()
+  console.log(`[Agents] Created ${agent.name} (${agent.id}), program ${JSON.stringify(agent.program || '')}`)
 
   // Let detached sessions in this dir self-identify (statusline + AMP).
   writeAgentDirHint(agent.name, agent.workingDirectory)

@@ -90,10 +90,10 @@ describe('createSession starts the program the way a wake does', () => {
     expect(m.createAgent.mock.calls[0][0].launchOptions).toBeUndefined()
   })
 
-  it('a plain terminal launches nothing', async () => {
-    await createSession({ name: 'aria', program: 'none', permissionMode: 'fullAutonomy' })
-    expect(typed()).not.toMatch(/claude|copilot|grok|pi\b/)
-    expect(m.createAgent.mock.calls[0][0].permissionMode).toBeUndefined()
+  it.each(['none', 'terminal', '/bin/bash', '/bin/sh', '~/x.sh', 'bash', 'my-agent'])('refuses %s: a new agent runs a known program', async (program) => {
+    const r = await createSession({ name: 'aria', program })
+    expect(r.status).toBe(400)
+    expect(m.createAgent).not.toHaveBeenCalled()
   })
 
   it('no program given: Claude Code, as always', async () => {

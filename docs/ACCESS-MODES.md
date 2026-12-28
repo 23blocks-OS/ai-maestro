@@ -110,6 +110,8 @@ This means that **whoever can open a host that holds the token can also reach th
 - The check-in of an agent on another machine, `POST /api/agents/<id>/heartbeat`, **with that agent's own token**. The token opens nothing else.
 - The access page, `/access`, and the phone pairing endpoint, `/access/pair` (a wrong code counts like a wrong token).
 
+Held messages (`/api/v1/quarantine`) are never open: they take the access token, a sign-in credential, loopback or an AMP API key.
+
 `AIMAESTRO_ACCESS_TOKEN_AMP=require` closes the AMP routes too, with these exceptions ([design](design/F058-AMP-BEHIND-THE-GATE.md)):
 
 - An approved AMP API key opens `/api/v1/*` (not other paths), so the AMP scripts on remote agents, the agent container and the gateways keep working. A pending, revoked or unknown key gets 401. These keys are never counted toward an address's slow-down (behind a load balancer every client shares one address); instead, past 300 refused AMP keys a minute for the whole server, a refused one gets 429 until the minute ends. A flood of bad keys can make other bad keys wait; a valid key is checked first and never gets 429.

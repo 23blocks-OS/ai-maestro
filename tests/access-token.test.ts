@@ -560,6 +560,27 @@ describe('AMP behind the gate (docs/design/F058-AMP-BEHIND-THE-GATE.md)', () => 
   })
 })
 
+describe('held messages (/api/v1/quarantine)', () => {
+  const gate = () => createAccessGate({ getToken: () => 'secret', env: {}, checkAmpKey: (k) => k === 'amp_live_sk_good', log: () => {} })
+  const call = (url: string, o: Req = {}) => gate().check(req({ url, ...o }))
+
+  it('needs a credential in the open mode too, however the path is written', async () => {
+    for (const url of ['/api/v1/quarantine', '/api/v1/quarantine?localOnly=1', '/api/v1/quarantine/', '/api/v1/quarantine/qtn_1_ab/approve', '/api/v1/%71uarantine', '/api/v1/quarantin%65/qtn_1_ab', '/api/v1/%zz']) {
+      expect(await call(url), url).toMatchObject({ allow: false, why: 'missing' })
+    }
+  })
+  it('takes the shared token, a valid AMP key and loopback, and no other key', async () => {
+    const url = '/api/v1/quarantine/qtn_1_ab'
+    expect(await call(url, { headers: { authorization: 'Bearer secret' } })).toMatchObject({ allow: true, why: 'bearer' })
+    expect(await call(url, { headers: { authorization: 'Bearer amp_live_sk_good' } })).toMatchObject({ allow: true, why: 'amp-key' })
+    expect(await call(url, { headers: { authorization: 'Bearer amp_live_sk_bad' } })).toMatchObject({ allow: false, why: 'wrong' })
+    expect(await call(url, { socket: { remoteAddress: '127.0.0.1' } })).toMatchObject({ allow: true, why: 'loopback' })
+  })
+  it('leaves the other message routes open', async () => {
+    for (const url of ['/api/v1/route', '/api/v1/messages/pending', '/api/v1/quarantined']) expect(await call(url)).toMatchObject({ allow: true, why: 'open-path' })
+  })
+})
+
 describe('internal headers the server sets for the routes', () => {
   const sent = () => ({
     headers: { [MESH_OK_HEADER]: '1', [HEALTH_FULL_HEADER]: '1', [SUBJECT_HEADER]: '{"subject":"x"}', host: 'h' } as Record<string, string>,

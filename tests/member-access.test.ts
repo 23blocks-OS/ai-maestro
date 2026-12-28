@@ -22,6 +22,7 @@ describe('memberRefusal', () => {
     ['GET', '/api/hosts/connect-info'], ['GET', '/api/agents/far/credential'], ['GET', '/api/agents/far/export'], ['GET', '/api/browse?path=/'],
     ['GET', '/api/conversations/x/messages'], ['GET', '/api/peer/other/api/agents'], ['GET', '/api/peer/other/api/hosts/connect-info'], ['POST', '/api/peer/other/api/sessions/create'],
     ['GET', '/api/agents/near/chat'], ['GET', '/api/agents/near/memory/recall'], ['GET', '/api/tools/readiness'], ['GET', '/api/hosts/health'], ['GET', '/api/email'], ['GET', '/api/anything-new'], ['GET', '/api/debug/pty'],
+    ['POST', '/api/v1/quarantine/q1/approve'], ['GET', '/api/meetings/inject-queue'], ['GET', '/api/Meetings/Inject-Queue'],
     // other spellings of a closed path
     ['GET', '/api/hosts/connect-info/'], ['GET', '/api//hosts/connect-info'], ['GET', '/API/hosts/Connect-Info'], ['GET', '/api/hosts/%63onnect-info'],
     ['GET', '/x/../api/hosts/connect-info'], ['GET', '/api/hosts%2fconnect-info'], ['GET', '/%2561pi/browse'], ['GET', '/api/%zz'], ['PATCH', '/api/agents/near%2Ftasks'],
@@ -32,7 +33,7 @@ describe('memberRefusal', () => {
     ['GET', '/'], ['GET', '/api/agents'], ['GET', '/api/agents/near'], ['GET', '/api/tasks'], ['GET', '/api/agents/far/chat'], ['GET', '/api/agents/near/board'], ['GET', '/api/hosts'], ['GET', '/api/organization'], ['GET', '/api/sessions/activity'], ['GET', '/_next/static/x.js'], ['POST', '/tct/gate'],
     ['POST', '/api/agents/near/tasks'], ['PATCH', '/api/agents/near/tasks/t1'], ['POST', '/api/projects'], ['POST', '/api/agents/near/messages'],
     ['POST', '/api/agents/far/chat'], ['POST', '/api/agents/far/wake'], ['DELETE', '/api/agents/far/schedules/s1'], ['POST', '/api/agents/far/secret-requests/r1'],
-    ['POST', '/api/v1/quarantine/q1/approve'],
+    ['POST', '/api/v1/quarantine/q1/reject'], ['GET', '/api/meetings/m1'],
   ])('allows %s %s', (method, url) => expect(may(method, url)).toBe(true))
 })
 

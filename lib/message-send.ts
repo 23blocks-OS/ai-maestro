@@ -32,6 +32,7 @@ import type { Message } from '@/lib/messageQueue'
 import type { SenderVia } from '@/lib/caller-identity'
 import { isRemoteAgent } from '@/lib/remote-agent-client'
 import { hostAuthHeaders } from '@/lib/access-token.mjs'
+import { isMemberRequest, MEMBER_TEXT_REFUSED } from '@/lib/member-access.mjs'
 
 // Re-export Message type for consumers
 export type { Message } from '@/lib/messageQueue'
@@ -154,6 +155,12 @@ export function pullsFromRelay(agent: ReturnType<typeof getAgent>): { relay: boo
   return { relay: remote || deliversBySpec(agent), remote }
 }
 
+/** A member writes only to an agent on its own machine; another host's agent is not known to be one */
+function refuseMemberText(toAgent: ResolvedAgent | null, isTargetLocal: boolean): void {
+  if (!isMemberRequest() || (isTargetLocal && toAgent && isRemoteAgent(getAgent(toAgent.agentId)))) return
+  throw new PolicyDeniedError({ allowed: false, reason: MEMBER_TEXT_REFUSED })
+}
+
 // ============================================================================
 // sendFromUI
 // ============================================================================
@@ -200,6 +207,7 @@ export async function sendFromUI(options: SendFromUIOptions): Promise<SendOutcom
 
   // Resolve recipient agent
   const toAgent = resolveAgentIdentifier(toIdentifier)
+  refuseMemberText(toAgent, isTargetLocal)
 
   // A pending registration neither sends nor receives. This route has no API key to stop it, and the relay below skips deliver().
   const unapproved = [fromAgent, toAgent].find(a => a && getAgent(a.agentId)?.registrationStatus === 'pending')
@@ -458,6 +466,7 @@ export async function forwardFromUI(options: ForwardFromUIOptions): Promise<Send
 
   // Resolve recipient
   const toResolvedLocal = resolveAgentIdentifier(toIdentifier)
+  refuseMemberText(toResolvedLocal, isTargetLocal)
   if (!toResolvedLocal && isTargetLocal) {
     throw new Error(`Unknown recipient: ${toAgent}`)
   }

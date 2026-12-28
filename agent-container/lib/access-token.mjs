@@ -50,12 +50,12 @@ export const PAIR_TTL_MS = 10 * 60_000
 const MAX_PAIR_CODES = 20
 /**
  * Set by server.mjs (stripped from every request first) when `/api/v1/route` may treat X-Forwarded-From as a mesh host:
- * the gate is off, or the request passed it with the shared token, a verifier credential or loopback (MESH_OK_WHY)
+ * the gate is off, or the request passed it with the shared token or loopback (MESH_OK_WHY). Never a verifier credential: a member is not a host
  */
 export const MESH_OK_HEADER = 'x-aimaestro-mesh-ok'
 /** The address the request came from, for logs a person reads (the email change log, F170). Set by the server only */
 export const CLIENT_ADDRESS_HEADER = 'x-aimaestro-client-address'
-export const MESH_OK_WHY = new Set(['bearer', 'cookie', 'verifier', 'loopback'])
+export const MESH_OK_WHY = new Set(['bearer', 'cookie', 'loopback'])
 /** The shape of an AMP API key (lib/amp-auth.ts); the gate asks checkAmpKey about it on /api/v1/* only */
 export const AMP_KEY_SHAPE = /^amp_(live|test)_sk_/
 const AMP_OPEN_GETS = new Set(['/api/v1/health', '/api/v1/info', '/.well-known/agent-messaging.json'])

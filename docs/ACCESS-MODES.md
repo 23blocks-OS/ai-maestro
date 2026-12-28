@@ -119,7 +119,7 @@ Held messages (`/api/v1/quarantine`) are never open: they take the access token,
 - `POST /api/v1/federation/deliver` needs no credential: it checks the sending provider's signature.
 - `POST /api/v1/register` needs no credential only while registration approval is on (`~/.aimaestro/amp-registrations.json`): the new key works nowhere until the owner approves it, which needs the token, a sign-in credential or loopback. At about 50 waiting registrations a new one gets 429 `pending_limit` (the count is read before the write, so two registrations at the same moment can pass it by one or two).
 
-With the gate on (either AMP mode), `X-Forwarded-From` counts as another host only when the request passed with the shared token, a sign-in credential or loopback; otherwise the server drops the header before any route reads it (`/api/v1/route` and the quarantine routes included). Hosts that talk to this one send its token from Settings → Hosts, so the mesh keeps working.
+With the gate on (either AMP mode), `X-Forwarded-From` counts as another host only when the request passed with the shared token or loopback; otherwise the server drops the header before any route reads it (`/api/v1/route` and the quarantine routes included). Hosts that talk to this one send its token from Settings → Hosts, so the mesh keeps working.
 
  `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require` closes the loopback rule. **Today the local tools do not send the token yet**, so with `LOOPBACK=require` the hook and the AMP scripts of the agents on that host stop working. Use it only on a host where that is acceptable, until the plugin reads the token file.
 

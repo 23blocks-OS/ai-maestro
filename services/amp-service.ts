@@ -1180,7 +1180,7 @@ export async function routeMessage(
   caller?: Caller,
   /**
    * The HTTP routes pass whether server.mjs set MESH_OK_HEADER (the gate is off, or the request passed it with the shared
-   * token, a verifier credential or loopback). Without it X-Forwarded-From is ignored and the caller authenticates as an
+   * token or loopback). Without it X-Forwarded-From is ignored and the caller authenticates as an
    * agent like any other (docs/design/F058-AMP-BEHIND-THE-GATE.md, B). In-process calls are this host's own.
    */
   meshOk = true

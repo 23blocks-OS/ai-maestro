@@ -27,6 +27,7 @@ describe.skipIf(skip)('a member on the real server', () => {
     fs.writeFileSync(path.join(mod, 'index.mjs'), `export function createParts() { return { verify: (c) => ({ ok: c === '${PASS}', subject: 'member-7', role: 'owner' }) } }\n`)
     fs.writeFileSync(path.join(agents, 'registry.json'), JSON.stringify([
       { id: uuid(1), name: 'near', hostId: 'local', program: 'claude', workingDirectory: path.join(home, 'work'), sessions: [], deployment: { type: 'local' } },
+      { id: uuid(3), name: 'far', hostId: 'local', program: 'claude', sessions: [], deployment: { type: 'cloud', cloud: { provider: 'remote', status: 'running' } } },
       { id: uuid(2), name: 'old-shell', hostId: 'local', program: '/bin/bash', workingDirectory: path.join(home, 'work2'), sessions: [], deployment: { type: 'local' } },
     ]))
     const free = net.createServer()
@@ -116,6 +117,32 @@ describe.skipIf(skip)('a member on the real server', () => {
     })
     expect(status).toBe(403)
   }, 15_000)
+
+  it('no text of a member reaches an agent on this computer, by any way that is open to members', async () => {
+    const text = 'member-text-1'
+    const mail = (to: string) => ({ from: uuid(3), to, subject: 'hi', content: { type: 'request', message: text } })
+    const forward = { originalMessage: { id: 'm1', from: 'x', to: 'y', subject: 'hi', timestamp: new Date().toISOString(), content: { type: 'request', message: text } }, fromSession: uuid(3), toSession: 'near' }
+    for (const [url, body] of [
+      ['/api/messages', mail('near')], ['/api/messages', mail(uuid(1))], ['/api/messages', mail('near@another-host')], ['/api/messages', { ...mail('nobody'), toAlias: 'near' }],
+      [`/api/agents/${uuid(3)}/messages`, mail('near')], ['/api/messages/forward', forward], ['/api/v1/quarantine/qtn_1_ab/approve', {}],
+    ] as const) expect((await member('POST', url, body)).status, `${url} ${JSON.stringify(body).slice(0, 90)}`).toBe(403)
+    // Only another computer of the mesh may forward; a member who says so is not one
+    const claimed = await call('POST', '/api/v1/route', { ...proxied, 'x-forwarded-from': 'local' }, { from: 'far@local.aimaestro.local', to: 'near', subject: 'hi', payload: { type: 'request', message: text } })
+    expect(claimed.status).toBeGreaterThanOrEqual(400)
+    // A card's comment is kept for people to read; it is not typed into the agent
+    const card = await (await member('POST', `/api/agents/${uuid(1)}/tasks`, { subject: 'a card' })).json()
+    const id = (card.task || card).id
+    const comments = `/api/agents/${uuid(1)}/tasks/${id}/comments`
+    const said = await (await member('POST', comments, { author: { kind: 'operator' }, text: 'please look' })).json()
+    expect(said).toMatchObject({ delivered: false, reason: expect.stringMatching(/owner/) })
+    expect((await (await owner('POST', comments, { author: { kind: 'operator' }, text: 'please look' })).json()).reason).not.toMatch(/owner/)
+    expect((await member('GET', '/api/meetings/inject-queue?session=near')).status).toBe(403)
+    const files = fs.readdirSync(home, { recursive: true, withFileTypes: true }).filter(f => f.isFile() && /\.json$/.test(f.name) && /inbox/.test(f.parentPath))
+    expect(files.map(f => fs.readFileSync(path.join(f.parentPath, f.name), 'utf8')).join()).not.toContain(text)
+    // What stays open: a message to an agent on its own machine, and the owner's to any agent
+    expect((await member('POST', '/api/messages', mail('far'))).status).toBe(201)
+    expect((await owner('POST', '/api/messages', mail('near'))).status).toBe(201)
+  }, 60_000)
 
   it('the owner cannot make an agent out of a shell either, nor wake an old one', async () => {
     for (const url of ['/api/agents', '/api/sessions/create']) {

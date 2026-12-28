@@ -21,7 +21,7 @@ import { compressJson } from './lib/json-compression.mjs'
 import { approvalKindForProgram, chatCardForState } from './lib/pane-approval.mjs'
 import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText, cardFromPaneText, answerKeyAllowed, PERMISSION_PENDING_MESSAGE, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE, answerArrowMenu } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
-import { memberRefusal, memberSocketRefusal, closeKeys } from './lib/member-access.mjs'
+import { memberRefusal, memberSocketRefusal, closeKeys, serveAsMember } from './lib/member-access.mjs'
 import { accessKind, recordAccess } from './lib/access-log.mjs'
 import { protocolFrame, chatFrameFailure, addChatClient, sweepChatClients, endTerminal, readWhenReady } from './lib/term-socket.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
@@ -1602,6 +1602,7 @@ async function startServer(handleRequest) {
   }
 
   const server = createServer(async (req, res) => {
+    let member = false
     try {
       callerIdentity.stripCallerHeader(req)
       stripInternalHeaders(req)
@@ -1672,7 +1673,8 @@ async function startServer(handleRequest) {
         const gate = await accessGate.check(req)
         const kind = accessKind(req.method, req.url)
         // Closed: a member's request that AI Maestro's owner has to make (lib/member-access.mjs)
-        const refused = gate.allow && gate.why === 'verifier' ? memberRefusal(req, await remoteAgentLookup()) : null
+        member = gate.allow && gate.why === 'verifier'
+        const refused = member ? memberRefusal(req, await remoteAgentLookup()) : null
         if (kind || refused) res.once('finish', () => recordAccess(req, { kind: kind || 'other', why: gate.why, subject: gate.subject, role: gate.role, status: res.statusCode, refused: refused || undefined }))
         if (refused) {
           res.writeHead(403, { 'Content-Type': 'application/json' })
@@ -1685,7 +1687,7 @@ async function startServer(handleRequest) {
           ? await accessGate.check(req, { ignoreOpen: true, count: false }) : gate
         // The health route is open so a load balancer needs no token, but its counts are only for a caller the gate accepts
         if (gate.allow && (gate.why !== 'open-path' || (/health/i.test(pathOnly) && behind.allow))) setInternalHeader(req, HEALTH_FULL_HEADER, '1')
-        // X-Forwarded-From counts as a mesh host only for the shared token, a verifier credential or loopback (the mesh's own calls)
+        // X-Forwarded-From counts as a mesh host only for the shared token or loopback (the mesh's own calls)
         if (behind.allow && MESH_OK_WHY.has(behind.why)) setInternalHeader(req, MESH_OK_HEADER, '1')
         // Without the marker no route may read X-Forwarded-From (the quarantine routes made such a caller a peer host)
         else stripInternalHeaders(req, ['x-forwarded-from'])
@@ -1800,7 +1802,8 @@ async function startServer(handleRequest) {
       // Routes of modules (lib/modules.mjs, extension point `routes`), outside Next and the headless router
       if (globalThis._privateParts?.handleRequest && await globalThis._privateParts.handleRequest(req, res, parsedUrl.pathname)) return
 
-      await handleRequest(req, res, parsedUrl)
+      if (member) await serveAsMember(() => handleRequest(req, res, parsedUrl))
+      else await handleRequest(req, res, parsedUrl)
     } catch (err) {
       console.error('Error handling request:', err)
       res.statusCode = 500

@@ -19,6 +19,8 @@ import { getHosts, getSelfHostId, isSelf } from '@/lib/hosts-config'
 import { getAgent, loadAgents } from '@/lib/agent-registry'
 import { loadTeams, getTeam } from '@/lib/team-registry'
 import { injectMeetingPrompt } from '@/services/agents-chat-service'
+import { isMemberRequest, MEMBER_TEXT_REFUSED } from '@/lib/member-access.mjs'
+import { isRemoteAgent } from '@/lib/remote-agent-client'
 import {
   type ServiceResult, missingField, notFound, invalidField, operationFailed, invalidRequest,
   circularDependency, selfReference,
@@ -472,6 +474,7 @@ export async function deliverComment(scope: TaskScope, taskId: string, commentId
   if (!task || !comment) return notFound('Comment', commentId)
   if (comment.author.kind !== 'operator') return invalidRequest('Only operator comments are sent to the agent')
   if (!task.assigneeAgentId) return { data: { delivered: false, reason: 'No one is assigned to this card yet' }, status: 200 }
+  if (isMemberRequest() && !isRemoteAgent(getAgent(task.assigneeAgentId))) return { data: { delivered: false, reason: MEMBER_TEXT_REFUSED }, status: 200 }
   const where = scope.kind === 'project' ? `project ${clean(getProject(scope.id)?.name || scope.id).slice(0, 60)}` : undefined
   const text = envelope(task, comment, 'the operator', where)
   // A project card may be assigned to an agent on another host: this host then hands the text to that host

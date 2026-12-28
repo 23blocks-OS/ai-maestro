@@ -41,7 +41,7 @@ computer itself, in a container or not.
   agent also its chat, memory, search, documents and pages. Not pairing, credentials, exports, files, conversation
   files, settings, diagnostics, or anything of another host (`/api/peer/...`).
 - **Change:** nothing, except:
-  - boards, tasks, comments, projects, team documents, contacts, messages, held messages, meetings, calls, reactions;
+  - boards, tasks, comments, projects, team documents, contacts, messages, rejecting a held message, meetings, calls, reactions;
   - for a remote agent only: chat, wake, hibernate, restart, schedules, chat files, canvas answers, card instructions,
     secret requests, devices, speech and metadata.
 - **Sockets:** status, meeting chat and AMP. The terminal and companion sockets for a remote agent only; a terminal
@@ -49,6 +49,12 @@ computer itself, in a container or not.
 
 So a member cannot create an agent, send keys or a raw command to any session, or start anything on the computer.
 Reads and changes are both closed unless listed, so a new route is closed to members until it is added (`lib/member-access.mjs`).
+
+**Text to an agent.** An agent acts on what it reads, so a member's text reaches only a remote agent. A message or a
+forward to any other agent, or to another host, is refused. A comment on the card of such an agent is kept for people and not
+typed into the agent. This is checked where text reaches an agent (`isMemberRequest` in `lib/member-access.mjs`), not per
+route. Approving a held message is the owner's. A member's request never counts as one from another host
+(`X-Forwarded-From`).
 
 Editing an agent (`PATCH /api/agents/<id>`) stays with the owner, because the record names entries of the computer's vault.
 
@@ -73,6 +79,8 @@ older file.
 
 ## What this does not do
 
+- A member can read cards and messages of every agent, and write cards. An agent that reads its board reads them too.
+- A member talks to remote agents, and a remote agent can send messages to the others. It acts as itself, not as the owner.
 - It does not separate agents on one computer from each other: they share one user.
 - It does not replace the proxy's own rules. A platform should refuse at its proxy too.
 - A proxy that sends the shared token for its members makes them owners. It must send each member's own credential.

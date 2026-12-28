@@ -515,7 +515,7 @@ describe('AMP behind the gate (docs/design/F058-AMP-BEHIND-THE-GATE.md)', () => 
   })
 
   it('the mesh marker reasons: the shared token, a verifier credential or loopback, never an AMP key', async () => {
-    expect([...MESH_OK_WHY].sort()).toEqual(['bearer', 'cookie', 'loopback', 'verifier'])
+    expect([...MESH_OK_WHY].sort()).toEqual(['bearer', 'cookie', 'loopback'])
     const g = ampGate({})
     // what server.mjs asks on the open /api/v1/route: the caller's credential alone
     expect((await g.check(req({ url: '/api/v1/route', method: 'POST' }), { ignoreOpen: true, count: false })).allow).toBe(false)

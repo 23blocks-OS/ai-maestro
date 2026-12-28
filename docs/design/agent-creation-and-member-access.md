@@ -4,12 +4,13 @@ Status: proposed 2026-12-27. Changes `docs/ACCESS-MODES.md` (mode 3) and `docs/S
 
 ## Why
 
-Two rules were too wide.
+Three rules were too wide.
 
 - `program` took the path of any executable file, so that a sandbox script could start an agent. Any program on the
   computer passed as such a script, a plain shell included.
 - A person who signs in through a verifier module could do everything the owner of the computer can. That is right for
   one owner. It is wrong when the module lets in the members of a company or a platform.
+- The routes that index documents and code, and the one that reads a conversation, took any path the server can read.
 
 ## 1. Programs
 
@@ -51,9 +52,19 @@ Reads and changes are both closed unless listed, so a new route is closed to mem
 
 Editing an agent (`PATCH /api/agents/<id>`) stays with the owner, because the record names entries of the computer's vault.
 
-## 4. The access log
+## 4. Files
 
-`~/.aimaestro/logs/access.jsonl`, mode 0600, one JSON line for each agent creation, session command, wake, chat message,
+1. Documents and code are indexed from the agent's own folder. A request may choose a folder inside it, and nothing else:
+   the patterns are AI Maestro's own.
+2. The real place of each file counts. A link that points out of the folder is left out.
+3. A remote agent's files are not on this computer, so nothing is indexed for it here.
+4. A conversation is read or imported only from a conversation file (`.jsonl` in a program's projects or sessions folder).
+
+What was indexed before this rule stays in the agent's database until its documents are cleared.
+
+## 5. The access log
+
+`~/.aimaestro/logs/access.jsonl`, mode 0600, one JSON line for each agent creation, session command, file index or import, wake, chat message,
 terminal connection, pairing or credential read, and for each refusal of a member. It holds the time, method, path,
 answer, how the caller passed, the member's id and role, the address, and what the proxy says the client's address is
 (`forwardedFor`: a claim, not a fact). It never holds a body, a query, a token or a cookie. Session commands from the

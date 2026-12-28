@@ -8,6 +8,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { glob } from 'glob'
+import { filesInside } from '../../agent-readable-files'
 import { ParsedFile, ParsedFunction, ParsedClass, ParsedImport, ParserOptions, Language, ClassType } from './types'
 import { codeId } from '../id'
 
@@ -383,7 +384,7 @@ export async function parseTypeScriptProjectRegex(
       ignore: excludePatterns,
       absolute: true,
     })
-    files.push(...matches)
+    files.push(...filesInside(projectPath, matches))
   }
 
   console.log(`[TypeScriptRegexParser] Found ${files.length} source files`)

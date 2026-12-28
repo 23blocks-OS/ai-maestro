@@ -6,7 +6,7 @@
  */
 
 import { agentRegistry } from '@/lib/agent'
-import { getAgent as getAgentFromRegistry } from '@/lib/agent-registry'
+import { agentFolder } from '@/lib/agent-readable-files'
 import { getSelfHost } from '@/lib/hosts-config'
 import {
   indexDocumentation,
@@ -18,7 +18,7 @@ import {
   findDocsByType,
   getDocumentWithSections,
 } from '@/lib/rag/doc-indexer'
-import { type ServiceResult, invalidRequest, notFound, missingField } from '@/services/service-errors'
+import { type ServiceResult, invalidRequest, missingField } from '@/services/service-errors'
 import { unknownAgentResult } from '@/services/agent-guard'
 
 export interface DocsQueryOptions {
@@ -36,8 +36,6 @@ export interface DocsIndexOptions {
   delta?: boolean
   clear?: boolean
   generateEmbeddings?: boolean
-  includePatterns?: string[]
-  excludePatterns?: string[]
 }
 
 // ── Public Functions ────────────────────────────────────────────────────────
@@ -72,7 +70,7 @@ export async function queryDocs(
       }
 
       // Trigger delta indexing in background
-      triggerBackgroundDocsDeltaIndexing(agentId, project || undefined).catch((err) => {
+      triggerBackgroundDocsDeltaIndexing(agentId).catch((err) => {
         console.error('[Docs Service] Background delta indexing failed:', err)
       })
 
@@ -183,28 +181,13 @@ export async function indexDocs(
   agentId: string,
   options: DocsIndexOptions
 ): Promise<ServiceResult<Record<string, unknown>>> {
-  let { projectPath, delta = false, clear = true, generateEmbeddings = true, includePatterns, excludePatterns } = options
-
-  // Auto-detect projectPath from agent registry if not provided
-  if (!projectPath) {
-    const registryAgent = getAgentFromRegistry(agentId)
-    if (!registryAgent) {
-      return notFound('Agent', agentId)
-    }
-
-    projectPath = registryAgent.workingDirectory ||
-                  registryAgent.sessions?.[0]?.workingDirectory ||
-                  registryAgent.preferences?.defaultWorkingDirectory
-
-    if (!projectPath) {
-      return missingField('projectPath')
-    }
-
-    console.log(`[Docs Service] Auto-detected projectPath from registry: ${projectPath}`)
-  }
+  const { delta = false, clear = true, generateEmbeddings = true } = options
 
   const unknownAgent = unknownAgentResult(agentId)
   if (unknownAgent) return unknownAgent
+  const folder = agentFolder(agentId, options.projectPath)
+  if ('error' in folder) return invalidRequest(folder.error)
+  const projectPath = folder.dir
   const agent = await agentRegistry.getAgent(agentId)
   const agentDb = await agent.getDatabase()
 
@@ -214,8 +197,6 @@ export async function indexDocs(
     console.log(`[Docs Service] Delta indexing for agent ${agentId}: ${projectPath}`)
     stats = await indexDocsDelta(agentDb, projectPath, {
       generateEmbeddings,
-      includePatterns,
-      excludePatterns,
       onProgress: (status) => {
         console.log(`[Docs Service] ${status}`)
       },
@@ -226,8 +207,6 @@ export async function indexDocs(
     stats = await indexDocumentation(agentDb, projectPath, {
       clear,
       generateEmbeddings,
-      includePatterns,
-      excludePatterns,
       onProgress: (status) => {
         console.log(`[Docs Service] ${status}`)
       },
@@ -276,20 +255,15 @@ export async function clearDocs(
 
 // ── Internal ────────────────────────────────────────────────────────────────
 
-async function triggerBackgroundDocsDeltaIndexing(agentId: string, projectPath?: string): Promise<void> {
+async function triggerBackgroundDocsDeltaIndexing(agentId: string): Promise<void> {
   console.log(`[Docs Service] Triggering background docs delta indexing for agent ${agentId}`)
 
   try {
-    const body: any = { delta: true }
-    if (projectPath) {
-      body.projectPath = projectPath
-    }
-
     const selfHost = getSelfHost()
     const response = await fetch(`${selfHost.url}/api/agents/${agentId}/docs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ delta: true }),
     })
 
     if (!response.ok) {

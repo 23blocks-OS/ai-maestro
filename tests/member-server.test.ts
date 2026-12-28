@@ -86,6 +86,27 @@ describe.skipIf(skip)('a member on the real server', () => {
     expect(registry().some(a => a.name === 'probe')).toBe(false)
   }, 30_000)
 
+  it('nobody can have a file outside the agent\'s folder indexed and read back', async () => {
+    const secret = path.join(home, '.config', 'gh')
+    fs.mkdirSync(secret, { recursive: true })
+    fs.writeFileSync(path.join(secret, 'hosts.yml'), 'oauth_token: private-value-1\n')
+    fs.writeFileSync(path.join(home, 'work', 'README.md'), '# Fine\n\nplain words\n')
+    fs.symlinkSync(path.join(secret, 'hosts.yml'), path.join(home, 'work', 'notes.md'))
+    const docs = `/api/agents/${uuid(1)}/docs`
+    const ask = { projectPath: secret, includePatterns: ['hosts.yml'], generateEmbeddings: false }
+    for (const [method, url] of [['POST', docs], ['GET', `${docs}?action=list`], ['POST', `/api/agents/${uuid(1)}/graph/code`], ['POST', '/api/conversations/parse']])
+      expect((await member(method, url, method === 'POST' ? ask : undefined)).status, `${method} ${url}`).toBe(403)
+    expect((await owner('POST', docs, ask)).status).toBe(400)
+    expect((await owner('POST', `/api/agents/${uuid(1)}/graph/code`, ask)).status).toBe(400)
+    expect((await owner('POST', '/api/conversations/parse', { conversationFile: path.join(secret, 'hosts.yml') })).status).toBe(404)
+    // Its own folder works; the caller's pattern and the link out of the folder bring nothing in
+    expect((await owner('POST', docs, { includePatterns: ['../.config/gh/hosts.yml'], generateEmbeddings: false })).status).toBe(200)
+    const list = JSON.stringify(await (await owner('GET', `${docs}?action=list`)).json())
+    expect(list).toContain('README.md')
+    expect(list).not.toContain('notes.md')
+    expect(list).not.toContain('hosts.yml')
+  }, 30_000)
+
   it('cannot open the terminal of an agent on this computer', async () => {
     const status = await new Promise<number | undefined>(ok => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/term?name=near`, { headers: proxied })
@@ -113,6 +134,7 @@ describe.skipIf(skip)('a member on the real server', () => {
     const lines = fs.readFileSync(path.join(home, '.aimaestro', 'logs', 'access.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l))
     expect(lines).toContainEqual(expect.objectContaining({ kind: 'create', path: '/api/agents', status: 403, why: 'verifier', subject: 'member-7', forwardedFor: '203.0.113.9' }))
     expect(lines).toContainEqual(expect.objectContaining({ kind: 'create', path: '/api/agents', status: 201, why: 'loopback' }))
+    expect(lines).toContainEqual(expect.objectContaining({ kind: 'files', status: 403, subject: 'member-7' }))
     expect(lines).toContainEqual(expect.objectContaining({ kind: 'terminal', path: '/term', refused: expect.any(String) }))
     expect(JSON.stringify(lines)).not.toContain(PASS)
   })

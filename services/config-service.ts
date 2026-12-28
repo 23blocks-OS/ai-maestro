@@ -18,6 +18,7 @@
  *   DELETE /api/export/jobs/[jobId]               -> deleteExportJob
  */
 
+import { isConversationFile } from '@/lib/agent-readable-files'
 import os from 'os'
 import fs from 'fs'
 import path from 'path'
@@ -685,8 +686,8 @@ export async function parseConversationFile(
     return missingField('conversationFile')
   }
 
-  if (!fs.existsSync(conversationFile)) {
-    console.error('[Parse Conversation] File not found:', conversationFile)
+  if (!isConversationFile(conversationFile)) {
+    console.error('[Parse Conversation] Not a conversation file, or not found:', conversationFile)
     return notFound('Conversation file', conversationFile)
   }
 

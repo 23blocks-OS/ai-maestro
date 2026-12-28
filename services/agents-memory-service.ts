@@ -23,6 +23,7 @@
  *   PATCH  /api/agents/:id/metrics                  -> updateMetrics
  */
 
+import { isConversationFile } from '@/lib/agent-readable-files'
 import * as fs from 'fs'
 import * as path from 'path'
 import os from 'os'
@@ -1273,6 +1274,7 @@ export async function ingestConversations(
     if (!conversationFiles || !Array.isArray(conversationFiles)) {
       return invalidField('conversationFiles', 'conversationFiles must be an array')
     }
+    if (!conversationFiles.every(isConversationFile)) return invalidField('conversationFiles', 'conversationFiles must be conversation files on this computer')
 
     const unknownAgent = unknownAgentResult(agentId)
     if (unknownAgent) return unknownAgent

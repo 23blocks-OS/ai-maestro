@@ -10,7 +10,7 @@ import path from 'path'
 import { getHostById, getLocalIPs, isSelf, getHosts as getConfiguredHosts, getSelfAliases } from './lib/hosts-config-server.mjs'
 import { createOriginGuard, buildKnownHostnames, parseTrustedOrigins } from './lib/origin-guard.mjs'
 import { installPeerTokens, parsePeerPath, forwardToPeer } from './lib/peer-calls.mjs'
-import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER, MESH_OK_WHY, CLIENT_ADDRESS_HEADER, claimedAgent, stripInternalHeaders, setInternalHeader } from './lib/access-token.mjs'
+import { createAccessGate, accessPage, unavailablePage, parseForm, cookieHeader, clearCookieHeader, safeNext, isSecure, wantsPage, insecurePage, tokenTransportSafe, hostAuthHeaders, ACCESS_PATH, LOGOUT_PATH, PAIR_PATH, SUBJECT_HEADER, HEALTH_FULL_HEADER, MESH_OK_HEADER, MESH_OK_WHY, CLIENT_ADDRESS_HEADER, claimedAgent, stripInternalHeaders, setInternalHeader, isLoopback } from './lib/access-token.mjs'
 import { verifierDeclared } from './lib/modules.mjs'
 import { paneSafeText } from './lib/pane-text.mjs'
 import { hostHints } from './lib/host-hints-server.mjs'
@@ -21,6 +21,8 @@ import { compressJson } from './lib/json-compression.mjs'
 import { approvalKindForProgram, chatCardForState } from './lib/pane-approval.mjs'
 import { deliverAndVerify, NOT_SUBMITTED_MESSAGE, withPaneLock, chatPreflight, paneShowsPermission, permissionFromPaneText, cardFromPaneText, answerKeyAllowed, PERMISSION_PENDING_MESSAGE, cardIdentity, cardStillCurrent, CARD_CHANGED_MESSAGE, answerArrowMenu } from './lib/chat-verify.mjs'
 import { isValidSessionName } from './lib/tmux-safe.mjs'
+import { memberRefusal, memberSocketRefusal, closeKeys, serveAsMember } from './lib/member-access.mjs'
+import { accessKind, recordAccess } from './lib/access-log.mjs'
 import { protocolFrame, chatFrameFailure, addChatClient, sweepChatClients, endTerminal, readWhenReady } from './lib/term-socket.mjs'
 // F026 Phase 0: every tmux call in this file goes through lib/tmux-runtime.mjs
 // (argv only, target validated there). tests/no-shell-tmux.test.ts fails if a
@@ -1594,12 +1596,23 @@ async function startServer(handleRequest) {
   const callerResolver = callerIdentity.createCallerResolver()
   console.log(`[caller-identity] mode: ${callerResolver.mode()}`)
 
+  const remoteAgentLookup = async () => {
+    const { getAgent, getAgentByName } = await import('./lib/agent-registry.ts')
+    return (idOrName) => isRemoteDeployment(getAgent(idOrName) || getAgentByName(idOrName))
+  }
+
   const server = createServer(async (req, res) => {
+    let member = false
     try {
       callerIdentity.stripCallerHeader(req)
       stripInternalHeaders(req)
       setInternalHeader(req, CLIENT_ADDRESS_HEADER, String(req.socket?.remoteAddress || 'unknown'))
-      if (!accessGate.enabled) { setInternalHeader(req, HEALTH_FULL_HEADER, '1'); setInternalHeader(req, MESH_OK_HEADER, '1') }
+      if (!accessGate.enabled) {
+        setInternalHeader(req, HEALTH_FULL_HEADER, '1'); setInternalHeader(req, MESH_OK_HEADER, '1')
+        const kind = accessKind(req.method, req.url)
+        const why = isLoopback(req.socket?.remoteAddress) && !req.headers['x-forwarded-for'] ? 'loopback' : 'off'
+        if (kind) res.once('finish', () => recordAccess(req, { kind, why, status: res.statusCode }))
+      }
       if (!originGuard.check(req).allow) {
         res.writeHead(403, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: 'cross-origin request refused', origin: req.headers.origin || null }))
@@ -1637,6 +1650,7 @@ async function startServer(handleRequest) {
         // The phone app trades the QR code's one-time code for the token: { code } -> { token, deviceTokenId }.
         // deviceTokenId stays null until per-device tokens exist. A wrong code counts like a wrong token.
         if (pathOnly === PAIR_PATH && req.method === 'POST') {
+          res.once('finish', () => recordAccess(req, { kind: 'way-in', why: 'pair-code', status: res.statusCode }))
           let code = ''
           try { code = String(JSON.parse(await readAccessForm(req)).code || '') } catch { /* not JSON: a wrong code */ }
           const token = accessGate.redeemPairCode(code)
@@ -1657,13 +1671,23 @@ async function startServer(handleRequest) {
           return
         }
         const gate = await accessGate.check(req)
+        const kind = accessKind(req.method, req.url)
+        // Closed: a member's request that AI Maestro's owner has to make (lib/member-access.mjs)
+        member = gate.allow && gate.why === 'verifier'
+        const refused = member ? memberRefusal(req, await remoteAgentLookup()) : null
+        if (kind || refused) res.once('finish', () => recordAccess(req, { kind: kind || 'other', why: gate.why, subject: gate.subject, role: gate.role, status: res.statusCode, refused: refused || undefined }))
+        if (refused) {
+          res.writeHead(403, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'owner_only', message: refused }))
+          return
+        }
         if (gate.allow && gate.why === 'verifier') setInternalHeader(req, SUBJECT_HEADER, JSON.stringify({ subject: gate.subject, role: gate.role }))
         // On an open path, what the caller's credential alone would get (a miss is never counted)
         const behind = gate.allow && gate.why === 'open-path' && (/health/i.test(pathOnly) || pathOnly === '/api/v1/route' || req.headers['x-forwarded-from'])
           ? await accessGate.check(req, { ignoreOpen: true, count: false }) : gate
         // The health route is open so a load balancer needs no token, but its counts are only for a caller the gate accepts
         if (gate.allow && (gate.why !== 'open-path' || (/health/i.test(pathOnly) && behind.allow))) setInternalHeader(req, HEALTH_FULL_HEADER, '1')
-        // X-Forwarded-From counts as a mesh host only for the shared token, a verifier credential or loopback (the mesh's own calls)
+        // X-Forwarded-From counts as a mesh host only for the shared token or loopback (the mesh's own calls)
         if (behind.allow && MESH_OK_WHY.has(behind.why)) setInternalHeader(req, MESH_OK_HEADER, '1')
         // Without the marker no route may read X-Forwarded-From (the quarantine routes made such a caller a peer host)
         else stripInternalHeaders(req, ['x-forwarded-from'])
@@ -1778,7 +1802,8 @@ async function startServer(handleRequest) {
       // Routes of modules (lib/modules.mjs, extension point `routes`), outside Next and the headless router
       if (globalThis._privateParts?.handleRequest && await globalThis._privateParts.handleRequest(req, res, parsedUrl.pathname)) return
 
-      await handleRequest(req, res, parsedUrl)
+      if (member) await serveAsMember(() => handleRequest(req, res, parsedUrl))
+      else await handleRequest(req, res, parsedUrl)
     } catch (err) {
       console.error('Error handling request:', err)
       res.statusCode = 500
@@ -2436,6 +2461,8 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
     // F058: the access token covers every WebSocket too (the browser's cookie, a Bearer from apps and peers). The
     // subject header is stripped and set here as on HTTP, so both paths behave the same
     stripInternalHeaders(request)
+    let member = false
+    let why = 'off'
     if (accessGate.enabled) {
       const gate = await accessGate.check(request, { upgrade: true })
       if (!gate.allow) {
@@ -2444,8 +2471,18 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
           : 'HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
         return
       }
+      why = gate.why
+      member = gate.why === 'verifier'
+      const refused = member ? memberSocketRefusal(pathname, query, await remoteAgentLookup()) : null
+      if (member && (refused || pathname === '/term')) recordAccess(request, { kind: 'terminal', why, subject: gate.subject, role: gate.role, refused: refused || undefined })
+      if (refused) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+        return
+      }
       if (gate.why === 'verifier') setInternalHeader(request, SUBJECT_HEADER, JSON.stringify({ subject: gate.subject, role: gate.role }))
     }
+
+    if (pathname === '/term' && !member) recordAccess(request, { kind: 'terminal', why })
 
     if (pathname === '/mesh') {
       mesh.handleUpgrade(request, socket, head)
@@ -2455,6 +2492,7 @@ function handleRemoteWorker(clientWs, sessionName, workerUrl, extraParams = '', 
       })
     } else if (pathname === '/term') {
       wss.handleUpgrade(request, socket, head, (ws) => {
+        if (member) closeKeys(ws)
         wss.emit('connection', ws, request, query)
       })
     } else if (pathname === '/status') {

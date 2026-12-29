@@ -88,10 +88,10 @@ import { sessionActivity, agentActivity, peerAgents, peerActivity, remoteStateOf
 import { runtimeOf, liveRuntime, lifecycleOf, canStart, lastRuntimeOf, runningOutsideTmux, claimStart, releaseStart, resumableSessionId, liveClaudeSessions, claudesInFolder, whereClaudeRuns } from '@/lib/agent-runtime-kind.mjs'
 import { stopStreamSessions, streamClients } from '@/lib/streaming-bridge.mjs'
 import { getRuntime } from '@/lib/agent-runtime'
-import { resolveProgramCommand, isNoProgram, type ResolvedProgram } from '@/lib/program-command'
+import { resolveProgramCommand, isNoProgram, programProblem, type ResolvedProgram } from '@/lib/program-command'
 import { buildLaunchCommand, launchParts, REMOTE_WAKE_ENV } from '@/lib/launch-command'
 import { localMcpLaunch, recordMcpApplied, mcpState } from '@/services/agent-mcp-service'
-import { matchProgramName } from '@/lib/program-names'
+import { matchProgramName, looksLikeProgramPath } from '@/lib/program-names'
 import { rememberLaunchChoice } from '@/lib/launch-choice'
 import { verifyProgramStarted, type LaunchVerdict } from '@/lib/program-launch'
 import {
@@ -1218,6 +1218,8 @@ export function createNewAgent(body: CreateAgentRequest, caller?: PolicyParty): 
   try {
     // A remote agent needs its tokens written to the vault first: createRemoteAgent (the routes send it there)
     if (body?.deployment?.cloud?.provider === REMOTE_PROVIDER) return invalidRequest('A remote agent is created by createRemoteAgent')
+    const badProgram = programProblem(body.program)
+    if (badProgram) return invalidField('program', badProgram)
     const copilotProblem = checkCopilotFields(body)
     if (copilotProblem) return invalidRequest(copilotProblem)
     if (body.humanManager !== undefined || body.managerAgentId !== undefined) {
@@ -1330,6 +1332,8 @@ export async function createRemoteAgent(
   if (cloudIn.tokenSecret !== undefined || cloudIn.hostTokenSecret !== undefined) {
     return invalidRequest('tokenSecret and hostTokenSecret are set by AI Maestro; a caller cannot name a vault entry')
   }
+  const badProgram = programProblem(body.program)
+  if (badProgram) return invalidField('program', badProgram)
   const keyProblem = ampPublicKeyProblem(cloudIn.ampPublicKey)
   if (keyProblem) return invalidRequest(keyProblem)
   const ampPublicKey = cloudIn.ampPublicKey as string
@@ -1569,6 +1573,9 @@ export function updateAgentById(id: string, body: UpdateAgentRequest, caller?: P
     for (const key of ['tools', 'ampRegistered', 'ampIdentity']) delete (edits as Record<string, unknown>)[key]
     body = { ...edits, metadata: withoutAmp(edits.metadata) }
 
+    // The same value again is not a change: an old record can still be edited, and the launch checks it anyway
+    const badProgram = body.program !== existing.program ? programProblem(body.program) : null
+    if (badProgram) return invalidField('program', badProgram)
     const copilotProblem = checkCopilotFields(body)
     if (copilotProblem) return invalidRequest(copilotProblem)
     if (raisesMode(existing.permissionMode, body.permissionMode)) {
@@ -2486,6 +2493,13 @@ async function wakeAgentStart(agentId: string, params: WakeAgentParams): Promise
     }
     if (cannotBeStarted(agent)) {
       return runtimeConflict(`"${agent.name}" connects over AMP and has nothing to wake`)
+    }
+
+    // Refused before a session exists: one without its program would be a plain shell. An owner may ask for the terminal
+    const asked = programOverride || agent.program
+    if (startProgram && asked && !isNoProgram(asked) && (programOverride || looksLikeProgramPath(asked.trim()))) {
+      const badProgram = programProblem(asked)
+      if (badProgram) return invalidField('program', badProgram)
     }
 
     const agentName = agent.name || agent.alias

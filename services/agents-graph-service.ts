@@ -17,8 +17,8 @@
  *   DELETE /api/agents/:id/graph/code         -> clearCodeGraph
  */
 
+import { agentFolder } from '@/lib/agent-readable-files'
 import { agentRegistry } from '@/lib/agent'
-import { getAgent as getAgentFromRegistry } from '@/lib/agent-registry'
 import {
   indexDatabaseSchema,
   clearDatabaseSchema,
@@ -1132,33 +1132,16 @@ export async function indexCodeGraph(
     delta?: boolean
     clear?: boolean
     initMetadata?: boolean
-    includePatterns?: string[]
-    excludePatterns?: string[]
   }
 ): Promise<ServiceResult<any>> {
   try {
-    let { projectPath, delta = false, clear = true, initMetadata = false, includePatterns, excludePatterns } = body
-
-    // Auto-detect projectPath from agent registry if not provided
-    if (!projectPath) {
-      const registryAgent = getAgentFromRegistry(agentId)
-      if (!registryAgent) {
-        return notFound('Agent', agentId)
-      }
-
-      projectPath = registryAgent.workingDirectory ||
-                    registryAgent.sessions?.[0]?.workingDirectory ||
-                    registryAgent.preferences?.defaultWorkingDirectory
-
-      if (!projectPath) {
-        return missingField('projectPath')
-      }
-
-      console.log(`[Graph Service] Auto-detected projectPath from registry: ${projectPath}`)
-    }
+    const { delta = false, clear = true, initMetadata = false } = body
 
     const unknownAgent = unknownAgentResult(agentId)
     if (unknownAgent) return unknownAgent
+    const folder = agentFolder(agentId, body.projectPath)
+    if ('error' in folder) return invalidRequest(folder.error)
+    const projectPath = folder.dir
     const agent = await agentRegistry.getAgent(agentId)
     const agentDb = await agent.getDatabase()
 
@@ -1184,8 +1167,6 @@ export async function indexCodeGraph(
         console.log(`[Graph Service] No file metadata found, falling back to full index with metadata initialization`)
         await clearCodeGraphLib(agentDb, projectPath)
         const stats = await indexProject(agentDb, projectPath, {
-          includePatterns,
-          excludePatterns,
           onProgress: (status) => { console.log(`[Graph Service] ${status}`) },
         })
 
@@ -1203,8 +1184,6 @@ export async function indexCodeGraph(
       }
 
       const stats = await indexProjectDelta(agentDb, projectPath, {
-        includePatterns,
-        excludePatterns,
         onProgress: (status) => { console.log(`[Graph Service] ${status}`) },
       })
 
@@ -1223,8 +1202,6 @@ export async function indexCodeGraph(
     }
 
     const stats = await indexProject(agentDb, projectPath, {
-      includePatterns,
-      excludePatterns,
       onProgress: (status) => { console.log(`[Graph Service] ${status}`) },
     })
 

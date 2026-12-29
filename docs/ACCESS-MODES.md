@@ -110,6 +110,8 @@ This means that **whoever can open a host that holds the token can also reach th
 - The check-in of an agent on another machine, `POST /api/agents/<id>/heartbeat`, **with that agent's own token**. The token opens nothing else.
 - The access page, `/access`, and the phone pairing endpoint, `/access/pair` (a wrong code counts like a wrong token).
 
+Held messages (`/api/v1/quarantine`) are never open: they take the access token, a sign-in credential, loopback or an AMP API key.
+
 `AIMAESTRO_ACCESS_TOKEN_AMP=require` closes the AMP routes too, with these exceptions ([design](design/F058-AMP-BEHIND-THE-GATE.md)):
 
 - An approved AMP API key opens `/api/v1/*` (not other paths), so the AMP scripts on remote agents, the agent container and the gateways keep working. A pending, revoked or unknown key gets 401. These keys are never counted toward an address's slow-down (behind a load balancer every client shares one address); instead, past 300 refused AMP keys a minute for the whole server, a refused one gets 429 until the minute ends. A flood of bad keys can make other bad keys wait; a valid key is checked first and never gets 429.
@@ -117,7 +119,7 @@ This means that **whoever can open a host that holds the token can also reach th
 - `POST /api/v1/federation/deliver` needs no credential: it checks the sending provider's signature.
 - `POST /api/v1/register` needs no credential only while registration approval is on (`~/.aimaestro/amp-registrations.json`): the new key works nowhere until the owner approves it, which needs the token, a sign-in credential or loopback. At about 50 waiting registrations a new one gets 429 `pending_limit` (the count is read before the write, so two registrations at the same moment can pass it by one or two).
 
-With the gate on (either AMP mode), `X-Forwarded-From` counts as another host only when the request passed with the shared token, a sign-in credential or loopback; otherwise the server drops the header before any route reads it (`/api/v1/route` and the quarantine routes included). Hosts that talk to this one send its token from Settings → Hosts, so the mesh keeps working.
+With the gate on (either AMP mode), `X-Forwarded-From` counts as another host only when the request passed with the shared token or loopback; otherwise the server drops the header before any route reads it (`/api/v1/route` and the quarantine routes included). Hosts that talk to this one send its token from Settings → Hosts, so the mesh keeps working.
 
  `AIMAESTRO_ACCESS_TOKEN_LOOPBACK=require` closes the loopback rule. **Today the local tools do not send the token yet**, so with `LOOPBACK=require` the hook and the AMP scripts of the agents on that host stop working. Use it only on a host where that is acceptable, until the plugin reads the token file.
 
@@ -157,7 +159,10 @@ This mode needs two parts:
 - The gate is on from the server's first request, read from the module's manifest on disk, so the host is never open while the module loads or if it fails to load. Until the module is loaded, a credential that is not the shared token gets `503` (a page for a browser, JSON for a fetch) and a WebSocket gets `401`.
 - The module's sign-in pages are open without a credential; everything else needs the module's credential or the shared token (mode 2), if one is set. Both can be on at once: a person signs in, a script keeps its Bearer.
 - Loopback without a `Forwarded` header, the signed AMP routes (`/api/v1/*`, health included) and `/access` stay open as in mode 2.
-- A verified person can do what the operator can, as in every mode: the module's `role` is passed to routes in the `x-aimaestro-access-subject` header and not enforced by AI Maestro.
+- A verified person is a **member**, not the owner. A member reads, works with boards and messages, and talks to agents that run on their own machine. A member cannot create an agent, type into a session, start anything on the computer, or pair a phone (`docs/design/agent-creation-and-member-access.md`). Everything else gets `403` with `error: "owner_only"`. The owner uses the shared token (mode 2) or the computer itself.
+- The module's `role` is passed to routes in the `x-aimaestro-access-subject` header and not used by AI Maestro.
+- A proxy must send each member's own credential. If it sends the shared token, its members are owners.
+- `~/.aimaestro/logs/access.jsonl` says who created an agent, sent a command or was refused.
 
 Until the module is released, use mode 2. This section gains the setup steps with the module.
 

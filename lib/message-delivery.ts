@@ -14,6 +14,7 @@
  * (deliversBySpec) gets pushBySpec here and the caller queues it.
  */
 
+import { isMemberRequest, MEMBER_TEXT_REFUSED } from '@/lib/member-access.mjs'
 import { recordWake } from '@/lib/wake-state'
 import { createHmac } from 'crypto'
 import { canonicalStringify } from '@/lib/amp-canonical-json'
@@ -102,6 +103,9 @@ export async function deliver(input: DeliveryInput): Promise<DeliveryResult> {
   if (isRemoteAgent(recipient)) {
     return { delivered: false, notified: false, error: 'The recipient is a remote agent: queue the message for it to pull (relay), never deliver it here' }
   }
+
+  // Every agent that gets this far runs on this computer
+  if (isMemberRequest()) return { delivered: false, notified: false, error: MEMBER_TEXT_REFUSED }
 
   // The sender as the envelope signs it. Shown wherever the agent reads a sender,
   // so the pane notice, the wake text and the content wrapper all agree with it.

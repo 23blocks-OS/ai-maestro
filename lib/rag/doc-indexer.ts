@@ -13,6 +13,7 @@ import { AgentDatabase } from '../cozo-db'
 import { escapeForCozo } from '../cozo-utils'
 import { embedTexts, vectorToBuffer } from './embeddings'
 import { extractTerms } from './keywords'
+import { filesInside } from '../agent-readable-files'
 
 // Document patterns to index
 const DOC_PATTERNS = [
@@ -427,7 +428,7 @@ export async function indexDocumentation(
   }
 
   // Deduplicate
-  const uniqueFiles = [...new Set(allFiles)]
+  const uniqueFiles = filesInside(projectPath, [...new Set(allFiles)])
   log(`Found ${uniqueFiles.length} documentation files`)
 
   const now = Date.now()
@@ -1340,7 +1341,7 @@ export async function indexDocsDelta(
   }
 
   // Deduplicate
-  const uniqueFiles = [...new Set(allFiles)]
+  const uniqueFiles = filesInside(projectPath, [...new Set(allFiles)])
   log(`Found ${uniqueFiles.length} documentation files`)
 
   // Detect what changed

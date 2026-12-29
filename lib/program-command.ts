@@ -48,6 +48,11 @@ function expandHome(p: string): string {
   return p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p
 }
 
+/** Scripts the owner allows as a program, from the server's environment only: no API can add one */
+function allowedPrograms(): string[] {
+  return (process.env.AIMAESTRO_ALLOWED_PROGRAMS || '').split(path.delimiter).map(p => expandHome(p.trim())).filter(Boolean)
+}
+
 /**
  * Resolve a wrapper path.
  *
@@ -73,6 +78,9 @@ function resolveWrapper(program: string): ResolvedProgram {
   }
 
   const resolved = expandHome(program)
+  if (!allowedPrograms().includes(resolved)) {
+    return { command: null, kind: null, error: `program path is not on this computer's list (AIMAESTRO_ALLOWED_PROGRAMS): ${resolved}` }
+  }
   try {
     const stat = fs.statSync(resolved)
     if (!stat.isFile()) {
@@ -111,8 +119,17 @@ export function resolveProgramCommand(program: string): ResolvedProgram {
     kind: null,
     error:
       `unrecognised program "${p}". Use a known name (claude, codex, cursor, gemini, ` +
-      `opencode, openclaw, grok, pi, copilot) or an absolute path to an executable wrapper.`,
+      `opencode, openclaw, grok, pi, copilot).`,
   }
+}
+
+/** Why an agent may not be given this program, or null. Nothing given means the default, Claude Code */
+export function programProblem(program: unknown): string | null {
+  if (program === undefined || program === null || program === '') return null
+  if (typeof program !== 'string') return 'program must be the name of a known program'
+  if (isNoProgramName(program)) return 'an agent needs a program: a plain terminal is not an agent'
+  if (!looksLikeProgramPath(program.trim()) && !/^[\w .-]{1,60}$/.test(program)) return 'program must be the name of a known program'
+  return resolveProgramCommand(program).error ?? null
 }
 
 /** True for the two values that mean "give me a shell, launch nothing". */

@@ -50,15 +50,22 @@ export const PAIR_TTL_MS = 10 * 60_000
 const MAX_PAIR_CODES = 20
 /**
  * Set by server.mjs (stripped from every request first) when `/api/v1/route` may treat X-Forwarded-From as a mesh host:
- * the gate is off, or the request passed it with the shared token, a verifier credential or loopback (MESH_OK_WHY)
+ * the gate is off, or the request passed it with the shared token or loopback (MESH_OK_WHY). Never a verifier credential: a member is not a host
  */
 export const MESH_OK_HEADER = 'x-aimaestro-mesh-ok'
 /** The address the request came from, for logs a person reads (the email change log, F170). Set by the server only */
 export const CLIENT_ADDRESS_HEADER = 'x-aimaestro-client-address'
-export const MESH_OK_WHY = new Set(['bearer', 'cookie', 'verifier', 'loopback'])
+export const MESH_OK_WHY = new Set(['bearer', 'cookie', 'loopback'])
 /** The shape of an AMP API key (lib/amp-auth.ts); the gate asks checkAmpKey about it on /api/v1/* only */
 export const AMP_KEY_SHAPE = /^amp_(live|test)_sk_/
 const AMP_OPEN_GETS = new Set(['/api/v1/health', '/api/v1/info', '/.well-known/agent-messaging.json'])
+/**
+ * Held messages (the quarantine routes): the shared token, a verifier credential, loopback or an AMP API key, in every
+ * amp mode. Decoded before the match, because a router decodes a segment; one that cannot be decoded counts as held.
+ */
+function isHeldPath(pathname) {
+  try { return /^\/api\/v1\/quarantine(\/|$)/i.test(decodeURIComponent(pathname)) } catch { return true }
+}
 /** Upload or download of one attachment: the signed link in the URL is the credential (AMP attachments, sections 5 and 6) */
 const ATTACHMENT_CONTENT = /^\/api\/v1\/attachments\/([A-Za-z0-9_-]{1,128})\/content$/
 /**
@@ -208,7 +215,7 @@ export function isOpenPath(pathname, { amp = 'open', extra = [] } = {}) {
   const p = String(pathname || '')
   if (!plainPath(p)) return false
   if (p === ACCESS_PATH || p === `${ACCESS_PATH}/` || p === LOGOUT_PATH || p === PAIR_PATH) return true
-  if (amp === 'open' && (p.startsWith('/api/v1/') || p === '/api/v1' || p.startsWith('/.well-known/'))) return true
+  if (amp === 'open' && !isHeldPath(p) && (p.startsWith('/api/v1/') || p === '/api/v1' || p.startsWith('/.well-known/'))) return true
   for (const r of extra || []) {
     if (typeof r !== 'string' || !r.startsWith('/')) continue
     if (p === r || p.startsWith(r.endsWith('/') ? r : `${r}/`)) return true
@@ -311,7 +318,7 @@ export function clearCookieHeader() {
  * FILE_TTL_MS. check(req, { upgrade }) returns { allow, why, delay }:
  *   allow: true  why: 'off' | 'open-path' | 'loopback' | 'bearer' | 'cookie' | 'verifier' | 'agent-heartbeat' | 'agent-secret-request'
  *               | 'agent-own' (an agent's own token, agentHostCall) | 'attachment-link' (amp 'require': a valid signed link, for that attachment's content only)
- *               | 'amp-key' (amp 'require': an AMP API key that checkAmpKey accepts, on /api/v1/* only)
+ *               | 'amp-key' (amp 'require', or a held-messages path: an AMP API key that checkAmpKey accepts, on /api/v1/* only)
  *   allow: false why: 'missing' | 'wrong' | 'too-many' (delay: ms the caller waits before answering 429)
  *               | 'insecure-transport' (a token over plain HTTP from a LAN or the internet: tokenTransportSafe)
  * getVerifierExpected() is true when a module on disk declares a verifier (lib/modules.mjs verifierDeclared): the gate is
@@ -431,10 +438,10 @@ export function createAccessGate({ getToken = readToken, getVerifier = () => nul
       let why = p.why, subject = null, role = null
       if (!(t && sameToken(p.value, t))) {
         // An AMP client's own key on /api/v1/*: never counted, valid or not (AMP clients share a load balancer's address,
-        // and the AMP route refuses a bad key itself); accepted only under amp 'require', where the route would otherwise be shut
+        // and the AMP route refuses a bad key itself); accepted only where the path is not open: amp 'require', or a held-messages path
         if (p.why === 'bearer' && AMP_KEY_SHAPE.test(p.value) && (pathname === '/api/v1' || pathname.startsWith('/api/v1/')) && plainPath(pathname)) {
           // Decided by checkAmpKey alone, never the verifier: a refusal is 401 (or 429 past the cap), never a 503
-          if (amp === 'require' && await Promise.resolve().then(() => checkAmpKey(p.value)).catch(() => false)) return { allow: true, why: 'amp-key', subject: null, role: null }
+          if ((amp === 'require' || isHeldPath(pathname)) && await Promise.resolve().then(() => checkAmpKey(p.value)).catch(() => false)) return { allow: true, why: 'amp-key', subject: null, role: null }
           if (!count) return { allow: false, why: 'wrong' }
           const minute = Math.floor(now() / 60_000)
           if (ampRefused.minute !== minute) ampRefused = { minute, n: 0 }

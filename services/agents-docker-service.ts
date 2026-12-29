@@ -30,6 +30,7 @@ import { CONTAINER_CWD_GEMINI_PROJECT } from '@/lib/container-utils'
 import { claudeSessionNameFlag } from '@/lib/claude-session-name'
 import { claudeTelemetryEnvPrefix } from '@/lib/claude-telemetry'
 import { containerProgram } from '@/lib/program-choices'
+import { programProblem } from '@/lib/program-command'
 import { codexPermissionFlags } from '@/lib/launch-options'
 
 const execFileAsync = promisify(execFile)
@@ -1218,6 +1219,8 @@ export async function createDockerAgent(body: DockerCreateRequest): Promise<Serv
   if (!body.name?.trim()) {
     return missingField('name')
   }
+  const badProgram = programProblem(body.program)
+  if (badProgram) return invalidRequest(badProgram)
 
   const mountError = validateMounts(body.mounts)
   if (mountError) {

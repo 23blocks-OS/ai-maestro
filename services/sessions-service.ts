@@ -80,7 +80,7 @@ import { isShellCommand } from '@/lib/shell-names'
 import { HOOK_STATUS_TTL_MS } from '@/lib/session-idle'
 import { isSessionIdle, IDLE_THRESHOLD_MS } from '@/lib/session-idle'
 import { getRuntime } from '@/lib/agent-runtime'
-import { resolveProgramCommand, isNoProgram } from '@/lib/program-command'
+import { resolveProgramCommand, isNoProgram, programProblem } from '@/lib/program-command'
 import { buildLaunchCommand } from '@/lib/launch-command'
 import { sanitizeLaunchOptions } from '@/lib/launch-options'
 import { permissionModesFor } from '@/lib/program-choices'
@@ -1314,6 +1314,8 @@ export async function createSession(params: CreateSessionParams): Promise<Servic
 }>> {
   const { name, workingDirectory, agentId, hostId, label, avatar, programArgs, program } = params
 
+  const badProgram = programProblem(program)
+  if (badProgram) return invalidField('program', badProgram)
   // The tool the agent runs decides which permission modes and options mean anything. Anything the tool cannot
   // honour is dropped, not stored: it would look chosen and do nothing.
   const chosenProgram = program || 'claude-code'

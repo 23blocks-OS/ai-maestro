@@ -57,12 +57,12 @@ Partner review (2026-12-12), folded in:
   refused with 429 `pending_limit` when about 50 are already waiting (read, then written: parallel registrations can pass it by one or two) (`MAX_PENDING_REGISTRATIONS`, counted from the registry's
   `registrationStatus: 'pending'` records), so an anonymous caller cannot flood the owner's list.
 - **Approval needs a credential.** `POST /api/registrations/<id>/approve` is not under `/api/v1/` and is no open path:
-  with the gate on it needs the shared token, a verifier credential or loopback. An AMP key does not open it.
+  with the gate on it needs the shared token or loopback. An AMP key does not open it.
 
 ### B. `X-Forwarded-From` needs a credential when the gate is on (AI Maestro)
 
 When the gate is on, `/api/v1/route` treats a request as mesh-forwarded only when it passed the gate with the shared
-token, a verifier credential or loopback (the mesh's own calls send the shared token through `hostAuthHeaders`).
+token or loopback (the mesh's own calls send the shared token through `hostAuthHeaders`).
 Otherwise `X-Forwarded-From` is ignored and the request must authenticate as an agent like any other. Without the marker server.mjs also drops `X-Forwarded-From` itself, so no other route (the quarantine routes' `askerOf` made such a caller a peer host) can read it (partner review, 2026-12-12). server.mjs strips
 an internal marker header (`x-aimaestro-mesh-ok`) from every request, in `headers` and `rawHeaders`, before the gate runs,
 and sets it only in that case; the route reads the marker, never the caller's headers. The same strip covers the

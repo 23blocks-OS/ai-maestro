@@ -971,7 +971,7 @@ function LaunchSection({ state, hosts }: { state: BubbleState; hosts: Host[] }) 
     <div className="rounded-xl bg-gray-800/60 border border-gray-700 p-4 space-y-2.5">
       {state.runtime === 'tmux' ? (
         <div data-testid="create-launch-choice">
-          <LaunchChoicePanel c={state.launch} displayName={state.agentName || t('your agent')} compact hostUrl={host && !host.isSelf ? host.url : undefined} />
+          <LaunchChoicePanel c={state.launch} displayName={state.agentName || t('your agent')} compact creating hostUrl={host && !host.isSelf ? host.url : undefined} />
           {state.launch.preview && (
             <p className="mt-2 text-[11px] text-gray-500 break-all" data-testid="create-preview">
               {rich(t('Will run: {code}'), { code: <code className="text-gray-300 font-mono">{state.launch.preview}</code> })}

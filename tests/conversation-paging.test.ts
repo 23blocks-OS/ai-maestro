@@ -18,8 +18,8 @@ import { parseConversationFile, getConversationMessages, CONVERSATION_PAGE_SIZE 
 import { readTailMessages } from '@/services/agents-chat-service'
 
 let dir: string
-beforeAll(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'conv-paging-')) })
-afterAll(() => { fs.rmSync(dir, { recursive: true, force: true }) })
+beforeAll(() => { dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'conv-paging-')), 'projects'); fs.mkdirSync(dir) })
+afterAll(() => { fs.rmSync(path.dirname(dir), { recursive: true, force: true }) })
 beforeEach(() => { vi.restoreAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
 
 const at = (i: number) => new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString()

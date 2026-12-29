@@ -133,9 +133,9 @@ page stay open as the gate's own rules say. Three more rules, from the AI Maestr
   loaded, and for as long as it fails to load (a manifest error, a throw in `createParts`, a clash, a missing secret),
   a credential the shared token does not match is refused with `verifier-unavailable`: 503 on HTTP, 401 on an upgrade.
   Loopback, the open paths and the shared token keep working.
-- **`role` is passed through, not enforced.** The gate sets it in the subject header and nothing in the core reads it:
-  a verified person can do what the operator can, as with the shared token. A module that needs a "viewer" to see less
-  must enforce that in its own routes.
+- **A verified person is a member, not the owner** (2026-12-27, `docs/design/agent-creation-and-member-access.md`). The
+  core limits what a member may do (`lib/member-access.mjs`). `role` is passed through in the subject header and nothing
+  in the core reads it: no role makes a member an owner. A module's own routes check their caller themselves.
 - **Fail closed.** A verifier that throws, answers nothing, or takes longer than 5 seconds is a no: the request gets 401.
   The gate logs the failure once a minute, without the credential.
 - **No secrets in logs or answers.** The gate logs no credential, no cookie and no token; the only thing it writes about a

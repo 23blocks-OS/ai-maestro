@@ -10,6 +10,7 @@
  * Routes are thin wrappers that call these functions.
  */
 
+import { programProblem } from '@/lib/program-command'
 import { agentParty, governanceCheck } from '@/lib/policy-check'
 import { policyDeniedResult } from '@/lib/policy'
 import fs from 'fs'
@@ -347,6 +348,8 @@ export async function createCloudAgent(body: CloudCreateRequest): Promise<Servic
   // Validate required fields
   if (!body.name?.trim()) return missingField('name')
   if (!body.provider || !['ec2', 'ecs'].includes(body.provider)) return invalidRequest('provider must be "ec2" or "ecs"')
+  const badProgram = programProblem(body.program)
+  if (badProgram) return invalidField('program', badProgram)
   const typeError = containerTypeProblem(body.agentType, installedBases())
   if (typeError) return invalidField('agentType', typeError)
 

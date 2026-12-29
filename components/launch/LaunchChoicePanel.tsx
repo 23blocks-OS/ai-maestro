@@ -26,6 +26,7 @@ export default function LaunchChoicePanel({
   compact = false,
   hostUrl,
   onlyTools,
+  creating = false,
   hideFreedom = false,
   note,
 }: {
@@ -43,6 +44,8 @@ export default function LaunchChoicePanel({
    * carries them) and no tool options: the container builds its own command.
    */
   onlyTools?: readonly string[]
+  /** For a new agent: no "Terminal Only" */
+  creating?: boolean
   /** Leave out the "how much should it ask first" choice (AWS agents start the bare tool). */
   hideFreedom?: boolean
   /** A line under the tool description, for what is special about where it runs. */
@@ -106,7 +109,8 @@ export default function LaunchChoicePanel({
             <>
               {currentOption && renderChoice(currentOption)}
               {main.map(renderChoice)}
-              {shell.map(renderChoice)}
+              {/* A new agent needs a program; an existing one can be woken with the terminal only */}
+              {!creating && shell.map(renderChoice)}
             </>
           )}
         </div>

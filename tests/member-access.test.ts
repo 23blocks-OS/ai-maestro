@@ -30,7 +30,7 @@ describe('memberRefusal', () => {
   ])('refuses %s %s', (method, url) => expect(may(method, url)).toBe(false))
 
   it.each([
-    ['GET', '/'], ['GET', '/api/agents'], ['GET', '/api/agents/near'], ['GET', '/api/tasks'], ['GET', '/api/agents/far/chat'], ['GET', '/api/agents/near/board'], ['GET', '/api/hosts'], ['GET', '/api/organization'], ['GET', '/api/sessions/activity'], ['GET', '/_next/static/x.js'], ['POST', '/tct/gate'],
+    ['GET', '/'], ['GET', '/api/agents'], ['GET', '/api/agents/near'], ['GET', '/api/tasks'], ['GET', '/api/agents/far/chat'], ['GET', '/api/agents/near/board'], ['GET', '/api/hosts'], ['GET', '/api/organization'], ['GET', '/api/sessions/activity'], ['GET', '/_next/static/x.js'], ['POST', '/module/gate'],
     ['POST', '/api/agents/near/tasks'], ['PATCH', '/api/agents/near/tasks/t1'], ['POST', '/api/projects'], ['POST', '/api/agents/near/messages'],
     ['POST', '/api/agents/far/chat'], ['POST', '/api/agents/far/wake'], ['DELETE', '/api/agents/far/schedules/s1'], ['POST', '/api/agents/far/secret-requests/r1'],
     ['POST', '/api/v1/quarantine/q1/reject'], ['GET', '/api/meetings/m1'],

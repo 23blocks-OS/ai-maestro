@@ -1,0 +1,2 @@
+### Fixed
+- **The sign-in card for `/login` shows on narrow screens and for agents on another machine** — when an agent's terminal was narrow (a phone), Claude Code broke the sentence above the sign-in link over two lines and the chat showed no card, so the link could not be opened from the web or phone chat. An agent on another machine often had no card at all, because its screen was not read for `/login`; the card now comes within about 10 seconds.

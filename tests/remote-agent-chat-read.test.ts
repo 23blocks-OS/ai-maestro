@@ -19,6 +19,8 @@ const user = (uuid: string, text: string) => JSON.stringify({ type: 'user', uuid
 const said = (uuid: string, text: string) => JSON.stringify({ type: 'assistant', uuid, timestamp: '2026-12-11T10:00:01Z', message: { role: 'assistant', content: [{ type: 'text', text }] } })
 const MENU = ['Bash command', '  rm -rf build', 'Do you want to proceed?', '❯ 1. Yes', '  2. No, tell Claude what to do differently', '  esc to cancel'].join('\n')
 
+const LOGIN = ["  Browser didn't open? Use the URL below to", '  sign in (c to copy)', '', 'https://claude.ai/oauth/authorize?z-EXAMPLE', 'abc', '', '  Paste code here if prompted', '  >', '', '  esc to cancel'].join('\n')
+
 /** A fake agent server: a transcript that can grow, a hook state, a pane, and the features it names */
 function fakeClient(opts: { features?: string[]; text?: string; hook?: Record<string, unknown>; pane?: string } = {}) {
   const s = { text: opts.text ?? `${user('u1', 'hello')}\n${said('a1', 'hi there')}\n`, hook: opts.hook ?? {}, pane: opts.pane ?? '', mtime: '2026-12-11T10:00:01Z' }
@@ -68,10 +70,9 @@ describe('remote chat history (F160)', () => {
     expect((h.hookState as { options: { key: string }[] }).options.map(o => o.key)).toEqual(['1', '2'])
   })
 
-  it('an idle hook does not read the pane; an old agent server (no features) gets the pane card and whole reads', async () => {
+  it('opening the chat reads the pane even with an idle hook; an old agent server (no features) gets the pane card and whole reads', async () => {
     const idle = fakeClient({ hook: { status: 'idle', updatedAt: new Date().toISOString() }, pane: MENU })
-    expect((await remoteChatHistory(agent(), idle.client)).hookState).toMatchObject({ status: 'idle' })
-    expect(idle.client.capture).not.toHaveBeenCalled()
+    expect((await remoteChatHistory(agent(), idle.client)).hookState).toMatchObject({ status: 'permission_request' })
 
     const old = fakeClient({ features: [], pane: MENU })
     const h = await remoteChatHistory(agent(), old.client)
@@ -240,6 +241,29 @@ describe('the remote chat poll (F160)', () => {
     calls.length = 0
     await poll.tick()
     expect(calls).toEqual([])
+    poll.stop()
+  })
+
+  it('shows the /login screen, which has no hook event, within 5 ticks, and drops it on the tick after it closes', async () => {
+    const { s, client } = fakeClient({ hook: { status: 'idle', updatedAt: new Date().toISOString() } })
+    await remoteChatHistory(agent(), client)
+    const { sent, ws } = socket()
+    const poll = startRemoteChatPoll({ chatClients: new Set([ws]) }, ID, { client, getAgent: () => agent(), intervalMs: 3_600_000, log: () => {} })
+    agentActivity.set(ID, Date.now())
+    const last = () => (sent.filter(f => f.type === 'chat:hookState').at(-1)?.data as { status?: string } | undefined)?.status
+    await poll.tick()
+    client.capture.mockClear()
+    for (let i = 0; i < 4; i++) await poll.tick()
+    expect(client.capture).not.toHaveBeenCalled() // an idle agent's pane is read on one tick in five
+
+    s.pane = LOGIN
+    await poll.tick()
+    expect(last()).toBe('login_required')
+    await poll.tick()
+    expect(last()).toBe('login_required')
+    s.pane = '❯ '
+    await poll.tick()
+    expect(last()).toBe('idle')
     poll.stop()
   })
 

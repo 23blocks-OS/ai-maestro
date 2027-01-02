@@ -172,15 +172,16 @@ async function readWhole(agent: ChatAgent, client: RemoteAgentClient, path: stri
 
 /**
  * The card: the hook state the agent server accepted, then the pane when it may show a menu (the hook asks, the
- * heartbeat says waiting, an agent server without chat-state, or a program other than Claude Code). The pane is the
- * live truth; nothing here is kept as an authority.
+ * heartbeat says waiting, an agent server without chat-state, or a program other than Claude Code) or when `look`
+ * asks for it: /login opens its screens with no hook event. The pane is the live truth; nothing here is kept as an
+ * authority.
  */
-async function remoteHookState(agent: ChatAgent, client: RemoteAgentClient, features: string[]): Promise<Record<string, unknown> | null> {
+async function remoteHookState(agent: ChatAgent, client: RemoteAgentClient, features: string[], look: boolean): Promise<Record<string, unknown> | null> {
   const hasState = isClaude(agent) && features.includes('chat-state')
   let state = hasState ? freshHookState(await client.chatState()) : null
   const raw = state
   const asks = state?.status === 'permission_request' || state?.status === 'waiting_for_input'
-  if ((!hasState || asks || remoteStates.get(agent.id)?.state === 'waiting') && needsPaneApprovalCard(state, approvalKindForProgram(agent.program))) {
+  if ((look || !hasState || asks || remoteStates.get(agent.id)?.state === 'waiting') && needsPaneApprovalCard(state, approvalKindForProgram(agent.program))) {
     const pane = await client.capture(200).catch(() => '')
     const fromPane = pane ? cardFromPaneText(pane, agent.program) : null // a menu, or Claude Code's sign-in screen
     if (fromPane) state = cardWithPaneMenu(state, fromPane)
@@ -193,7 +194,7 @@ export async function remoteChatHistory(agent: ChatAgent, client: RemoteAgentCli
   // A stopped agent's machine may be suspended: answer at once instead of waiting for a timeout
   if (remoteStoppedReason(agent)) return { messages: [], hookState: null }
   const features = (await client.status()).features ?? []
-  const hookState = await remoteHookState(agent, client, features).catch(() => null)
+  const hookState = await remoteHookState(agent, client, features, true).catch(() => null)
   const file = isClaude(agent) ? newestTranscript(agent, await client.listTranscripts()) : null
   if (!file) return { messages: [], hookState }
   const { all } = await readWhole(agent, client, file.path)
@@ -266,6 +267,7 @@ export function startRemoteChatPoll(
   let offset = known?.size ?? 0
   let features: string[] | null = null
   let lastHook: string | undefined
+  let paneCard = false
   let lastError = ''
   let ticks = 0
   let busy = false
@@ -284,6 +286,7 @@ export function startRemoteChatPoll(
     path = history.conversationFile ?? null
     offset = transcripts.get(agentId)?.size ?? 0
     lastHook = JSON.stringify(history.hookState)
+    paneCard = history.hookState?.source === 'pane'
     send({ type: 'chat:history', data: history })
   }
   const broadcast = (messages: Record<string, unknown>[]) => {
@@ -353,7 +356,9 @@ export function startRemoteChatPoll(
         if (Number.isFinite(r.size) && r.size < offset) await pushHistory(agent, c) // rewritten in place
         else broadcast(takeLines(r.bytes))
       }
-      const state = await remoteHookState(agent, c, features)
+      // Every 5th tick, and every tick while a card read from the pane is up, so it goes when its screen goes
+      const state = await remoteHookState(agent, c, features, paneCard || ticks % 5 === 1)
+      paneCard = state?.source === 'pane'
       const json = JSON.stringify(state)
       if (json !== lastHook && !stopped) {
         lastHook = json

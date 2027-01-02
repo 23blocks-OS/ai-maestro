@@ -36,6 +36,15 @@ describe('parseLoginScreen', () => {
     expect(parseLoginScreen(WRAPPED)).toEqual({ url: URL })
   })
 
+  it.each([
+    ["  Browser didn't open? Use the URL below to", '  sign in (c to copy)'], // 48 columns, as seen on a real agent (2.1.x)
+    ["  Browser didn't open? Use", '  the URL below to sign', '  in (c to copy)'],
+  ])('reads the screen when a narrow pane breaks the sentence itself: %s', (...sentence) => {
+    const pane = ['❯ /login', '', '────────', '  Login', '', ...sentence, '', 'https://claude.ai/oauth/authorize?z-EXAMPLEabcdefg',
+      'EXAMPLE_hijklmnopqrstuvwxyz01', '', '  Paste code here if prompted', '  >', '', '  esc to cancel', ''].join('\n')
+    expect(parseLoginScreen(pane)).toEqual({ url: URL })
+  })
+
   it('reads the "Paste code here > " wording', () => {
     expect(parseLoginScreen(PASTE_INLINE)?.url).toBe('https://platform.claude.com/oauth/authorize?code=true&client_id=00000000-0000-0000-0000-000000000000&response_type=code&state=abc')
   })
